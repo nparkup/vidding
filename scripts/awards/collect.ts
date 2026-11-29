@@ -29,15 +29,16 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "fs
 import { dirname, join } from "path";
 import { gunzipSync, gzipSync } from "zlib";
 import {
-  AWARD_YEARS, BIZ_OF_OP, NOTICE_LEAD_WEEKS, OPS, RANK_TOP, SHARD_COLS, addDays, awardStartWeek, iso, kstNow, mondayOf, rateMethodOf,
-  firstLicense, shardOf, weeksBetween, ymd, type AwardBiz, type AwardMeta, type ShardFile, type ShardRow, type TopBidder,
+  AWARD_OPS, AWARD_YEARS, BIZ_OF_OP, FRGN_OP, NOTICE_LEAD_WEEKS, OPS, RANK_TOP, RANK_V, SHARD_COLS, addDays, awardStartWeek, iso, kstNow, mondayOf, rateMethodOf,
+  firstLicense, regionOfAddress, shardOf, weeksBetween, ymd, type AwardBiz, type AwardMeta, type OpenRawRow, type RankRawEntry, type RankRawRow,
+  type ShardFile, type ShardRow, type TopBidder,
 } from "../../src/lib/awards/format";
 import { BANDS, bandOf, statKey, type RateStat } from "../../src/lib/rivalRate";
 import {
   AGENCY_BUCKETS, AGENCY_COLS, SIMILAR_MIN, SIMILAR_YEARS, agencyBucket, analyzeBid, provinceKey, bandOfAmount, firstLic, forecast, likelyBidders, methodCode, METHOD_NAME, quantile, r3, regionalKeys, relatedRows, relatedAwards, similarKey,
   type AnalyzeTarget,
   type AgencyIndexFile,
-  KW_MIN_DF, KW_ROWS, keywords, kwBucket, type KwIndexFile, type KwLookup, type KwPosting, type KwRow,
+  KW_MIN_DF, KW_ROWS, keywords, noteCounts, type NoteCounts, kwBucket, type KwIndexFile, type KwLookup, type KwPosting, type KwRow,
   type AwardAnalysis, type AgencyRow, type SimilarIndexFile, type SimilarStat,
 } from "../../src/lib/awards/analysis";
 import { assessHit, assessSamples, assessStats } from "../../src/lib/awards/assess";
@@ -46,6 +47,7 @@ import { industryId, industryPeriods, industrySummary, type IndustrySummary } fr
 import { classify } from "../../src/lib/classify";
 import { CATEGORIES, type ServiceCategory } from "../../src/lib/types";
 import { CORP_BUCKETS, corpBucket, corpNameKeys, type CorpEntry, type CorpIndexFile } from "../../src/lib/awards/corps";
+import { failStat, type FailIndexFile, type FailStat } from "../../src/lib/awards/fail";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 
 const NARA = "https://apis.data.go.kr/1230000";
@@ -58,20 +60,27 @@ const CONCURRENCY = 3;
 const GAP_MS = 250;
 const started = Date.now();
 
-type Kind = "award" | "notice" | "rgn" | "lic" | "base" | "plan";
+type Kind = "award" | "notice" | "rgn" | "lic" | "base" | "plan" | "open";
+// 외자(Frgcpt)는 낙찰·공고·예정가격·개찰결과만 있다 (기초금액 공개 오퍼레이션은 국내 업무만, 2026-11-29 확인)
 const KINDS: { kind: Kind; ops: string[]; path: string; op: (o: string) => string; lead: boolean }[] = [
-  { kind: "award", ops: Object.values(OPS), path: "/as/ScsbidInfoService", op: (o) => `getScsbidListSttus${o}`, lead: false },
-  { kind: "notice", ops: Object.values(OPS), path: "/ad/BidPublicInfoService02", op: (o) => `getBidPblancListInfo${o}02`, lead: true },
+  { kind: "award", ops: AWARD_OPS, path: "/as/ScsbidInfoService", op: (o) => `getScsbidListSttus${o}`, lead: false },
+  { kind: "notice", ops: AWARD_OPS, path: "/ad/BidPublicInfoService02", op: (o) => `getBidPblancListInfo${o}02`, lead: true },
   { kind: "rgn", ops: ["all"], path: "/ad/BidPublicInfoService02", op: () => "getBidPblancListInfoPrtcptPsblRgn02", lead: true },
   { kind: "lic", ops: ["all"], path: "/ad/BidPublicInfoService02", op: () => "getBidPblancListInfoLicenseLimit02", lead: true },
   { kind: "base", ops: Object.values(OPS), path: "/ad/BidPublicInfoService02", op: (o) => `getBidPblancListInfo${o}BsisAmount02`, lead: true },
-  { kind: "plan", ops: Object.values(OPS), path: "/as/ScsbidInfoService", op: (o) => `getOpengResultListInfo${o}PreparPcDetail`, lead: true },
+  { kind: "plan", ops: AWARD_OPS, path: "/as/ScsbidInfoService", op: (o) => `getOpengResultListInfo${o}PreparPcDetail`, lead: true },
+  // 개찰결과 목록: 유찰·재입찰을 포함한 모든 개찰 (낙찰 목록에는 낙찰된 공고만 있다). 등록일 기준, 주에 약 9천 줄
+  { kind: "open", ops: AWARD_OPS, path: "/as/ScsbidInfoService", op: (o) => `getOpengResultListInfo${o}`, lead: false },
 ];
+/** 2026-11-29 이전부터 받던 원자료 (수집 완료 여부는 이것으로 본다. 새로 붙인 개찰결과·외자는 채우는 동안에도 완료로 본다) */
+const CORE_KINDS = new Set<Kind>(["award", "notice", "rgn", "lic", "base", "plan"]);
+const coreOps = (k: { kind: Kind; ops: string[] }) => k.ops.filter((o) => o !== FRGN_OP);
 
 interface RawEntry { rows: number; bytes: number; at: string; calls: number; v?: number }
 /** 원자료 형식 버전: 저장하는 열이 바뀌면 올리고, 이전 버전 파일은 끝난 주라도 다시 받는다
- * 2026-11-17: 공고에 낙찰하한율, 기초금액에 예가 범위, 예정가격에 적격심사 기준·복수예비가격·추첨 번호 추가 */
-const RAW_V: Partial<Record<Kind, number>> = { notice: 2, base: 2, plan: 2 };
+ * 2026-11-17: 공고에 낙찰하한율, 기초금액에 예가 범위, 예정가격에 적격심사 기준·복수예비가격·추첨 번호 추가
+ * 2026-11-29: 낙찰에 낙찰자 소재지(시·도 시·군·구) 추가 */
+const RAW_V: Partial<Record<Kind, number>> = { award: 2, notice: 2, base: 2, plan: 2 };
 interface Manifest {
   v: 1;
   raw: Record<string, RawEntry>;
@@ -144,7 +153,17 @@ function slim(kind: Kind, i: Item): unknown[] {
   switch (kind) {
     case "award":
       return [t(i.bidNtceNo), t(i.bidNtceOrd) || "000", t(i.bidClsfcNo), t(i.rbidNo), t(i.bidNtceNm), n(i.prtcptCnum), t(i.bidwinnrNm),
-        t(i.bidwinnrBizno).replace(/\D/g, ""), n(i.sucsfbidAmt), n(i.sucsfbidRate), t(i.dminsttNm), t(i.fnlSucsfDate || i.rlOpengDt).slice(0, 10)];
+        t(i.bidwinnrBizno).replace(/\D/g, ""), n(i.sucsfbidAmt), n(i.sucsfbidRate), t(i.dminsttNm), t(i.fnlSucsfDate || i.rlOpengDt).slice(0, 10),
+        // 낙찰자 소재지는 시·도 시·군·구만 (대표자명·전화번호·상세 주소는 받지 않는다)
+        regionOfAddress(i.bidwinnrAdrs)];
+    case "open": {
+      const st = t(i.progrsDivCdNm);
+      const row: OpenRawRow = [t(i.bidNtceNo), t(i.bidNtceOrd) || "000", t(i.bidClsfcNo), t(i.rbidNo) || "000", t(i.bidNtceNm), t(i.dminsttNm),
+        t(i.opengDt).slice(0, 10), n(i.prtcptCnum), st === "개찰완료" ? 0 : st === "유찰" ? 1 : 2,
+        // 개찰완료는 내용이 "개찰완료"뿐이라 비운다
+        st === "개찰완료" ? "" : t(i.opengRsltNtcCntnts || st).slice(0, 80)];
+      return row;
+    }
     case "notice":
       return [t(i.bidNtceNo), t(i.bidNtceOrd) || "000", [t(i.cntrctCnclsMthdNm), t(i.sucsfbidMthdNm)].filter(Boolean).join(" / "), n(i.presmptPrce),
         t(i.pubPrcrmntClsfcNo || i.dtilPrdctClsfcNo), t(i.pubPrcrmntClsfcNm || i.dtilPrdctClsfcNoNm), t(i.pubPrcrmntMidClsfcNm),
@@ -300,12 +319,17 @@ const RANK_OP = "getOpengResultListInfoOpengCompt";
 /** 시험 실행: R2에 쓰지 않고 받은 결과만 보여 준다 */
 const RANK_DRY = process.env.RANK_DRY === "1";
 
-interface RankWeek { bids: number; rows: number; bytes: number; at: string; calls: number; /** 이 주 낙찰 원자료를 받은 시각. 같으면 다시 볼 필요가 없다. 덜 받았으면 "" */ awardAt: string }
+interface RankWeek {
+  bids: number; rows: number; bytes: number; at: string; calls: number; /** 이 주 낙찰 원자료를 받은 시각. 같으면 다시 볼 필요가 없다. 덜 받았으면 "" */ awardAt: string;
+  /** 원자료 형식 버전 (RANK_V). 없으면 1: 비고·평가점수가 없어 최근 주부터 다시 받는다 */ v?: number;
+}
 interface RankState { v: 1; weeks: Record<string, RankWeek>; days: Record<string, number>; updatedAt?: string }
-/** [분류, 재입찰, 순위, 사업자번호, 업체명, 투찰금액, 투찰률, 추첨번호1, 추첨번호2] */
-type RankRow = [string, string, number, string, string, number, number, number, number];
-/** [공고번호, 차수, 1~5위 줄] (빈 목록이면 불렀지만 결과가 없던 공고) */
-type RankEntry = [string, string, RankRow[]];
+/** 개찰 순위 줄 (src/lib/awards/format.ts RankRawRow) */
+type RankRow = RankRawRow;
+/** [공고번호, 차수, 1~5위(+협상 평가 업체) 줄, 비고별 업체 수] (빈 목록이면 불렀지만 결과가 없던 공고). 넷째 칸이 있으면 RANK_V 2 */
+type RankEntry = RankRawEntry;
+/** 협상 공고에서 평가점수가 있는 업체를 몇 곳까지 싣는지 (순위 없는 부적격 업체 포함) */
+const RANK_SCORED_MAX = 30;
 
 const rankKey = (op: string, w: string) => `raw/rank/${op}/${w}.json.gz`;
 
@@ -315,24 +339,28 @@ async function saveRankState() {
   await r2Put("rank-state.json", Buffer.from(JSON.stringify(rankState)), "application/json");
 }
 
-/** 한 공고의 1~5위. want = 분류|재입찰 → 참가업체 수. 보통 10줄 한 번이면 되고, 분류가 여럿이라 모자라면 큰 쪽으로 다시 받는다 */
-async function fetchRanks(no: string, ord: string, want: Map<string, number>): Promise<RankRow[]> {
-  const pick = (items: Item[]): RankRow[] => items.map((i): RankRow => [
+/**
+ * 한 공고의 개찰 순위. 참가업체 전체를 받아(보통 한 번, 999곳 넘으면 최대 3번) 비고별 업체 수를 세고,
+ * 1~5위와 협상 공고의 평가점수 있는 업체(순위 없는 협상평가부적격자 포함, 최대 RANK_SCORED_MAX곳)만 남긴다
+ */
+async function fetchRanks(no: string, ord: string): Promise<{ rows: RankRow[]; notes: Record<string, number> }> {
+  const p = { bidNtceNo: no, bidNtceOrd: ord, numOfRows: String(ROWS) };
+  const first = await call(RANK_PATH, RANK_OP, { ...p, pageNo: "1" });
+  const items = [...first.items];
+  const pages = Math.min(3, Math.ceil(first.total / ROWS));
+  for (let pg = 2; pg <= pages; pg++) items.push(...(await call(RANK_PATH, RANK_OP, { ...p, pageNo: String(pg) })).items);
+  const notes: Record<string, number> = {};
+  for (const i of items) { const k = t(i.rmrk) || "정상"; notes[k] = (notes[k] ?? 0) + 1; }
+  const all = items.map((i): RankRow => [
     t(i.bidClsfcNo), t(i.rbidNo) || "000", n(i.opengRank), t(i.prcbdrBizno).replace(/\D/g, ""), t(i.prcbdrNm),
     n(i.bidprcAmt), n(i.bidprcrt), n(i.drwtNo1), n(i.drwtNo2),
-  ]).filter((r) => r[2] >= 1 && r[2] <= RANK_TOP);
-  const enough = (rows: RankRow[]) => [...want].every(([k, c]) => rows.filter((r) => `${r[0]}|${r[1]}` === k).length >= Math.min(RANK_TOP, c));
+    t(i.rmrk) === "정상" ? "" : t(i.rmrk), t(i.bidprcDt).slice(0, 16), n(i.bidPrceEvlVal), n(i.techEvlVal), n(i.totalEvlAmtVal),
+  ]);
+  const top = all.filter((r) => r[2] >= 1 && r[2] <= RANK_TOP);
+  const scored = all.filter((r) => !(r[2] >= 1 && r[2] <= RANK_TOP) && ((r[12] ?? 0) > 0 || (r[13] ?? 0) > 0))
+    .sort((a, b) => (a[2] || 999) - (b[2] || 999) || (b[13] ?? 0) - (a[13] ?? 0)).slice(0, Math.max(0, RANK_SCORED_MAX - top.length));
   const uniq = (rows: RankRow[]) => [...new Map(rows.map((r) => [`${r[0]}|${r[1]}|${r[2]}|${r[3]}`, r])).values()];
-  const p = { bidNtceNo: no, bidNtceOrd: ord };
-  const first = await call(RANK_PATH, RANK_OP, { ...p, numOfRows: "10", pageNo: "1" });
-  if (first.total <= first.items.length || enough(pick(first.items))) return uniq(pick(first.items));
-  const rows: RankRow[] = [];
-  const pages = Math.min(3, Math.ceil(first.total / ROWS));
-  for (let pg = 1; pg <= pages; pg++) {
-    rows.push(...pick((await call(RANK_PATH, RANK_OP, { ...p, numOfRows: String(ROWS), pageNo: String(pg) })).items));
-    if (enough(rows)) break;
-  }
-  return uniq(rows);
+  return { rows: uniq([...top, ...scored]), notes };
 }
 
 async function rankMode() {
@@ -346,10 +374,11 @@ async function rankMode() {
   const weeks = weeksBetween(awardStartWeek(today), mondayOf(today)).reverse();
   const jobs: { op: string; w: string; awardAt: string }[] = [];
   for (const w of weeks) {
-    for (const op of Object.values(OPS)) {
+    for (const op of AWARD_OPS) {
       const a = manifest.raw[`raw/award/${op}/${w}.json.gz`];
       if (!a) continue;
-      if (rankState.weeks[rankKey(op, w)]?.awardAt === a.at) continue;
+      const st = rankState.weeks[rankKey(op, w)];
+      if (st?.awardAt === a.at && (st.v ?? 1) >= RANK_V) continue;
       jobs.push({ op, w, awardAt: a.at });
     }
   }
@@ -358,7 +387,8 @@ async function rankMode() {
   const callsBase = calls;
   const usedToday = () => dayBase + (calls - callsBase);
   const doneWeeks = Object.values(rankState.weeks).filter((x) => x.awardAt).length;
-  console.log(`개찰 순위: ${doneWeeks}/${weeks.length * 3}개 주·업무 완료, 이번에 볼 것 ${jobs.length}개, 오늘(${day}) 호출 ${usedToday()}/${RANK_DAILY}회${RANK_DRY ? " (시험: R2에 쓰지 않음)" : ""}`);
+  const oldWeeks = Object.values(rankState.weeks).filter((x) => (x.v ?? 1) < RANK_V).length;
+  console.log(`개찰 순위: ${doneWeeks}/${weeks.length * AWARD_OPS.length}개 주·업무 완료 (비고·평가점수 없는 예전 형식 ${oldWeeks}개는 최근 주부터 다시 받음), 이번에 볼 것 ${jobs.length}개, 오늘(${day}) 호출 ${usedToday()}/${RANK_DAILY}회${RANK_DRY ? " (시험: R2에 쓰지 않음)" : ""}`);
 
   let stopped: string | undefined;
   let fetched = 0;
@@ -374,9 +404,10 @@ async function rankMode() {
       const k = `${no}|${ord}`;
       (need.get(k) ?? need.set(k, new Map()).get(k)!).set(`${clsfc}|${rbid || "000"}`, bidders);
     }
-    const entries: RankEntry[] = rankState.weeks[key] ? ((await readRaw(key)) as RankEntry[]) : [];
-    const have = new Set(entries.map((e) => `${e[0]}|${e[1]}`));
-    const todo = [...need.keys()].filter((k) => !have.has(k));
+    // 예전 형식(비고 없음) 줄은 다시 받을 때까지 그대로 두고, 받으면 바꾼다
+    const byKey = new Map<string, RankEntry>();
+    for (const e of rankState.weeks[key] ? ((await readRaw(key)) as RankEntry[]) : []) byKey.set(`${e[0]}|${e[1]}`, e);
+    const todo = [...need.keys()].filter((k) => !byKey.get(k)?.[3]);
     const before = calls;
     let next = 0;
     await Promise.all(Array.from({ length: RANK_CONCURRENCY }, async () => {
@@ -386,7 +417,8 @@ async function rankMode() {
         const k = todo[next++];
         const [no, ord] = k.split("|");
         try {
-          entries.push([no, ord, await fetchRanks(no, ord, need.get(k)!)]);
+          const got = await fetchRanks(no, ord);
+          byKey.set(k, [no, ord, got.rows, got.notes]);
           fetched++;
           if (fetched % 2000 === 0) console.log(`  공고 ${fetched.toLocaleString()}건 받음 (오늘 호출 ${usedToday().toLocaleString()}회, ${Math.round((Date.now() - started) / 60_000)}분)`);
         } catch (e) {
@@ -398,8 +430,8 @@ async function rankMode() {
         await sleep(100);
       }
     }));
-    const got = new Set(entries.map((e) => `${e[0]}|${e[1]}`));
-    const complete = [...need.keys()].every((k) => got.has(k));
+    const entries = [...byKey.values()];
+    const complete = [...need.keys()].every((k) => byKey.get(k)?.[3]);
     const body = gz(entries);
     if (RANK_DRY) {
       const sample = entries.find((e) => e[2].length >= 3);
@@ -415,6 +447,7 @@ async function rankMode() {
     rankState.weeks[key] = {
       bids: entries.length, rows: entries.reduce((s, e) => s + e[2].length, 0), bytes: body.length, at: new Date().toISOString(),
       calls: (rankState.weeks[key]?.calls ?? 0) + (calls - before), awardAt: complete ? job.awardAt : "",
+      ...(complete ? { v: RANK_V } : {}),
     };
     if (Date.now() - lastSave > 3 * 60_000 || stopped) { lastSave = Date.now(); await saveRankState(); }
   }
@@ -422,7 +455,7 @@ async function rankMode() {
   for (const d of Object.keys(rankState.days)) if (d < ymd(new Date(today.getTime() - 30 * 86400e3))) delete rankState.days[d];
   await saveRankState();
   const done = Object.values(rankState.weeks).filter((x) => x.awardAt).length;
-  console.log(`개찰 순위 이번 실행: 공고 ${fetched.toLocaleString()}건, 호출 ${calls.toLocaleString()}회 · 완료 ${done}/${weeks.length * 3}개 주·업무 · 순위 파일 ${fmtGB(rankBytes())}${stopped ? ` · 멈춤: ${stopped}` : ""}`);
+  console.log(`개찰 순위 이번 실행: 공고 ${fetched.toLocaleString()}건, 호출 ${calls.toLocaleString()}회 · 완료 ${done}/${weeks.length * AWARD_OPS.length}개 주·업무 · 순위 파일 ${fmtGB(rankBytes())}${stopped ? ` · 멈춤: ${stopped}` : ""}`);
   if (stopped && /승인 용량/.test(stopped)) { console.error(`::error::${stopped}. 사용자 승인 후 저장소 변수 R2_APPROVED_BYTES 를 올려 주세요.`); process.exit(2); }
 }
 
@@ -440,6 +473,11 @@ async function readRank(key: string): Promise<RankEntry[]> {
 
 /* ---------- 합치기 ---------- */
 
+/** 수요기관 색인 줄에 붙이는 공고별 덧붙임 (키: 공고번호) */
+interface NoticeExtra { drawn?: number[]; notes?: NoteCounts; score?: [number, number] }
+/** 업무를 붙인 개찰결과 줄 */
+type OpenRow = OpenRawRow & { biz?: AwardBiz };
+
 interface NoticeInfo { method: string; price: number; clsNo: string; clsNm: string; mid: string; lrg: string; work: string; site: string; lwlt: number }
 
 async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnly?: boolean } = {}) {
@@ -448,7 +486,7 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
   const region = new Map<string, Set<string>>();
   const lic = new Map<string, Set<string>>();
   for (const w of [...leadWeeks].reverse()) {
-    for (const op of Object.values(OPS)) {
+    for (const op of AWARD_OPS) {
       for (const r of await readRaw(`raw/notice/${op}/${w}.json.gz`)) {
         const [no, ord, method, price, clsNo, clsNm, mid, lrg, work, site, , lwlt] = r as [string, string, string, number, string, string, string, string, string, string, string, number?];
         const prev = notices.get(no);
@@ -468,19 +506,19 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
 
   // 기초금액·예정가격: 같은 공고·분류(·재입찰)는 마지막 차수 값을 쓴다
   const base = new Map<string, { ord: string; amt: number; rng: string }>();
-  const plan = new Map<string, { ord: string; plnprc: number; base: number; basis: string }>();
+  const plan = new Map<string, { ord: string; plnprc: number; base: number; basis: string; drawn: number[] }>();
   const keepLatest = <T extends { ord: string }>(m: Map<string, T>, k: string, v: T) => { const p = m.get(k); if (!p || p.ord <= v.ord) m.set(k, v); };
   for (const w of [...leadWeeks].reverse()) {
-    for (const op of Object.values(OPS)) {
-      for (const r of await readRaw(`raw/base/${op}/${w}.json.gz`)) {
+    for (const op of AWARD_OPS) {
+      for (const r of op === FRGN_OP ? [] : await readRaw(`raw/base/${op}/${w}.json.gz`)) {
         const [no, ord, clsfc, amt, bgn, end] = r as [string, string, string, number, string?, string?];
         const v = { ord, amt, rng: bgn || end ? `${bgn ?? ""}~${end ?? ""}` : "" };
         keepLatest(base, `${no}|${clsfc}`, v);
         keepLatest(base, no, v);
       }
       for (const r of await readRaw(`raw/plan/${op}/${w}.json.gz`)) {
-        const [no, ord, clsfc, rbid, plnprc, bssamt, basis] = r as [string, string, string, string, number, number, string?];
-        const v = { ord, plnprc, base: bssamt, basis: basis ?? "" };
+        const [no, ord, clsfc, rbid, plnprc, bssamt, basis, , drawn] = r as [string, string, string, string, number, number, string?, number[]?, number[]?];
+        const v = { ord, plnprc, base: bssamt, basis: basis ?? "", drawn: drawn ?? [] };
         keepLatest(plan, `${no}|${clsfc}|${rbid}`, v);
         keepLatest(plan, `${no}|${clsfc}`, v);
       }
@@ -496,19 +534,23 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
   let withPlan = 0;
   let withTop = 0;
   const prearng = new Map<string, number[]>();
+  // 수요기관 색인에 붙이는 공고별 덧붙임: 추첨된 예비가격 번호, 개찰 비고별 업체 수, 낙찰자 협상 평가점수 (키: 공고번호)
+  const extras = new Map<string, NoticeExtra>();
   for (const w of awardWeeks) {
-    for (const op of Object.values(OPS)) {
+    for (const op of AWARD_OPS) {
       const biz = BIZ_OF_OP[op] as AwardBiz;
       const top = new Map<string, TopBidder[]>();
-      for (const [no, ord, list] of await readRank(rankKey(op, w))) {
-        for (const [clsfc, rbid, rank, bz, name, amt, rt] of list) {
+      for (const [no, ord, list, notes] of await readRank(rankKey(op, w))) {
+        for (const [clsfc, rbid, rank, bz, name, amt, rt, , , , , ps, ts] of list) {
           const k = `${no}|${ord}|${clsfc}|${rbid}`;
-          (top.get(k) ?? top.set(k, []).get(k)!).push([rank, bz, name, amt, rt]);
+          if (rank >= 1 && rank <= RANK_TOP) (top.get(k) ?? top.set(k, []).get(k)!).push([rank, bz, name, amt, rt]);
+          if (rank === 1 && (ts || ps)) (extras.get(no) ?? extras.set(no, {}).get(no)!).score = [r3(ts ?? 0), r3(ps ?? 0)];
         }
+        if (notes) (extras.get(no) ?? extras.set(no, {}).get(no)!).notes = noteCounts(notes);
       }
       for (const r of await readRaw(`raw/award/${op}/${w}.json.gz`)) {
-        const [no, ord, clsfc, rbid, title, bidders, winner, bizno, amount, rate, agency, date] =
-          r as [string, string, string, string, string, number, string, string, number, number, string, string];
+        const [no, ord, clsfc, rbid, title, bidders, winner, bizno, amount, rate, agency, date, wrg] =
+          r as [string, string, string, string, string, number, string, string, number, number, string, string, string?];
         if (!bizno || bizno.length !== 10) continue;
         const id = `${no}-${ord}-${clsfc}-${rbid}`;
         if (seen.has(id)) continue;
@@ -531,7 +573,9 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
           [...(region.get(no) ?? (nt?.site ? [nt.site] : []))].join(", "), [...(lic.get(no) ?? [])].join(", "),
           bs, pl?.plnprc || 0, nt?.lwlt || 0, ba?.rng ?? "", pl?.basis ?? "",
           (top.get(`${no}|${ord}|${clsfc}|${rbid || "000"}`) ?? []).sort((a, b) => a[0] - b[0]),
+          wrg ?? "",
         ];
+        if (pl?.drawn.length) (extras.get(no) ?? extras.set(no, {}).get(no)!).drawn = pl.drawn;
         if (row[25].length) withTop++;
         const k = shardOf(bizno);
         (shards.get(k) ?? shards.set(k, []).get(k)!).push(row);
@@ -539,6 +583,17 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
       }
     }
   }
+  // 개찰결과 (유찰·재입찰 포함): 수요기관·업종별 유찰 자료 (src/lib/awards/fail.ts)
+  const opens: { row: OpenRawRow; biz: AwardBiz; lic: string }[] = [];
+  for (const w of awardWeeks) {
+    for (const op of AWARD_OPS) {
+      const biz = BIZ_OF_OP[op] as AwardBiz;
+      for (const r of (await readRaw(`raw/open/${op}/${w}.json.gz`)) as OpenRawRow[]) if (r[0] && r[5]) opens.push({ row: r, biz, lic: [...(lic.get(r[0]) ?? [])].join(", ") });
+    }
+  }
+  console.log(`개찰결과 ${opens.length.toLocaleString()}줄 (유찰 ${opens.filter((o) => o.row[8] === 1).length.toLocaleString()}줄)`);
+  const ctx: IndexCtx = { extras, opens };
+
   console.log(`낙찰 ${rows.toLocaleString()}건 (공고 정보 붙은 건 ${matched.toLocaleString()}건, 기초금액 ${withBase.toLocaleString()}건, 예정가격 ${withPlan.toLocaleString()}건, 개찰 순위 ${withTop.toLocaleString()}건), 공고 ${notices.size.toLocaleString()}건`);
 
   // 메인 현황 줄 누적입찰공고: 아파트 공고 중 조달청 시스템으로 낸 것이 이 나라장터 공고와 겹치는 수 (scripts/awards/apt.ts 가 번호를 남긴다)
@@ -555,7 +610,7 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
   const keys = [...shards.keys()].sort();
   if (opts.indexOnly) {
     // 색인만: 샤드·통계·수집 상태는 건드리지 않는다 (동시에 도는 수집 실행의 manifest.json 을 덮지 않게 바로 올린다)
-    const ix = await buildIndexes([...shards.values()].flat(), async (key, body) => { await r2Put(key, body, "application/gzip"); writeLocal(key, body); return true; });
+    const ix = await buildIndexes([...shards.values()].flat(), async (key, body) => { await r2Put(key, body, "application/gzip"); writeLocal(key, body); return true; }, ctx);
     printSamples(ix);
     assessBacktest(ix);
     // 화면 확인용: 이 수요기관들의 발주처 분석을 로그에 찍는다 (AGENCY_SUMMARY {...})
@@ -605,7 +660,7 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
     const add = (k: string, v: number) => (groups.get(k) ?? groups.set(k, []).get(k)!).push(v);
     for (const r of all) {
       const rate = r[8];
-      if (r[9] < from || !(rate > 50 && rate <= 110)) continue;
+      if (r[4] === "외자" || r[9] < from || !(rate > 50 && rate <= 110)) continue;
       const m = rateMethodOf(r[11]);
       if (!m) continue;
       const band = bandOf(r[12]);
@@ -648,7 +703,7 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
   await put("stats/prearng.json.gz", gz({ builtAt: new Date().toISOString(), agencies: prearngStats }));
   console.log(`예정가격 경향: 수요기관 ${Object.keys(prearngStats).length.toLocaleString()}곳`);
 
-  await buildIndexes(all, (key, body) => put(key, body));
+  await buildIndexes(all, (key, body) => put(key, body), ctx);
 
   return { rows, shards: keys.length, ...counts };
 }
@@ -657,14 +712,14 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
  * 업종별 분석 (src/lib/awards/industry.ts) → R2 stats/industry.json.gz (키: 업종).
  * 업종은 낙찰 줄의 공고명·업종제한으로 공고 검색과 같은 규칙(src/lib/classify.ts)으로 나눈다
  */
-async function buildIndustries(byCat: Map<ServiceCategory, { rows: AgencyRow[]; ags: string[] }>, upload: (key: string, body: Buffer) => Promise<boolean>) {
+async function buildIndustries(byCat: Map<ServiceCategory, { rows: AgencyRow[]; ags: string[] }>, upload: (key: string, body: Buffer) => Promise<boolean>, fails: Map<ServiceCategory, FailStat>) {
   const t0 = Date.now();
   const today = iso(ymd(kstNow()));
   const out: Record<string, IndustrySummary> = {};
   let agBytes = 0;
   for (const [cat, { rows, ags }] of byCat) {
     const s = industrySummary(cat, rows, ags, today);
-    if (s) out[cat] = s;
+    if (s) { const f = fails.get(cat); if (f) s.fail = f; out[cat] = s; }
     // 기간(최근 4년·전체·연도별)마다 낙찰 업체·발주기관 (업종마다 파일 하나, 빌드가 화면용 파일로 나눈다: scripts/awards/industryFiles.ts)
     const pb = gz(industryPeriods(cat, rows, ags, today));
     agBytes += pb.length;
@@ -680,7 +735,40 @@ async function buildIndustries(byCat: Map<ServiceCategory, { rows: AgencyRow[]; 
 /** 비슷한 공고 묶음마다 저장하는 최근 낙찰 예 수 (화면은 지금 공고명과 겹치는 5건만 고른다) */
 const SIMILAR_EX = 15;
 
-async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer) => Promise<boolean>): Promise<{ rows: ShardRow[]; buckets: AgencyIndexFile[]; similar: SimilarIndexFile; kw: KwLookup }> {
+interface IndexCtx { extras: Map<string, NoticeExtra>; opens: { row: OpenRawRow; biz: AwardBiz; lic: string }[] }
+
+/** 개찰결과로 수요기관별 유찰 자료(idx/fail)를 올리고, 업종별 유찰 자료를 돌려준다 */
+async function buildFails(opens: IndexCtx["opens"], upload: (key: string, body: Buffer) => Promise<boolean>): Promise<Map<ServiceCategory, FailStat>> {
+  const today = iso(ymd(kstNow()));
+  const byAgency = new Map<string, IndexCtx["opens"]>();
+  const byCat = new Map<ServiceCategory, IndexCtx["opens"]>();
+  for (const o of opens) {
+    (byAgency.get(o.row[5]) ?? byAgency.set(o.row[5], []).get(o.row[5])!).push(o);
+    const cat = classify(o.row[4], o.lic, o.biz);
+    (byCat.get(cat) ?? byCat.set(cat, []).get(cat)!).push(o);
+  }
+  const bizOf = new Map(opens.map((o) => [o.row, o.biz] as const));
+  const files: FailIndexFile[] = Array.from({ length: AGENCY_BUCKETS }, () => ({ v: 1, agencies: {} }));
+  for (const [name, xs] of byAgency) {
+    const st = failStat(xs.map((x) => x.row), (r) => bizOf.get(r) ?? "용역", today);
+    if (st) files[Number(agencyBucket(name))].agencies[name] = st;
+  }
+  let bytes = 0;
+  for (let i = 0; i < files.length; i++) {
+    const body = gz(files[i]);
+    bytes += body.length;
+    await upload(`idx/fail/${String(i).padStart(2, "0")}.json.gz`, body);
+  }
+  const cats = new Map<ServiceCategory, FailStat>();
+  for (const [cat, xs] of byCat) {
+    const st = failStat(xs.map((x) => x.row), (r) => bizOf.get(r) ?? "용역", today);
+    if (st) cats.set(cat, st);
+  }
+  console.log(`유찰 색인: 수요기관 ${byAgency.size.toLocaleString()}곳, 업종 ${cats.size}개 (${fmtGB(bytes)})`);
+  return cats;
+}
+
+async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer) => Promise<boolean>, ctx: IndexCtx): Promise<{ rows: ShardRow[]; buckets: AgencyIndexFile[]; similar: SimilarIndexFile; kw: KwLookup }> {
   // 공고 1건당 1줄: 같은 공고번호는 낙찰금액이 가장 큰 줄 (분류가 여럿인 공고)
   const byNo = new Map<string, ShardRow>();
   for (const r of all) {
@@ -695,11 +783,12 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   const byCat = new Map<ServiceCategory, { rows: AgencyRow[]; ags: string[] }>();
   for (const r of rows) {
     if (!r[6]) continue;
-    const row: AgencyRow = [r[2], r[5], r[9], r[4], r[7], r[8], r[10], methodCode(r[11]), r[12], r[20], r[21], r[22], r[1], winnerRank(r),
-      r[25].map((x) => [x[2], x[4], x[3]] as [string, number, number])];
-    (buckets[Number(agencyBucket(r[6]))].agencies[r[6]] ??= []).push(row);
     const cat = classify(r[5], r[19], r[4]);
-    row.push(CATEGORIES.indexOf(cat));
+    const ex = ctx.extras.get(r[2]);
+    const row: AgencyRow = [r[2], r[5], r[9], r[4], r[7], r[8], r[10], methodCode(r[11]), r[12], r[20], r[21], r[22], r[1], winnerRank(r),
+      r[25].map((x) => [x[2], x[4], x[3]] as [string, number, number]), CATEGORIES.indexOf(cat),
+      r[26] ?? "", r[24] ?? "", ex?.drawn ?? [], ex?.notes ?? 0, ex?.score ?? 0];
+    (buckets[Number(agencyBucket(r[6]))].agencies[r[6]] ??= []).push(row);
     const c = byCat.get(cat) ?? byCat.set(cat, { rows: [], ags: [] }).get(cat)!;
     c.rows.push(row);
     c.ags.push(r[6]);
@@ -713,8 +802,10 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   }
   console.log(`분석 색인: 수요기관 ${buckets.reduce((s, b) => s + Object.keys(b.agencies).length, 0).toLocaleString()}곳, 공고 ${rows.length.toLocaleString()}건, 파일 ${buckets.length}개 중 ${up}개 올림 (${fmtGB(bytes)})`);
 
-  // 1-1. 업종별 분석 (공고 검색과 같은 업종 분류, 저장 기간 전체): 수요기관 색인 줄을 그대로 다시 쓴다
-  await buildIndustries(byCat, upload);
+  // 1-1. 유찰·재입찰 (개찰결과): 수요기관별 idx/fail, 업종별은 업종별 분석에 싣는다
+  const catFails = await buildFails(ctx.opens, upload);
+  // 1-2. 업종별 분석 (공고 검색과 같은 업종 분류, 저장 기간 전체): 수요기관 색인 줄을 그대로 다시 쓴다
+  await buildIndustries(byCat, upload, catFails);
   byCat.clear();
 
   // 2. 비슷한 공고 통계 (최근 SIMILAR_YEARS 년)
@@ -1328,9 +1419,9 @@ async function main() {
   }
 
   const need = (weeks: string[], ops: string[]) => weeks.length * ops.length;
-  const have = (k: Kind) => Object.keys(manifest.raw).filter((x) => x.startsWith(`raw/${k}/`)).length;
   const awardPerOp = Math.min(...Object.values(OPS).map((op) => awardWeeks.filter((w) => manifest.raw[`raw/award/${op}/${w}.json.gz`]).length));
-  const complete = KINDS.every((k) => have(k.kind) >= need(k.lead ? leadWeeks : awardWeeks, k.ops));
+  const haveCore = (k: Kind, ops: string[]) => Object.keys(manifest.raw).filter((x) => x.startsWith(`raw/${k}/`) && ops.some((o) => x.startsWith(`raw/${k}/${o}/`))).length;
+  const complete = KINDS.filter((k) => CORE_KINDS.has(k.kind)).every((k) => haveCore(k.kind, coreOps(k)) >= need(k.lead ? leadWeeks : awardWeeks, coreOps(k)));
   // 가장 오래된 주부터 끊김 없이 받은 범위의 시작
   let from = iso(mondayOf(today));
   for (const w of awardWeeks) {
@@ -1340,7 +1431,7 @@ async function main() {
   const meta: AwardMeta = {
     builtAt: new Date().toISOString(), from, to: iso(addDays(mondayOf(today), 6)), weeks: awardPerOp, totalWeeks: awardWeeks.length,
     complete, rows: built.rows, bytes: usedBytes(), notices: built.notices, aptDup: built.aptDup,
-    rankWeeks: Math.floor(Object.values(rankState.weeks).filter((x) => x.awardAt).length / 3),
+    rankWeeks: Math.floor(Object.entries(rankState.weeks).filter(([k, x]) => x.awardAt && !k.includes(`/${FRGN_OP}/`)).length / 3),
   };
   if (!quota) await put("stats/meta.json", Buffer.from(JSON.stringify(meta)), "application/json").catch((e) => { if (e instanceof QuotaStop) quota = e.message; else throw e; });
   if (quota) {

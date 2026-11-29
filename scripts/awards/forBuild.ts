@@ -5,8 +5,10 @@
  * Cloudflare 토큰이 없거나 저장소가 아직 비어 있으면 null 을 돌려주고, 빌드는 예전 방식으로 간다.
  */
 import { gunzipSync } from "zlib";
-import { OPS, addDays, kstNow, mondayOf, type AwardBiz, type AwardMeta } from "../../src/lib/awards/format";
-import { RECENT_AWARD_DAYS, RECENT_TOP, type RecentAwardRow, type RecentAwardsFile, type RecentTop } from "../../src/lib/recentAwards";
+import { AWARD_OPS, BIZ_OF_OP, FRGN_OP, OPS, addDays, kstNow, mondayOf, type AwardBiz, type AwardMeta, type OpenRawRow, type RankRawEntry } from "../../src/lib/awards/format";
+import { failReason, type FailIndexFile } from "../../src/lib/awards/fail";
+import { noteCounts } from "../../src/lib/awards/analysis";
+import { RECENT_AWARD_DAYS, RECENT_SCORED, RECENT_TOP, type RecentAwardRow, type RecentAwardsFile, type RecentFailRow, type RecentTop } from "../../src/lib/recentAwards";
 import { similarity, titleKey, type PriorTarget } from "../../src/lib/nara/awardStats";
 import type { AwardStats, PriorMatch, RateStat } from "../../src/lib/rivalRate";
 import type { Bid } from "../../src/lib/types";
@@ -168,6 +170,17 @@ function agencyFile(k: string): Promise<AgencyIndexFile | null> {
   return p;
 }
 
+/** 수요기관 유찰 색인 파일 (idx/fail, 2026-11-29부터). 없으면 null */
+const failFiles = new Map<string, Promise<FailIndexFile | null>>();
+function failFile(k: string): Promise<FailIndexFile | null> {
+  let p = failFiles.get(k);
+  if (!p) {
+    p = r2Get(`idx/fail/${k}.json.gz`).catch(() => null).then((gz) => (gz ? (JSON.parse(gunzipSync(gz).toString("utf8")) as FailIndexFile) : null));
+    failFiles.set(k, p);
+  }
+  return p;
+}
+
 /** 지금 공고의 수요기관마다 발주처 분석 (src/lib/awards/agency.ts). 키는 수요기관 이름. 색인이 없으면 null */
 export async function agencySummariesFromR2(items: Bid[]): Promise<Record<string, AgencySummary> | null> {
   if (!(await awardMeta())) return null;
@@ -178,7 +191,8 @@ export async function agencySummariesFromR2(items: Bid[]): Promise<Record<string
     const file = await agencyFile(agencyBucket(name));
     const rows = file?.agencies[name];
     const s = rows?.length ? agencySummary(name, rows, today) : undefined;
-    if (s) out[name] = s;
+    const f = (await failFile(agencyBucket(name)))?.agencies[name];
+    if (s) { if (f) s.fail = f; out[name] = s; }
   }
   return out;
 }
@@ -219,41 +233,50 @@ export async function recentAwardsFromR2(days = RECENT_AWARD_DAYS): Promise<Rece
   for (let i = 0; i < awardWeeks.length + NOTICE_WEEKS; i++) leadWeeks.push(addDays(cur, -7 * i));
 
   const rows: RecentAwardRow[] = [];
-  for (const [biz, op] of Object.entries(OPS) as [AwardBiz, string][]) {
+  const fails: RecentFailRow[] = [];
+  let opened = 0;
+  for (const op of AWARD_OPS) {
+    const biz = BIZ_OF_OP[op] as AwardBiz;
     // 공고: 공고번호 → 마지막 차수의 계약방법·낙찰하한율
     const notice = new Map<string, { ord: string; method: string; lwlt: number }>();
     const base = new Map<string, { ord: string; amt: number }>();
-    const plan = new Map<string, { ord: string; plnprc: number; base: number }>();
+    const plan = new Map<string, { ord: string; plnprc: number; base: number; basis: string; prices: number[]; drawn: number[] }>();
     const keep = <T extends { ord: string }>(m: Map<string, T>, k: string, v: T) => { const p = m.get(k); if (!p || p.ord <= v.ord) m.set(k, v); };
     for (const w of leadWeeks) {
       for (const r of await rawRows(`raw/notice/${op}/${w}.json.gz`)) {
         const [no, ord, method, , , , , , , , , lwlt] = r as [string, string, string, number, string, string, string, string, string, string, string, number?];
         keep(notice, no, { ord, method: method ?? "", lwlt: lwlt || 0 });
       }
-      for (const r of await rawRows(`raw/base/${op}/${w}.json.gz`)) {
+      for (const r of op === FRGN_OP ? [] : await rawRows(`raw/base/${op}/${w}.json.gz`)) {
         const [no, ord, clsfc, amt] = r as [string, string, string, number];
         keep(base, `${no}|${clsfc}`, { ord, amt });
         keep(base, no, { ord, amt });
       }
       for (const r of await rawRows(`raw/plan/${op}/${w}.json.gz`)) {
-        const [no, ord, clsfc, rbid, plnprc, bssamt] = r as [string, string, string, string, number, number];
-        keep(plan, `${no}|${clsfc}|${rbid}`, { ord, plnprc, base: bssamt });
-        keep(plan, `${no}|${clsfc}`, { ord, plnprc, base: bssamt });
+        const [no, ord, clsfc, rbid, plnprc, bssamt, basis, prices, drawn] = r as [string, string, string, string, number, number, string?, number[]?, number[]?];
+        const v = { ord, plnprc, base: bssamt, basis: basis ?? "", prices: prices ?? [], drawn: drawn ?? [] };
+        keep(plan, `${no}|${clsfc}|${rbid}`, v);
+        keep(plan, `${no}|${clsfc}`, v);
       }
     }
     const seen = new Set<string>();
     for (const w of awardWeeks) {
       const top = new Map<string, RecentTop[]>();
-      for (const [no, ord, list] of (await rawRows(`raw/rank/${op}/${w}.json.gz`)) as [string, string, [string, string, number, string, string, number, number][]][]) {
-        for (const [clsfc, rbid, rank, , name, amt, rt] of list) {
-          if (rank > RECENT_TOP) continue;
+      const notes = new Map<string, ReturnType<typeof noteCounts>>();
+      for (const [no, ord, list, nt] of (await rawRows(`raw/rank/${op}/${w}.json.gz`)) as RankRawEntry[]) {
+        if (nt) notes.set(`${no}|${ord}`, noteCounts(nt));
+        for (const [clsfc, rbid, rank, , name, amt, rt, d1, d2, note, , ps, ts] of list) {
+          const scored = (ts ?? 0) > 0 || (ps ?? 0) > 0;
+          if (!(rank >= 1 && rank <= RECENT_TOP) && !scored) continue;
           const k = `${no}|${ord}|${clsfc}|${rbid}`;
-          (top.get(k) ?? top.set(k, []).get(k)!).push([rank, name, amt, rt]);
+          const cell: RecentTop = [rank, name, amt, rt];
+          if (note !== undefined) cell.push(note ?? "", d1 || 0, d2 || 0, ts || 0, ps || 0);
+          (top.get(k) ?? top.set(k, []).get(k)!).push(cell);
         }
       }
       for (const r of await rawRows(`raw/award/${op}/${w}.json.gz`)) {
-        const [no, ord, clsfc, rbid, title, bidders, winner, bizno, amount, rate, agency, date] =
-          r as [string, string, string, string, string, number, string, string, number, number, string, string];
+        const [no, ord, clsfc, rbid, title, bidders, winner, bizno, amount, rate, agency, date, wrg] =
+          r as [string, string, string, string, string, number, string, string, number, number, string, string, string?];
         if (!date || date < from || date > to || !winner) continue;
         const id = `${no}-${ord}-${clsfc}-${rbid}`;
         if (seen.has(id)) continue;
@@ -261,14 +284,27 @@ export async function recentAwardsFromR2(days = RECENT_AWARD_DAYS): Promise<Rece
         const nt = notice.get(no);
         const pl = plan.get(`${no}|${clsfc}|${rbid}`) ?? plan.get(`${no}|${clsfc}`);
         const bs = base.get(`${no}|${clsfc}`)?.amt || pl?.base || base.get(no)?.amt || 0;
+        // 1~3위 뒤에 협상 평가 업체(순위 없는 부적격 포함). 순위 0은 맨 뒤
+        const tp = (top.get(`${no}|${ord}|${clsfc}|${rbid || "000"}`) ?? []).sort((a, b) => (a[0] || 999) - (b[0] || 999)).slice(0, Math.max(RECENT_TOP, RECENT_SCORED));
+        const pbase = pl?.base || bs;
         rows.push([
           no, ord, biz, title, agency, date, bidders || 0, winner, bizno, amount || 0, rate || 0, bs, pl?.plnprc || 0,
-          nt?.method ?? "", nt?.lwlt || 0,
-          (top.get(`${no}|${ord}|${clsfc}|${rbid || "000"}`) ?? []).sort((a, b) => a[0] - b[0]),
+          nt?.method ?? "", nt?.lwlt || 0, tp,
+          wrg ?? "", pl?.basis ?? "",
+          pbase > 0 && pl?.prices.length ? pl.prices.map((p) => Math.round((p / pbase - 1) * 100000)) : [],
+          pl?.drawn ?? [], notes.get(`${no}|${ord}`) ?? 0,
         ]);
+      }
+      // 유찰: 개찰결과 목록에서 개찰일이 기간 안인 것
+      for (const r of (await rawRows(`raw/open/${op}/${w}.json.gz`)) as OpenRawRow[]) {
+        const [no, ord, , rbid, title, agency, date, bidders, state, text] = r;
+        if (!date || date < from || date > to) continue;
+        opened++;
+        if (state === 1) fails.push([no, ord, biz, title, agency, date, bidders, failReason(text, bidders), text, rbid]);
       }
     }
   }
   rows.sort((a, b) => b[5].localeCompare(a[5]) || b[9] - a[9]);
-  return { from, to, builtAt: new Date().toISOString(), rows };
+  fails.sort((a, b) => b[5].localeCompare(a[5]));
+  return { from, to, builtAt: new Date().toISOString(), rows, ...(opened ? { fails, opened } : {}) };
 }

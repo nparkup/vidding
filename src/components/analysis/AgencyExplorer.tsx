@@ -17,6 +17,7 @@ import { ListFind, MoreButton, NameCountLine, useMoreList } from "@/components/a
 import { NetworkGraph, type NetEdge, type NetNode } from "@/components/charts/NetworkGraph";
 import { CHART } from "@/components/charts/useWidth";
 import { METHOD_NAME } from "@/lib/awards/analysis";
+import { DrawCard, FailCard, RegionCard } from "@/components/analysis/ExtraCards";
 import { TOP_WINNERS, agencyId, type AgencySummary } from "@/lib/awards/agency";
 import { cutCats, cutStats, type AgencyCutFile } from "@/lib/awards/agencyCut";
 import { RECENT, periodLabel } from "@/lib/awards/industry";
@@ -286,6 +287,12 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
 
       <AssessCard s={s} />
 
+      <FailCard fail={s.fail} />
+
+      <RegionCard s={s} />
+
+      <DrawCard s={s} />
+
       <AgencyNetwork s={s} />
 
       {bids.length > 0 && (
@@ -381,13 +388,16 @@ function AgencyNetwork({ s }: { s: AgencySummary }) {
 /** 업무·계약방법별 낙찰률·참가업체 (최근 기간). 업종별 분석도 같이 쓴다 */
 export function MethodTable({ s, period }: { s: Pick<AgencySummary, "groups">; period?: string }) {
   const [allGroups, setAllGroups] = useState(false);
+  // 2026-11-29 이후 요약에만 있는 칸 (협상 낙찰자 기술 평가점수, 낙찰하한선 미달 비율)
+  const hasTech = s.groups.some((g) => g.tech !== undefined);
+  const hasUnder = s.groups.some((g) => g.under !== undefined);
   return (
     <section className="card p-6">
       <h3 className="font-bold">계약방법별 낙찰 <span className="text-sm font-normal text-ink-400">{period ?? periodLabel(RECENT)}</span></h3>
       <div className="mt-3 overflow-x-auto">
         <table className="table-x min-w-[520px]">
           <thead className="text-xs text-ink-500">
-            <tr><th className="py-1.5">업무·계약방법</th><th>건수</th><th>낙찰률 가운데 (25~75%)</th><th>하한율 위 폭</th><th>참가업체</th></tr>
+            <tr><th className="py-1.5">업무·계약방법</th><th>건수</th><th>낙찰률 가운데 (25~75%)</th><th>하한율 위 폭</th><th>참가업체</th>{hasUnder && <th>하한선 미달</th>}{hasTech && <th>낙찰자 기술점수</th>}</tr>
           </thead>
           <tbody className="divide-y divide-ink-100">
             {(allGroups ? s.groups : s.groups.slice(0, 8)).map((g) => (
@@ -397,13 +407,15 @@ export function MethodTable({ s, period }: { s: Pick<AgencySummary, "groups">; p
                 <td className="tabular-nums">{g.rate ? `${pct(g.rate[1])} (${pct(g.rate[0], 2)}~${pct(g.rate[2], 2)})` : "-"}</td>
                 <td className="tabular-nums">{g.gap !== undefined ? `${g.gap >= 0 ? "+" : ""}${g.gap.toFixed(3)}%p` : "-"}</td>
                 <td className="tabular-nums">{g.bidders ? `${g.bidders}곳` : "-"}</td>
+                {hasUnder && <td className="tabular-nums">{g.under !== undefined ? `${Math.round(g.under * 1000) / 10}%` : "-"}</td>}
+                {hasTech && <td className="tabular-nums">{g.tech !== undefined ? `${g.tech}점` : "-"}</td>}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       {!allGroups && <MoreButton left={s.groups.length - 8} step={s.groups.length - 8} unit="개" onClick={() => setAllGroups(true)} />}
-      <p className="mt-2 text-xs text-ink-400">하한율 위 폭은 낙찰률에서 그 공고 낙찰하한율을 뺀 값의 가운데 값입니다.<br />참가업체는 가운데 값입니다.</p>
+      <p className="mt-2 text-xs text-ink-400">하한율 위 폭은 낙찰률에서 그 공고 낙찰하한율을 뺀 값의 가운데 값입니다.<br />참가업체는 가운데 값입니다.{hasUnder ? " 하한선 미달은 참가업체 중 낙찰하한선에 못 미친 업체 비율입니다." : ""}{hasTech ? " 기술점수는 협상 낙찰자 기술 평가점수의 가운데 값입니다." : ""}</p>
     </section>
   );
 }

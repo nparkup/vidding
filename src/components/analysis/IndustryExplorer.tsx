@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { BidRow } from "@/components/BidRow";
 import { CategoryTiles } from "@/components/CategoryTiles";
+import { DrawCard, FailCard, RegionCard } from "@/components/analysis/ExtraCards";
 import { AssessCard, GroupShare, MethodTable, PeriodChips, RankedLine, Tile, WinnersHead, WinnersList, WinnersSort, sortWinners, type WinnersBy } from "@/components/analysis/AgencyExplorer";
 import { MoreButton, useMoreList } from "@/components/analysis/MoreList";
 import { ColumnChart } from "@/components/charts/ColumnChart";
@@ -154,6 +155,12 @@ export function IndustryDetail({ s, bids, agencyIds, embedded }: { s: IndustrySu
       <PeriodSection s={s} agencyIds={agencyIds} />
 
       <AssessCard s={s} />
+
+      <FailCard fail={s.fail} />
+
+      <RegionCard s={s} />
+
+      <DrawCard s={s} />
 
       {!embedded && bids.length > 0 && (
         <section className="card p-6">

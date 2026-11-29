@@ -56,6 +56,7 @@ jobs:
         with:
           path: |
             data/bids.json
+            data/recent-awards.json
             data/synced-at
           key: bids-data-${{ github.run_id }}
           restore-keys: bids-data-
@@ -78,7 +79,7 @@ jobs:
               echo "저장된 자료가 없어 새로 받음"
             fi
           fi
-          [ "$mode" = fetch ] && rm -f data/bids.json data/synced-at
+          [ "$mode" = fetch ] && rm -f data/bids.json data/recent-awards.json data/synced-at
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
       # 전년도 낙찰률 자료는 바뀌지 않으므로 받은 만큼 캐시에 두고 다음 빌드가 이어 받는다
       - name: 전년도 낙찰률 캐시 복원
@@ -170,6 +171,7 @@ jobs:
         with:
           path: |
             data/bids.json
+            data/recent-awards.json
             data/synced-at
           key: bids-data-${{ github.run_id }}
       - name: 기업 정보 중계 서버 주소 확인

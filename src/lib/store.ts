@@ -182,7 +182,15 @@ export async function getAptHistory(): Promise<Record<string, AptHistory>> {
 
 /** 빌드 때 만든 최근 낙찰 결과 목록 (/awards). 없으면 null */
 export async function getRecentAwards(): Promise<RecentAwardsFile | null> {
-  if (!process.env.BIDS_FILE) return null;
+  const f = process.env.BIDS_FILE;
+  if (!f) return null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require("fs") as typeof import("fs");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const path = require("path") as typeof import("path");
+  const sep = path.join(path.dirname(f), "recent-awards.json");
+  if (fs.existsSync(sep)) return JSON.parse(fs.readFileSync(sep, "utf8")) as RecentAwardsFile | null;
+  // 예전 자료(bids.json 안에 들어 있던 때)
   return fileBids()?.recentAwards ?? null;
 }
 

@@ -37,8 +37,28 @@ export type AgencyRow = [
   /** 추정가격(원) */ price: number, /** 기초금액(원) */ base: number, /** 예정가격(원) */ plnprc: number, /** 낙찰하한율(%) */ lwlt: number,
   winner: string, /** 낙찰자의 개찰 순위 (모르면 0) */ wr: number, /** 개찰 1~5위 */ top: RankCell[],
   /** 업종 (CATEGORIES 순번, src/lib/classify.ts). 2026-11-24 이전 색인에는 없다 */ cat?: number,
+  // 아래는 2026-11-29 이후 색인에만 있다
+  /** 낙찰자 소재지 "시·도 시·군·구", 모르면 "" */ wrg?: string,
+  /** 적격심사 기준 (조달청·행정안전부 등 예비가격 상세의 낙찰자 선정 기준), 모르면 "" */ basis?: string,
+  /** 추첨된 복수예비가격 번호 (1~15, 보통 4개), 모르면 [] */ drawn?: number[],
+  /** 개찰 비고별 업체 수 [전체 참가, 낙찰하한선 미달, 부적격(적격·협상 평가), 그 밖 비정상] (개찰 순위를 새 형식으로 받은 공고만), 없으면 0 */ notes?: NoteCounts | 0,
+  /** 낙찰자(1순위) 협상 평가점수 [기술, 가격], 없으면 0 */ score?: [number, number] | 0,
 ];
-export const AGENCY_COLS = ["no", "title", "date", "biz", "amount", "rate", "bidders", "method", "price", "base", "plnprc", "lwlt", "winner", "wr", "top", "cat"] as const;
+/** 개찰 비고별 업체 수 [전체 참가, 낙찰하한선 미달, 부적격, 그 밖 비정상] */
+export type NoteCounts = [total: number, under: number, unfit: number, other: number];
+/** 개찰 순위 비고(rmrk)별 업체 수 → NoteCounts. 비고 예: 정상, 낙찰하한선 미달, 협상평가부적격자 (2026-11-29 확인) */
+export function noteCounts(notes: Record<string, number>): NoteCounts {
+  const c: NoteCounts = [0, 0, 0, 0];
+  for (const [k, v] of Object.entries(notes)) {
+    c[0] += v;
+    if (k === "정상" || !k) continue;
+    if (/하한/.test(k)) c[1] += v;
+    else if (/부적격/.test(k)) c[2] += v;
+    else c[3] += v;
+  }
+  return c;
+}
+export const AGENCY_COLS = ["no", "title", "date", "biz", "amount", "rate", "bidders", "method", "price", "base", "plnprc", "lwlt", "winner", "wr", "top", "cat", "wrg", "basis", "drawn", "notes", "score"] as const;
 export interface AgencyIndexFile { v: 1; cols: readonly string[]; agencies: Record<string, AgencyRow[]> }
 
 export const AGENCY_BUCKETS = 64;

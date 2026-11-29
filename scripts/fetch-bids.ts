@@ -3,10 +3,10 @@
  * 사용: DATA_GO_KR_SERVICE_KEY=... npx tsx --conditions=react-server scripts/fetch-bids.ts data/bids.json
  * 키가 없으면 목업 데이터를 저장한다. 키가 있는데 수집에 실패하면 종료 코드 1 (이전 배포 유지).
  */
-import { mkdirSync, writeFileSync } from "fs";
+import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "fs";
 // 공공데이터포털 호출 수 (관리자 화면 API 사용량). 다른 모듈보다 먼저 불러 전역 fetch를 감싼다
 import { flushApiCounts } from "./apiCounter";
-import { dirname } from "path";
+import { dirname, join } from "path";
 import { buildMockBids } from "../src/lib/mock/bids";
 import { fetchAllBidsWithChanges, hasServiceKey } from "../src/lib/nara/client";
 import { fetchAttachmentsBulk } from "../src/lib/nara/corp";
@@ -337,8 +337,51 @@ async function main() {
   } catch (e) {
     console.warn("최근 낙찰 결과 건너뜀:", e instanceof Error ? e.message : e);
   }
-  writeFileSync(out, JSON.stringify({ items, attachments, sheets, quals, awardStats, analyses, agencies, industries, preSpecs, orderPlans, contracts, aptBids, nuriBids, nuriDocs, awardCount, changes, rateTable, recentAwards, syncedAt, source: "g2b" }));
+  // 최근 낙찰 결과는 /awards 화면만 쓰므로 따로 둔다 (페이지 생성 워커마다 bids.json 전체를 읽기 때문)
+  writeJsonStream(join(dirname(out), "recent-awards.json"), recentAwards ?? null);
+  writeJsonStream(out, { items, attachments, sheets, quals, awardStats, analyses, agencies, industries, preSpecs, orderPlans, contracts, aptBids, nuriBids, nuriDocs, awardCount, changes, rateTable, syncedAt, source: "g2b" });
   console.log(`나라장터 공고 ${items.length}건 저장 → ${out}`);
+}
+
+/**
+ * JSON.stringify 한 번에 전체를 만들면 수백 MB 문자열을 통째로 들고 있어 힙 6GB를 넘는다
+ * (2026-11-29 run 46271483094). 최상위 칸과 배열·객체 원소를 하나씩 문자열로 만들어 이어 쓴다. 결과는 JSON.stringify와 같다
+ */
+function writeJsonStream(file: string, value: unknown, depth = 2) {
+  const fd = openSync(file, "w");
+  let buf = "";
+  const put = (t: string) => {
+    buf += t;
+    if (buf.length > 8 * 1024 * 1024) { writeSync(fd, buf); buf = ""; }
+  };
+  const walk = (v: unknown, d: number) => {
+    if (d <= 0 || v === null || typeof v !== "object" || typeof (v as { toJSON?: unknown }).toJSON === "function") {
+      put(JSON.stringify(v) ?? "null");
+      return;
+    }
+    if (Array.isArray(v)) {
+      put("[");
+      v.forEach((x, i) => { if (i) put(","); if (x === undefined || typeof x === "function") put("null"); else walk(x, d - 1); });
+      put("]");
+      return;
+    }
+    put("{");
+    let first = true;
+    for (const [k, x] of Object.entries(v)) {
+      if (x === undefined || typeof x === "function") continue;
+      if (!first) put(",");
+      first = false;
+      put(JSON.stringify(k) + ":");
+      walk(x, d - 1);
+    }
+    put("}");
+  };
+  try {
+    walk(value, depth);
+    if (buf) writeSync(fd, buf);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 main().then(() => flushApiCounts("pages-build"), async (e) => {

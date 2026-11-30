@@ -7,7 +7,7 @@
  * - GET/POST totp             : 관리자 2단계 인증 상태·설정·켜기·끄기 (security.ts)
  * - GET  members              : 가입자 전부 + 무료 체험 사용 공고 + 결제 요약 + 마지막 조회 시각
  * 회원을 가리키는 bizno= 값은 회원 ID (account.ts memberId: 첫 회원은 사업자번호, 같은 번호로 더 가입한 회원은 '사업자번호-8자리').
- * 무료 체험(trial/)만 사업자번호마다 하나라 그 회사 회원이 함께 쓴다.
+ * 무료 체험(trial/{회원 ID})도 회원마다 따로다.
  * - POST member&bizno=        : 가입 정보 고치기 (회사명·담당자·연락처·이메일·업종·지역·규모·키워드·메일 수신·상태·메모)
  * - POST member-create        : 회원 직접 등록 (가입과 같은 항목 + 비밀번호(비우면 임시 비밀번호 발급) + 이용권 + 이용 한도)
  * - POST member-delete&bizno= : 탈퇴 처리 (가입 정보·결제 기록 삭제, 무료 체험 사용 기록은 남긴다)
@@ -131,8 +131,6 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
 
   const bizno = sp.get("bizno") ?? sp.get("delete") ?? "";
   const needBizno = () => MEMBER_ID.test(bizno);
-  /** 무료 체험 기록은 사업자번호(회원 ID 앞 10자리)마다 하나 */
-  const company = bizno.slice(0, 10);
   const post = req.method === "POST";
 
   switch (action) {
@@ -147,7 +145,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       if (!cur) return json({ error: "가입 정보가 없습니다." }, 404);
       let b: Record<string, unknown> = {};
       try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
-      const next: Record<string, unknown> = { ...cur, ...cleanMember(b), bizno: cur.bizno ?? company, updatedAt: new Date().toISOString() };
+      const next: Record<string, unknown> = { ...cur, ...cleanMember(b), bizno: cur.bizno ?? bizno.slice(0, 10), updatedAt: new Date().toISOString() };
       if (!next.company || !next.name) return json({ error: "회사명과 담당자 이름은 비울 수 없습니다." }, 400);
       if (next.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(next.email))) return json({ error: "이메일 주소를 확인해 주세요." }, 400);
       // 로그인하는 회원이면 이메일을 바꿀 때 로그인 이메일도 같이 바꾼다
@@ -189,7 +187,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       if (limit) { rec.limit = limit; await putJson(bucket, `members/${no}.json`, rec); }
       if (bill) await putJson(bucket, `billing/${no}.json`, { ...bill, updatedAt: at });
       const cfg = await readSiteConfig(bucket);
-      const t = await readJson(bucket, `trial/${String(rec.bizno)}.json`);
+      const t = await readJson(bucket, `trial/${no}.json`);
       const trial = (t?.used as unknown[]) ?? [];
       const quota = await memberLimit(bucket, rec, bill as unknown as Record<string, unknown> | null, cfg, trialCount(t));
       audit("member-create", `${no}${bill ? ` ${bill.plan}` : ""}${limit?.admin ? " 관리자 계정" : ""}`);
@@ -219,8 +217,8 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     }
     case "trial-reset": {
       if (!post || !needBizno()) break;
-      await bucket.delete(`trial/${company}.json`);
-      audit("trial-reset", company);
+      await bucket.delete(`trial/${bizno}.json`);
+      audit("trial-reset", bizno);
       return json({ status: "ok" }, 200, noStore);
     }
     case "member-limit": {
@@ -241,7 +239,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       await putJson(bucket, `members/${bizno}.json`, next);
       const cfg = await readSiteConfig(bucket);
       const bill = await readJson(bucket, `billing/${bizno}.json`);
-      const t = await readJson(bucket, `trial/${company}.json`);
+      const t = await readJson(bucket, `trial/${bizno}.json`);
       const quota = await memberLimit(bucket, next, bill, cfg, trialCount(t));
       audit("member-limit", `${bizno} ${b.reset === true ? "기본 한도" : b.admin === true ? "관리자 계정" : next.limit && (next.limit as { quota: number | null }).quota === null ? "무제한" : `${(next.limit as { quota: number }).quota}건`}`);
       return json({ status: "ok", member: adminMember(next), quota }, 200, noStore);
@@ -467,8 +465,7 @@ async function listMembers(bucket: AdminBucket, env: AdminEnv, cfg: SiteConfig) 
       if (!m) return null;
       const no = String(m.bizno);
       const id = memberId(m);
-      const [t, bill] = await Promise.all([readJson(bucket, `trial/${no}.json`), billed.has(id) ? readJson(bucket, `billing/${id}.json`) : null]);
-      // 무료 체험은 같은 회사 회원이 함께 쓴다: 목록에는 회사 전체 기록, 한도에는 서로 다른 공고 수
+      const [t, bill] = await Promise.all([readJson(bucket, `trial/${id}.json`), billed.has(id) ? readJson(bucket, `billing/${id}.json`) : null]);
       const trial = (t?.used as unknown[]) ?? [];
       const quota = await memberLimit(bucket, m, bill, cfg, trialCount(t));
       return { ...adminMember(m), trial, billing: bill, quota, seen: seen[no] ?? null };
@@ -492,7 +489,7 @@ async function listMembers(bucket: AdminBucket, env: AdminEnv, cfg: SiteConfig) 
   return { members: out, withdrawn, limit: cfg.trialLimit, pricing: cfg.pricing, at: new Date().toISOString() };
 }
 
-/** 무료 체험 사용 건수: 같은 회사 회원이 같은 공고를 열었으면 한 번만 센다 */
+/** 무료 체험 사용 건수 (같은 공고는 한 번) */
 function trialCount(t: Record<string, unknown> | null): number {
   const used = (t?.used as { k?: string }[] | undefined) ?? [];
   return new Set(used.map((e) => e.k)).size;

@@ -160,7 +160,7 @@ export function MineIndustry({ list, name }: { list: CorpIndustry[]; name: strin
             <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Tile k="이 회사 낙찰" v={`${(me?.n4 ?? 0).toLocaleString()}건`} sub={ind4 ? `업종 전체 ${ind4.toLocaleString()}건 중 ${pctOf((me?.n4 ?? 0) / ind4)}` : undefined} />
               <Tile wide k="이 회사 낙찰금액" v={won(me?.amount4 ?? 0)} sub={indAmt4 ? `업종 전체 ${won(indAmt4)} 중 ${pctOf((me?.amount4 ?? 0) / indAmt4)}` : undefined} />
-              <Tile k="자주 낙찰받은 업체 순위" v={place ? `${place}위` : "순위 밖"} sub={place ? `낙찰 건수 기준, 업체 ${sum.firms.toLocaleString()}곳 중` : firms === null ? "순위 찾는 중" : `낙찰 많은 업체 ${Math.max(firms.length, sum.winners.length).toLocaleString()}곳 안에 없음`} />
+              <Tile k="낙찰받은 업체 순위" v={place ? `${place}위` : "순위 밖"} sub={place ? `낙찰 건수 기준, 업체 ${sum.firms.toLocaleString()}곳 중` : firms === null ? "순위 찾는 중" : `낙찰 많은 업체 ${Math.max(firms.length, sum.winners.length).toLocaleString()}곳 안에 없음`} />
             </dl>
             <p className="mt-4 text-sm font-semibold">업종 전체</p>
             <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">

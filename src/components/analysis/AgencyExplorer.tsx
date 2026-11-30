@@ -273,7 +273,7 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
               <Tile k="낙찰받은 업체" v={`${cs.firms.toLocaleString()}곳`} sub={`단독 참가 ${Math.round(cs.single * 100)}%`} />
             </dl>
           )}
-          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다.<br />연도별 낙찰, 계약방법별 낙찰, 자주 낙찰받은 업체가 고른 기간·업종으로 바뀝니다. 사정율 분포와 관계도, 최근 낙찰은 전체 기준입니다.</p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다.<br />연도별 낙찰, 계약방법별 낙찰, 낙찰받은 업체 순위가 고른 기간·업종으로 바뀝니다. 사정율 분포와 관계도, 최근 낙찰은 전체 기준입니다.</p>
         </section>
       )}
 
@@ -369,10 +369,10 @@ function AgencyNetwork({ s }: { s: AgencySummary }) {
     <section className="card p-6">
       <h3 className="font-bold">업체 관계도 <span className="text-sm font-normal text-ink-400">{periodLabel(RECENT)}, 원 크기 = 낙찰 건수</span></h3>
       <NetworkGraph
-        nodes={g.nodes} edges={g.edges} centerId="ag" ariaLabel="수요기관과 자주 낙찰받은 업체 관계도"
-        groups={[{ key: "win", label: "자주 낙찰받은 업체", color: CHART.cat[0] }]}
+        nodes={g.nodes} edges={g.edges} centerId="ag" ariaLabel="수요기관과 낙찰받은 업체 관계도"
+        groups={[{ key: "win", label: "낙찰받은 업체 순위", color: CHART.cat[0] }]}
       />
-      <p className="mt-2 text-xs leading-relaxed text-ink-500">이 기관에서 낙찰을 많이 받은 업체 10곳을 기관에 바로 잇습니다.<br />원을 누르면 이어진 곳만 진하게 보입니다.</p>
+      <p className="mt-2 text-xs leading-relaxed text-ink-500">낙찰받은 업체 순위 1~10위를 기관에 바로 잇습니다.<br />원을 누르면 이어진 곳만 진하게 보입니다.</p>
     </section>
   );
 }
@@ -449,7 +449,7 @@ export function DateRange({ value: [from, to], min, max, onChange, className = "
 export function WinnersHead({ period, by, setBy }: { period: string; by: WinnersBy; setBy: (b: WinnersBy) => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <h3 className="font-bold">자주 낙찰받은 업체 <span className="text-sm font-normal text-ink-400">{period}</span></h3>
+      <h3 className="font-bold">낙찰받은 업체 순위 <span className="text-sm font-normal text-ink-400">{period}</span></h3>
       <WinnersSort by={by} setBy={setBy} />
     </div>
   );

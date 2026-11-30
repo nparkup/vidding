@@ -361,7 +361,7 @@ function SimilarCard({ similar, bidRate, floor, isNego, related, base }: { simil
         )}
         {!related && s.winners.length > 0 && (
           <div className="min-w-0">
-            <p className="mb-2 text-xs font-semibold text-ink-500">자주 낙찰받은 업체</p>
+            <p className="mb-2 text-xs font-semibold text-ink-500">낙찰받은 업체 순위</p>
             <ol className="divide-y divide-ink-100 rounded-xl border border-ink-100 text-sm">
               {s.winners.map(([name, c]) => (
                 <li key={name} className="flex min-w-0 justify-between gap-3 px-3 py-1.5"><span className="min-w-0">{name}</span><span className="shrink-0 tabular-nums text-ink-500">{c}건</span></li>
@@ -425,7 +425,7 @@ function RelatedCard({ related: r, base }: { related: Related; base?: number }) 
         <Fact label="참가업체 수" value={r.bidders ? `${Math.round(r.bidders.q[1])}곳` : "-"} note={r.bidders ? `보통 ${Math.round(r.bidders.q[0])} ~ ${Math.round(r.bidders.q[2])}곳` : undefined} />
       </div>
       <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-        <NameCounts title="자주 낙찰받은 업체" rows={r.winners} unit="건" />
+        <NameCounts title="낙찰받은 업체 순위" rows={r.winners} unit="건" />
         <NameCounts title="개찰 1~5위에 자주 든 업체" rows={r.ranked} unit="회" />
       </div>
       <ExList ex={r.ex} title="공고명이 가장 비슷한 낙찰" />
@@ -454,7 +454,7 @@ function PartCard({ part: p, base }: { part: PartGroup; base?: number }) {
           )}
           {r && (
             <div className="mt-4 grid min-w-0 grid-cols-1 gap-4">
-              <NameCounts title="자주 낙찰받은 업체" rows={r.winners} unit="건" />
+              <NameCounts title="낙찰받은 업체 순위" rows={r.winners} unit="건" />
               <NameCounts title="개찰 1~5위에 자주 든 업체" rows={r.ranked} unit="회" />
             </div>
           )}

@@ -137,18 +137,25 @@ export async function writeTotp(bucket: Bucket, v: AdminTotp | null) {
  * 화면은 저장소 변수 TURNSTILE_SITE_KEY → NEXT_PUBLIC_TURNSTILE_SITE_KEY 로 위젯을 띄운다 (src/components/Turnstile.tsx).
  */
 export async function turnstileOk(secret: string | undefined, token: unknown, ip: string): Promise<boolean> {
-  if (!secret) return true;
+  return (await turnstileCheck(secret, token, ip)) === "";
+}
+
+/** turnstileOk 와 같고, 통과하지 못한 이유를 돌려준다 ("" = 통과). missing = 화면이 토큰을 보내지 않음, 그 밖에는 Cloudflare error-codes */
+export async function turnstileCheck(secret: string | undefined, token: unknown, ip: string): Promise<string> {
+  if (!secret) return "";
   const t = typeof token === "string" ? token : "";
-  if (!t || t.length > 4096) return false;
+  if (!t) return "missing";
+  if (t.length > 4096) return "too-long";
   try {
     const body = new FormData();
     body.append("secret", secret);
     body.append("response", t);
     if (ip) body.append("remoteip", ip);
     const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
-    const j = (await r.json()) as { success?: boolean };
-    return j.success === true;
+    const j = (await r.json()) as { success?: boolean; "error-codes"?: string[] };
+    if (j.success === true) return "";
+    return (j["error-codes"] ?? []).join(",") || "failed";
   } catch {
-    return false;
+    return "unreachable";
   }
 }

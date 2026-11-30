@@ -36,7 +36,7 @@
 import { normalizeBizno, validBizno } from "../../src/lib/corpLookup";
 import { kstToday, limitOf, passLastDay, type BillingLike, type LimitInfo, type WithdrawInfo } from "../../src/lib/usagePeriod";
 import { readSiteConfig, type AdminBucket } from "./admin";
-import { turnstileOk } from "./security";
+import { turnstileCheck } from "./security";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
 
 export interface AccountEnv {
@@ -399,9 +399,15 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
 
   if (action === "signup" || action === "login" || action === "claim") {
     if (!post) return json({ error: "POST만 지원합니다." }, 405);
-    // 로봇 확인 (security.ts turnstileOk). 비밀값 TURNSTILE_SECRET 이 있을 때만
-    if (!(await turnstileOk(env.TURNSTILE_SECRET, body.turnstile, req.headers.get("CF-Connecting-IP") ?? ""))) {
-      return json({ error: "자동 입력 방지 확인을 마치지 못했습니다. 확인란을 다시 눌러 주세요.", code: "turnstile" }, 400, noStore);
+    // 로봇 확인 (security.ts turnstileCheck). 비밀값 TURNSTILE_SECRET 이 있을 때만. why 는 원인 확인용 (missing·Cloudflare 오류 코드)
+    const why = await turnstileCheck(env.TURNSTILE_SECRET, body.turnstile, req.headers.get("CF-Connecting-IP") ?? "");
+    if (why) {
+      const error = why === "missing"
+        ? "자동 입력 방지 확인 값이 오지 않았습니다. 버튼 위 확인란에 체크 표시가 뜬 뒤 다시 눌러 주세요. 확인란이 보이지 않으면 새로고침해 주세요."
+        : why.includes("timeout-or-duplicate")
+          ? "자동 입력 방지 확인 시간이 지났습니다. 확인란이 다시 체크되면 한 번 더 눌러 주세요."
+          : `자동 입력 방지 확인을 마치지 못했습니다. 확인란을 다시 눌러 주세요. (사유: ${why})`;
+      return json({ error, code: "turnstile", why }, 400, noStore);
     }
     if (action === "login") {
       const id = s(body.id, 120);

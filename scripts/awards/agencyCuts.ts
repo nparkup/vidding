@@ -2,7 +2,7 @@
  * 발주처 분석 업종·기간 선택용 자료 (src/lib/awards/agencyCut.ts): 정적 빌드가 끝난 뒤 out/agency-data/index.json 의 수요기관마다
  * R2 수요기관 색인(idx/agency)에서 줄을 줄여 out/agency-cut/{id}.json 으로 쓴다.
  * 사이트 용량을 지키려고 합계가 MAX_MB(기본 80MB)를 넘으면 그 뒤 기관은 쓰지 않는다(화면은 업종·기간 선택을 숨긴다). 실패해도 배포는 계속한다.
- * 같은 김에 최근 1년 낙찰 줄(src/lib/awards/agencyRecent.ts)을 out/agency-recent/{id}.json 으로 쓴다 (발주처 분석 '최근 낙찰'·낙찰 상세). 합계 RECENT_MB(기본 100MB).
+ * 같은 김에 최근 3년 낙찰 줄(src/lib/awards/agencyRecent.ts)을 out/agency-recent/{id}.json 으로 쓴다 (발주처 분석 '최근 낙찰'·낙찰 상세). 합계 RECENT_MB(기본 150MB).
  * 사용: npx tsx scripts/awards/agencyCuts.ts out
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
@@ -44,7 +44,7 @@ async function main() {
     writeFileSync(join(dir, `${id}.json`), d);
     bytes += b; files++;
   }
-  const rmax = Number(process.env.RECENT_MB || 100) * 1024 * 1024;
+  const rmax = Number(process.env.RECENT_MB || 150) * 1024 * 1024;
   const rdir = join(outDir, "agency-recent");
   mkdirSync(rdir, { recursive: true });
   let rbytes = 0, rfiles = 0, rskipped = 0;
@@ -56,7 +56,7 @@ async function main() {
     writeFileSync(join(rdir, `${id}.json`), d);
     rbytes += b; rfiles++;
   }
-  console.log(`발주처 최근 1년 낙찰: ${rfiles.toLocaleString()}곳, ${(rbytes / 1024 / 1024).toFixed(1)}MB${rskipped ? `, 용량 한도로 ${rskipped}곳 뺌` : ""}`);
+  console.log(`발주처 최근 3년 낙찰: ${rfiles.toLocaleString()}곳, ${(rbytes / 1024 / 1024).toFixed(1)}MB${rskipped ? `, 용량 한도로 ${rskipped}곳 뺌` : ""}`);
   console.log(`발주처 업종·기간 자료: ${files.toLocaleString()}곳, ${(bytes / 1024 / 1024).toFixed(1)}MB${skipped ? `, 용량 한도로 ${skipped}곳 뺌` : ""}`);
 }
 main().catch((e) => { console.warn("발주처 업종·기간 자료 건너뜀:", e instanceof Error ? e.message : e); });

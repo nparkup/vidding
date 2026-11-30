@@ -227,36 +227,43 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
     return () => { alive = false; };
   }, [s]);
   const cats = useMemo(() => (cut ? cutCats(cut) : []), [cut]);
-  const filtered = !!cut && (cat >= 0 || period !== RECENT);
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-  // 업체 더 보기·찾기는 기본 기간에도 자료(cut)의 모든 업체를 쓴다
+  // 고른 기간·업종으로 다시 센 값 (cut 자료가 있으면 기본 기간도 이것으로 그린다)
   const full = useMemo(() => (cut ? cutStats(cut, cat, period, today) : null), [cut, cat, period, today]);
-  const cs = filtered ? full : null;
-  // 기관 요약 칸은 업종과 상관없이 고른 기간만 따른다 (기본 기간이면 요약 그대로)
-  const ps = useMemo(() => (cut && period !== RECENT ? cutStats(cut, -1, period, today) : null), [cut, period, today]);
+  // 기관 요약 칸은 업종과 상관없이 고른 기간만 따른다
+  const ps = useMemo(() => (cut ? cutStats(cut, -1, period, today) : null), [cut, period, today]);
   const first = useMemo(() => (cut ? cutFirst(cut) : "2016-01-01"), [cut]);
   const cutYears = useMemo(() => (cut ? [...new Set(cut.rows.map((r) => Math.floor(r[0] / 10000)))].sort((a, b) => b - a).slice(0, 11).map(String) : []), [cut]);
-  const label = [cat >= 0 ? CATEGORIES[cat] : "", periodLabel(period)].filter(Boolean).join(" · ");
-  const view = cs ? { groups: cs.groups, winners: cs.winners.map(([n, c, a]) => [n, c, a] as [string, number, number]), ranked: [] as [string, number][] } : s;
+  const [from, to] = periodRange(cut ? period : RECENT, today, first);
+  const rt = rangeText(from, to);
+  const label = [cat >= 0 ? CATEGORIES[cat] : "", rt].filter(Boolean).join(" · ");
+  const isDefault = period === RECENT && cat < 0;
+  const view = full ? { groups: full.groups, winners: full.winners.map(([n, c, a]) => [n, c, a] as [string, number, number]), ranked: isDefault ? s.ranked : ([] as [string, number][]) } : s;
+  const y1 = Number(from.slice(0, 4)), y2 = Number(to.slice(0, 4));
+  const yearRows = (full ? full.years : s.years).filter(([y]) => y >= y1 && y <= y2);
+  // v2 자료면 사정율·소재지·추첨·비고도 기간·업종으로, 아니면 발주처 요약(최근 3년)
+  const v2 = !!full?.extra;
+  const extra = v2 ? full!.extra! : s;
+  const extraLabel = v2 ? label : rangeText(periodRange(RECENT, today)[0], today);
   return (
     <div className="space-y-6">
       {cut && cut.rows.length > 0 && (
         <section className="card p-4 sm:p-5" aria-label="조회 기간 선택">
           <p className="label">조회 기간</p>
           <PeriodChips opts={[RECENT, "all", ...cutYears]} value={period} onChange={setPeriod} />
-          <DateRange value={periodRange(period, today, first)} min={first} max={today} onChange={(a, b) => setPeriod(rangeKey(a, b))} className="mt-3" />
-          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다.</p>
+          <DateRange value={[from, to]} min={first} max={today} onChange={(a, b) => setPeriod(rangeKey(a, b))} className="mt-3" />
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다. 아래 모든 내용이 이 기간으로 바뀝니다(지금 공고 제외).</p>
         </section>
       )}
 
       <section className="card p-6">
         <h2 className="text-2xl font-extrabold tracking-tight"><AgencyLogo name={s.name} size={30} maxW={170} className="mr-3 -mt-1" />{s.name}</h2>
-        <p className="mt-1 text-sm text-ink-500">나라장터 낙찰 {s.n.toLocaleString()}건 · {s.from} ~ {s.to}</p>
+        <p className="mt-1 text-sm text-ink-500">{rt} · 나라장터 낙찰 {(ps ? ps.n : recentN).toLocaleString()}건</p>
         <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Tile k={`${periodLabel(ps ? period : RECENT)} 낙찰`} v={`${(ps ? ps.n : recentN).toLocaleString()}건`} />
-          <Tile wide k={`${periodLabel(ps ? period : RECENT)} 낙찰금액`} v={won(ps ? ps.amount : s.groups.reduce((a, g) => a + g.amount, 0))} />
+          <Tile k="낙찰" v={`${(ps ? ps.n : recentN).toLocaleString()}건`} />
+          <Tile wide k="낙찰금액" v={won(ps ? ps.amount : s.groups.reduce((a, g) => a + g.amount, 0))} />
           <Tile k="단독 참가 비율" v={`${Math.round((ps ? ps.single : s.single) * 100)}%`} sub="참가 1곳 낙찰" />
-          <Tile k="지금 공고" v={`${bids.length}건`} />
+          <Tile k="지금 공고" v={`${bids.length}건`} sub="기간과 무관, 마감 전" />
         </dl>
       </section>
 
@@ -267,36 +274,36 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
             <option value={-1}>전체 업종</option>
             {cats.map(([c, n]) => <option key={c} value={c}>{CATEGORIES[c]} ({n.toLocaleString()}건)</option>)}
           </select>
-          {cs && cat >= 0 && (
+          {full && cat >= 0 && (
             <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Tile k="낙찰" v={`${cs.n.toLocaleString()}건`} sub={label} />
-              <Tile wide k="낙찰금액" v={won(cs.amount)} />
-              <Tile k="낙찰받은 업체" v={`${cs.firms.toLocaleString()}곳`} sub={`단독 참가 ${Math.round(cs.single * 100)}%`} />
+              <Tile k="낙찰" v={`${full.n.toLocaleString()}건`} sub={label} />
+              <Tile wide k="낙찰금액" v={won(full.amount)} />
+              <Tile k="낙찰받은 업체" v={`${full.firms.toLocaleString()}곳`} sub={`단독 참가 ${Math.round(full.single * 100)}%`} />
             </dl>
           )}
-          <p className="mt-2 text-xs leading-relaxed text-ink-500">연도별 낙찰, 계약방법별 낙찰, 낙찰받은 업체 순위가 고른 기간·업종으로 바뀝니다.<br />사정율 분포와 관계도는 {periodLabel(RECENT)}, 최근 낙찰은 최근 1년 기준입니다.</p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">업종을 고르면 아래 내용이 고른 기간과 업종으로 바뀝니다. 낙찰 목록과 유찰·재입찰은 기간만 따릅니다.</p>
         </section>
       )}
 
       <section className="card p-6">
-        <h3 className="font-bold">연도별 낙찰{cs && cat >= 0 && <span className="text-sm font-normal text-ink-400"> {CATEGORIES[cat]}</span>}</h3>
-        <YearChart years={(cs && cat >= 0 ? cs.years : s.years).slice(-10)} title="최근 10년" />
-        <GroupShare s={view} period={cs ? label : undefined} />
+        <h3 className="font-bold">연도별 낙찰{cat >= 0 && full && <span className="text-sm font-normal text-ink-400"> {CATEGORIES[cat]}</span>}</h3>
+        <YearChart years={yearRows.slice(-11)} title={rt} />
+        <GroupShare s={view} period={label} />
       </section>
 
-      <MethodTable s={view} period={cs ? label : undefined} />
+      <MethodTable s={view} period={label} />
 
-      <WinnersCard treemap s={full ? { winners: full.winners, ranked: cs ? [] : s.ranked } : view} total={full?.firms} period={cs ? label : undefined} />
+      <WinnersCard treemap s={view} total={full?.firms} period={label} />
 
-      <AssessCard s={s} />
+      <AssessCard s={v2 ? { assess: full!.assess } : s} period={extraLabel} />
 
-      <FailCard fail={s.fail} />
+      <FailCard fail={s.fail} range={{ from, to, label: rt }} />
 
-      <RegionCard s={s} />
+      <RegionCard s={extra} period={extraLabel} />
 
-      <DrawCard s={s} />
+      <DrawCard s={extra} period={extraLabel} />
 
-      <AgencyNetwork s={s} />
+      <AgencyNetwork s={s} winners={full ? full.winners : undefined} period={label} />
 
       {bids.length > 0 && (
         <section className="card p-6">
@@ -308,13 +315,17 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
         </section>
       )}
 
-      <RecentAwards s={s} />
+      <RecentAwards s={s} range={{ from, to, label: rt }} />
     </div>
   );
 }
 
-/** 최근 1년 낙찰 (/agency-recent/{id}.json). 항목을 누르면 낙찰 상세(참가 업체 전체 순위·복수예비가격)로 간다. 자료가 없으면 요약의 최근 20건 */
-function RecentAwards({ s }: { s: AgencySummary }) {
+const dotDate = (d: string) => d.replace(/-/g, ".");
+/** "기간 : yyyy.mm.dd~yyyy.mm.dd" */
+export const rangeText = (from: string, to: string) => `기간 : ${dotDate(from)}~${dotDate(to)}`;
+
+/** 최근 낙찰 (/agency-recent/{id}.json, 최근 RECENT_AWARD_YEARS년)을 고른 기간으로 거른다. 항목을 누르면 낙찰 상세(참가 업체 전체 순위·복수예비가격)로 간다. 자료가 없으면 요약의 최근 20건 */
+function RecentAwards({ s, range }: { s: AgencySummary; range: { from: string; to: string; label: string } }) {
   const id = agencyId(s.name);
   const [rec, setRec] = useState<AgencyRecentFile | null | undefined>();
   const [n, setN] = useState(20);
@@ -324,15 +335,18 @@ function RecentAwards({ s }: { s: AgencySummary }) {
     loadJson<AgencyRecentFile>(`/agency-recent/${id}.json`).then((f) => alive && setRec(f)).catch(() => alive && setRec(null));
     return () => { alive = false; };
   }, [id]);
-  const items: [string, string, string, string, string, number, number, number, string][] = rec
+  const all: [string, string, string, string, string, number, number, number, string][] = rec
     ? rec.rows.map((r) => [r[0], r[1], r[2], r[3], r[7], r[4], r[5], r[6], r[12]])
     : rec === null ? s.recent : [];
-  const total = rec ? rec.n : items.length;
+  const items = all.filter((x) => x[2] >= range.from && x[2] <= range.to);
+  const total = items.length;
+  // 목록 자료는 최근 몇 년치만 있다: 기간이 그보다 앞서면 알린다
+  const short = rec && range.from < rec.from ? rec.from : rec === null && s.recent.length ? s.recent[s.recent.length - 1][2] : "";
   return (
     <section className="card p-6">
-      <h3 className="font-bold">최근 낙찰 <span className="text-sm font-normal text-ink-400">{rec ? `최근 1년 ${total.toLocaleString()}건 · 낙찰일 기준` : rec === null ? `최근 ${items.length}건` : ""}</span></h3>
+      <h3 className="font-bold">낙찰 목록 <span className="text-sm font-normal text-ink-400">{range.label} · {total.toLocaleString()}건</span></h3>
       {rec === undefined && <p className="mt-3 text-sm text-ink-400">불러오는 중…</p>}
-      {rec && items.length === 0 && <p className="mt-3 text-sm text-ink-500">최근 1년 낙찰이 없습니다.</p>}
+      {rec !== undefined && items.length === 0 && <p className="mt-3 text-sm text-ink-500">이 기간 낙찰 목록이 없습니다.</p>}
       <ul className="mt-3 divide-y divide-ink-100">
         {items.slice(0, n).map(([no, title, date, biz, m, amount, rate, bidders, winner]) => (
           <li key={no} className="min-w-0">
@@ -344,7 +358,7 @@ function RecentAwards({ s }: { s: AgencySummary }) {
         ))}
       </ul>
       <MoreButton left={items.length - n} step={50} unit="건" onClick={() => setN((v) => v + 50)} />
-      {rec && rec.n > rec.rows.length && <p className="mt-2 text-xs text-ink-400">최근 {rec.rows.length.toLocaleString()}건까지 보여 드립니다.</p>}
+      {short && <p className="mt-2 text-xs text-ink-500">낙찰 목록은 {dotDate(short)}부터 담고 있어, 그 앞 낙찰은 목록에 없습니다. 위 집계는 고른 기간 전체입니다.</p>}
       <p className="mt-2 text-xs text-ink-400">공고를 누르면 참가 업체 전체 개찰 순위와 투찰금액, 복수예비가격을 볼 수 있습니다.</p>
     </section>
   );
@@ -382,20 +396,20 @@ export function GroupShare({ s, period }: { s: Pick<AgencySummary, "groups">; pe
 }
 
 /** 관계도: 기관 ― 자주 낙찰받은 업체 */
-function AgencyNetwork({ s }: { s: AgencySummary }) {
+function AgencyNetwork({ s, winners, period }: { s: AgencySummary; winners?: [string, number, number, ...unknown[]][]; period?: string }) {
   const g = useMemo(() => {
     const nodes: NetNode[] = [{ id: "ag", label: s.name, group: "ag", weight: s.n, tip: [s.name, `낙찰 ${s.n.toLocaleString()}건`] }];
     const edges: NetEdge[] = [];
-    for (const [n, c, a] of s.winners.slice(0, 10)) {
-      nodes.push({ id: `w:${n}`, label: n, group: "win", weight: c, tip: [n, `${periodLabel(RECENT)} 낙찰 ${c}건 · ${won(a)}`] });
+    for (const [n, c, a] of (winners ?? s.winners).slice(0, 10)) {
+      nodes.push({ id: `w:${n}`, label: n, group: "win", weight: c, tip: [n, `낙찰 ${c}건 · ${won(a)}`] });
       edges.push({ a: "ag", b: `w:${n}`, w: c });
     }
     return { nodes, edges };
-  }, [s]);
+  }, [s, winners]);
   if (g.nodes.length < 3) return null;
   return (
     <section className="card p-6">
-      <h3 className="font-bold">업체 관계도 <span className="text-sm font-normal text-ink-400">{periodLabel(RECENT)}, 원 크기 = 낙찰 건수</span></h3>
+      <h3 className="font-bold">업체 관계도 <span className="text-sm font-normal text-ink-400">{period ?? periodLabel(RECENT)}, 원 크기 = 낙찰 건수</span></h3>
       <NetworkGraph
         nodes={g.nodes} edges={g.edges} centerId="ag" ariaLabel="수요기관과 낙찰받은 업체 관계도"
         groups={[{ key: "win", label: "낙찰받은 업체 순위", color: CHART.cat[0] }]}
@@ -575,11 +589,11 @@ export function RankedLine({ ranked }: { ranked: [string, number][] }) {
 }
 
 /** 사정율 분포 (예정가격 ÷ 기초금액) */
-export function AssessCard({ s }: { s: Pick<AgencySummary, "assess"> }) {
+export function AssessCard({ s, period }: { s: Pick<AgencySummary, "assess">; period?: string }) {
   const st = useMemo(() => assessStats(s.assess, undefined), [s]);
   return (
     <section className="card p-6">
-      <h3 className="font-bold">사정율 분포 <span className="text-sm font-normal text-ink-400">예정가격 ÷ 기초금액</span></h3>
+      <h3 className="font-bold">사정율 분포 <span className="text-sm font-normal text-ink-400">예정가격 ÷ 기초금액{period ? `, ${period}` : ""}</span></h3>
       {st ? (
         <>
           <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">

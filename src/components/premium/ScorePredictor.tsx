@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { CloseDdayBadge, ScoreBar } from "@/components/Badges";
 import { readDocument, UnsupportedDocError } from "@/lib/docText";
@@ -174,7 +175,13 @@ async function loadValidation(): Promise<Validation | null> {
  * flow: 나라장터 입찰 예측의 3단계 흐름(NaraPredictFlow). 1단계에서 조회한 기업과 2단계에서 고른 공고를 받아
  * 3단계 '입찰 점수 예측'만 그린다. 공고 검색·기업 조회 칸은 숨기고, 다른 공고는 onRepick 으로 2단계로 돌아가 고른다.
  */
-export interface PredictFlow { corp: CorpLookup; bidId: string; onRepick: () => void }
+export interface PredictFlow {
+  corp: CorpLookup;
+  bidId: string;
+  onRepick: () => void;
+  /** 1단계 '입찰 기업 조회' 카드 안의 자리. 있으면 '점수 계산에 쓰는 값' 입력 칸을 그 자리에 그린다 (사용자 요청 2026-11-30) */
+  inputsSlot?: HTMLElement | null;
+}
 
 export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "nuri"; flow?: PredictFlow } = {}) {
   const NURI = source === "nuri";
@@ -729,113 +736,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
         : { label: "경쟁 강도", value: "자료 부족", tone: "muted", sub: "같은 사업·비슷한 공고의 낙찰 자료가 적습니다." });
   const corpDone = !CORP_API || !!corp;
 
-  return (
-    <div className="space-y-6">
-    {!flow && <StepBar steps={[
-      { label: "공고 선택", state: "done" },
-      { label: "우리 회사 조회", state: corpDone ? "done" : "now", href: "#corp" },
-      { label: "결과 확인", state: corpDone ? "now" : "todo", href: "#score" },
-    ]} />}
-    <PredictSummary
-      title="한눈에 보기"
-      tiles={tiles}
-      links={[
-        { href: "#score", label: "항목별 점수" },
-        { href: "#rate", label: "투찰률 조정" },
-        { href: "#sheet", label: "평가표" },
-        { href: "#award", label: NURI ? "지난 개찰 결과" : "낙찰 결과 분석" },
-      ]}
-    />
-    {/* 입력과 결과: 결과 패널은 스크롤을 따라다니지 않고 제자리에 둔다 */}
-    <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
-      <div className="min-w-0 space-y-6">
-        {/* 1. 공고 */}
-        <section className="card p-6">
-          <Step n={flow ? "3-1" : 1} title={flow ? "선택한 입찰 공고" : "공고 선택"} />
-          <div className="mt-4 rounded-2xl bg-paper p-4">
-            <p className="text-xs text-ink-500">{NURI ? "누리장터 공고 · " : ""}{bid.bizType ?? "용역"} · {bid.category} · {NURI ? (bid.awardRaw ?? bid.contractMethod).replace("에의한낙찰자결정", "") : bid.contractMethod} · 공고번호 {bid.bidNtceNo}</p>
-            <p className="mt-1 font-bold leading-snug"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
-            <p className="mt-1 text-sm text-ink-500">{bid.agency} · {bid.baseAmount ? `${amountLabel} ${won(bid.baseAmount)}` : "금액 미공개"}{bid.lowerLimitRate ? ` · 낙찰하한율 ${bid.lowerLimitRate}%` : ""}</p>
-            {NURI && <a href={bid.detailUrl} className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">누리장터 공고 상세 보기</a>}
-          </div>
-          <TrialNote state={trial} />
-          {searchBox}
-          {/* 고른 공고의 첨부파일을 자동으로 확인해 평가표를 적용한다 (첨부가 없으면 표시하지 않는다) */}
-          {(!docs || docs.sheet || docs.files.length > 0) && (
-          <div className="mt-4 border-t border-ink-100 pt-4">
-            {!docs ? (
-              <p className="text-sm text-ink-300">첨부파일 확인 중…</p>
-            ) : (
-              <>
-                {aiRead === "reading" ? (
-                  <div className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">
-                    <p>공고 첨부의 배점표를 읽고 있습니다.<br />처음 읽는 공고는 첨부를 모두 받아 읽느라 10초~1분 걸립니다.<br />그동안은 기준표로 계산합니다.</p>
-                    <LoadingBar label="배점표 판독 중" />
-                  </div>
-                ) : (docs.sheet || docs.files.length > 0) && (
-                  <p className={`rounded-xl px-3 py-2 text-sm ${docs.sheet ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
-                    {docs.sheet?.reader?.by === "ai"
-                      ? `공고 첨부의 배점표에서 평가항목 ${docs.sheet.items.length}개를 읽었습니다. 원문 문구와 배점 합계 확인을 통과해 원문 배점으로 계산합니다.`
-                      : docs.sheet && !docs.sheetFile
-                        ? `공고 첨부에서 평가항목 ${docs.sheet.items.length}개를 읽어 원문 배점으로 계산합니다.`
-                      : docs.sheet
-                        ? `첨부 '${docs.sheetFile}'에서 평가항목 ${docs.sheet.items.length}개를 읽어 원문 배점으로 계산합니다.`
-                        : `이 공고의 첨부에서 평가 배점표를 ${aiRead === "fail" ? "읽지 못했습니다(판독 일시 오류)" : "찾지 못했습니다"}. 공고의 낙찰방법·금액에 맞는 기준표(${template?.criteria?.name ?? bid.contractMethod})로 계산합니다.`}
-                  </p>
-                )}
-                {docs.files.length > 0 && (
-                  <details className="group mt-3">
-                  <summary className="cursor-pointer select-none text-sm font-semibold text-ink-500 hover:text-ink">첨부파일 {docs.files.length}개 <span className="group-open:hidden">펼치기</span><span className="hidden group-open:inline">접기</span></summary>
-                  <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                    {docs.files.map((f) => (
-                      <li key={f.url} className="min-w-0">
-                        <a href={f.url} target="_blank" rel="noreferrer" className={`flex min-w-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-ink-100/60 ${f.name === docs.sheetFile ? "bg-mint-50 font-semibold" : "bg-paper"}`}>
-                          <span className="min-w-0 [overflow-wrap:anywhere]">{f.name}</span>
-                          <span className="shrink-0 text-xs text-ink-300">{f.name === docs.sheetFile ? "평가표 출처" : f.kind}</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                  </details>
-                )}
-              </>
-            )}
-          </div>
-          )}
-        </section>
-
-        {/* 2. 우리 회사 조회: 참가자격·기업 정보·유사 실적 */}
-        <section id="corp" className="card scroll-mt-24 p-6">
-          <Step n={flow ? "3-2" : 2} title={flow ? "입찰 기업 참가자격" : "우리 회사 조회"} />
-          <p className="mt-2 text-sm text-ink-500">{flow
-            ? <>1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 아래 3-3에 채웠습니다.</>
-            : "사업자번호나 기업명 하나로 참가자격을 확인하고, 업력·종업원 수·유사 실적을 아래 3번에 채웁니다."}</p>
-          <div className="mt-4">
-            <div className="min-w-0">
-              {!flow && <CorpSearch id="corp-no" label="사업자등록번호 또는 기업명" value={bizno} onChange={setBizno} onBizno={(no) => lookup(no)} busy={corpLoading} disabled={!CORP_API} />}
-              {corpLoading ? <LoadingBar label="국세청·나라장터·금융위원회 기업 정보를 조회하는 중" /> : <p className="mt-1 text-xs text-ink-500">
-                {corpMsg || (CORP_API
-                  ? "국세청 사업자 상태, 나라장터 조달업체 등록 정보, 금융위원회 기업기본정보·재무정보를 한 번에 조회합니다."
-                  : "공개 미리보기에서는 직접 입력합니다.")}
-              </p>}
-              {corp && <EligibilityPanel result={eligibility} />}
-              {corp && (
-                <details className="group mt-3 rounded-2xl border border-ink-100">
-                  <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
-                    <span className="font-bold">조회한 기업 정보 <span className="font-normal text-ink-500">{corp.corpName ?? ""}</span></span>
-                    <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">국세청·나라장터·금융위원회 자료 펼치기</span><span className="hidden group-open:inline">접기</span></span>
-                  </summary>
-                  <div className="border-t border-ink-100 p-3"><CorpPanel corp={corp} /></div>
-                </details>
-              )}
-              {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} onChange={onPerf} />}
-            </div>
-          </div>
-        </section>
-
-        {/* 3. 점수 계산에 쓰는 값 */}
-        <section className="card p-6">
-          <Step n={flow ? "3-3" : 3} title="점수 계산에 쓰는 값" />
+  const inputsGrid = (
           <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
             <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">
               값마다 출처를 표시합니다. <b className="text-mint-700">자동</b>은 공공데이터로 1차로 채운 값, <b className="text-ink">수정됨</b>은 고객이 증빙 서류 기준으로 고친 값, <b className="text-ink">직접 입력</b>은 공공데이터에 없어 고객이 넣는 값입니다.<br />심사에서는 증빙 서류 값이 기준입니다.
@@ -924,11 +825,123 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
               </div>
             </details>
           </div>
+  );
+
+  return (
+    <div className="space-y-6">
+    {!flow && <StepBar steps={[
+      { label: "공고 선택", state: "done" },
+      { label: "우리 회사 조회", state: corpDone ? "done" : "now", href: "#corp" },
+      { label: "결과 확인", state: corpDone ? "now" : "todo", href: "#score" },
+    ]} />}
+    <PredictSummary
+      title="한눈에 보기"
+      tiles={tiles}
+      links={[
+        { href: "#score", label: "항목별 점수" },
+        { href: "#rate", label: "투찰률 조정" },
+        { href: "#sheet", label: "평가표" },
+        { href: "#award", label: NURI ? "지난 개찰 결과" : "낙찰 결과 분석" },
+      ]}
+    />
+    {/* 입력과 결과: 결과 패널은 스크롤을 따라다니지 않고 제자리에 둔다 */}
+    <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
+      <div className="min-w-0 space-y-6">
+        {/* 1. 공고 */}
+        <section className="card p-6">
+          <Step n={flow ? "3-1" : 1} title={flow ? "선택한 입찰 공고" : "공고 선택"} />
+          <div className="mt-4 rounded-2xl bg-paper p-4">
+            <p className="text-xs text-ink-500">{NURI ? "누리장터 공고 · " : ""}{bid.bizType ?? "용역"} · {bid.category} · {NURI ? (bid.awardRaw ?? bid.contractMethod).replace("에의한낙찰자결정", "") : bid.contractMethod} · 공고번호 {bid.bidNtceNo}</p>
+            <p className="mt-1 font-bold leading-snug"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
+            <p className="mt-1 text-sm text-ink-500">{bid.agency} · {bid.baseAmount ? `${amountLabel} ${won(bid.baseAmount)}` : "금액 미공개"}{bid.lowerLimitRate ? ` · 낙찰하한율 ${bid.lowerLimitRate}%` : ""}</p>
+            {NURI && <a href={bid.detailUrl} className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">누리장터 공고 상세 보기</a>}
+          </div>
+          <TrialNote state={trial} />
+          {searchBox}
+          {/* 고른 공고의 첨부파일을 자동으로 확인해 평가표를 적용한다 (첨부가 없으면 표시하지 않는다) */}
+          {(!docs || docs.sheet || docs.files.length > 0) && (
+          <div className="mt-4 border-t border-ink-100 pt-4">
+            {!docs ? (
+              <p className="text-sm text-ink-300">첨부파일 확인 중…</p>
+            ) : (
+              <>
+                {aiRead === "reading" ? (
+                  <div className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">
+                    <p>공고 첨부의 배점표를 읽고 있습니다.<br />처음 읽는 공고는 첨부를 모두 받아 읽느라 10초~1분 걸립니다.<br />그동안은 기준표로 계산합니다.</p>
+                    <LoadingBar label="배점표 판독 중" />
+                  </div>
+                ) : (docs.sheet || docs.files.length > 0) && (
+                  <p className={`rounded-xl px-3 py-2 text-sm ${docs.sheet ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
+                    {docs.sheet?.reader?.by === "ai"
+                      ? `공고 첨부의 배점표에서 평가항목 ${docs.sheet.items.length}개를 읽었습니다. 원문 문구와 배점 합계 확인을 통과해 원문 배점으로 계산합니다.`
+                      : docs.sheet && !docs.sheetFile
+                        ? `공고 첨부에서 평가항목 ${docs.sheet.items.length}개를 읽어 원문 배점으로 계산합니다.`
+                      : docs.sheet
+                        ? `첨부 '${docs.sheetFile}'에서 평가항목 ${docs.sheet.items.length}개를 읽어 원문 배점으로 계산합니다.`
+                        : `이 공고의 첨부에서 평가 배점표를 ${aiRead === "fail" ? "읽지 못했습니다(판독 일시 오류)" : "찾지 못했습니다"}. 공고의 낙찰방법·금액에 맞는 기준표(${template?.criteria?.name ?? bid.contractMethod})로 계산합니다.`}
+                  </p>
+                )}
+                {docs.files.length > 0 && (
+                  <details className="group mt-3">
+                  <summary className="cursor-pointer select-none text-sm font-semibold text-ink-500 hover:text-ink">첨부파일 {docs.files.length}개 <span className="group-open:hidden">펼치기</span><span className="hidden group-open:inline">접기</span></summary>
+                  <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                    {docs.files.map((f) => (
+                      <li key={f.url} className="min-w-0">
+                        <a href={f.url} target="_blank" rel="noreferrer" className={`flex min-w-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-ink-100/60 ${f.name === docs.sheetFile ? "bg-mint-50 font-semibold" : "bg-paper"}`}>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{f.name}</span>
+                          <span className="shrink-0 text-xs text-ink-300">{f.name === docs.sheetFile ? "평가표 출처" : f.kind}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                  </details>
+                )}
+              </>
+            )}
+          </div>
+          )}
         </section>
+
+        {/* 2. 우리 회사 조회: 참가자격·기업 정보·유사 실적 */}
+        <section id="corp" className="card scroll-mt-24 p-6">
+          <Step n={flow ? "3-2" : 2} title={flow ? "입찰 기업 참가자격" : "우리 회사 조회"} />
+          <p className="mt-2 text-sm text-ink-500">{flow
+            ? <>1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 조회의 점수 계산에 쓰는 값에 채웠습니다.</>
+            : "사업자번호나 기업명 하나로 참가자격을 확인하고, 업력·종업원 수·유사 실적을 아래 3번에 채웁니다."}</p>
+          <div className="mt-4">
+            <div className="min-w-0">
+              {!flow && <CorpSearch id="corp-no" label="사업자등록번호 또는 기업명" value={bizno} onChange={setBizno} onBizno={(no) => lookup(no)} busy={corpLoading} disabled={!CORP_API} />}
+              {corpLoading ? <LoadingBar label="국세청·나라장터·금융위원회 기업 정보를 조회하는 중" /> : <p className="mt-1 text-xs text-ink-500">
+                {corpMsg || (CORP_API
+                  ? "국세청 사업자 상태, 나라장터 조달업체 등록 정보, 금융위원회 기업기본정보·재무정보를 한 번에 조회합니다."
+                  : "공개 미리보기에서는 직접 입력합니다.")}
+              </p>}
+              {corp && <EligibilityPanel result={eligibility} />}
+              {corp && (
+                <details className="group mt-3 rounded-2xl border border-ink-100">
+                  <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
+                    <span className="font-bold">조회한 기업 정보 <span className="font-normal text-ink-500">{corp.corpName ?? ""}</span></span>
+                    <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">국세청·나라장터·금융위원회 자료 펼치기</span><span className="hidden group-open:inline">접기</span></span>
+                  </summary>
+                  <div className="border-t border-ink-100 p-3"><CorpPanel corp={corp} /></div>
+                </details>
+              )}
+              {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} onChange={onPerf} />}
+            </div>
+          </div>
+        </section>
+
+        {/* 3. 점수 계산에 쓰는 값: 3단계 흐름에서는 1단계 입찰 기업 조회 카드 안에 그린다 */}
+        {flow?.inputsSlot ? createPortal(inputsGrid, flow.inputsSlot) : (
+        <section className="card p-6">
+          <Step n={flow ? "3-3" : 3} title="점수 계산에 쓰는 값" />
+          {inputsGrid}
+        </section>
+        )}
 
         {/* 4. 투찰률 */}
         <section id="rate" className="card scroll-mt-24 p-6">
-          <Step n={flow ? "3-4" : 4} title="투찰률" />
+          <Step n={flow ? "3-3" : 4} title="투찰률" />
           <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
             <Range
               label="투찰률 (예정가격 대비)"

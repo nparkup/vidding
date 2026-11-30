@@ -38,6 +38,8 @@ export function NaraPredictFlow() {
   const [bidId, setBidId] = useState<string | null>(null);
   const [asking, setAsking] = useState<Bid | null>(null);
   const [adminInput, setAdminInput] = useState("");
+  /** 3단계 계산기의 '점수 계산에 쓰는 값' 입력 칸을 1단계 카드 안에 그릴 자리 */
+  const [inputsSlot, setInputsSlot] = useState<HTMLDivElement | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
   const memberNo = acc.status === "in" && validBizno(acc.bizno) ? acc.bizno : null;
@@ -140,6 +142,14 @@ export function NaraPredictFlow() {
             )}
             {corp && <CorpCard corp={corp} blocker={blocker} />}
             {corp && <button type="button" className="mt-3 text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => run(corp.bizno)}>다시 조회</button>}
+            {corpOk && (
+              <div className="mt-5 border-t border-ink-100 pt-5">
+                <h3 className="font-bold">점수 계산에 쓰는 값</h3>
+                {step === 3
+                  ? <div ref={setInputsSlot} />
+                  : <p className="mt-2 text-sm text-ink-500">업력·종업원 수·분야 기술인력·실적·신용평가등급 같은 값은 입찰 공고를 고르면 그 공고의 평가 기준에 맞춰 여기에 채워집니다.<br />조회한 기업 정보로 1차로 채우고, 증빙 서류와 다르면 고칠 수 있습니다.</p>}
+              </div>
+            )}
             {(lookup.status === "error" || blocker) && <p className="mt-3 text-xs text-ink-500">입찰 기업 조회가 끝나야 다음 단계인 입찰 공고 선택으로 넘어갑니다.</p>}
           </div>
         )}
@@ -194,9 +204,9 @@ export function NaraPredictFlow() {
           {/* 1·2단계와 같은 카드 머리말: 제목은 카드 안, 같은 여백 */}
           <div className="card mb-6 p-6">
             <StepTitle id="flow-score" n={3} title="입찰 점수 예측" />
-            <p className="mt-2 text-sm text-ink-500">선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보로 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</p>
+            <p className="mt-2 text-sm text-ink-500">선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</p>
           </div>
-          <ScorePredictor flow={{ corp, bidId, onRepick: repick }} />
+          <ScorePredictor flow={{ corp, bidId, onRepick: repick, inputsSlot }} />
         </section>
       ) : (
         <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">

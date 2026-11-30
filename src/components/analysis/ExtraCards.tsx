@@ -29,24 +29,31 @@ function Bars({ rows, total, color = "bg-mint" }: { rows: [string, number][]; to
 }
 
 /** 유찰·재입찰: 최근 FAIL_YEARS년 유찰률, 연도별 유찰, 사유, 최근 유찰 공고 */
-export function FailCard({ fail, title = "유찰·재입찰" }: { fail?: FailStat; title?: string }) {
+/** range: 발주처 분석 조회 기간 [시작일, 종료일] (YYYY-MM-DD)와 화면 표기. 주면 연도 집계·최근 유찰 공고를 그 기간으로 거른다 (사유·업무별은 최근 FAIL_YEARS년 자료뿐) */
+export function FailCard({ fail, title = "유찰·재입찰", range }: { fail?: FailStat; title?: string; range?: { from: string; to: string; label: string } }) {
   const [n, setN] = useState(8);
   const today = kstToday();
-  const r = failRate(fail, today);
-  if (!fail || !r) return null;
   const since = Number(today.slice(0, 4)) - FAIL_YEARS;
+  const y1 = range ? Number(range.from.slice(0, 4)) : 0, y2 = range ? Number(range.to.slice(0, 4)) : 0;
+  const inRange = (fail?.years ?? []).filter(([y]) => y >= y1 && y <= y2);
+  const r = range
+    ? (() => { let opens = 0, fails = 0, rebids = 0; for (const [, o, f, rb] of inRange) { opens += o; fails += f; rebids += rb; } return opens ? { rate: fails / opens, opens, fails, rebids } : undefined; })()
+    : failRate(fail, today);
+  if (!fail || !r) return null;
   const reasonTotal = fail.reasons.reduce((a, x) => a + x[1], 0);
-  const years = fail.years.slice(-10);
+  const years = range ? inRange : fail.years.slice(-10);
+  const recent = range ? fail.recent.filter((x) => x[3] >= range.from && x[3] <= range.to) : fail.recent;
+  const oldNote = range && y1 < since ? ` (최근 ${FAIL_YEARS}년 자료)` : "";
   return (
     <section className="card p-6">
-      <h3 className="font-bold">{title} <span className="text-sm font-normal text-ink-400">{since}년부터</span></h3>
+      <h3 className="font-bold">{title} <span className="text-sm font-normal text-ink-400">{range ? range.label : `${since}년부터`}</span></h3>
       <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className="rounded-xl bg-paper p-3"><dt className="text-xs text-ink-400">개찰한 공고</dt><dd className="mt-0.5 font-bold tabular-nums">{r.opens.toLocaleString()}건</dd></div>
         <div className="rounded-xl bg-paper p-3"><dt className="text-xs text-ink-400">유찰</dt><dd className="mt-0.5 font-bold tabular-nums text-coral">{r.fails.toLocaleString()}건</dd><dd className="text-[11px] text-ink-400">유찰률 {pct(r.rate)}</dd></div>
         <div className="rounded-xl bg-paper p-3"><dt className="text-xs text-ink-400">재입찰한 공고</dt><dd className="mt-0.5 font-bold tabular-nums">{r.rebids.toLocaleString()}건</dd><dd className="text-[11px] text-ink-400">{pct(r.opens ? r.rebids / r.opens : 0)}</dd></div>
         {fail.biz.length > 0 && (
           <div className="rounded-xl bg-paper p-3">
-            <dt className="text-xs text-ink-400">업무별 유찰률</dt>
+            <dt className="text-xs text-ink-400">업무별 유찰률{oldNote}</dt>
             <dd className="mt-0.5 space-y-0.5 text-xs tabular-nums">{fail.biz.slice(0, 4).map(([b, o, f]) => <span key={b} className="block">{b} {pct(o ? f / o : 0)} ({f.toLocaleString()}/{o.toLocaleString()})</span>)}</dd>
           </div>
         )}
@@ -65,22 +72,22 @@ export function FailCard({ fail, title = "유찰·재입찰" }: { fail?: FailSta
       )}
       {fail.reasons.length > 0 && (
         <>
-          <h4 className="mt-5 text-sm font-bold">유찰 사유</h4>
+          <h4 className="mt-5 text-sm font-bold">유찰 사유{oldNote}</h4>
           <Bars rows={fail.reasons} total={reasonTotal} color="bg-coral/70" />
         </>
       )}
-      {fail.recent.length > 0 && (
+      {recent.length > 0 && (
         <>
           <h4 className="mt-5 text-sm font-bold">최근 유찰 공고</h4>
           <ul className="mt-2 divide-y divide-ink-100">
-            {fail.recent.slice(0, n).map(([no, ord, t, date, biz, why, text, bidders]) => (
+            {recent.slice(0, n).map(([no, ord, t, date, biz, why, text, bidders]) => (
               <li key={`${no}-${ord}`} className="min-w-0 py-2 text-sm">
                 <a href={g2bUrl(no, ord)} target="_blank" rel="noreferrer" className="font-semibold hover:text-mint-700">{t}</a>
                 <p className="text-xs text-ink-500">{[date, biz, `${why}${text && text !== why ? ` (${text})` : ""}`, `참가 ${bidders}곳`].join(" · ")}</p>
               </li>
             ))}
           </ul>
-          <MoreButton left={fail.recent.length - n} step={8} unit="건" onClick={() => setN((v) => v + 8)} />
+          <MoreButton left={recent.length - n} step={8} unit="건" onClick={() => setN((v) => v + 8)} />
         </>
       )}
       <p className="mt-3 text-xs text-ink-400">나라장터 개찰결과 기준입니다. 같은 공고가 재입찰까지 갔으면 마지막 결과로 셉니다.<br />유찰 뒤 새 공고번호로 다시 낸 공고는 따로 셉니다.</p>

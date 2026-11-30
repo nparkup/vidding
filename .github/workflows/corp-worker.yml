@@ -138,6 +138,8 @@ jobs:
           if [ -z "$TURNSTILE_SECRET" ]; then echo "TURNSTILE_SECRET 없음: 가입·로그인 로봇 확인은 꺼진 채로 둡니다"; exit 0; fi
           # 비밀 키 자리에 사이트 키를 넣으면 Cloudflare 가 invalid-input-secret 으로 모든 로그인을 거절한다 (2026-11-30)
           if [ "$(printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]')" = "$(printf '%s' "$TURNSTILE_SITE_KEY" | tr -d '[:space:]')" ]; then echo "::error::TURNSTILE_SECRET 에 사이트 키가 들어 있습니다. Cloudflare Turnstile 위젯의 '비밀 키'로 바꿔 주세요"; exit 1; fi
+          # 길이만 남긴다 (Cloudflare 사이트 키 24자, 비밀 키 35자). 값은 남기지 않는다
+          echo "Turnstile 비밀 키 $(printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]' | wc -c)자, 사이트 키 $(printf '%s' "$TURNSTILE_SITE_KEY" | tr -d '[:space:]' | wc -c)자"
           printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put TURNSTILE_SECRET
       - name: 백업 암호화 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'

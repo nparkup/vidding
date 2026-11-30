@@ -8,6 +8,7 @@ import { METHOD_NAME, type AgencyRow, type MethodCode } from "@/lib/awards/analy
 import type { AgencySummary } from "@/lib/awards/agency";
 import type { AgencyRecentFile } from "@/lib/awards/agencyRecent";
 import { readFail, type FailLink } from "@/lib/awards/failLink";
+import { agencyBackHref } from "@/lib/agencyReturn";
 import type { OpeningDetail, OpeningRow } from "@/lib/awards/opening";
 import { won } from "@/lib/format";
 
@@ -52,7 +53,15 @@ function useOpening(no: string | undefined, biz: string | undefined) {
 }
 
 /** 유찰 공고 상세: 목록에서 넘겨받은 값 + 중계 서버의 개찰 참가 업체·복수예비가격 */
+/** 돌아갈 발주처 주소: 저장 값은 브라우저에서만 읽는다 (정적 HTML 과 첫 그림을 맞추려고 effect 에서) */
+function useBackHref(id: string) {
+  const [href, setHref] = useState(`/analysis/agency?id=${id}`);
+  useEffect(() => { if (id) setHref(agencyBackHref(id)); }, [id]);
+  return href;
+}
+
 function FailDetail({ f }: { f: FailLink }) {
+  const backHref = useBackHref(f.agencyId ?? "");
   const open = useOpening(f.no, f.biz);
   const base = open?.base || 0;
   const plnprc = open?.plnprc || 0;
@@ -67,7 +76,7 @@ function FailDetail({ f }: { f: FailLink }) {
     ["기초금액", base ? won(base) : "-"],
     ["예정가격", plnprc ? won(plnprc) : "-", assess ? `사정율 ${pct(assess, 4)}` : undefined],
   ];
-  const back = f.agencyId ? { href: `/analysis/agency?id=${f.agencyId}`, label: "발주처 분석으로" } : { href: "/awards", label: "최근 낙찰 결과로" };
+  const back = f.agencyId ? { href: backHref, label: "발주처 분석으로" } : { href: "/awards", label: "최근 낙찰 결과로" };
   const stub: Base = { no: f.no, title: f.title, date: f.date, biz: f.biz, method: "" as unknown as MethodCode, amount: 0, rate: 0, bidders, winner: "" };
   return (
     <div className="container-x space-y-6 py-8 sm:py-10">
@@ -117,6 +126,7 @@ function FailDetail({ f }: { f: FailLink }) {
 function AwardDetail({ sp }: { sp: ReturnType<typeof useSearchParams> }) {
   const agency = (sp.get("agency") ?? "").replace(/[^0-9a-z]/gi, "");
   const no = (sp.get("no") ?? "").replace(/[^0-9A-Za-z-]/g, "");
+  const backHref = useBackHref(agency);
   const [b, setB] = useState<Base | null | undefined>();
   const [agencyName, setAgencyName] = useState("");
 
@@ -166,7 +176,7 @@ function AwardDetail({ sp }: { sp: ReturnType<typeof useSearchParams> }) {
   return (
     <div className="container-x space-y-6 py-8 sm:py-10">
       <div className="flex flex-wrap gap-2">
-        <Link href={`/analysis/agency?id=${agency}`} className="btn-ghost btn-sm">발주처 분석으로</Link>
+        <Link href={backHref} className="btn-ghost btn-sm">발주처 분석으로</Link>
       </div>
 
       <section className="card p-5 sm:p-6">

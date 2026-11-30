@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { readAgencyReturn, saveAgencyReturn } from "@/lib/agencyReturn";
 import { BookOpen, Building, Building2, Ellipsis, Factory, Handshake, HeartHandshake, Landmark, LayoutGrid, School, Shield, type LucideIcon } from "lucide-react";
 import { AgencyLogo } from "@/components/AgencyLogo";
 import { BidRow } from "@/components/BidRow";
@@ -217,6 +218,9 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
   const sp = useSearchParams();
   const initCat = CATEGORIES.indexOf((sp.get("cat") ?? "") as (typeof CATEGORIES)[number]);
   const initPeriod = sp.get("period") || RECENT;
+  // 상세에서 '발주처 분석으로'로 돌아왔으면(back=1) 보던 스크롤 위치·펼친 업체를 되살린다
+  const [ret] = useState(() => (typeof window !== "undefined" && sp.get("back") === "1" ? readAgencyReturn(agencyId(s.name)) : null));
+  const firmRef = useRef(ret?.firm ?? "");
   const [cut, setCut] = useState<AgencyCutFile | null | undefined>();
   // 낙찰 목록 (/agency-recent/{id}.json): 낙찰 목록·업체별 낙찰 사업이 함께 쓴다
   const [rec, setRec] = useState<AgencyRecentFile | null | undefined>();
@@ -253,8 +257,14 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
   const v2 = !!full?.extra;
   const extra = v2 ? full!.extra! : s;
   const extraLabel = v2 ? label : rangeText(periodRange(RECENT, today)[0], today);
+  const onDetailClick = (e: React.MouseEvent) => {
+    const a = (e.target as HTMLElement).closest("a");
+    if (!a || !/\/awards\/view/.test(a.getAttribute("href") ?? "")) return;
+    saveAgencyReturn({ id: agencyId(s.name), period, cat: cat >= 0 ? CATEGORIES[cat] : "", y: window.scrollY, firm: firmRef.current });
+  };
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={onDetailClick}>
+      <RestoreScroll y={ret?.y} ready={cut !== undefined && rec !== undefined} />
       {cut && cut.rows.length > 0 && (
         <section className="card p-4 sm:p-5" aria-label="조회 기간 선택">
           <p className="label">조회 기간</p>
@@ -301,7 +311,7 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
 
       <MethodTable s={view} period={label} />
 
-      <WinnersCard treemap s={view} total={full?.firms} period={label} firmDetail={(name, count) => <FirmAwards id={agencyId(s.name)} rec={rec} name={name} count={count} cat={cat} range={{ from, to }} />} />
+      <WinnersCard treemap s={view} total={full?.firms} period={label} initialFirm={ret?.firm} onFirm={(n) => { firmRef.current = n; }} firmDetail={(name, count) => <FirmAwards id={agencyId(s.name)} rec={rec} name={name} count={count} cat={cat} range={{ from, to }} />} />
 
       <AssessCard s={v2 ? { assess: full!.assess } : s} period={extraLabel} />
 
@@ -364,6 +374,22 @@ function RecentAwards({ s, rec, range }: { s: AgencySummary; rec: AgencyRecentFi
       <p className="mt-2 text-xs text-ink-400">공고를 누르면 참가 업체 전체 개찰 순위와 투찰금액, 복수예비가격을 볼 수 있습니다.</p>
     </section>
   );
+}
+
+/** back=1 로 돌아왔을 때 자료가 다 그려지면 저장해 둔 스크롤 위치로 (높이가 모자라면 잠깐 더 기다린다) */
+function RestoreScroll({ y, ready }: { y?: number; ready: boolean }) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current || !ready || !y) return;
+    done.current = true;
+    let tries = 0;
+    const go = () => {
+      if (document.documentElement.scrollHeight >= y + innerHeight || tries++ > 40) { window.scrollTo({ top: y }); return; }
+      setTimeout(go, 100);
+    };
+    requestAnimationFrame(go);
+  }, [y, ready]);
+  return null;
 }
 
 /** 낙찰받은 업체 순위에서 고른 업체가 이 기관에서 낙찰받은 사업 (고른 기간·업종, 낙찰 목록 자료 안에서) */
@@ -548,8 +574,9 @@ export function sortWinners<T extends [string, number, number, ...unknown[]]>(ro
  * 자주 낙찰받은 업체 막대 목록: 고른 기준으로 정렬해 TOP_WINNERS곳, 그 뒤는 더 보기·업체 이름 찾기.
  * total: 이 기간 낙찰받은 업체 수(알면). loadMore: 더 긴 목록을 불러오는 함수(있으면 더 보기·찾기 때 부른다)
  */
-export function WinnersList({ rows, by, total, loadMore, loading, findId, firmDetail }: { rows: [string, number, number, ...unknown[]][]; by: WinnersBy; total?: number; loadMore?: () => void; loading?: boolean; findId: string; firmDetail?: (name: string, count: number) => ReactNode }) {
-  const [openFirm, setOpenFirm] = useState("");
+export function WinnersList({ rows, by, total, loadMore, loading, findId, firmDetail, initialFirm, onFirm }: { rows: [string, number, number, ...unknown[]][]; by: WinnersBy; total?: number; loadMore?: () => void; loading?: boolean; findId: string; firmDetail?: (name: string, count: number) => ReactNode; initialFirm?: string; onFirm?: (name: string) => void }) {
+  const [openFirm, setOpenFirmState] = useState(initialFirm ?? "");
+  const setOpenFirm = (f: (v: string) => string) => setOpenFirmState((v) => { const nv = f(v); onFirm?.(nv); return nv; });
   const sorted = useMemo(() => sortWinners(rows, by, rows.length), [rows, by]);
   const m = useMoreList(sorted, (r) => r[0], TOP_WINNERS, by);
   const canLoad = !!loadMore && !loading;
@@ -577,12 +604,12 @@ export function WinnersList({ rows, by, total, loadMore, loading, findId, firmDe
 }
 
 /** 자주 낙찰받은 업체·개찰 상위 업체 (최근 기간) */
-export function WinnersCard({ s, period, total, treemap, firmDetail }: { s: { winners: [string, number, number, ...unknown[]][]; ranked: [string, number][] }; period?: string; total?: number; treemap?: boolean; firmDetail?: (name: string, count: number) => ReactNode }) {
+export function WinnersCard({ s, period, total, treemap, firmDetail, initialFirm, onFirm }: { s: { winners: [string, number, number, ...unknown[]][]; ranked: [string, number][] }; period?: string; total?: number; treemap?: boolean; firmDetail?: (name: string, count: number) => ReactNode; initialFirm?: string; onFirm?: (name: string) => void }) {
   const [by, setBy] = useState<WinnersBy>("count");
   return (
     <section className="card p-6">
       <WinnersHead period={period ?? periodLabel(RECENT)} by={by} setBy={setBy} />
-      <WinnersList rows={s.winners} by={by} total={total} findId="ag-win-q" firmDetail={firmDetail} />
+      <WinnersList rows={s.winners} by={by} total={total} findId="ag-win-q" firmDetail={firmDetail} initialFirm={initialFirm} onFirm={onFirm} />
       {firmDetail && s.winners.length > 0 && <p className="mt-2 text-xs text-ink-400">업체 이름을 누르면 이 기관에서 낙찰받은 사업 목록이 펼쳐집니다.</p>}
       <RankedLine ranked={s.ranked} />
       {treemap && <WinnersTreemap rows={s.winners} total={total} />}

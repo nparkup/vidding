@@ -14,7 +14,7 @@ import { keywordHits, parseKeywords, type KeywordHit } from "@/lib/keywords";
 import { bidHref } from "@/lib/links";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { readMember, saveMember } from "@/lib/member";
-import { Turnstile, turnstilePending, turnstileToken } from "@/components/Turnstile";
+import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
 import { accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { TrialN } from "@/components/Cfg";
 
@@ -49,7 +49,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
   const [done, setDone] = useState<Done | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const [tsKey, setTsKey] = useState(0);
+  const gate = useTurnstileGate();
   const [joined, setJoined] = useState<string | null>(null);
   const acc = useAccount();
   useEffect(() => { setJoined(readMember()?.company ?? null); }, []);
@@ -68,8 +68,11 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
       if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) { setMsg("비밀번호는 영문과 숫자를 함께 넣어 8자 이상으로 정해 주세요."); return; }
       if (password !== f.get("password2")) { setMsg("비밀번호 확인이 맞지 않습니다."); return; }
     }
-    const wait = SIGNUP_API ? turnstilePending(f) : "";
-    if (wait) { setMsg(wait); return; }
+    // 가입 버튼을 누르면 자동 입력 방지 확인 창을 띄우고, 통과하면 바로 가입을 보낸다
+    let token = "";
+    if (SIGNUP_API) {
+      try { token = await gate.ask(); } catch (err) { if (err instanceof TurnstileCancelled) return; throw err; }
+    }
     setMsg("");
     setBusy(true);
     const licenses = f.getAll("licenses").map(String) as License[];
@@ -83,14 +86,14 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
     let hasPassword: boolean | undefined;
     try {
       if (!SIGNUP_API) throw new Error("off");
-      const j = await accountCall<{ status: "ok" | "exists"; hasPassword?: boolean; token?: string; exp?: number; member?: AccountMember }>("signup", { ...body, password, turnstile: turnstileToken(f) });
+      const j = await accountCall<{ status: "ok" | "exists"; hasPassword?: boolean; token?: string; exp?: number; member?: AccountMember }>("signup", { ...body, password, turnstile: token });
       status = j.status;
       hasPassword = j.hasPassword;
       if (j.status === "ok" && j.token && j.exp && j.member) saveSession({ token: j.token, exp: j.exp, member: j.member });
     } catch (err) {
       // 입력이 잘못됐거나 이미 쓰는 이메일이면 고치게 한다. 서버에 닿지 못하면 이 브라우저로 체험은 시작한다
       const st = (err as { status?: number }).status;
-      if (st === 400 || st === 409) { setMsg((err as Error).message); setBusy(false); setTsKey((k) => k + 1); return; }
+      if (st === 400 || st === 409) { setMsg((err as Error).message); setBusy(false); return; }
     }
     if (status !== "exists") saveMember({ bizno, company: body.company, at: Date.now() });
 
@@ -255,7 +258,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
             </label>
           </fieldset>
 
-          <Turnstile resetKey={tsKey} />
+          {gate.modal}
           <button className="btn-mint w-full text-base" disabled={busy}>{busy ? "가입하는 중…" : "가입하고 무료 체험 시작"}</button>
           <p className="text-center text-xs text-ink-300">가입하면 바로 로그인됩니다.<br />다른 기기에서는 이메일과 비밀번호로 로그인하세요.</p>
         </form>

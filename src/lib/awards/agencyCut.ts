@@ -46,11 +46,33 @@ export interface CutStats {
 const ymd = (d: number) => `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6, 8)}`;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** cat: 업종 순번(-1이면 전체), period: 최근 기간("3y") | "all" | 연도 */
+/** 직접 고른 기간 "YYYY-MM-DD~YYYY-MM-DD" (시작일·종료일 모두 포함) */
+export const RANGE_RE = /^(\d{4}-\d{2}-\d{2})~(\d{4}-\d{2}-\d{2})$/;
+export const rangeKey = (from: string, to: string) => `${from}~${to}`;
+
+/** 기간 값 → [시작일, 종료일] (YYYY-MM-DD). first: 자료의 가장 이른 낙찰일 */
+export function periodRange(period: string, today: string, first = "2016-01-01"): [string, string] {
+  const m = RANGE_RE.exec(period);
+  if (m) return [m[1], m[2]];
+  if (/^\d+y$/.test(period)) return [recentFrom(today), today];
+  if (period === "all") return [first, today];
+  return [`${period}-01-01`, `${period}-12-31` < today ? `${period}-12-31` : today];
+}
+
+/** 자료의 가장 이른 낙찰일 (YYYY-MM-DD) */
+export function cutFirst(f: AgencyCutFile): string {
+  let d = Infinity;
+  for (const r of f.rows) if (r[0] < d) d = r[0];
+  return d === Infinity ? "2016-01-01" : ymd(d);
+}
+
+/** cat: 업종 순번(-1이면 전체), period: 최근 기간("3y") | "all" | 연도 | "YYYY-MM-DD~YYYY-MM-DD". 기간은 낙찰일(최종낙찰일) 기준 */
 export function cutStats(f: AgencyCutFile, cat: number, period: string, today: string): CutStats {
   const from4 = Number(recentFrom(today).replace(/-/g, ""));
   const byCat = f.rows.filter((r) => cat < 0 || r[1] === cat);
-  const inPeriod = (d: number) => (/^\d+y$/.test(period) ? d >= from4 : period === "all" ? true : Math.floor(d / 10000) === Number(period));
+  const rm = RANGE_RE.exec(period);
+  const ra = rm ? Number(rm[1].replace(/-/g, "")) : 0, rb = rm ? Number(rm[2].replace(/-/g, "")) : 0;
+  const inPeriod = (d: number) => (rm ? d >= ra && d <= rb : /^\d+y$/.test(period) ? d >= from4 : period === "all" ? true : Math.floor(d / 10000) === Number(period));
   const xs = byCat.filter((r) => inPeriod(r[0]));
 
   const ys = new Map<number, [number, number, number, number]>();

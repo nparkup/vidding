@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AwardsCharts } from "@/components/analysis/AwardsCharts";
 import { won } from "@/lib/format";
+import { failHref } from "@/lib/awards/failLink";
 import { assessRate, methodGroup, priceRatio, type RecentAwardRow, type RecentAwardsFile, type RecentFailRow } from "@/lib/recentAwards";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
@@ -240,11 +241,11 @@ function FailList({ rows, reasons, limit, more, opened, total, from, to }: { row
               <span className="chip">개찰 {r[5]}</span>
               {r[9] && r[9] !== "000" && <span className="chip">재입찰 {Number(r[9])}회차</span>}
             </div>
-            <h3 className="mt-2 font-bold leading-snug">{r[3]}</h3>
+            <h3 className="mt-2 font-bold leading-snug"><Link href={failHref({ no: r[0], ord: r[1], biz: r[2], title: r[3], date: r[5], reason: r[7], text: r[8], bidders: r[6], agency: r[4], rbid: r[9] })} className="hover:text-mint-700">{r[3]}</Link></h3>
             <p className="mt-1 text-sm text-ink-500">{r[4]} · 공고번호 {r[0]}-{r[1]} · 참가 {r[6].toLocaleString()}곳</p>
             {r[8] && r[8] !== r[7] && <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">개찰 결과: {r[8]}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
-              <a href={g2bUrl(r[0], r[1])} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터에서 보기</a>
+              <Link href={failHref({ no: r[0], ord: r[1], biz: r[2], title: r[3], date: r[5], reason: r[7], text: r[8], bidders: r[6], agency: r[4], rbid: r[9] })} className="btn-primary btn-sm">유찰 상세 보기</Link>
             </div>
           </li>
         ))}

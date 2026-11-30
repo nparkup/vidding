@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, Building, Building2, Ellipsis, Factory, Handshake, HeartHandshake, Landmark, LayoutGrid, School, Shield, type LucideIcon } from "lucide-react";
 import { AgencyLogo } from "@/components/AgencyLogo";
 import { BidRow } from "@/components/BidRow";
@@ -218,6 +218,14 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
   const initCat = CATEGORIES.indexOf((sp.get("cat") ?? "") as (typeof CATEGORIES)[number]);
   const initPeriod = sp.get("period") || RECENT;
   const [cut, setCut] = useState<AgencyCutFile | null | undefined>();
+  // 낙찰 목록 (/agency-recent/{id}.json): 낙찰 목록·업체별 낙찰 사업이 함께 쓴다
+  const [rec, setRec] = useState<AgencyRecentFile | null | undefined>();
+  useEffect(() => {
+    let alive = true;
+    setRec(undefined);
+    loadJson<AgencyRecentFile>(`/agency-recent/${agencyId(s.name)}.json`).then((f) => alive && setRec(f)).catch(() => alive && setRec(null));
+    return () => { alive = false; };
+  }, [s]);
   const [cat, setCat] = useState(initCat);
   const [period, setPeriod] = useState(initPeriod);
   useEffect(() => {
@@ -293,11 +301,11 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
 
       <MethodTable s={view} period={label} />
 
-      <WinnersCard treemap s={view} total={full?.firms} period={label} />
+      <WinnersCard treemap s={view} total={full?.firms} period={label} firmDetail={(name, count) => <FirmAwards id={agencyId(s.name)} rec={rec} name={name} count={count} cat={cat} range={{ from, to }} />} />
 
       <AssessCard s={v2 ? { assess: full!.assess } : s} period={extraLabel} />
 
-      <FailCard fail={s.fail} range={{ from, to, label: rt }} />
+      <FailCard fail={s.fail} range={{ from, to, label: rt }} agency={{ id: agencyId(s.name), name: s.name }} />
 
       <RegionCard s={extra} period={extraLabel} />
 
@@ -315,7 +323,7 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
         </section>
       )}
 
-      <RecentAwards s={s} range={{ from, to, label: rt }} />
+      <RecentAwards s={s} rec={rec} range={{ from, to, label: rt }} />
     </div>
   );
 }
@@ -325,16 +333,10 @@ const dotDate = (d: string) => d.replace(/-/g, ".");
 export const rangeText = (from: string, to: string) => `기간 : ${dotDate(from)}~${dotDate(to)}`;
 
 /** 최근 낙찰 (/agency-recent/{id}.json, 최근 RECENT_AWARD_YEARS년)을 고른 기간으로 거른다. 항목을 누르면 낙찰 상세(참가 업체 전체 순위·복수예비가격)로 간다. 자료가 없으면 요약의 최근 20건 */
-function RecentAwards({ s, range }: { s: AgencySummary; range: { from: string; to: string; label: string } }) {
+function RecentAwards({ s, rec, range }: { s: AgencySummary; rec: AgencyRecentFile | null | undefined; range: { from: string; to: string; label: string } }) {
   const id = agencyId(s.name);
-  const [rec, setRec] = useState<AgencyRecentFile | null | undefined>();
   const [n, setN] = useState(20);
-  useEffect(() => {
-    let alive = true;
-    setRec(undefined); setN(20);
-    loadJson<AgencyRecentFile>(`/agency-recent/${id}.json`).then((f) => alive && setRec(f)).catch(() => alive && setRec(null));
-    return () => { alive = false; };
-  }, [id]);
+  useEffect(() => setN(20), [id]);
   const all: [string, string, string, string, string, number, number, number, string][] = rec
     ? rec.rows.map((r) => [r[0], r[1], r[2], r[3], r[7], r[4], r[5], r[6], r[12]])
     : rec === null ? s.recent : [];
@@ -361,6 +363,33 @@ function RecentAwards({ s, range }: { s: AgencySummary; range: { from: string; t
       {short && <p className="mt-2 text-xs text-ink-500">낙찰 목록은 {dotDate(short)}부터 담고 있어, 그 앞 낙찰은 목록에 없습니다. 위 집계는 고른 기간 전체입니다.</p>}
       <p className="mt-2 text-xs text-ink-400">공고를 누르면 참가 업체 전체 개찰 순위와 투찰금액, 복수예비가격을 볼 수 있습니다.</p>
     </section>
+  );
+}
+
+/** 낙찰받은 업체 순위에서 고른 업체가 이 기관에서 낙찰받은 사업 (고른 기간·업종, 낙찰 목록 자료 안에서) */
+function FirmAwards({ id, rec, name, count, cat, range }: { id: string; rec: AgencyRecentFile | null | undefined; name: string; count: number; cat: number; range: { from: string; to: string } }) {
+  const [n, setN] = useState(50);
+  if (rec === undefined) return <p className="mt-2 text-xs text-ink-400">불러오는 중…</p>;
+  const rows = (rec?.rows ?? [])
+    .filter((r) => r[12] === name && r[2] >= range.from && r[2] <= range.to && (cat < 0 || r[15] === cat))
+    .sort((a, b) => b[2].localeCompare(a[2]));
+  return (
+    <div className="mt-2 rounded-xl border border-ink-100 bg-white px-3 py-2">
+      <p className="text-xs font-semibold text-ink-500">{name} 낙찰 사업 {rows.length.toLocaleString()}건{rows.length < count ? ` (전체 ${count.toLocaleString()}건 중 목록 자료에 있는 것)` : ""}</p>
+      {rows.length === 0 && <p className="mt-1 text-xs text-ink-500">낙찰 목록 자료에 이 업체의 사업이 없습니다.</p>}
+      <ul className="mt-1 divide-y divide-ink-100">
+        {rows.slice(0, n).map((r) => (
+          <li key={r[0]} className="min-w-0">
+            <Link href={`/awards/view?agency=${id}&no=${encodeURIComponent(r[0])}`} className="group -mx-1 block rounded-lg px-1 py-1.5 text-sm hover:bg-paper">
+              <p className="font-semibold group-hover:underline">{r[1]}</p>
+              <p className="text-xs text-ink-500">{[r[2], `${r[3]} ${METHOD_NAME[r[7]] ?? ""}`, r[4] > 100 ? `낙찰금액 ${won(r[4])}${r[5] ? ` (낙찰률 ${pct(r[5])})` : ""}` : r[5] ? `낙찰률 ${pct(r[5])}` : "", r[6] ? `${r[6]}곳 참가` : ""].filter(Boolean).join(" · ")}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <MoreButton left={rows.length - n} step={50} unit="건" onClick={() => setN((v) => v + 50)} />
+      {rows.length < count && rec && <p className="mt-1 text-xs text-ink-400">낙찰 목록 자료는 {dotDate(rec.from)}부터라 그 앞 낙찰은 빠집니다.</p>}
+    </div>
   );
 }
 
@@ -519,7 +548,8 @@ export function sortWinners<T extends [string, number, number, ...unknown[]]>(ro
  * 자주 낙찰받은 업체 막대 목록: 고른 기준으로 정렬해 TOP_WINNERS곳, 그 뒤는 더 보기·업체 이름 찾기.
  * total: 이 기간 낙찰받은 업체 수(알면). loadMore: 더 긴 목록을 불러오는 함수(있으면 더 보기·찾기 때 부른다)
  */
-export function WinnersList({ rows, by, total, loadMore, loading, findId }: { rows: [string, number, number, ...unknown[]][]; by: WinnersBy; total?: number; loadMore?: () => void; loading?: boolean; findId: string }) {
+export function WinnersList({ rows, by, total, loadMore, loading, findId, firmDetail }: { rows: [string, number, number, ...unknown[]][]; by: WinnersBy; total?: number; loadMore?: () => void; loading?: boolean; findId: string; firmDetail?: (name: string, count: number) => ReactNode }) {
+  const [openFirm, setOpenFirm] = useState("");
   const sorted = useMemo(() => sortWinners(rows, by, rows.length), [rows, by]);
   const m = useMoreList(sorted, (r) => r[0], TOP_WINNERS, by);
   const canLoad = !!loadMore && !loading;
@@ -532,6 +562,7 @@ export function WinnersList({ rows, by, total, loadMore, loading, findId }: { ro
         label: `${rank}. ${n}`, value: by === "amount" ? a : c,
         text: by === "amount" ? `${won(a)} · ${c.toLocaleString()}건` : `${c.toLocaleString()}건 · ${won(a)}`,
         title: typeof dt === "string" && dt ? `최근 낙찰 ${dt}` : undefined,
+        ...(firmDetail ? { onToggle: () => setOpenFirm((v) => (v === n ? "" : n)), open: openFirm === n, detail: openFirm === n ? firmDetail(n, c) : undefined } : {}),
       }))} />
       {m.searching && !m.matched && !loading && <p className="mt-3 text-sm text-ink-500">찾는 업체가 목록에 없습니다.</p>}
       <MoreButton
@@ -546,12 +577,13 @@ export function WinnersList({ rows, by, total, loadMore, loading, findId }: { ro
 }
 
 /** 자주 낙찰받은 업체·개찰 상위 업체 (최근 기간) */
-export function WinnersCard({ s, period, total, treemap }: { s: { winners: [string, number, number, ...unknown[]][]; ranked: [string, number][] }; period?: string; total?: number; treemap?: boolean }) {
+export function WinnersCard({ s, period, total, treemap, firmDetail }: { s: { winners: [string, number, number, ...unknown[]][]; ranked: [string, number][] }; period?: string; total?: number; treemap?: boolean; firmDetail?: (name: string, count: number) => ReactNode }) {
   const [by, setBy] = useState<WinnersBy>("count");
   return (
     <section className="card p-6">
       <WinnersHead period={period ?? periodLabel(RECENT)} by={by} setBy={setBy} />
-      <WinnersList rows={s.winners} by={by} total={total} findId="ag-win-q" />
+      <WinnersList rows={s.winners} by={by} total={total} findId="ag-win-q" firmDetail={firmDetail} />
+      {firmDetail && s.winners.length > 0 && <p className="mt-2 text-xs text-ink-400">업체 이름을 누르면 이 기관에서 낙찰받은 사업 목록이 펼쳐집니다.</p>}
       <RankedLine ranked={s.ranked} />
       {treemap && <WinnersTreemap rows={s.winners} total={total} />}
     </section>

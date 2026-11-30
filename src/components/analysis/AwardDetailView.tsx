@@ -7,6 +7,7 @@ import { AgencyLogo } from "@/components/AgencyLogo";
 import { METHOD_NAME, type AgencyRow, type MethodCode } from "@/lib/awards/analysis";
 import type { AgencySummary } from "@/lib/awards/agency";
 import type { AgencyRecentFile } from "@/lib/awards/agencyRecent";
+import { readFail, type FailLink } from "@/lib/awards/failLink";
 import type { OpeningDetail, OpeningRow } from "@/lib/awards/opening";
 import { won } from "@/lib/format";
 
@@ -27,14 +28,93 @@ function fromRow(r: AgencyRow): Base {
   return { no: r[0], title: r[1], date: r[2], biz: r[3], amount: r[4], rate: r[5], bidders: r[6], method: r[7], price: r[8], base: r[9], plnprc: r[10], lwlt: r[11], winner: r[12], wr: r[13], top: r[14], wrg: r[16], basis: r[17], drawn: r[18] };
 }
 
-/** 낙찰 상세: /awards/view?agency=수요기관id&no=공고번호 */
+/** 낙찰 상세: /awards/view?agency=수요기관id&no=공고번호, 유찰 상세: /awards/view?fail=1&no=…(src/lib/awards/failLink.ts) */
 export function AwardDetailView() {
   const sp = useSearchParams();
+  const fail = readFail(sp);
+  return fail ? <FailDetail key={`${fail.no}-${fail.ord}`} f={fail} /> : <AwardDetail sp={sp} />;
+}
+
+function useOpening(no: string | undefined, biz: string | undefined) {
+  const [open, setOpen] = useState<OpeningDetail | null | undefined>();
+  useEffect(() => {
+    if (!no) return;
+    if (!API) { setOpen(null); return; }
+    let alive = true;
+    setOpen(undefined);
+    fetch(`${API}?opening=${encodeURIComponent(no)}&biz=${encodeURIComponent(biz ?? "")}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: OpeningDetail | null) => alive && setOpen(d && Array.isArray(d.rows) ? d : null))
+      .catch(() => alive && setOpen(null));
+    return () => { alive = false; };
+  }, [no, biz]);
+  return open;
+}
+
+/** 유찰 공고 상세: 목록에서 넘겨받은 값 + 중계 서버의 개찰 참가 업체·복수예비가격 */
+function FailDetail({ f }: { f: FailLink }) {
+  const open = useOpening(f.no, f.biz);
+  const base = open?.base || 0;
+  const plnprc = open?.plnprc || 0;
+  const assess = base && plnprc ? (plnprc / base) * 100 : 0;
+  const ord = open?.ord && open.ord !== "000" ? open.ord : f.ord;
+  const rbid = open?.rbid && open.rbid !== "000" ? open.rbid : f.rbid;
+  const bidders = open?.total || f.bidders || 0;
+  const cells: [string, string, string?][] = [
+    ["유찰 사유", f.reason || "-"],
+    ["개찰일", f.date || "-"],
+    ["참가업체", bidders ? `${bidders.toLocaleString()}곳` : "0곳"],
+    ["기초금액", base ? won(base) : "-"],
+    ["예정가격", plnprc ? won(plnprc) : "-", assess ? `사정율 ${pct(assess, 4)}` : undefined],
+  ];
+  const back = f.agencyId ? { href: `/analysis/agency?id=${f.agencyId}`, label: "발주처 분석으로" } : { href: "/awards", label: "최근 낙찰 결과로" };
+  const stub: Base = { no: f.no, title: f.title, date: f.date, biz: f.biz, method: "" as unknown as MethodCode, amount: 0, rate: 0, bidders, winner: "" };
+  return (
+    <div className="container-x space-y-6 py-8 sm:py-10">
+      <div className="flex flex-wrap gap-2">
+        <Link href={back.href} className="btn-ghost btn-sm">{back.label}</Link>
+      </div>
+      <section className="card p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {f.biz && <span className="chip">{f.biz}</span>}
+          <span className="chip border-coral/30 bg-coral-100/60 text-coral">유찰{f.reason ? ` · ${f.reason}` : ""}</span>
+          {f.date && <span className="chip">개찰 {f.date}</span>}
+          {rbid && rbid !== "000" && <span className="chip">재입찰 {Number(rbid)}회차</span>}
+          {open?.basis && <span className="chip">적격심사 기준 {open.basis}</span>}
+        </div>
+        <h1 className="mt-3 text-xl font-extrabold leading-snug tracking-tight sm:text-2xl">{f.title || `공고번호 ${f.no}`}</h1>
+        <p className="mt-2 text-sm text-ink-500">
+          {f.agency && <><AgencyLogo name={f.agency} size={18} className="mr-1.5 -mt-0.5" />{f.agency} · </>}공고번호 {f.no}{ord !== "000" ? `-${ord}` : ""}
+        </p>
+        <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {cells.map(([k, v, sub]) => (
+            <div key={k} className={`min-w-0 rounded-xl px-3 py-2 ${k === "유찰 사유" ? "bg-coral-100/60 ring-1 ring-coral/30" : "bg-paper"}`}>
+              <dt className={`text-xs ${k === "유찰 사유" ? "font-semibold text-coral" : "text-ink-500"}`}>{k}</dt>
+              <dd className={`mt-0.5 font-bold tabular-nums [overflow-wrap:anywhere] ${k === "유찰 사유" ? "text-coral" : ""}`}>{v}</dd>
+              {sub && <dd className="text-xs text-ink-400">{sub}</dd>}
+            </div>
+          ))}
+        </dl>
+        {f.text && f.text !== f.reason && <p className="mt-3 rounded-xl border border-ink-100 px-3 py-2.5 text-sm"><span className="text-ink-400">개찰 결과</span> {f.text}</p>}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <a href={g2bUrl(f.no, ord)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터에서 보기</a>
+        </div>
+      </section>
+
+      {(bidders > 0 || (open && open.rows.length > 0)) ? <Ranks b={stub} open={open} /> : (
+        <section className="card p-5 text-sm text-ink-500 sm:p-6">참가한 업체가 없어 개찰 순위가 없습니다.</section>
+      )}
+
+      {open && open.prices.length > 0 && <Prices prices={open.prices} base={base} />}
+    </div>
+  );
+}
+
+function AwardDetail({ sp }: { sp: ReturnType<typeof useSearchParams> }) {
   const agency = (sp.get("agency") ?? "").replace(/[^0-9a-z]/gi, "");
   const no = (sp.get("no") ?? "").replace(/[^0-9A-Za-z-]/g, "");
   const [b, setB] = useState<Base | null | undefined>();
   const [agencyName, setAgencyName] = useState("");
-  const [open, setOpen] = useState<OpeningDetail | null | undefined>();
 
   useEffect(() => {
     if (!agency || !no) { setB(null); return; }
@@ -53,17 +133,7 @@ export function AwardDetailView() {
     return () => { alive = false; };
   }, [agency, no]);
 
-  useEffect(() => {
-    if (!b) return;
-    if (!API) { setOpen(null); return; }
-    let alive = true;
-    setOpen(undefined);
-    fetch(`${API}?opening=${encodeURIComponent(b.no)}&biz=${encodeURIComponent(b.biz)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: OpeningDetail | null) => alive && setOpen(d && Array.isArray(d.rows) ? d : null))
-      .catch(() => alive && setOpen(null));
-    return () => { alive = false; };
-  }, [b]);
+  const open = useOpening(b?.no, b?.biz);
 
   if (b === undefined) return <div className="container-x py-10"><div className="card h-60 animate-pulse" /></div>;
   if (b === null) {

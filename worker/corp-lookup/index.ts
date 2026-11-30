@@ -28,6 +28,7 @@
  *   결과는 R2 ai-sheets/v{버전}/{공고}-{본문 해시}.json 에 두어 같은 공고는 한 번만 부른다. 키는 Worker 비밀값 ANTHROPIC_API_KEY.
  *   빌드가 첨부를 다 읽지 못한 공고(/attachments/{공고}.json 에 read 가 없음)는 여기서 첨부를 모두 받아 읽는다
  *   (src/lib/nara/liveSheet.ts, 같은 파일명은 하나만, 나라장터 주소만). 결과는 R2 ai-sheets/v{버전}/{공고}-live-{첨부 해시}.json
+ * - GET /?opening=공고번호&biz=업무 : 낙찰 한 건의 개찰 참가 업체 전체 순위·투찰금액과 복수예비가격 (src/lib/awards/opening.ts, 하루 캐시).
  * 기업 특허 (src/lib/patents.ts, 평가점수 예측의 특허 항목):
  * - GET /?patents=사업자번호 : 특허청 등록원부 사업자 권리목록(공공데이터포털, 서비스키 DATA_GO_KR_SERVICE_KEY)으로 지금 살아 있는 특허권.
  *   실패하고 KIPRIS_API_KEY 가 있으면 KIPRIS Plus(출원인 법인 → 등록공보)로 한 번 더 찾는다 (월 호출 수를 patents/usage-YYYYMM.json 에 세어 상한 안에서).
@@ -40,6 +41,7 @@ import { MAX_QUOTA, readOverride } from "../../src/lib/usagePeriod";
 import { fetchNtceClasses, fetchWins, perfBizOf } from "../../src/lib/perfLookup";
 import { readAwards, type R2BucketLike } from "../../src/lib/awards/read";
 import { searchCorps } from "../../src/lib/awards/corps";
+import { fetchOpening } from "../../src/lib/awards/opening";
 import Anthropic from "@anthropic-ai/sdk";
 import { RELATE_VERSION, relateAll, relateHash, type RelateResult } from "../../src/lib/awards/relate";
 import type { AwardAnalysis } from "../../src/lib/awards/analysis";
@@ -415,6 +417,15 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           return { body: r, ttl: r.failed ? 0 : settled ? 30 * 86400 : 6 * 3600 };
         });
       }
+      if (sp.has("opening")) {
+        const no = (sp.get("opening") ?? "").trim();
+        if (!/^[A-Za-z0-9-]{6,30}$/.test(no)) return json({ error: "올바른 공고번호가 아닙니다." }, 400);
+        const biz = ["공사", "용역", "물품", "외자"].includes(sp.get("biz") ?? "") ? sp.get("biz")! : "";
+        return await cached(`opening/${no}/${biz}`, async () => {
+          const r = await fetchOpening(env.DATA_GO_KR_SERVICE_KEY, no, biz);
+          return { body: r, ttl: r.error ? 0 : 86400 };
+        });
+      }
       if (sp.has("ntce")) {
         const biz = perfBizOf(sp.get("biz") ?? "");
         const nos = (sp.get("ntce") ?? "").split(",").map((s) => s.trim()).filter(Boolean).sort();
@@ -453,7 +464,7 @@ function routeOf(req: Request): string {
   const sp = new URL(req.url).searchParams;
   if (sp.has("admin") || sp.has("adminlogin") || sp.has("members")) return `admin:${(sp.get("admin") ?? (sp.has("adminlogin") ? "login" : "members")).slice(0, 20)}`;
   if (sp.has("account")) return `account:${(sp.get("account") ?? "").slice(0, 20)}`;
-  for (const k of ["health", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "aisheet", "relate", "patents", "perf", "ntce", "presence", "bizno"]) if (sp.has(k)) return k;
+  for (const k of ["health", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "aisheet", "relate", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
   return "other";
 }
 

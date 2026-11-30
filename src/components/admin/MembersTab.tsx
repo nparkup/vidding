@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { TabProps } from "./AdminConsole";
-import { bizFmt, downloadCsv, maskEmail, maskPhone, dt, SIZE_LABEL, type Member, type Withdrawn } from "./adminApi";
+import { bizFmt, downloadCsv, maskEmail, maskPhone, dt, SIZE_LABEL, type Member, type Withdrawn, memberKey } from "./adminApi";
 import { planName } from "@/lib/plans";
 import { MemberCreate } from "./MemberCreate";
 import { fullOf, LimitEditor, QuotaBadge, tierName, useMemberQuota } from "./limits";
@@ -129,7 +129,7 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
 
       <ul className="mt-3 space-y-3">
         {shown.map((m) => (
-          <li key={m.bizno} className="card p-4 sm:p-5">
+          <li key={memberKey(m)} className="card p-4 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2">
@@ -141,21 +141,21 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
                 </p>
                 <p className="text-xs tabular-nums text-ink-400">{bizFmt(m.bizno)} · 가입 {dt(m.joinedAt)}{m.createdBy === "admin" ? " (관리자 등록)" : ""}</p>
                 {/* 연락처·이메일은 가려 두고, 필요할 때만 '보기'로 연다 (감사 기록에 남는다) */}
-                <p className="mt-1.5 text-sm">{m.name} · {shownPI.has(m.bizno) ? (
+                <p className="mt-1.5 text-sm">{m.name} · {shownPI.has(memberKey(m)) ? (
                   <><span className="tabular-nums">{m.phone}</span> · <a href={`mailto:${m.email}`} className="text-mint-600 [overflow-wrap:anywhere] hover:underline">{m.email}</a></>
                 ) : (
-                  <><span className="tabular-nums">{maskPhone(m.phone)}</span> · <span className="[overflow-wrap:anywhere]">{maskEmail(m.email)}</span> <button type="button" onClick={() => reveal(m.bizno)} className="ml-1 text-xs font-semibold text-mint-600 hover:underline">보기</button></>
+                  <><span className="tabular-nums">{maskPhone(m.phone)}</span> · <span className="[overflow-wrap:anywhere]">{maskEmail(m.email)}</span> <button type="button" onClick={() => reveal(memberKey(m))} className="ml-1 text-xs font-semibold text-mint-600 hover:underline">보기</button></>
                 )}</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <QuotaBadge q={quotaOf(m)} />
                 <span className="text-xs text-ink-400">메일 {m.agreeMail ? "동의" : "미동의"}</span>
-                <button type="button" onClick={() => setOpen(open === m.bizno ? null : m.bizno)} className="btn-ghost btn-sm">{open === m.bizno ? "닫기" : "상세"}</button>
+                <button type="button" onClick={() => setOpen(open === memberKey(m) ? null : memberKey(m))} className="btn-ghost btn-sm">{open === memberKey(m) ? "닫기" : "상세"}</button>
               </div>
             </div>
-            {open === m.bizno && (
+            {open === memberKey(m) && (
               <div className="mt-4 border-t border-ink-100 pt-4">
-                <MemberEditor m={m} limit={limit} call={call} guard={guard} onSaved={(x, msg) => { updateMember(x); setNote(msg); }} onDeleted={(w) => { removeMember(m.bizno); if (w) addWithdrawn(w); setOpen(null); setNote(`${m.company} 탈퇴 처리했습니다.`); }} />
+                <MemberEditor m={m} limit={limit} call={call} guard={guard} onSaved={(x, msg) => { updateMember(x); setNote(msg); }} onDeleted={(w) => { removeMember(memberKey(m)); if (w) addWithdrawn(w); setOpen(null); setNote(`${m.company} 탈퇴 처리했습니다.`); }} />
               </div>
             )}
           </li>
@@ -195,7 +195,7 @@ function WithdrawnList({ list }: { list: Withdrawn[] }) {
       <p className="font-bold">탈퇴한 회원 <span className="text-sm font-semibold text-ink-400">{list.length.toLocaleString()}곳</span></p>
       <ul className="mt-2 divide-y divide-ink-100 text-sm">
         {shown.map((w) => (
-          <li key={`${w.bizno}-${w.at}`} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <li key={`${w.id ?? w.bizno}-${w.at}`} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="font-semibold [overflow-wrap:anywhere]">{w.company || "-"} <span className="text-xs font-normal tabular-nums text-ink-400">{bizFmt(w.bizno)}</span></p>
               <p className="text-xs text-ink-500">
@@ -235,24 +235,24 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
     setSaving(true);
     setErr("");
     try {
-      const r = await guard(call<{ member: Member }>("member", { params: { bizno: m.bizno }, body: { ...f, licenses: split(f.licenses), regions: split(f.regions) } }));
+      const r = await guard(call<{ member: Member }>("member", { params: { bizno: memberKey(m) }, body: { ...f, licenses: split(f.licenses), regions: split(f.regions) } }));
       if (r) onSaved({ ...m, ...r.member, trial: m.trial, billing: m.billing, quota: m.quota, seen: m.seen }, `${f.company} 정보를 저장했습니다.`);
     } catch (e) { setErr((e as Error).message); } finally { setSaving(false); }
   }
   async function del() {
     setSaving(true);
-    try { const r = await guard(call<{ withdrawn?: Withdrawn | null }>("member-delete", { params: { bizno: m.bizno }, body: {} })); if (r) onDeleted(r.withdrawn ?? null); } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
+    try { const r = await guard(call<{ withdrawn?: Withdrawn | null }>("member-delete", { params: { bizno: memberKey(m) }, body: {} })); if (r) onDeleted(r.withdrawn ?? null); } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
   }
   async function resetTrial() {
     setSaving(true);
-    try { if (await guard(call("trial-reset", { params: { bizno: m.bizno }, body: {} }))) onSaved({ ...m, trial: [], quota: m.quota && m.quota.tier === "trial" ? { ...m.quota, used: 0 } : m.quota }, `${m.company} 무료 체험 기록을 초기화했습니다.`); } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
+    try { if (await guard(call("trial-reset", { params: { bizno: memberKey(m) }, body: {} }))) onSaved({ ...m, trial: [], quota: m.quota && m.quota.tier === "trial" ? { ...m.quota, used: 0 } : m.quota }, `${m.company} 무료 체험 기록을 초기화했습니다.`); } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
   }
 
   async function unWithdraw() {
     setSaving(true);
     setErr("");
     try {
-      const r = await guard(call<{ member: Member }>("withdraw-cancel", { params: { bizno: m.bizno }, body: {} }));
+      const r = await guard(call<{ member: Member }>("withdraw-cancel", { params: { bizno: memberKey(m) }, body: {} }));
       if (r) onSaved({ ...m, withdraw: null }, `${m.company} 탈퇴 예약을 취소했습니다.`);
     } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
   }
@@ -261,7 +261,7 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
     setSaving(true);
     setErr("");
     try {
-      const r = await guard(call<{ temp: string }>("password-temp", { params: { bizno: m.bizno }, body: {} }));
+      const r = await guard(call<{ temp: string }>("password-temp", { params: { bizno: memberKey(m) }, body: {} }));
       if (r) {
         setTemp(r.temp);
         onSaved({ ...m, login: { email: (m.login?.email ?? m.email).toLowerCase(), setAt: new Date().toISOString(), lastLogin: m.login?.lastLogin ?? null, temp: true } }, `${m.company} 임시 비밀번호를 발급했습니다.`);

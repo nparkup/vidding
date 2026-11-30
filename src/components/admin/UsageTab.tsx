@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { TabProps } from "./AdminConsole";
-import { bizFmt, downloadCsv, dt, type Member } from "./adminApi";
+import { bizFmt, downloadCsv, dt, type Member, memberKey } from "./adminApi";
 import { Stats } from "./MembersTab";
 import { DailyBars, lastDays, seriesOf, type HitRow } from "./Bars";
 import { planName } from "@/lib/plans";
@@ -25,7 +25,7 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
   const [tier, setTier] = useState<Tier>("all");
   const quotaOf = useMemberQuota();
   const pricing = useSiteConfig().pricing;
-  const qs = useMemo(() => new Map(members.map((m) => [m.bizno, quotaOf(m)])), [members, quotaOf]);
+  const qs = useMemo(() => new Map(members.map((m) => [memberKey(m), quotaOf(m)])), [members, quotaOf]);
   const tiers = useMemo(() => {
     const defs: { k: Exclude<Tier, "all">; name: string; base: string }[] = [
       { k: "trial", name: "무료 체험", base: `누적 ${limit.toLocaleString()}건` },
@@ -63,10 +63,10 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
     };
   }, [members, limit]);
 
-  const sorted = useMemo(() => [...members].filter((m) => tier === "all" || tierKey(qs.get(m.bizno)!) === tier).sort((a, b) =>
+  const sorted = useMemo(() => [...members].filter((m) => tier === "all" || tierKey(qs.get(memberKey(m))!) === tier).sort((a, b) =>
     sort === "trial" ? b.trial.length - a.trial.length || lastActive(b) - lastActive(a)
       : sort === "seen" ? (b.seen?.n ?? 0) - (a.seen?.n ?? 0)
-        : sort === "rate" ? rate(qs.get(b.bizno)!) - rate(qs.get(a.bizno)!) || lastActive(b) - lastActive(a)
+        : sort === "rate" ? rate(qs.get(memberKey(b))!) - rate(qs.get(memberKey(a))!) || lastActive(b) - lastActive(a)
           : lastActive(b) - lastActive(a)), [members, sort, tier, qs]);
 
   function csv() {
@@ -75,7 +75,7 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
     downloadCsv("회원사용량", ["회사명", "사업자등록번호", "요금제", "적용 한도", "개별 한도", "이번 기간 사용", "남은 건수", "기간", "체험 사용", "분석한 공고", "첫 분석", "마지막 분석", "사업자번호 조회 횟수", "마지막 활동", "결제"],
       sorted.map((m) => {
         const ts = m.trial.map((t) => t.t).sort((a, b) => a - b);
-        const q = qs.get(m.bizno)!;
+        const q = qs.get(memberKey(m))!;
         const left = leftOf(q);
         return [m.company, bizFmt(m.bizno), tierName(q), quotaText(q.quota), q.custom ? "예" : "", q.used, left === null ? "제한 없음" : left, periodText(q), `${m.trial.length}/${limit}`, m.trial.map((t) => t.k).join(" "), dt(ts[0]), dt(ts[ts.length - 1]), m.seen?.n ?? 0, dt(lastActive(m) || null), m.billing?.status === "active" ? planName(m.billing.plan) : ""];
       }));
@@ -134,10 +134,10 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
           <tbody>
             {sorted.map((m) => {
               const la = lastActive(m);
-              const q = qs.get(m.bizno)!;
+              const q = qs.get(memberKey(m))!;
               const left = leftOf(q);
               return (
-                <tr key={m.bizno}>
+                <tr key={memberKey(m)}>
                   <td className="leading-snug"><span className="font-semibold">{m.company}</span><span className="block text-xs tabular-nums text-ink-400">{bizFmt(m.bizno)}</span></td>
                   <td className="whitespace-nowrap text-sm">{tierName(q)}{q.custom && <span className="ml-1.5 rounded-lg bg-sky-100 px-1.5 py-0.5 text-xs font-bold text-sky">{q.admin ? "관리자" : "개별"}</span>}</td>
                   <td>

@@ -17,8 +17,11 @@ export const AUTH_KEY = "bm-auth.v1";
 const EVENT = "bm-auth";
 
 export interface UseEntry { k: string; t: number; title?: string }
+/** used = 이 회원 ID가 분석한 공고만. count = 한도에 세는 건수 (무료 체험은 같은 사업자번호 회원이 함께 연 서로 다른 공고 수) */
 
 export interface AccountMember {
+  /** 회원 ID (같은 사업자번호로 여러 명이 가입할 수 있어 회원마다 다르다) */
+  id?: string;
   company: string;
   bizno: string;
   name: string;
@@ -37,8 +40,8 @@ export interface AccountMember {
 }
 
 export type Usage =
-  | { mode: "paid"; plan: PaidPlanId; quota: number | null; base?: number | null; custom?: boolean; admin?: boolean; period: { from: string; to: string }; end: string; used: UseEntry[] }
-  | { mode: "trial"; quota: number | null; base?: number | null; custom?: boolean; admin?: boolean; used: UseEntry[] };
+  | { mode: "paid"; plan: PaidPlanId; quota: number | null; base?: number | null; custom?: boolean; admin?: boolean; period: { from: string; to: string }; end: string; used: UseEntry[]; count?: number }
+  | { mode: "trial"; quota: number | null; base?: number | null; custom?: boolean; admin?: boolean; used: UseEntry[]; count?: number };
 
 interface Saved { token: string; exp: number; bizno: string; company: string }
 

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { TabProps } from "./AdminConsole";
-import { bizFmt, downloadCsv, won, type Billing, type Member, type Payment } from "./adminApi";
+import { bizFmt, downloadCsv, won, type Billing, type Member, type Payment, memberKey } from "./adminApi";
 import { Field, Stats } from "./MembersTab";
 import { PLANS, planName } from "@/lib/plans";
 import { plansOf, useSiteConfig } from "@/lib/siteConfig";
@@ -81,7 +81,7 @@ export function BillingTab({ call, guard, members, busy, reload, updateMember }:
         {shown.map((m) => {
           const b = m.billing;
           return (
-            <li key={m.bizno} className="card p-4 sm:p-5">
+            <li key={memberKey(m)} className="card p-4 sm:p-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="font-semibold [overflow-wrap:anywhere]">{m.company}</p>
@@ -93,10 +93,10 @@ export function BillingTab({ call, guard, members, busy, reload, updateMember }:
                   <StatusBadge s={b?.status ?? "none"} />
                   {m.withdraw && <span className="rounded-lg bg-coral-100 px-2 py-0.5 text-xs font-bold text-coral">탈퇴 예정 · 다음 결제 없음</span>}
                   <span className="font-semibold tabular-nums">{won(net(b))}</span>
-                  <button type="button" onClick={() => setOpen(open === m.bizno ? null : m.bizno)} className="btn-ghost btn-sm">{open === m.bizno ? "닫기" : b ? "관리" : "결제 등록"}</button>
+                  <button type="button" onClick={() => setOpen(open === memberKey(m) ? null : memberKey(m))} className="btn-ghost btn-sm">{open === memberKey(m) ? "닫기" : b ? "관리" : "결제 등록"}</button>
                 </div>
               </div>
-              {open === m.bizno && (
+              {open === memberKey(m) && (
                 <div className="mt-4 border-t border-ink-100 pt-4">
                   <BillingEditor m={m} call={call} guard={guard} onSaved={(nb) => { updateMember({ ...m, billing: nb }); setNote(`${m.company} 결제 정보를 저장했습니다.`); }} />
                 </div>
@@ -139,7 +139,7 @@ function BillingEditor({ m, call, guard, onSaved }: { m: Member; call: TabProps[
     setSaving(true);
     setErr("");
     try {
-      const r = await guard(call<{ billing: Billing }>("billing", { params: { bizno: m.bizno }, body: b }));
+      const r = await guard(call<{ billing: Billing }>("billing", { params: { bizno: memberKey(m) }, body: b }));
       if (r) { setB(r.billing); onSaved(r.billing); }
     } catch (e) { setErr((e as Error).message); } finally { setSaving(false); }
   }

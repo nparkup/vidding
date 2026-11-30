@@ -100,6 +100,7 @@ export async function recentNoticeClasses(weeks = 10): Promise<Map<string, NonNu
  */
 export async function awardAnalysesFromR2(items: Bid[]): Promise<Record<string, AwardAnalysis> | null> {
   if (!(await awardMeta())) return null;
+  wantAgencies(items);
   const simGz = await r2Get("idx/similar.json.gz");
   if (!simGz) return null;
   const similar = JSON.parse(gunzipSync(simGz).toString("utf8")) as SimilarIndexFile;
@@ -160,11 +161,27 @@ export async function rateTableFromR2(weeks = 26): Promise<RateTable | null> {
 }
 
 /** 수요기관 색인 파일 (빌드 한 번에 같은 파일을 두 번 받지 않게 기억한다) */
+/**
+ * 지금 공고의 수요기관 이름. 색인 파일 64개를 다 들고 있으면 힙 6GB를 넘으므로(2026-11-30 run 46326403080,
+ * 행에 비고·점수 칸이 늘어난 뒤) 파일을 읽자마자 이 기관들의 행만 남긴다
+ */
+let wantedAgencies: Set<string> | null = null;
+function wantAgencies(items: Bid[]) {
+  wantedAgencies ??= new Set();
+  for (const b of items) if (b.demandAgency) wantedAgencies.add(b.demandAgency);
+}
 const agencyFiles = new Map<string, Promise<AgencyIndexFile | null>>();
 function agencyFile(k: string): Promise<AgencyIndexFile | null> {
   let p = agencyFiles.get(k);
   if (!p) {
-    p = r2Get(`idx/agency/${k}.json.gz`).catch(() => null).then((gz) => (gz ? (JSON.parse(gunzipSync(gz).toString("utf8")) as AgencyIndexFile) : null));
+    p = r2Get(`idx/agency/${k}.json.gz`).catch(() => null).then((gz) => {
+      if (!gz) return null;
+      const f = JSON.parse(gunzipSync(gz).toString("utf8")) as AgencyIndexFile;
+      if (!wantedAgencies) return f;
+      const agencies: AgencyIndexFile["agencies"] = {};
+      for (const n of wantedAgencies) if (f.agencies[n]) agencies[n] = f.agencies[n];
+      return { ...f, agencies };
+    });
     agencyFiles.set(k, p);
   }
   return p;
@@ -185,6 +202,7 @@ function failFile(k: string): Promise<FailIndexFile | null> {
 export async function agencySummariesFromR2(items: Bid[]): Promise<Record<string, AgencySummary> | null> {
   if (!(await awardMeta())) return null;
   const today = kstNow().toISOString().slice(0, 10);
+  wantAgencies(items);
   const names = [...new Set(items.map((b) => b.demandAgency).filter((n) => n && !isVagueAgency(n)))];
   const out: Record<string, AgencySummary> = {};
   for (const name of names) {

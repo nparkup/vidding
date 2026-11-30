@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { CloseDdayBadge, ScoreBar } from "@/components/Badges";
@@ -138,6 +138,64 @@ const KIND_LABEL: Record<ItemKind, string> = {
 /** 사업자번호 조회로 처음 채운 값과 그 출처. 고객이 바꾸면 '수정됨'으로 보여 준다 */
 type FactKey = "years" | "employees" | "equityRatio" | "creditGrade";
 interface AutoFact { value: number | string; from: string }
+type AutoFacts = Partial<Record<FactKey, AutoFact>>;
+
+/** 조회한 기업 정보에서 공공데이터로 얻을 수 있는 점수 계산 값(업력·종업원 수·자기자본비율)과 그 출처 */
+function corpFacts(c: CorpLookup): AutoFacts {
+  const opened = c.nara?.openedAt ?? c.fsc?.establishedAt ?? c.openedAt;
+  const fin = c.finance.find((f) => f.equity !== undefined && f.assets);
+  const equityRatio = fin && fin.assets ? Math.round(((fin.equity ?? 0) / fin.assets) * 1000) / 10 : undefined;
+  const facts: AutoFacts = {};
+  if (opened) facts.years = { value: yearsSince(opened), from: `${c.nara?.openedAt ? "나라장터 개업일" : "금융위원회 설립일"} ${opened.slice(0, 10)}` };
+  if (c.employees !== undefined) facts.employees = { value: c.employees, from: c.nara?.employees !== undefined ? "나라장터 조달업체 정보" : "금융위원회 기업기본정보" };
+  if (equityRatio !== undefined && fin) facts.equityRatio = { value: equityRatio, from: `금융위원회 ${fin.year} ${fin.basis} 재무제표` };
+  return facts;
+}
+
+/**
+ * 점수 계산에 쓰는 업체 값. 나라장터 3단계 흐름(NaraPredictFlow)은 이 상태를 흐름 쪽에 두어
+ * 공고를 고르기 전 1단계에서 입력하고, 공고를 고르거나 바꿔도 값이 그대로 남게 한다 (사용자 요청 2026-11-30).
+ */
+export interface CompanyStore {
+  co: CompanyInput;
+  setCo: Dispatch<SetStateAction<CompanyInput>>;
+  auto: AutoFacts;
+  setAuto: Dispatch<SetStateAction<AutoFacts>>;
+  perfEok: string;
+  setPerfEok: (v: string) => void;
+  manualPerf: number;
+  setManualPerf: (v: number) => void;
+  creditMsg: string;
+  setCreditMsg: (v: string) => void;
+  /** 자동 값을 마지막으로 채운 사업자번호 */
+  filledFor: string;
+  /** 조회한 기업 정보로 업력·종업원 수·자기자본비율을 1차로 채운다 */
+  fill: (c: CorpLookup) => AutoFacts;
+}
+
+export function useCompanyStore(): CompanyStore {
+  const [co, setCo] = useState<CompanyInput>(DEFAULT_COMPANY);
+  const [auto, setAuto] = useState<AutoFacts>({});
+  const [perfEok, setPerfEok] = useState("");
+  const [manualPerf, setManualPerf] = useState(0);
+  const [creditMsg, setCreditMsg] = useState("");
+  const [filledFor, setFilledFor] = useState("");
+  const fill = useCallback((c: CorpLookup) => {
+    const facts = corpFacts(c);
+    setAuto(facts);
+    setCo((prev) => ({
+      ...prev,
+      corpName: c.corpName ?? prev.corpName,
+      bizno: c.bizno,
+      years: facts.years ? Number(facts.years.value) : prev.years,
+      employees: facts.employees ? Number(facts.employees.value) : prev.employees,
+      equityRatio: facts.equityRatio ? Number(facts.equityRatio.value) : prev.equityRatio,
+    }));
+    setFilledFor(c.bizno);
+    return facts;
+  }, []);
+  return { co, setCo, auto, setAuto, perfEok, setPerfEok, manualPerf, setManualPerf, creditMsg, setCreditMsg, filledFor, fill };
+}
 
 /** 증빙 기준: 이 값을 무엇으로 확인하는지 */
 const EVIDENCE: Record<string, string> = {
@@ -181,6 +239,8 @@ export interface PredictFlow {
   onRepick: () => void;
   /** 1단계 '입찰 기업 조회' 카드 안의 자리. 있으면 '점수 계산에 쓰는 값' 입력 칸을 그 자리에 그린다 (사용자 요청 2026-11-30) */
   inputsSlot?: HTMLElement | null;
+  /** 1단계에서 입력한 업체 값 */
+  store?: CompanyStore;
 }
 
 export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "nuri"; flow?: PredictFlow } = {}) {
@@ -195,9 +255,15 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [query, setQuery] = useState("");
   /** 고객이 항목을 고치거나 더한 평가표. 없으면 공고 기준으로 만든 평가표를 쓴다 */
   const [sheet, setSheet] = useState<EvalSheet | null>(null);
-  const [co, setCo] = useState<CompanyInput>(DEFAULT_COMPANY);
-  const [perfEok, setPerfEok] = useState("");
-  const [creditMsg, setCreditMsg] = useState("");
+  const localStore = useCompanyStore();
+  const store = flow?.store ?? localStore;
+  const { co, setCo, perfEok, setPerfEok, creditMsg, setCreditMsg, manualPerf, setManualPerf, auto, setAuto } = store;
+  // 흐름에서 받은 업체 값은 앞 공고의 투찰률·기준비율·신뢰도 가감점 선택이 남아 있을 수 있어, 공고마다 처음 값으로 되돌린다
+  useEffect(() => {
+    if (!flow?.store) return;
+    setCo((c) => ({ ...c, bidRate: DEFAULT_COMPANY.bidRate, rivalRate: DEFAULT_COMPANY.rivalRate, equityBase: DEFAULT_COMPANY.equityBase, currentBase: DEFAULT_COMPANY.currentBase, trustItems: DEFAULT_COMPANY.trustItems }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [bizno, setBizno] = useState("");
   const [corpMsg, setCorpMsg] = useState("");
   const [corp, setCorp] = useState<CorpLookup | null>(null);
@@ -205,8 +271,6 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   /** 사업자번호 조회가 끝난 번호: 이때만 낙찰 이력을 조회한다 */
   const [perfBizno, setPerfBizno] = useState("");
   const [autoPerf, setAutoPerf] = useState<PerfSummary>({ amount: 0, count: 0 });
-  const [manualPerf, setManualPerf] = useState(0);
-  const [auto, setAuto] = useState<Partial<Record<FactKey, AutoFact>>>({});
   /** 신뢰도 가감점 항목 중 API로 확인한 것 */
   const [trustAuto, setTrustAuto] = useState<Record<string, TrustAuto>>({});
   /** 기업 특허 (KIPRIS Plus): 공고 배점표에 특허 항목이 있을 때만 조회한다 */
@@ -451,23 +515,6 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
 
   const set = <K extends keyof CompanyInput>(k: K, v: CompanyInput[K]) => setCo((c) => ({ ...c, [k]: v }));
 
-  async function onCreditFile(files: FileList | null) {
-    const f = files?.[0];
-    if (!f) return;
-    setCreditMsg("읽는 중…");
-    try {
-      const d = await readDocument(f);
-      const g = findCreditGrade(d.text);
-      if (g) {
-        set("creditGrade", g);
-        setAuto((a) => ({ ...a, creditGrade: { value: g, from: `서류 '${f.name}'` } }));
-        setCreditMsg(`${f.name}에서 신용평가등급 ${g}를 확인했습니다.`);
-      }
-      else setCreditMsg("문서에서 등급을 찾지 못했습니다. 아래에서 직접 선택해 주세요.");
-    } catch (e) {
-      setCreditMsg(e instanceof UnsupportedDocError ? e.message : "파일을 읽지 못했습니다.");
-    }
-  }
 
   async function lookup(input = bizno) {
     const no = normalizeBizno(input);
@@ -501,25 +548,11 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     setCorp(c);
     if (PERF_API && (c.corpName || c.nts?.registered)) setPerfBizno(c.bizno);
     // 공공데이터로 얻을 수 있는 값을 1차로 채운다. 고객이 증빙 기준으로 고치면 '수정됨'으로 표시한다
-    const opened = c.nara?.openedAt ?? c.fsc?.establishedAt ?? c.openedAt;
-    const fin = c.finance.find((f) => f.equity !== undefined && f.assets);
-    const equityRatio = fin && fin.assets ? Math.round(((fin.equity ?? 0) / fin.assets) * 1000) / 10 : undefined;
-    const facts: Partial<Record<FactKey, AutoFact>> = {};
-    if (opened) facts.years = { value: yearsSince(opened), from: `${c.nara?.openedAt ? "나라장터 개업일" : "금융위원회 설립일"} ${opened.slice(0, 10)}` };
-    if (c.employees !== undefined) facts.employees = { value: c.employees, from: c.nara?.employees !== undefined ? "나라장터 조달업체 정보" : "금융위원회 기업기본정보" };
-    if (equityRatio !== undefined && fin) facts.equityRatio = { value: equityRatio, from: `금융위원회 ${fin.year} ${fin.basis} 재무제표` };
-    setAuto(facts);
+    // 흐름에서 1단계가 이미 채운 기업이면 고객이 고친 값을 덮어쓰지 않는다
+    const facts = flow?.store && store.filledFor === c.bizno ? corpFacts(c) : store.fill(c);
     const ta = trustFromCorp(c);
     setTrustAuto(ta);
-    setCo((prev) => ({
-      ...prev,
-      trustItems: applyTrustAuto(prev.trustItems ?? [], ta),
-      corpName: c.corpName ?? prev.corpName,
-      bizno: c.bizno,
-      years: facts.years ? Number(facts.years.value) : prev.years,
-      employees: facts.employees ? Number(facts.employees.value) : prev.employees,
-      equityRatio: facts.equityRatio ? Number(facts.equityRatio.value) : prev.equityRatio,
-    }));
+    setCo((prev) => ({ ...prev, trustItems: applyTrustAuto(prev.trustItems ?? [], ta) }));
     const filled = [facts.years && "업력", facts.employees && "종업원 수", facts.equityRatio && "자기자본비율", Object.keys(ta).length && "신뢰도 가감점 일부 항목"].filter(Boolean);
     setCorpMsg(c.corpName || c.nts?.registered
       ? filled.length ? `${filled.join("·")}를 공공데이터 조회 결과로 1차로 채웠습니다. 증빙 서류와 다르면 고쳐 주세요.` : "조회 결과에 업력·종업원 수가 없어 직접 입력해 주세요."
@@ -738,43 +771,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
 
   const inputsGrid = (
           <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
-            <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">
-              값마다 출처를 표시합니다. <b className="text-mint-700">자동</b>은 공공데이터로 1차로 채운 값, <b className="text-ink">수정됨</b>은 고객이 증빙 서류 기준으로 고친 값, <b className="text-ink">직접 입력</b>은 공공데이터에 없어 고객이 넣는 값입니다.<br />심사에서는 증빙 서류 값이 기준입니다.
-            </p>
-            <Num label="업력 (년)" value={co.years} onChange={(v) => set("years", v)} tag={<FactTag auto={auto.years} current={co.years} onReset={(v) => set("years", Number(v))} />} hint={EVIDENCE.years} />
-            <Num label="종업원 수 (명)" value={co.employees} onChange={(v) => set("employees", v)} tag={<FactTag auto={auto.employees} current={co.employees} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
-            <Num label="분야 기술인력 (명)" value={co.techStaff} onChange={(v) => set("techStaff", v)} tag={<FactTag />} hint={EVIDENCE.techStaff} />
-            <div>
-              <span className="label flex flex-wrap items-center gap-1.5">{perfBizno ? "직접 추가 실적 (억원)" : "유사 실적 합계 (억원)"} <FactTag /></span>
-              <input className="input" inputMode="decimal" placeholder="예: 6.5" value={perfEok} onChange={(e) => { setPerfEok(e.target.value); setManualPerf(Math.round((Number(e.target.value) || 0) * 1e8)); }} />
-              <p className="mt-1 text-xs text-ink-500">{perfBizno ? "자동 조회에 없는 실적: 수의계약·민간·하도급, 조회 기간 이전 실적. " : ""}증빙: {EVIDENCE.perf}</p>
-            </div>
-            {needs.credit && <div className="sm:col-span-2">
-              <span className="label flex flex-wrap items-center gap-1.5">신용평가등급 <FactTag auto={auto.creditGrade} current={co.creditGrade} onReset={(v) => set("creditGrade", v as CreditGrade)} /></span>
-              <div className="flex flex-wrap items-center gap-2">
-                <select className="input w-auto" value={co.creditGrade} onChange={(e) => set("creditGrade", e.target.value as CreditGrade | "없음")}>
-                  {CREDIT_GRADES.map((g) => <option key={g}>{g}</option>)}
-                  <option value="없음">없음 (미제출)</option>
-                </select>
-                <label className="btn-ghost btn-sm cursor-pointer">
-                  신용평가등급확인서로 읽기
-                  <input type="file" accept=".pdf,.hwpx,.docx,.txt" className="sr-only" onChange={(e) => { onCreditFile(e.target.files); e.target.value = ""; }} />
-                </label>
-              </div>
-              <p className="mt-1 text-xs text-ink-500">{creditMsg || "신용평가등급은 공공데이터로 제공되지 않아 확인서에서 읽거나 직접 고릅니다."} 증빙: {EVIDENCE.creditGrade}</p>
-            </div>}
-            {needs.smallFirm && (
-              <label className="flex items-start gap-2 text-sm sm:col-span-3">
-                <input type="checkbox" className="mt-1" checked={co.smallFirm} onChange={(e) => set("smallFirm", e.target.checked)} />
-                <span>
-                  <span className="flex flex-wrap items-center gap-1.5 font-semibold">창업기업·소기업·소상공인 <FactTag /></span>
-                  <span className="block text-xs text-ink-500">
-                    {corp?.fsc?.smallBusiness !== undefined ? `금융위원회 기업기본정보: ${corp.fsc.smallBusiness ? "중소기업" : "중소기업 아님"} (소기업 여부는 확인서로 판단). ` : ""}
-                    물품 고시금액 미만은 신용평가 만점, 일반용역 실적 인정기간 7년. 증빙: {EVIDENCE.smallFirm}
-                  </span>
-                </span>
-              </label>
-            )}
+            <CompanyBasics store={store} corp={corp} perfAuto={!!perfBizno} credit={needs.credit} smallFirm={needs.smallFirm} />
             {needs.capability && <Num label="사업수행능력 평가점수 (0~100)" value={co.pqScore} onChange={(v) => set("pqScore", Math.min(100, v))} tag={<FactTag />} hint={EVIDENCE.pqScore} />}
             {needs.techGrade && (
               <div>
@@ -806,14 +803,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
                 asOf={bid?.postedAt}
               />
             )}
-            <div>
-              <span className="label">제안서 준비 수준</span>
-              <div className="flex gap-2">
-                {(["상", "중", "하"] as Level[]).map((l) => (
-                  <button key={l} type="button" onClick={() => set("proposal", l)} className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${co.proposal === l ? "border-ink bg-ink text-white" : "border-ink-100 bg-white text-ink-500"}`}>{l}</button>
-                ))}
-              </div>
-            </div>
+            <ProposalLevel store={store} />
             {jointOk && <div className="min-w-0 sm:col-span-3"><JointMembers members={members} onChange={setMembers} ourPerf={coEff.pastPerformance} showFinance={needs.finance} /></div>}
             <details className="group min-w-0 rounded-2xl border border-ink-100 sm:col-span-3">
               <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
@@ -1124,6 +1114,87 @@ const VERDICT_TITLE: Record<Verdict, string> = {
 };
 
 /** 사업자번호 조회 결과와 공고의 업종·지역 제한을 대조한 참가자격 1차 판정 */
+/** 공고와 관계없이 쓰는 업체 값 (업력·종업원 수·기술인력·실적·신용평가등급·창업기업). 나라장터 흐름은 공고를 고르기 전 1단계에서도 보여 준다 */
+export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm }: { store: CompanyStore; corp?: CorpLookup | null; perfAuto: boolean; credit: boolean; smallFirm: boolean }) {
+  const { co, setCo, auto, perfEok, setPerfEok, setManualPerf, creditMsg } = store;
+  const set = <K extends keyof CompanyInput>(k: K, v: CompanyInput[K]) => setCo((c) => ({ ...c, [k]: v }));
+  return (
+    <>
+    <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">
+      값마다 출처를 표시합니다. <b className="text-mint-700">자동</b>은 공공데이터로 1차로 채운 값, <b className="text-ink">수정됨</b>은 고객이 증빙 서류 기준으로 고친 값, <b className="text-ink">직접 입력</b>은 공공데이터에 없어 고객이 넣는 값입니다.<br />심사에서는 증빙 서류 값이 기준입니다.
+    </p>
+    <Num label="업력 (년)" value={co.years} onChange={(v) => set("years", v)} tag={<FactTag auto={auto.years} current={co.years} onReset={(v) => set("years", Number(v))} />} hint={EVIDENCE.years} />
+    <Num label="종업원 수 (명)" value={co.employees} onChange={(v) => set("employees", v)} tag={<FactTag auto={auto.employees} current={co.employees} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
+    <Num label="분야 기술인력 (명)" value={co.techStaff} onChange={(v) => set("techStaff", v)} tag={<FactTag />} hint={EVIDENCE.techStaff} />
+    <div>
+      <span className="label flex flex-wrap items-center gap-1.5">{perfAuto ? "직접 추가 실적 (억원)" : "유사 실적 합계 (억원)"} <FactTag /></span>
+      <input className="input" inputMode="decimal" placeholder="예: 6.5" value={perfEok} onChange={(e) => { setPerfEok(e.target.value); setManualPerf(Math.round((Number(e.target.value) || 0) * 1e8)); }} />
+      <p className="mt-1 text-xs text-ink-500">{perfAuto ? "자동 조회에 없는 실적: 수의계약·민간·하도급, 조회 기간 이전 실적. " : ""}증빙: {EVIDENCE.perf}</p>
+    </div>
+    {credit && <div className="sm:col-span-2">
+      <span className="label flex flex-wrap items-center gap-1.5">신용평가등급 <FactTag auto={auto.creditGrade} current={co.creditGrade} onReset={(v) => set("creditGrade", v as CreditGrade)} /></span>
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="input w-auto" value={co.creditGrade} onChange={(e) => set("creditGrade", e.target.value as CreditGrade | "없음")}>
+          {CREDIT_GRADES.map((g) => <option key={g}>{g}</option>)}
+          <option value="없음">없음 (미제출)</option>
+        </select>
+        <label className="btn-ghost btn-sm cursor-pointer">
+          신용평가등급확인서로 읽기
+          <input type="file" accept=".pdf,.hwpx,.docx,.txt" className="sr-only" onChange={(e) => { readCreditFile(store, e.target.files); e.target.value = ""; }} />
+        </label>
+      </div>
+      <p className="mt-1 text-xs text-ink-500">{creditMsg || "신용평가등급은 공공데이터로 제공되지 않아 확인서에서 읽거나 직접 고릅니다."} 증빙: {EVIDENCE.creditGrade}</p>
+    </div>}
+    {smallFirm && (
+      <label className="flex items-start gap-2 text-sm sm:col-span-3">
+        <input type="checkbox" className="mt-1" checked={co.smallFirm} onChange={(e) => set("smallFirm", e.target.checked)} />
+        <span>
+          <span className="flex flex-wrap items-center gap-1.5 font-semibold">창업기업·소기업·소상공인 <FactTag /></span>
+          <span className="block text-xs text-ink-500">
+            {corp?.fsc?.smallBusiness !== undefined ? `금융위원회 기업기본정보: ${corp.fsc.smallBusiness ? "중소기업" : "중소기업 아님"} (소기업 여부는 확인서로 판단). ` : ""}
+            물품 고시금액 미만은 신용평가 만점, 일반용역 실적 인정기간 7년. 증빙: {EVIDENCE.smallFirm}
+          </span>
+        </span>
+      </label>
+    )}
+    </>
+  );
+}
+
+/** 제안서 준비 수준 */
+export function ProposalLevel({ store }: { store: CompanyStore }) {
+  const { co, setCo } = store;
+  return (
+    <div>
+      <span className="label">제안서 준비 수준</span>
+      <div className="flex gap-2">
+        {(["상", "중", "하"] as Level[]).map((l) => (
+          <button key={l} type="button" onClick={() => setCo((c) => ({ ...c, proposal: l }))} className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${co.proposal === l ? "border-ink bg-ink text-white" : "border-ink-100 bg-white text-ink-500"}`}>{l}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 신용평가등급확인서에서 등급을 읽는다 */
+async function readCreditFile(store: CompanyStore, files: FileList | null) {
+  const f = files?.[0];
+  if (!f) return;
+  store.setCreditMsg("읽는 중…");
+  try {
+    const d = await readDocument(f);
+    const g = findCreditGrade(d.text);
+    if (g) {
+      store.setCo((c) => ({ ...c, creditGrade: g }));
+      store.setAuto((a) => ({ ...a, creditGrade: { value: g, from: `서류 '${f.name}'` } }));
+      store.setCreditMsg(`${f.name}에서 신용평가등급 ${g}를 확인했습니다.`);
+    }
+    else store.setCreditMsg("문서에서 등급을 찾지 못했습니다. 아래에서 직접 선택해 주세요.");
+  } catch (e) {
+    store.setCreditMsg(e instanceof UnsupportedDocError ? e.message : "파일을 읽지 못했습니다.");
+  }
+}
+
 function EligibilityPanel({ result }: { result: Eligibility | null }) {
   if (!result) return <p className="mt-3 text-sm text-ink-300">공고의 참가자격 자료를 확인하는 중…</p>;
   return (

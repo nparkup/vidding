@@ -63,7 +63,7 @@ function FailDetail({ f }: { f: FailLink }) {
   const cells: [string, string, string?][] = [
     ["유찰 사유", f.reason || "-"],
     ["개찰일", f.date || "-"],
-    ["참가업체", bidders ? `${bidders.toLocaleString()}곳` : "0곳"],
+    ["참가업체", bidders ? `${bidders.toLocaleString()}곳` : f.reason.includes("단독") ? "1곳" : "-"],
     ["기초금액", base ? won(base) : "-"],
     ["예정가격", plnprc ? won(plnprc) : "-", assess ? `사정율 ${pct(assess, 4)}` : undefined],
   ];
@@ -101,8 +101,12 @@ function FailDetail({ f }: { f: FailLink }) {
         </div>
       </section>
 
-      {(bidders > 0 || (open && open.rows.length > 0)) ? <Ranks b={stub} open={open} /> : (
-        <section className="card p-5 text-sm text-ink-500 sm:p-6">참가한 업체가 없어 개찰 순위가 없습니다.</section>
+      {open === undefined || (open && open.rows.length > 0) ? <Ranks b={stub} open={open} /> : (
+        <section className="card p-5 sm:p-6">
+          <h2 className="font-bold">참가 업체 개찰 순위</h2>
+          <p className="mt-2 text-sm text-ink-500">나라장터 공개 자료(낙찰정보서비스)에 이 유찰 공고의 업체별 투찰 내역이 없습니다. 유찰된 공고는 대부분 업체별 순위·투찰금액을 공개 자료로 내주지 않습니다.</p>
+          <a href={g2bUrl(f.no, ord)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm mt-3">나라장터 개찰 결과 보기</a>
+        </section>
       )}
 
       {open && open.prices.length > 0 && <Prices prices={open.prices} base={base} />}

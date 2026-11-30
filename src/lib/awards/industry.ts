@@ -125,6 +125,8 @@ export interface IndustryPeriodFile { v: 1; builtAt: string; name: string; perio
 export const SEARCH_WINNERS = 5;
 
 export function periodLabel(p: IndustryPeriod): string {
+  const r = /^(\d{4})-(\d{2})-(\d{2})~(\d{4})-(\d{2})-(\d{2})$/.exec(p);
+  if (r) return `${r[1]}.${r[2]}.${r[3]} ~ ${r[4]}.${r[5]}.${r[6]}`;
   const m = /^(\d+)y$/.exec(p);
   return m ? `최근 ${m[1]}년` : p === "all" ? "전체 기간" : `${p}년`;
 }

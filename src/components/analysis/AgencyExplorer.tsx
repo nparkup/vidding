@@ -19,7 +19,7 @@ import { CHART } from "@/components/charts/useWidth";
 import { METHOD_NAME } from "@/lib/awards/analysis";
 import { DrawCard, FailCard, RegionCard } from "@/components/analysis/ExtraCards";
 import { TOP_WINNERS, agencyId, type AgencySummary } from "@/lib/awards/agency";
-import { cutCats, cutStats, type AgencyCutFile } from "@/lib/awards/agencyCut";
+import { cutCats, cutFirst, cutStats, periodRange, rangeKey, type AgencyCutFile } from "@/lib/awards/agencyCut";
 import { RECENT, periodLabel } from "@/lib/awards/industry";
 import { assessStats } from "@/lib/awards/assess";
 import { won } from "@/lib/format";
@@ -231,6 +231,7 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
   // 업체 더 보기·찾기는 기본 기간에도 자료(cut)의 모든 업체를 쓴다
   const full = useMemo(() => (cut ? cutStats(cut, cat, period, today) : null), [cut, cat, period, today]);
   const cs = filtered ? full : null;
+  const first = useMemo(() => (cut ? cutFirst(cut) : "2016-01-01"), [cut]);
   const cutYears = useMemo(() => (cut ? [...new Set(cut.rows.map((r) => Math.floor(r[0] / 10000)))].sort((a, b) => b - a).slice(0, 11).map(String) : []), [cut]);
   const label = [cat >= 0 ? CATEGORIES[cat] : "", periodLabel(period)].filter(Boolean).join(" · ");
   const view = cs ? { groups: cs.groups, winners: cs.winners.map(([n, c, a]) => [n, c, a] as [string, number, number]), ranked: [] as [string, number][] } : s;
@@ -249,7 +250,12 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
 
       {cut && cut.rows.length > 0 && (
         <section className="card p-4 sm:p-5" aria-label="업종·기간 선택">
-          <div className="grid gap-3">
+          <div className="grid gap-4">
+            <div className="min-w-0">
+              <p className="label">조회 기간</p>
+              <PeriodChips opts={[RECENT, "all", ...cutYears]} value={period} onChange={setPeriod} />
+              <DateRange value={periodRange(period, today, first)} min={first} max={today} onChange={(a, b) => setPeriod(rangeKey(a, b))} className="mt-3" />
+            </div>
             {cats.length > 0 && (
               <div className="min-w-0">
                 <label className="label" htmlFor="ag-cut-cat">업종</label>
@@ -259,10 +265,6 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
                 </select>
               </div>
             )}
-            <div className="min-w-0">
-              <p className="label">조회 기간</p>
-              <PeriodChips opts={[RECENT, "all", ...cutYears]} value={period} onChange={setPeriod} />
-            </div>
           </div>
           {cs && (
             <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -271,7 +273,7 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
               <Tile k="낙찰받은 업체" v={`${cs.firms.toLocaleString()}곳`} sub={`단독 참가 ${Math.round(cs.single * 100)}%`} />
             </dl>
           )}
-          <p className="mt-2 text-xs text-ink-500">연도별 낙찰, 계약방법별 낙찰, 자주 낙찰받은 업체가 고른 업종·기간으로 바뀝니다. 사정율 분포와 관계도, 최근 낙찰은 전체 기준입니다.</p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다.<br />연도별 낙찰, 계약방법별 낙찰, 낙찰받은 업체 순위가 고른 기간·업종으로 바뀝니다. 사정율 분포와 관계도, 최근 낙찰은 전체 기준입니다.</p>
         </section>
       )}
 
@@ -351,36 +353,26 @@ export function GroupShare({ s, period }: { s: Pick<AgencySummary, "groups">; pe
   );
 }
 
-/** 관계도: 기관 ― 업무(공사·용역·물품) ― 최근 낙찰 업체, 그리고 자주 낙찰·상위에 든 업체 */
+/** 관계도: 기관 ― 자주 낙찰받은 업체 */
 function AgencyNetwork({ s }: { s: AgencySummary }) {
   const g = useMemo(() => {
-    const nodes = new Map<string, NetNode>();
-    const edges = new Map<string, NetEdge>();
-    const edge = (a: string, b: string, w: number) => { const k = `${a}|${b}`; const e = edges.get(k); if (e) e.w += w; else edges.set(k, { a, b, w }); };
-    nodes.set("ag", { id: "ag", label: s.name, group: "ag", weight: s.n, tip: [s.name, `낙찰 ${s.n.toLocaleString()}건`] });
-    const bizN = new Map<string, number>();
-    for (const g of s.groups) bizN.set(g.biz, (bizN.get(g.biz) ?? 0) + g.n);
-    for (const [b, n] of bizN) { nodes.set(`b:${b}`, { id: `b:${b}`, label: b, group: "biz", weight: n, tip: [b, `${periodLabel(RECENT)} 낙찰 ${n.toLocaleString()}건`] }); edge("ag", `b:${b}`, n); }
-    const winBiz = new Map<string, Map<string, number>>();
-    for (const r of s.recent) { if (!r[8]) continue; const m = winBiz.get(r[8]) ?? new Map<string, number>(); m.set(r[3], (m.get(r[3]) ?? 0) + 1); winBiz.set(r[8], m); }
-    const link = (id: string, name: string, w: number) => {
-      const bs = winBiz.get(name);
-      const hit = bs && [...bs.keys()].filter((b) => nodes.has(`b:${b}`));
-      if (hit?.length) for (const b of hit) edge(`b:${b}`, id, w); else edge("ag", id, w);
-    };
-    for (const [n, c, a] of s.winners.slice(0, 10)) { nodes.set(`w:${n}`, { id: `w:${n}`, label: n, group: "win", weight: c, tip: [n, `${periodLabel(RECENT)} 낙찰 ${c}건 · ${won(a)}`] }); link(`w:${n}`, n, c); }
-    for (const [n, c] of s.ranked.slice(0, 8)) { if (nodes.has(`w:${n}`)) continue; nodes.set(`r:${n}`, { id: `r:${n}`, label: n, group: "rank", weight: c, tip: [n, `${periodLabel(RECENT)} 개찰 1~5위 ${c}회 (낙찰 제외)`] }); link(`r:${n}`, n, c); }
-    return { nodes: [...nodes.values()], edges: [...edges.values()] };
+    const nodes: NetNode[] = [{ id: "ag", label: s.name, group: "ag", weight: s.n, tip: [s.name, `낙찰 ${s.n.toLocaleString()}건`] }];
+    const edges: NetEdge[] = [];
+    for (const [n, c, a] of s.winners.slice(0, 10)) {
+      nodes.push({ id: `w:${n}`, label: n, group: "win", weight: c, tip: [n, `${periodLabel(RECENT)} 낙찰 ${c}건 · ${won(a)}`] });
+      edges.push({ a: "ag", b: `w:${n}`, w: c });
+    }
+    return { nodes, edges };
   }, [s]);
   if (g.nodes.length < 3) return null;
   return (
     <section className="card p-6">
-      <h3 className="font-bold">업무·업체 관계도 <span className="text-sm font-normal text-ink-400">{periodLabel(RECENT)}, 원 크기 = 건수</span></h3>
+      <h3 className="font-bold">업체 관계도 <span className="text-sm font-normal text-ink-400">{periodLabel(RECENT)}, 원 크기 = 낙찰 건수</span></h3>
       <NetworkGraph
-        nodes={g.nodes} edges={g.edges} centerId="ag" ariaLabel="수요기관 업무와 업체 관계도"
-        groups={[{ key: "biz", label: "업무 (낙찰 건수)", color: CHART.cat[2] }, { key: "win", label: "자주 낙찰받은 업체", color: CHART.cat[0] }, { key: "rank", label: "개찰 1~5위에 자주 든 업체", color: CHART.cat[1] }]}
+        nodes={g.nodes} edges={g.edges} centerId="ag" ariaLabel="수요기관과 낙찰받은 업체 관계도"
+        groups={[{ key: "win", label: "낙찰받은 업체 순위", color: CHART.cat[0] }]}
       />
-      <p className="mt-2 text-xs leading-relaxed text-ink-500">업체는 최근 낙찰 20건에서 맡은 업무에 잇고, 그 안에 없으면 기관에 바로 잇습니다.<br />원을 누르면 이어진 곳만 진하게 보입니다.</p>
+      <p className="mt-2 text-xs leading-relaxed text-ink-500">낙찰받은 업체 순위 1~10위를 기관에 바로 잇습니다.<br />원을 누르면 이어진 곳만 진하게 보입니다.</p>
     </section>
   );
 }
@@ -435,11 +427,29 @@ export function PeriodChips({ opts, value, onChange, className = "" }: { opts: s
   );
 }
 
+/** 조회 기간 시작일·종료일 달력. 한쪽을 바꾸면 다른 쪽을 넘지 않게 맞춘다 */
+export function DateRange({ value: [from, to], min, max, onChange, className = "" }: { value: [string, string]; min: string; max: string; onChange: (from: string, to: string) => void; className?: string }) {
+  const set = (a: string, b: string) => { if (a && b) onChange(a, b); };
+  return (
+    <div className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2 sm:max-w-md ${className}`}>
+      <div className="min-w-0">
+        <label className="text-xs text-ink-500" htmlFor="period-from">시작일</label>
+        <input id="period-from" type="date" className="input mt-1 min-w-0" value={from} min={min} max={max} onChange={(e) => set(e.target.value, e.target.value > to ? e.target.value : to)} />
+      </div>
+      <span className="pb-2.5 text-ink-400">~</span>
+      <div className="min-w-0">
+        <label className="text-xs text-ink-500" htmlFor="period-to">종료일</label>
+        <input id="period-to" type="date" className="input mt-1 min-w-0" value={to} min={min} max={max} onChange={(e) => set(e.target.value < from ? e.target.value : from, e.target.value)} />
+      </div>
+    </div>
+  );
+}
+
 /** 자주 낙찰받은 업체 제목 줄 + 낙찰 건수 순·낙찰 금액 순 고르기 (발주처·업종별 분석 공통) */
 export function WinnersHead({ period, by, setBy }: { period: string; by: WinnersBy; setBy: (b: WinnersBy) => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <h3 className="font-bold">자주 낙찰받은 업체 <span className="text-sm font-normal text-ink-400">{period}</span></h3>
+      <h3 className="font-bold">낙찰받은 업체 순위 <span className="text-sm font-normal text-ink-400">{period}</span></h3>
       <WinnersSort by={by} setBy={setBy} />
     </div>
   );

@@ -259,7 +259,7 @@ function PeriodSection({ s, agencyIds }: { s: IndustrySummary; agencyIds: Map<st
       <section className="card p-4 sm:p-5" aria-label="조회 기간">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm font-bold">조회 기간</p>
-          <p className="text-xs text-ink-500">아래 자주 낙찰받은 업체와 발주기관별 낙찰 업체가 이 기간으로 바뀝니다.</p>
+          <p className="text-xs text-ink-500">아래 낙찰받은 업체 순위와 발주기관별 낙찰 업체가 이 기간으로 바뀝니다.</p>
         </div>
         <PeriodChips className="mt-3" opts={opts} value={period} onChange={setPeriod} />
         {data && (

@@ -108,10 +108,10 @@ export function AwardDetailView() {
         </p>
         <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {cells.map(([k, v, sub]) => (
-            <div key={k} className="min-w-0 rounded-xl bg-paper px-3 py-2">
-              <dt className="text-xs text-ink-500">{k}</dt>
-              <dd className="mt-0.5 font-bold tabular-nums [overflow-wrap:anywhere]">{v}</dd>
-              {sub && <dd className="text-xs text-ink-400">{sub}</dd>}
+            <div key={k} className={`min-w-0 rounded-xl px-3 py-2 ${k === "낙찰금액" ? "bg-mint-100 ring-1 ring-mint-300" : "bg-paper"}`}>
+              <dt className={`text-xs ${k === "낙찰금액" ? "font-semibold text-mint-700" : "text-ink-500"}`}>{k}</dt>
+              <dd className={`mt-0.5 font-bold tabular-nums [overflow-wrap:anywhere] ${k === "낙찰금액" ? "text-mint-700" : ""}`}>{v}</dd>
+              {sub && <dd className={`text-xs ${k === "낙찰금액" ? "text-mint-700/80" : "text-ink-400"}`}>{sub}</dd>}
             </div>
           ))}
         </dl>

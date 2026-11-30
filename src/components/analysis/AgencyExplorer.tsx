@@ -22,6 +22,7 @@ import { TOP_WINNERS, agencyId, type AgencySummary } from "@/lib/awards/agency";
 import { cutCats, cutFirst, cutStats, periodRange, rangeKey, type AgencyCutFile } from "@/lib/awards/agencyCut";
 import { RECENT, periodLabel } from "@/lib/awards/industry";
 import { assessStats } from "@/lib/awards/assess";
+import type { AgencyRecentFile } from "@/lib/awards/agencyRecent";
 import { won } from "@/lib/format";
 import { bidHref } from "@/lib/links";
 import { useBids } from "@/lib/useBids";
@@ -112,12 +113,12 @@ export function AgencyExplorer() {
     const qs = p.toString();
     router.replace(`/analysis/agency${qs ? `?${qs}` : ""}`, { scroll: false });
   };
-  const pick = (aid: string) => setParam({ id: aid });
+  const pick = (aid: string) => { setParam({ id: aid }); window.scrollTo({ top: 0 }); };
   const total = Object.values(kindCounts).reduce((a, b) => a + b, 0);
 
   return (
     <div className="container-x py-8">
-      <section className="card p-4 sm:p-5" aria-label="기관 구분 선택">
+      {!id && <section className="card p-4 sm:p-5" aria-label="기관 구분 선택">
         <p className="text-sm font-bold">기관 구분으로 찾기</p>
         <div className="mt-3 grid grid-cols-4 gap-1.5 sm:grid-cols-6 sm:gap-2 lg:grid-cols-11">
           <KindTile icon={LayoutGrid} label="전체" title="전체 수요기관" count={total} on={!kind} onClick={() => setParam({ kind: "" })} />
@@ -149,7 +150,7 @@ export function AgencyExplorer() {
           {region && " 지역은 기관 이름에 든 시·도로 나눠, 이름에 시·도가 없는 기관(중앙행정기관 본부, 대학 등)은 지역을 고르면 빠집니다."}
           {" "}구분은 기관 이름으로 나눈 것이라 일부 기관은 다른 구분에 들어갈 수 있습니다.
         </p>
-      </section>
+      </section>}
 
       {!id ? (
         <section className="card mt-6 overflow-hidden" aria-label="수요기관 목록">
@@ -183,22 +184,9 @@ export function AgencyExplorer() {
           )}
         </section>
       ) : (
-        <div className="mt-6 grid gap-6 lg:grid-cols-[320px_1fr]">
-          <aside className="hidden min-w-0 lg:block">
-            <p className="text-xs text-ink-500">{matches.length.toLocaleString()}곳 · {SORTS.find((s) => s.key === sort)?.label ?? SORTS[0].label}</p>
-            <ul className="mt-2 max-h-[40rem] divide-y divide-ink-100 overflow-y-auto rounded-2xl border border-ink-100 bg-white">
-              {matches.map((r) => (
-                <li key={r.id}>
-                  <button type="button" onClick={() => pick(r.id)} className={`flex w-full min-w-0 items-baseline justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-paper ${r.id === id ? "bg-mint-50" : ""}`}>
-                    <span className="min-w-0 font-semibold">{r.name}</span>
-                    <span className="shrink-0 text-xs text-ink-500">공고 {r.open} · 낙찰 {r.n.toLocaleString()}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </aside>
+        <div className="min-w-0">
           <div className="min-w-0">
-            <button type="button" className="btn-ghost mb-3 text-sm" onClick={() => setParam({ id: "" })}>목록으로</button>
+            <button type="button" className="btn-ghost mb-4 text-sm" onClick={() => { setParam({ id: "" }); window.scrollTo({ top: 0 }); }}>기관 선택</button>
             {sum === undefined && <p className="card p-6 text-sm text-ink-400">불러오는 중…</p>}
             {sum === null && <p className="card p-6 text-sm text-ink-500">이 기관의 낙찰 기록을 찾지 못했습니다.</p>}
             {sum && <AgencyDetail s={sum} bids={(bids ?? []).filter((b) => b.demandAgency === sum.name)} />}
@@ -307,18 +295,45 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
         </section>
       )}
 
-      <section className="card p-6">
-        <h3 className="font-bold">최근 낙찰</h3>
-        <ul className="mt-3 divide-y divide-ink-100">
-          {s.recent.map(([no, title, date, biz, m, amount, rate, bidders, winner]) => (
-            <li key={no} className="min-w-0 py-2 text-sm">
-              <p className="font-semibold">{title}</p>
-              <p className="text-xs text-ink-500">{[date, `${biz} ${METHOD_NAME[m]}`, winner, amount > 100 ? `낙찰금액 ${won(amount)}${rate ? ` (낙찰률 ${pct(rate)})` : ""}` : rate ? `낙찰률 ${pct(rate)}` : "", bidders ? `${bidders}곳 참가` : ""].filter(Boolean).join(" · ")}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <RecentAwards s={s} />
     </div>
+  );
+}
+
+/** 최근 1년 낙찰 (/agency-recent/{id}.json). 항목을 누르면 낙찰 상세(참가 업체 전체 순위·복수예비가격)로 간다. 자료가 없으면 요약의 최근 20건 */
+function RecentAwards({ s }: { s: AgencySummary }) {
+  const id = agencyId(s.name);
+  const [rec, setRec] = useState<AgencyRecentFile | null | undefined>();
+  const [n, setN] = useState(20);
+  useEffect(() => {
+    let alive = true;
+    setRec(undefined); setN(20);
+    loadJson<AgencyRecentFile>(`/agency-recent/${id}.json`).then((f) => alive && setRec(f)).catch(() => alive && setRec(null));
+    return () => { alive = false; };
+  }, [id]);
+  const items: [string, string, string, string, string, number, number, number, string][] = rec
+    ? rec.rows.map((r) => [r[0], r[1], r[2], r[3], r[7], r[4], r[5], r[6], r[12]])
+    : rec === null ? s.recent : [];
+  const total = rec ? rec.n : items.length;
+  return (
+    <section className="card p-6">
+      <h3 className="font-bold">최근 낙찰 <span className="text-sm font-normal text-ink-400">{rec ? `최근 1년 ${total.toLocaleString()}건 · 낙찰일 기준` : rec === null ? `최근 ${items.length}건` : ""}</span></h3>
+      {rec === undefined && <p className="mt-3 text-sm text-ink-400">불러오는 중…</p>}
+      {rec && items.length === 0 && <p className="mt-3 text-sm text-ink-500">최근 1년 낙찰이 없습니다.</p>}
+      <ul className="mt-3 divide-y divide-ink-100">
+        {items.slice(0, n).map(([no, title, date, biz, m, amount, rate, bidders, winner]) => (
+          <li key={no} className="min-w-0">
+            <Link href={`/awards/view?agency=${id}&no=${encodeURIComponent(no)}`} className="group -mx-2 block rounded-lg px-2 py-2 text-sm hover:bg-paper">
+              <p className="font-semibold group-hover:underline">{title}</p>
+              <p className="text-xs text-ink-500">{[date, `${biz} ${METHOD_NAME[m as keyof typeof METHOD_NAME] ?? ""}`, winner, amount > 100 ? `낙찰금액 ${won(amount)}${rate ? ` (낙찰률 ${pct(rate)})` : ""}` : rate ? `낙찰률 ${pct(rate)}` : "", bidders ? `${bidders}곳 참가` : ""].filter(Boolean).join(" · ")}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <MoreButton left={items.length - n} step={50} unit="건" onClick={() => setN((v) => v + 50)} />
+      {rec && rec.n > rec.rows.length && <p className="mt-2 text-xs text-ink-400">최근 {rec.rows.length.toLocaleString()}건까지 보여 드립니다.</p>}
+      <p className="mt-2 text-xs text-ink-400">공고를 누르면 참가 업체 전체 개찰 순위와 투찰금액, 복수예비가격을 볼 수 있습니다.</p>
+    </section>
   );
 }
 

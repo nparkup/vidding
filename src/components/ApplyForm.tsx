@@ -14,7 +14,7 @@ import { keywordHits, parseKeywords, type KeywordHit } from "@/lib/keywords";
 import { bidHref } from "@/lib/links";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { readMember, saveMember } from "@/lib/member";
-import { Turnstile, turnstileToken } from "@/components/Turnstile";
+import { Turnstile, turnstilePending, turnstileToken } from "@/components/Turnstile";
 import { accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { TrialN } from "@/components/Cfg";
 
@@ -68,6 +68,8 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
       if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) { setMsg("비밀번호는 영문과 숫자를 함께 넣어 8자 이상으로 정해 주세요."); return; }
       if (password !== f.get("password2")) { setMsg("비밀번호 확인이 맞지 않습니다."); return; }
     }
+    const wait = SIGNUP_API ? turnstilePending(f) : "";
+    if (wait) { setMsg(wait); return; }
     setMsg("");
     setBusy(true);
     const licenses = f.getAll("licenses").map(String) as License[];

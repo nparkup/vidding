@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ACCOUNT_API, accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
-import { Turnstile, turnstileToken } from "@/components/Turnstile";
+import { Turnstile, turnstilePending, turnstileToken } from "@/components/Turnstile";
 
 type Session = { token: string; exp: number; member: AccountMember };
 
@@ -38,6 +38,8 @@ export function LoginForm({ email }: { email: string }) {
       if (f.get("password") !== f.get("password2")) { setMsg("비밀번호 확인이 맞지 않습니다."); return; }
       body = { bizno, email: v("email"), phone: v("phone"), password: String(f.get("password") ?? "") };
     }
+    const wait = turnstilePending(f);
+    if (wait) { setMsg(wait); return; }
     setBusy(true);
     try {
       const r = await accountCall<Session>(mode, { ...body, turnstile: turnstileToken(f) });

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Logo } from "@/components/Logo";
-import { AuthError, makeCall, type Member, type Withdrawn } from "./adminApi";
+import { AuthError, makeCall, type Member, type Withdrawn, memberKey } from "./adminApi";
 import { MembersTab } from "./MembersTab";
 import { BillingTab } from "./BillingTab";
 import { UsageTab } from "./UsageTab";
@@ -135,10 +135,10 @@ export function AdminConsole({ api }: { api: string }) {
     try { history.replaceState(null, "", `#${t}`); } catch { /* 무시 */ }
   };
 
-  const updateMember = (m: Member) => setMembers((l) => l?.map((x) => (x.bizno === m.bizno ? { ...x, ...m } : x)) ?? null);
-  const addMember = (m: Member) => setMembers((l) => [m, ...(l ?? []).filter((x) => x.bizno !== m.bizno)]);
-  const removeMember = (bizno: string) => setMembers((l) => l?.filter((x) => x.bizno !== bizno) ?? null);
-  const addWithdrawn = (w: Withdrawn) => setWithdrawn((l) => [w, ...l.filter((x) => x.bizno !== w.bizno)]);
+  const updateMember = (m: Member) => setMembers((l) => l?.map((x) => (memberKey(x) === memberKey(m) ? { ...x, ...m } : x)) ?? null);
+  const addMember = (m: Member) => setMembers((l) => [m, ...(l ?? []).filter((x) => memberKey(x) !== memberKey(m))]);
+  const removeMember = (id: string) => setMembers((l) => l?.filter((x) => memberKey(x) !== id) ?? null);
+  const addWithdrawn = (w: Withdrawn) => setWithdrawn((l) => [w, ...l.filter((x) => (x.id ?? x.bizno) !== (w.id ?? w.bizno))]);
   const shared = { call, guard, members: members ?? [], withdrawn, addWithdrawn, limit, busy, reload: () => load(token), updateMember, addMember, removeMember };
 
   return (

@@ -18,7 +18,12 @@ export interface Billing {
   payments: Payment[];
   updatedAt?: string;
 }
+/** 회원 ID: 같은 사업자번호로 여러 명이 가입할 수 있어 회원을 가리킬 때는 이 값 (예전 응답이면 사업자번호) */
+export const memberKey = (m: { id?: string; bizno: string }) => m.id || m.bizno;
+
 export interface Member {
+  /** 회원 ID (첫 회원은 사업자번호, 같은 번호로 더 가입한 회원은 '사업자번호-8자리') */
+  id?: string;
   company: string;
   bizno: string;
   name: string;
@@ -52,6 +57,7 @@ export interface Member {
 
 /** 탈퇴한 회원 기록 (중계 서버 withdraw/done/). 담당자·연락처·이메일은 남기지 않는다 */
 export interface Withdrawn {
+  id?: string;
   bizno: string;
   company: string;
   /** now = 회원이 바로 탈퇴, scheduled = 이용권이 끝난 뒤 탈퇴, admin = 관리자 탈퇴 처리 */

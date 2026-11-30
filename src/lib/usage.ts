@@ -37,7 +37,7 @@ function toState(r: UseResp): UsageState {
   const paid = r.mode === "paid" ? { plan: r.plan, quota: r.quota, to: r.period.to } : undefined;
   const extra = { server: true, paid, ...(r.suspended ? { suspended: true } : {}) };
   if (!r.ok) return { status: "locked", used, ...extra };
-  const left = r.quota === null ? Number.POSITIVE_INFINITY : Math.max(0, r.quota - used.length);
+  const left = r.quota === null ? Number.POSITIVE_INFINITY : Math.max(0, r.quota - (r.count ?? used.length));
   return { status: "ok", used, left, fresh: r.fresh, ...extra };
 }
 

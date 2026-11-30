@@ -6,7 +6,7 @@
  */
 import { useState } from "react";
 import type { TabProps } from "./AdminConsole";
-import { dt, type Member, type MemberQuota } from "./adminApi";
+import { dt, type Member, type MemberQuota, memberKey } from "./adminApi";
 import { planName } from "@/lib/plans";
 import { useSiteConfig } from "@/lib/siteConfig";
 import { limitOf, MAX_QUOTA } from "@/lib/usagePeriod";
@@ -83,7 +83,7 @@ export function LimitEditor({ m, call, guard, onSaved }: {
     }
     setBusy(true);
     try {
-      const r = await guard(call<{ member: Member; quota: MemberQuota }>("member-limit", { params: { bizno: m.bizno }, body }));
+      const r = await guard(call<{ member: Member; quota: MemberQuota }>("member-limit", { params: { bizno: memberKey(m) }, body }));
       if (r) onSaved({ ...m, limit: (r.member.limit as Member["limit"]) ?? null, quota: r.quota }, `${m.company} 이용 한도를 ${mode === "base" ? "요금제 기본으로 되돌렸습니다" : mode === "admin" ? "관리자 계정(한도 없음·차감 없음)으로 정했습니다" : `${quotaText(r.quota.quota)}으로 정했습니다`}.`);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
@@ -92,7 +92,7 @@ export function LimitEditor({ m, call, guard, onSaved }: {
     setBusy(true);
     setErr("");
     try {
-      if (await guard(call("usage-reset", { params: { bizno: m.bizno }, body: {} }))) onSaved({ ...m, quota: { ...q, used: 0 } }, `${m.company} 이번 달 공고 예측 사용 기록을 초기화했습니다.`);
+      if (await guard(call("usage-reset", { params: { bizno: memberKey(m) }, body: {} }))) onSaved({ ...m, quota: { ...q, used: 0 } }, `${m.company} 이번 달 공고 예측 사용 기록을 초기화했습니다.`);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); setConfirm(false); }
   }
 
@@ -118,14 +118,14 @@ export function LimitEditor({ m, call, guard, onSaved }: {
       <div className="mt-4 space-y-2 border-t border-ink-100 pt-3">
         <p className="text-xs font-semibold text-ink-500">이 회원의 한도</p>
         <div className="flex flex-col gap-1.5 text-sm">
-          <label className="flex items-center gap-2"><input type="radio" name={`lim-${m.bizno}`} checked={mode === "base"} onChange={() => setMode("base")} />요금제 기본 한도 ({quotaText(q.base)})</label>
+          <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "base"} onChange={() => setMode("base")} />요금제 기본 한도 ({quotaText(q.base)})</label>
           <label className="flex flex-wrap items-center gap-2">
-            <input type="radio" name={`lim-${m.bizno}`} checked={mode === "num"} onChange={() => setMode("num")} />개별 한도
+            <input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "num"} onChange={() => setMode("num")} />개별 한도
             <input className="input w-24 py-1 text-right tabular-nums" inputMode="numeric" value={n} onFocus={() => setMode("num")} onChange={(e) => setN(e.target.value.replace(/[^\d]/g, ""))} aria-label="개별 한도 건수" />
             <span className="text-ink-500">건{q.tier === "trial" ? " (누적)" : " (월)"}</span>
           </label>
-          <label className="flex items-center gap-2"><input type="radio" name={`lim-${m.bizno}`} checked={mode === "unlimited"} onChange={() => setMode("unlimited")} />무제한</label>
-          <label className="flex items-center gap-2"><input type="radio" name={`lim-${m.bizno}`} checked={mode === "admin"} onChange={() => setMode("admin")} />관리자 계정 (한도 없음, 사용 건수 안 셈)</label>
+          <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "unlimited"} onChange={() => setMode("unlimited")} />무제한</label>
+          <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "admin"} onChange={() => setMode("admin")} />관리자 계정 (한도 없음, 사용 건수 안 셈)</label>
         </div>
         {mode !== "base" && <input className="input py-1.5 text-sm" placeholder="사유 메모 (예: 추가 결제 50건, 시범 이용)" value={memo} maxLength={200} onChange={(e) => setMemo(e.target.value)} aria-label="개별 한도 메모" />}
         {err && <p className="rounded-xl bg-coral-100 p-2.5 text-sm text-coral">{err}</p>}

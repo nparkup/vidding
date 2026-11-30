@@ -1,8 +1,8 @@
 /**
  * 회원 로그인 API (src/lib/account.ts). 모든 요청은 ?account=동작 이고, signup·login·claim 을 빼면 Authorization: Bearer 회원 토큰이 있어야 한다.
  *
- * - POST signup   : 회원가입 (가입 정보 + 비밀번호) → 토큰. 이미 가입된 사업자번호·이메일은 받지 않는다
- * - POST login    : 이메일(또는 사업자번호) + 비밀번호 → 30일 토큰
+ * - POST signup   : 회원가입 (가입 정보 + 비밀번호) → 토큰. 같은 사업자번호로 여러 명이 가입할 수 있다(회원마다 회원 ID). 이미 로그인에 쓰는 이메일만 받지 않는다
+ * - POST login    : 이메일(또는 사업자번호) + 비밀번호 → 30일 토큰. 사업자번호 로그인은 그 번호의 회원이 한 명일 때만
  * - POST claim    : 비밀번호 없이 가입했던 예전 회원이 사업자번호·이메일·연락처를 맞추고 비밀번호를 정한다 → 토큰
  * - GET  me       : 가입 정보, 이용권, 이번 기간 공고 예측 사용 건수 (무료 체험이면 체험 사용 공고)
  * - POST me       : 담당자·연락처·이메일·맞춤 조건·메일 수신 고치기
@@ -17,15 +17,19 @@
  * 비밀번호는 PBKDF2-SHA256(10만 번, 사업자번호마다 다른 16바이트 salt)으로 만든 값만 저장한다. 원문은 어디에도 남기지 않는다.
  * 토큰 서명 키는 Worker 비밀값 MEMBER_SECRET, 없으면 처음 쓸 때 R2 config/auth-key.json 에 무작위로 만들어 둔다 (R2는 공개되지 않는다).
  *
+ * 회원 ID: 한 사업자번호의 첫 회원(예전 회원 모두)은 사업자번호 그대로, 같은 번호로 더 가입한 회원은 '사업자번호-8자리'(memberId).
+ * 아래 {회원 ID} 파일은 회원마다 따로, trial/ 만 사업자번호마다 하나(같은 회사 회원이 무료 체험 건수를 함께 쓴다).
+ *
  * R2 저장 위치
- * - members/{사업자번호}.json        : 가입 정보 + auth { email, pw: { i, s, h }, ver, setAt, lastLogin, temp }
- * - auth/email/{이메일 해시}.json    : 로그인 이메일 → 사업자번호
+ * - members/{회원 ID}.json          : 가입 정보(id, bizno) + auth { email, pw: { i, s, h }, ver, setAt, lastLogin, temp }
+ * - auth/email/{이메일 해시}.json    : 로그인 이메일 → { id: 회원 ID, bizno } (예전 색인은 bizno 만)
  * - auth/fail/{아이디 해시}.json     : 비밀번호 틀린 횟수 (15분에 5번 넘으면 15분 잠금)
- * - usage/{사업자번호}/{기간 시작일}.json : 유료 이용권 공고 예측 사용 공고
- * - trial/{사업자번호}.json           : 무료 체험 사용 공고 (?trial= 과 같은 파일)
- * - mybox/{사업자번호}.json           : 내 서류함
- * - withdraw/pending/{사업자번호}.json : 탈퇴 예약 (on = 마지막 이용일). 매일 0시 10분(한국) 예약 작업과 로그인·관리자 목록이 지난 예약을 처리한다
- * - withdraw/done/{사업자번호}.json    : 탈퇴한 회원 기록 (회사명·사업자번호·탈퇴 방식·날짜만. 담당자·연락처·이메일은 남기지 않는다). 5년 뒤 지운다
+ * - billing/{회원 ID}.json          : 결제 기록 (이용권은 회원 ID마다)
+ * - usage/{회원 ID}/{기간 시작일}.json : 유료 이용권 공고 예측 사용 공고
+ * - trial/{사업자번호}.json           : 무료 체험 사용 공고 { k, t, title, m: 회원 ID } (?trial= 과 같은 파일. m 이 없으면 첫 회원)
+ * - mybox/{회원 ID}.json            : 내 서류함
+ * - withdraw/pending/{회원 ID}.json : 탈퇴 예약 (on = 마지막 이용일). 매일 0시 10분(한국) 예약 작업과 로그인·관리자 목록이 지난 예약을 처리한다
+ * - withdraw/done/{회원 ID}.json    : 탈퇴한 회원 기록 (회사명·사업자번호·탈퇴 방식·날짜만. 담당자·연락처·이메일은 남기지 않는다). 5년 뒤 지운다
  * - retain/billing/{삭제일}-{사업자번호}-{시각}.json : 탈퇴한 회원의 결제 기록 (전자상거래법 5년 보존, backup.ts purgeRetained 가 지운다)
  */
 import { normalizeBizno, validBizno } from "../../src/lib/corpLookup";
@@ -45,7 +49,35 @@ type Json = (body: unknown, status?: number, extra?: Record<string, string>) => 
 
 export interface PwHash { i: number; s: string; h: string }
 export interface MemberAuth { email: string; pw: PwHash; ver: number; setAt: string; lastLogin?: string; temp?: boolean }
-type Rec = Record<string, unknown> & { bizno?: string; email?: string; status?: string; auth?: MemberAuth };
+type Rec = Record<string, unknown> & { id?: string; bizno?: string; email?: string; status?: string; auth?: MemberAuth };
+
+/** 회원 ID 모양: 사업자번호 10자리, 같은 번호의 두 번째 회원부터는 뒤에 -8자리 */
+export const MEMBER_ID = /^\d{10}(?:-[0-9a-f]{8})?$/;
+/** 회원 ID (예전 회원은 id 가 없어 사업자번호) */
+export const memberId = (rec: { id?: unknown; bizno?: unknown }) => String(rec.id || rec.bizno || "");
+/** 이메일 색인이 가리키는 회원 ID */
+const idOfIndex = (x: { id?: string; bizno?: string } | null) => String(x?.id || x?.bizno || "");
+
+/** 같은 사업자번호로 가입한 회원 파일 (첫 회원 + 더 가입한 회원) */
+export async function membersOfBizno(bucket: AdminBucket, bizno: string): Promise<string[]> {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const r = await bucket.list({ prefix: `members/${bizno}`, cursor, limit: 1000 });
+    for (const o of r.objects) if (new RegExp(`^members/${bizno}(?:-[0-9a-f]{8})?\\.json$`).test(o.key)) keys.push(o.key);
+    cursor = r.truncated ? r.cursor : undefined;
+  } while (cursor && keys.length < 1000);
+  return keys;
+}
+
+/** 새 회원 ID: 그 사업자번호로 처음이면 사업자번호, 아니면 비어 있는 '사업자번호-8자리' */
+async function newMemberId(bucket: AdminBucket, bizno: string): Promise<string> {
+  if (!(await bucket.get(`members/${bizno}.json`))) return bizno;
+  for (;;) {
+    const id = `${bizno}-${hex(crypto.getRandomValues(new Uint8Array(4)))}`;
+    if (!(await bucket.get(`members/${id}.json`))) return id;
+  }
+}
 
 const SESSION_MS = 30 * 86400_000;
 const PBKDF2_ITER = 100_000;
@@ -113,16 +145,16 @@ async function signKey(env: AccountEnv, bucket: AdminBucket): Promise<CryptoKey>
   return keyCache;
 }
 
-async function sign(env: AccountEnv, bucket: AdminBucket, bizno: string, ver: number) {
+async function sign(env: AccountEnv, bucket: AdminBucket, id: string, ver: number) {
   const exp = Date.now() + SESSION_MS;
-  const body = `m1.${bizno}.${exp}.${ver}`;
+  const body = `m1.${id}.${exp}.${ver}`;
   const sig = hex(await crypto.subtle.sign("HMAC", await signKey(env, bucket), enc.encode(body)));
   return { token: `${body}.${sig}`, exp };
 }
 
 /** 토큰이 맞으면 그 회원 가입 정보 (비밀번호를 바꿨거나 탈퇴했으면 null) */
 export async function memberOfToken(token: string, env: AccountEnv, bucket: AdminBucket): Promise<Rec | null> {
-  const m = /^m1\.(\d{10})\.(\d{10,16})\.(\d{1,9})\.([0-9a-f]{64})$/.exec(token);
+  const m = /^m1\.(\d{10}(?:-[0-9a-f]{8})?)\.(\d{10,16})\.(\d{1,9})\.([0-9a-f]{64})$/.exec(token);
   if (!m || Number(m[2]) < Date.now()) return null;
   const body = `m1.${m[1]}.${m[2]}.${m[3]}`;
   const sig = hex(await crypto.subtle.sign("HMAC", await signKey(env, bucket), enc.encode(body)));
@@ -147,11 +179,12 @@ export async function finishIfDue(bucket: AdminBucket, rec: Rec | null, today = 
  */
 export async function finishWithdraw(bucket: AdminBucket, rec: Rec, mode: "now" | "scheduled" | "admin", reason?: string, requestedAt?: string) {
   const bizno = String(rec.bizno);
-  const billing = await readJson<BillingLike>(bucket, `billing/${bizno}.json`);
+  const id = memberId(rec);
+  const billing = await readJson<BillingLike>(bucket, `billing/${id}.json`);
   const today = kstToday();
   const last = passLastDay(billing, today);
   const done = {
-    bizno, company: String(rec.company ?? ""), mode, at: new Date().toISOString(), requestedAt: requestedAt ?? new Date().toISOString(),
+    id, bizno, company: String(rec.company ?? ""), mode, at: new Date().toISOString(), requestedAt: requestedAt ?? new Date().toISOString(),
     joinedAt: rec.joinedAt ?? null, plan: billing?.plan || null,
     passEnd: mode === "scheduled" ? ((rec.withdraw as WithdrawInfo | undefined)?.on ?? last) : last,
     // 바로 탈퇴했는데 이용권 기간이 남아 있었으면 그 마지막 날 (환불 없음)
@@ -159,17 +192,17 @@ export async function finishWithdraw(bucket: AdminBucket, rec: Rec, mode: "now" 
     reason: reason || undefined,
   };
   const deleteAfter = new Date(Date.now() + BILLING_RETAIN_YEARS * 365.25 * 86400e3).toISOString();
-  await putJson(bucket, `withdraw/done/${bizno}.json`, { ...done, deleteAfter });
+  await putJson(bucket, `withdraw/done/${id}.json`, { ...done, deleteAfter });
   // 결제 기록은 전자상거래법상 5년 보존: 회원 정보와 떼어 retain/billing/ 으로 옮기고 5년 뒤 지운다 (backup.ts purgeRetained)
   if (billing) {
-    await putJson(bucket, `retain/billing/${deleteAfter.slice(0, 10).replace(/-/g, "")}-${bizno}-${Date.now()}.json`, {
-      bizno, company: done.company, withdrawnAt: done.at, deleteAfter, reason: "전자상거래법 대금결제 기록 5년 보존", billing,
+    await putJson(bucket, `retain/billing/${deleteAfter.slice(0, 10).replace(/-/g, "")}-${id}-${Date.now()}.json`, {
+      id, bizno, company: done.company, withdrawnAt: done.at, deleteAfter, reason: "전자상거래법 대금결제 기록 5년 보존", billing,
     });
   }
-  await deleteAccountData(bucket, rec, bizno);
-  await bucket.delete(`members/${bizno}.json`);
-  await bucket.delete(`billing/${bizno}.json`);
-  await bucket.delete(`withdraw/pending/${bizno}.json`);
+  await deleteAccountData(bucket, rec, id);
+  await bucket.delete(`members/${id}.json`);
+  await bucket.delete(`billing/${id}.json`);
+  await bucket.delete(`withdraw/pending/${id}.json`);
   return done;
 }
 
@@ -180,9 +213,10 @@ export async function processDueWithdrawals(bucket: AdminBucket, today = kstToda
   do {
     const r = await bucket.list({ prefix: "withdraw/pending/", cursor, limit: 1000 });
     for (const o of r.objects) {
-      const p = await readJson<{ bizno?: string; on?: string }>(bucket, o.key);
-      if (!p?.bizno || !p.on || today <= p.on) continue;
-      const rec = await readJson(bucket, `members/${p.bizno}.json`);
+      const p = await readJson<{ id?: string; bizno?: string; on?: string }>(bucket, o.key);
+      const pid = idOfIndex(p);
+      if (!pid || !p?.on || today <= p.on) continue;
+      const rec = await readJson(bucket, `members/${pid}.json`);
       if (!rec) { await bucket.delete(o.key); continue; }
       if (await finishIfDue(bucket, rec, today)) n++;
       else if (!(rec.withdraw as WithdrawInfo | undefined)) await bucket.delete(o.key);
@@ -196,8 +230,8 @@ export async function processDueWithdrawals(bucket: AdminBucket, today = kstToda
 export async function cancelWithdraw(bucket: AdminBucket, rec: Rec): Promise<Rec> {
   const next: Rec = { ...rec };
   delete next.withdraw;
-  await putJson(bucket, `members/${String(rec.bizno)}.json`, next);
-  await bucket.delete(`withdraw/pending/${String(rec.bizno)}.json`);
+  await putJson(bucket, `members/${memberId(rec)}.json`, next);
+  await bucket.delete(`withdraw/pending/${memberId(rec)}.json`);
   return next;
 }
 
@@ -205,43 +239,43 @@ export async function cancelWithdraw(bucket: AdminBucket, rec: Rec): Promise<Rec
 export function publicMember(rec: Rec) {
   const { auth, memo: _memo, ...rest } = rec;
   void _memo;
-  return { ...rest, login: auth ? { email: auth.email, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp } : null };
+  return { ...rest, id: memberId(rec), login: auth ? { email: auth.email, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp } : null };
 }
 
 /** 관리자 화면용: 비밀번호 해시만 빼고 로그인 여부를 붙인다 */
 export function adminMember(rec: Rec) {
   const { auth, ...rest } = rec;
-  return { ...rest, login: auth ? { email: auth.email, setAt: auth.setAt, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp } : null };
+  return { ...rest, id: memberId(rec), login: auth ? { email: auth.email, setAt: auth.setAt, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp } : null };
 }
 
 /** 로그인 이메일 색인을 옮긴다. 다른 회원이 쓰는 이메일이면 false */
-export async function moveEmail(bucket: AdminBucket, bizno: string, from: string | undefined, to: string): Promise<boolean> {
+export async function moveEmail(bucket: AdminBucket, id: string, from: string | undefined, to: string): Promise<boolean> {
   const nk = await emailKey(to);
-  const owner = await readJson<{ bizno?: string }>(bucket, nk);
-  if (owner?.bizno && owner.bizno !== bizno) {
+  const owner = idOfIndex(await readJson<{ id?: string; bizno?: string }>(bucket, nk));
+  if (owner && owner !== id) {
     // 탈퇴 등으로 주인이 없어진 색인은 새로 쓴다
-    const still = await readJson(bucket, `members/${owner.bizno}.json`);
+    const still = await readJson(bucket, `members/${owner}.json`);
     if (still?.auth && normEmail(still.auth.email) === normEmail(to)) return false;
   }
-  await putJson(bucket, nk, { bizno });
+  await putJson(bucket, nk, { id, bizno: id.slice(0, 10) });
   if (from && normEmail(from) !== normEmail(to)) {
     const ok = await emailKey(from);
-    const cur = await readJson<{ bizno?: string }>(bucket, ok);
-    if (cur?.bizno === bizno) await bucket.delete(ok);
+    const cur = await readJson<{ id?: string; bizno?: string }>(bucket, ok);
+    if (idOfIndex(cur) === id) await bucket.delete(ok);
   }
   return true;
 }
 
 /** 관리자 화면: 임시 비밀번호 발급 (회원이 로그인하면 바꾸라고 안내한다). 다른 기기 로그인은 풀린다 */
-export async function issueTempPassword(bucket: AdminBucket, bizno: string): Promise<{ temp: string } | { error: string }> {
-  const rec = await readJson(bucket, `members/${bizno}.json`);
+export async function issueTempPassword(bucket: AdminBucket, id: string): Promise<{ temp: string } | { error: string }> {
+  const rec = await readJson(bucket, `members/${id}.json`);
   if (!rec) return { error: "가입 정보가 없습니다." };
   const email = rec.auth?.email ?? String(rec.email ?? "");
   if (!EMAIL.test(email)) return { error: "회원 이메일이 없어 로그인 계정을 만들 수 없습니다. 이메일부터 저장해 주세요." };
   const temp = makeTempPassword();
-  if (!(await moveEmail(bucket, bizno, rec.auth?.email, email))) return { error: "이 이메일은 다른 회원이 로그인에 쓰고 있습니다." };
+  if (!(await moveEmail(bucket, id, rec.auth?.email, email))) return { error: "이 이메일은 다른 회원이 로그인에 쓰고 있습니다." };
   rec.auth = { email: normEmail(email), pw: await hashPassword(temp), ver: (rec.auth?.ver ?? 0) + 1, setAt: new Date().toISOString(), lastLogin: rec.auth?.lastLogin, temp: true };
-  await putJson(bucket, `members/${bizno}.json`, rec);
+  await putJson(bucket, `members/${id}.json`, rec);
   return { temp };
 }
 
@@ -275,39 +309,57 @@ export async function createMemberByAdmin(bucket: AdminBucket, body: Record<stri
   if (!pw) pw = temp = makeTempPassword();
   const bad = pwProblem(pw);
   if (bad) return { error: bad, status: 400 };
-  const key = `members/${bizno}.json`;
-  if (await readJson(bucket, key)) return { error: "이미 가입된 사업자등록번호입니다. 목록에서 그 회원을 찾아 고쳐 주세요.", status: 409 };
-  if (!(await moveEmail(bucket, bizno, undefined, email))) return { error: "이 이메일은 다른 회원이 로그인에 쓰고 있습니다.", status: 409 };
+  // 같은 사업자번호로 이미 회원이 있으면 새 회원 ID로 따로 만든다
+  const id = await newMemberId(bucket, bizno);
+  const key = `members/${id}.json`;
+  if (!(await moveEmail(bucket, id, undefined, email))) return { error: "이 이메일은 다른 회원이 로그인에 쓰고 있습니다.", status: 409 };
   const now = new Date().toISOString();
-  const rec: Rec = { ...m, joinedAt: now, createdBy: "admin", auth: { email, pw: await hashPassword(pw), ver: 1, setAt: now, temp: !!temp || body.mustChange === true } };
+  const rec: Rec = { ...(id !== bizno ? { id } : {}), ...m, joinedAt: now, createdBy: "admin", auth: { email, pw: await hashPassword(pw), ver: 1, setAt: now, temp: !!temp || body.mustChange === true } };
   await putJson(bucket, key, rec);
   return { rec, temp };
 }
 
 /** 탈퇴: 로그인 색인·서류함도 지운다 */
-export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, bizno: string) {
+export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, id: string) {
   if (rec?.auth?.email) {
     const k = await emailKey(rec.auth.email);
-    const cur = await readJson<{ bizno?: string }>(bucket, k);
-    if (cur?.bizno === bizno) await bucket.delete(k);
+    const cur = await readJson<{ id?: string; bizno?: string }>(bucket, k);
+    if (idOfIndex(cur) === id) await bucket.delete(k);
   }
-  await bucket.delete(`mybox/${bizno}.json`);
+  await bucket.delete(`mybox/${id}.json`);
 }
 
-/** 이번 기간 사용 현황. 한도는 요금제 기본 한도, 관리자가 정한 회원별 개별 한도(rec.limit)가 있으면 그 값 */
+/**
+ * 이번 기간 사용 현황. 한도는 요금제 기본 한도, 관리자가 정한 회원별 개별 한도(rec.limit)가 있으면 그 값.
+ * used = 이 회원이 분석한 공고만, count = 한도에 세는 건수, all = 파일에 저장된 전부.
+ * 유료 이용권은 회원 ID마다 따로 센다. 무료 체험은 사업자번호마다 하나라 같은 회사 회원이 함께 쓴 공고 수(서로 다른 공고)를 센다.
+ */
 async function usageOf(bucket: AdminBucket, rec: Rec) {
   const bizno = String(rec.bizno);
-  const [billing, cfg] = await Promise.all([readJson(bucket, `billing/${bizno}.json`), readSiteConfig(bucket)]);
+  const id = memberId(rec);
+  const [billing, cfg] = await Promise.all([readJson(bucket, `billing/${id}.json`), readSiteConfig(bucket)]);
   const lim = limitOf(billing as Parameters<typeof limitOf>[0], cfg.pricing, cfg.trialLimit, rec.limit);
   if (lim.tier !== "trial" && lim.period) {
     const period = lim.period;
-    const u = await readJson<{ used?: UseEntry[] }>(bucket, `usage/${bizno}/${period.from}.json`);
-    return { mode: "paid" as const, plan: lim.tier, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, period, end: String(billing?.end ?? ""), used: u?.used ?? [], key: `usage/${bizno}/${period.from}.json` };
+    const u = await readJson<{ used?: UseEntry[] }>(bucket, `usage/${id}/${period.from}.json`);
+    const all = u?.used ?? [];
+    return { mode: "paid" as const, plan: lim.tier, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, period, end: String(billing?.end ?? ""), used: all, count: all.length, all, key: `usage/${id}/${period.from}.json`, rest: {} as Record<string, unknown> };
   }
-  const t = await readJson<{ used?: UseEntry[] }>(bucket, `trial/${bizno}.json`);
-  return { mode: "trial" as const, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used: t?.used ?? [], key: `trial/${bizno}.json` };
+  const t = await readJson<{ used?: UseEntry[] } & Record<string, unknown>>(bucket, `trial/${bizno}.json`);
+  const all = t?.used ?? [];
+  // m 이 없는 기록은 예전부터 있던 그 사업자번호의 첫 회원 것
+  const used = all.filter((e) => (e.m || bizno) === id).map(({ m: _m, ...e }) => { void _m; return e; });
+  const { used: _u, ...rest } = t ?? {};
+  void _u;
+  return { mode: "trial" as const, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used, count: new Set(all.map((e) => e.k)).size, all, key: `trial/${bizno}.json`, rest };
 }
-interface UseEntry { k: string; t: number; title?: string }
+interface UseEntry { k: string; t: number; title?: string; m?: string }
+/** 화면에 돌려줄 사용 현황 (저장 위치·다른 회원 기록은 빼고) */
+const usageView = (u: Awaited<ReturnType<typeof usageOf>>) => {
+  const { key: _k, all: _a, rest: _r, ...v } = u;
+  void _k; void _a; void _r;
+  return v;
+};
 
 const s = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 const list = (v: unknown, max: number) => (Array.isArray(v) ? v.map((x) => s(x, 60)).filter(Boolean).slice(0, max) : []);
@@ -342,7 +394,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
   };
   const LOCK_MSG = "비밀번호를 여러 번 틀려 15분 동안 로그인할 수 없습니다. 잠시 후 다시 시도해 주세요.";
   const issue = async (rec: Rec) => {
-    const t = await sign(env, bucket, String(rec.bizno), rec.auth!.ver);
+    const t = await sign(env, bucket, memberId(rec), rec.auth!.ver);
     return { ...t, member: publicMember(rec) };
   };
 
@@ -357,11 +409,15 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       const pw = String(body.password ?? "");
       if (!id || !pw) return json({ error: "이메일과 비밀번호를 입력해 주세요." }, 400);
       if (await locked(id)) return json({ error: LOCK_MSG }, 429, noStore);
-      let bizno = "";
+      let mid = "";
       const digits = normalizeBizno(id);
-      if (!id.includes("@") && digits.length === 10) bizno = digits;
-      else bizno = (await readJson<{ bizno?: string }>(bucket, await emailKey(id)))?.bizno ?? "";
-      let rec = bizno ? await readJson(bucket, `members/${bizno}.json`) : null;
+      if (!id.includes("@") && digits.length === 10) {
+        // 사업자번호로는 그 번호의 회원이 한 명일 때만 로그인한다 (여러 명이면 누구인지 알 수 없다)
+        const keys = await membersOfBizno(bucket, digits);
+        if (keys.length > 1) return json({ error: "이 사업자등록번호로 가입한 회원이 여러 명입니다. 가입한 이메일로 로그인해 주세요.", code: "use-email" }, 400, noStore);
+        mid = keys.length ? keys[0].slice(8, -5) : "";
+      } else mid = idOfIndex(await readJson<{ id?: string; bizno?: string }>(bucket, await emailKey(id)));
+      let rec = mid ? await readJson(bucket, `members/${mid}.json`) : null;
       if (await finishIfDue(bucket, rec)) rec = null;
       if (!rec?.auth || !(await checkPassword(pw, rec.auth.pw))) {
         // 없는 아이디는 기록을 남기지 않고 늦추기만 한다
@@ -371,7 +427,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       }
       if (rec.status === "suspended") return json({ error: "이용이 정지된 계정입니다. 고객센터로 문의해 주세요." }, 403, noStore);
       rec.auth.lastLogin = nowIso();
-      await putJson(bucket, `members/${bizno}.json`, rec);
+      await putJson(bucket, `members/${mid}.json`, rec);
       await bucket.delete(await failKey(id));
       return json(await issue(rec), 200, noStore);
     }
@@ -412,22 +468,22 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
     };
     if (!m.company || !m.name || !m.phone) return json({ error: "회사명, 담당자 이름, 연락처를 입력해 주세요." }, 400);
     if (!m.agreePrivacy) return json({ error: "개인정보 수집·이용에 동의해 주세요." }, 400);
-    // 가입 여부를 알아낼 수 없게: 사업자번호가 이미 있든 이메일이 이미 쓰이든 같은 답을 준다
-    const TAKEN = "이 사업자등록번호 또는 이메일로는 새로 가입할 수 없습니다. 이미 가입하셨다면 로그인해 주세요. 비밀번호를 잊으셨으면 고객센터로 문의해 주세요.";
-    if (cur) { await new Promise((r) => setTimeout(r, 300)); return json({ error: TAKEN, code: "taken" }, 409, noStore); }
-    if (!(await moveEmail(bucket, bizno, undefined, email))) return json({ error: TAKEN, code: "taken" }, 409, noStore);
+    // 한 회사에서 여러 명이 가입할 수 있다: 사업자번호에 이미 회원이 있으면 새 회원 ID로 따로 만든다. 로그인 이메일만 겹치지 않게 한다
+    const TAKEN = "이 이메일로는 새로 가입할 수 없습니다. 이미 가입하셨다면 로그인해 주세요. 비밀번호를 잊으셨으면 고객센터로 문의해 주세요.";
+    const mid = cur ? await newMemberId(bucket, bizno) : bizno;
+    if (!(await moveEmail(bucket, mid, undefined, email))) return json({ error: TAKEN, code: "taken" }, 409, noStore);
     // 동의 이력: 어느 판의 개인정보처리방침에 언제 동의했는지 (선택 동의인 메일 수신도 따로)
     const consent = { privacy: { version: PRIVACY_VERSION, at: nowIso() }, mail: { on: m.agreeMail, at: nowIso() } };
-    const rec: Rec = { ...m, consent, joinedAt: nowIso(), auth: { email, pw: await hashPassword(pw), ver: 1, setAt: nowIso(), lastLogin: nowIso() } };
-    await putJson(bucket, key, rec);
+    const rec: Rec = { ...(mid !== bizno ? { id: mid } : {}), ...m, consent, joinedAt: nowIso(), auth: { email, pw: await hashPassword(pw), ver: 1, setAt: nowIso(), lastLogin: nowIso() } };
+    await putJson(bucket, `members/${mid}.json`, rec);
     return json({ status: "ok", ...(await issue(rec)) }, 200, noStore);
   }
 
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const rec = await memberOfToken(token, env, bucket);
   if (!rec) return json({ error: "로그인이 필요합니다." }, 401, noStore);
-  const bizno = String(rec.bizno);
-  const key = `members/${bizno}.json`;
+  const mid = memberId(rec);
+  const key = `members/${mid}.json`;
 
   switch (action) {
     case "me": {
@@ -445,7 +501,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
           const email = normEmail(s(body.email, 120));
           if (!EMAIL.test(email)) return json({ error: "이메일 주소를 확인해 주세요." }, 400);
           if (email !== rec.auth!.email) {
-            if (!(await moveEmail(bucket, bizno, rec.auth!.email, email))) return json({ error: "이 이메일은 다른 회원이 로그인에 쓰고 있습니다." }, 409);
+            if (!(await moveEmail(bucket, mid, rec.auth!.email, email))) return json({ error: "이 이메일은 다른 회원이 로그인에 쓰고 있습니다." }, 409);
             next.auth = { ...rec.auth!, email };
           }
           next.email = email;
@@ -454,10 +510,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
         await putJson(bucket, key, next);
         return json({ status: "ok", member: publicMember(next) }, 200, noStore);
       }
-      const u = await usageOf(bucket, rec);
-      const { key: _k, ...usage } = u;
-      void _k;
-      return json({ member: publicMember(rec), usage }, 200, noStore);
+      return json({ member: publicMember(rec), usage: usageView(await usageOf(bucket, rec)) }, 200, noStore);
     }
     case "password": {
       if (!post) break;
@@ -482,14 +535,23 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       let ok = u.used.some((e) => e.k === k);
       // 관리자 계정은 한도 없이 열고 사용 건수를 남기지 않는다
       if (!ok && !suspended && u.admin) ok = true;
-      if (!ok && !suspended && (u.quota === null || u.used.length < u.quota)) {
-        u.used.push({ k, t: Date.now(), title: s(body.title, 120) || undefined });
-        await putJson(bucket, u.key, { used: u.used });
+      const entry: UseEntry = { k, t: Date.now(), title: s(body.title, 120) || undefined, ...(u.mode === "trial" ? { m: mid } : {}) };
+      const save = async () => {
+        u.all.push(entry);
+        u.used.push({ k: entry.k, t: entry.t, title: entry.title });
+        await putJson(bucket, u.key, { ...u.rest, used: u.all });
+      };
+      if (!ok && !suspended && u.mode === "trial" && u.all.some((e) => e.k === k)) {
+        // 같은 회사 다른 회원이 무료 체험으로 이미 연 공고: 건수는 늘지 않고 이 회원의 분석한 공고에만 남긴다
+        await save();
+        ok = true;
+      }
+      if (!ok && !suspended && (u.quota === null || u.count < u.quota)) {
+        await save();
+        u.count++;
         ok = fresh = true;
       }
-      const { key: _k, ...usage } = u;
-      void _k;
-      return json({ ok, fresh, ...usage, ...(suspended ? { suspended: true } : {}) }, 200, noStore);
+      return json({ ok, fresh, ...usageView(u), ...(suspended ? { suspended: true } : {}) }, 200, noStore);
     }
     case "withdraw": {
       if (!post) break;
@@ -498,14 +560,14 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
         return json({ error: "비밀번호가 맞지 않습니다." }, 400, noStore);
       }
       const reason = s(body.reason, 300);
-      const billing = await readJson<BillingLike>(bucket, `billing/${bizno}.json`);
+      const billing = await readJson<BillingLike>(bucket, `billing/${mid}.json`);
       const last = passLastDay(billing);
       if (body.mode === "scheduled") {
         if (!last) return json({ error: "남은 이용권이 없어 예약할 수 없습니다. 바로 탈퇴를 골라 주세요." }, 400, noStore);
         const w: WithdrawInfo = { mode: "scheduled", on: last, requestedAt: nowIso(), ...(reason ? { reason } : {}) };
         const next: Rec = { ...rec, withdraw: w };
         await putJson(bucket, key, next);
-        await putJson(bucket, `withdraw/pending/${bizno}.json`, { bizno, on: last });
+        await putJson(bucket, `withdraw/pending/${mid}.json`, { id: mid, bizno: String(rec.bizno), on: last });
         return json({ status: "scheduled", member: publicMember(next) }, 200, noStore);
       }
       if (body.mode !== "now") return json({ error: "탈퇴 방식을 골라 주세요." }, 400);
@@ -519,7 +581,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       return json({ status: "ok", member: publicMember(next) }, 200, noStore);
     }
     case "mybox": {
-      const mk = `mybox/${bizno}.json`;
+      const mk = `mybox/${mid}.json`;
       if (!post) return json((await readJson(bucket, mk)) ?? { items: [], at: 0 }, 200, noStore);
       const items = Array.isArray(body.items) ? body.items.slice(0, 500) : [];
       const clean = items.map((x) => {
@@ -538,6 +600,6 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
 export async function memberLimit(bucket: AdminBucket, rec: Rec, billing: Record<string, unknown> | null, cfg: { pricing: { liteQuota: number; standardQuota: number }; trialLimit: number }, trialUsed: number): Promise<LimitInfo & { used: number }> {
   const lim = limitOf(billing as Parameters<typeof limitOf>[0], cfg.pricing, cfg.trialLimit, rec.limit);
   if (lim.tier === "trial" || !lim.period) return { ...lim, used: trialUsed };
-  const u = await readJson<{ used?: UseEntry[] }>(bucket, `usage/${String(rec.bizno)}/${lim.period.from}.json`);
+  const u = await readJson<{ used?: UseEntry[] }>(bucket, `usage/${memberId(rec)}/${lim.period.from}.json`);
   return { ...lim, used: u?.used?.length ?? 0 };
 }

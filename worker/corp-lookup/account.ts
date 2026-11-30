@@ -18,7 +18,8 @@
  * 토큰 서명 키는 Worker 비밀값 MEMBER_SECRET, 없으면 처음 쓸 때 R2 config/auth-key.json 에 무작위로 만들어 둔다 (R2는 공개되지 않는다).
  *
  * 회원 ID: 한 사업자번호의 첫 회원(예전 회원 모두)은 사업자번호 그대로, 같은 번호로 더 가입한 회원은 '사업자번호-8자리'(memberId).
- * 아래 {회원 ID} 파일은 회원마다 따로, trial/ 만 사업자번호마다 하나(같은 회사 회원이 무료 체험 건수를 함께 쓴다).
+ * 아래 {회원 ID} 파일은 회원마다 따로다. 무료 체험(trial/)도 회원 ID마다 3건 (사용자 결정 2026-11-30).
+ * 첫 회원의 trial/{사업자번호}.json 은 로그인 없이 쓰는 ?trial= 과 같은 파일.
  *
  * R2 저장 위치
  * - members/{회원 ID}.json          : 가입 정보(id, bizno) + auth { email, pw: { i, s, h }, ver, setAt, lastLogin, temp }
@@ -26,7 +27,7 @@
  * - auth/fail/{아이디 해시}.json     : 비밀번호 틀린 횟수 (15분에 5번 넘으면 15분 잠금)
  * - billing/{회원 ID}.json          : 결제 기록 (이용권은 회원 ID마다)
  * - usage/{회원 ID}/{기간 시작일}.json : 유료 이용권 공고 예측 사용 공고
- * - trial/{사업자번호}.json           : 무료 체험 사용 공고 { k, t, title, m: 회원 ID } (?trial= 과 같은 파일. m 이 없으면 첫 회원)
+ * - trial/{회원 ID}.json            : 무료 체험 사용 공고
  * - mybox/{회원 ID}.json            : 내 서류함
  * - withdraw/pending/{회원 ID}.json : 탈퇴 예약 (on = 마지막 이용일). 매일 0시 10분(한국) 예약 작업과 로그인·관리자 목록이 지난 예약을 처리한다
  * - withdraw/done/{회원 ID}.json    : 탈퇴한 회원 기록 (회사명·사업자번호·탈퇴 방식·날짜만. 담당자·연락처·이메일은 남기지 않는다). 5년 뒤 지운다
@@ -332,10 +333,9 @@ export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, id
 /**
  * 이번 기간 사용 현황. 한도는 요금제 기본 한도, 관리자가 정한 회원별 개별 한도(rec.limit)가 있으면 그 값.
  * used = 이 회원이 분석한 공고만, count = 한도에 세는 건수, all = 파일에 저장된 전부.
- * 유료 이용권은 회원 ID마다 따로 센다. 무료 체험은 사업자번호마다 하나라 같은 회사 회원이 함께 쓴 공고 수(서로 다른 공고)를 센다.
+ * 유료 이용권·무료 체험 모두 회원 ID마다 따로 센다.
  */
 async function usageOf(bucket: AdminBucket, rec: Rec) {
-  const bizno = String(rec.bizno);
   const id = memberId(rec);
   const [billing, cfg] = await Promise.all([readJson(bucket, `billing/${id}.json`), readSiteConfig(bucket)]);
   const lim = limitOf(billing as Parameters<typeof limitOf>[0], cfg.pricing, cfg.trialLimit, rec.limit);
@@ -345,13 +345,12 @@ async function usageOf(bucket: AdminBucket, rec: Rec) {
     const all = u?.used ?? [];
     return { mode: "paid" as const, plan: lim.tier, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, period, end: String(billing?.end ?? ""), used: all, count: all.length, all, key: `usage/${id}/${period.from}.json`, rest: {} as Record<string, unknown> };
   }
-  const t = await readJson<{ used?: UseEntry[] } & Record<string, unknown>>(bucket, `trial/${bizno}.json`);
+  const t = await readJson<{ used?: UseEntry[] } & Record<string, unknown>>(bucket, `trial/${id}.json`);
   const all = t?.used ?? [];
-  // m 이 없는 기록은 예전부터 있던 그 사업자번호의 첫 회원 것
-  const used = all.filter((e) => (e.m || bizno) === id).map(({ m: _m, ...e }) => { void _m; return e; });
+  const used = all.map(({ m: _m, ...e }) => { void _m; return e; });
   const { used: _u, ...rest } = t ?? {};
   void _u;
-  return { mode: "trial" as const, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used, count: new Set(all.map((e) => e.k)).size, all, key: `trial/${bizno}.json`, rest };
+  return { mode: "trial" as const, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used, count: used.length, all, key: `trial/${id}.json`, rest };
 }
 interface UseEntry { k: string; t: number; title?: string; m?: string }
 /** 화면에 돌려줄 사용 현황 (저장 위치·다른 회원 기록은 빼고) */
@@ -535,17 +534,12 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       let ok = u.used.some((e) => e.k === k);
       // 관리자 계정은 한도 없이 열고 사용 건수를 남기지 않는다
       if (!ok && !suspended && u.admin) ok = true;
-      const entry: UseEntry = { k, t: Date.now(), title: s(body.title, 120) || undefined, ...(u.mode === "trial" ? { m: mid } : {}) };
+      const entry: UseEntry = { k, t: Date.now(), title: s(body.title, 120) || undefined };
       const save = async () => {
         u.all.push(entry);
         u.used.push({ k: entry.k, t: entry.t, title: entry.title });
         await putJson(bucket, u.key, { ...u.rest, used: u.all });
       };
-      if (!ok && !suspended && u.mode === "trial" && u.all.some((e) => e.k === k)) {
-        // 같은 회사 다른 회원이 무료 체험으로 이미 연 공고: 건수는 늘지 않고 이 회원의 분석한 공고에만 남긴다
-        await save();
-        ok = true;
-      }
       if (!ok && !suspended && (u.quota === null || u.count < u.quota)) {
         await save();
         u.count++;

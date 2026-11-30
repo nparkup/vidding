@@ -69,9 +69,8 @@ function UsageCard({ usage }: { usage?: Usage }) {
   const used = [...usage.used].sort((a, b) => b.t - a.t);
   // 서버가 회원별 개별 한도까지 반영한 값을 보낸다 (예전 응답이면 사이트 설정 값)
   const quota = usage.quota === undefined ? trialLimit : usage.quota;
-  // 한도에 세는 건수 (무료 체험은 같은 회사 회원이 함께 쓴 건수). 분석한 공고 목록은 이 회원 ID가 연 공고만
+  // 한도에 세는 건수. 분석한 공고 목록과 건수 모두 이 회원 ID 것
   const count = usage.count ?? used.length;
-  const shared = usage.mode === "trial" && count !== used.length;
   const pct = quota ? Math.min(100, Math.round((count / quota) * 100)) : 0;
   const shown = all ? used : used.slice(0, 8);
   return (
@@ -98,8 +97,7 @@ function UsageCard({ usage }: { usage?: Usage }) {
             <div className={`h-full rounded-full ${pct >= 100 ? "bg-coral" : "bg-mint"}`} style={{ width: `${pct}%` }} />
           </div>
         )}
-        <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측입니다.<br />나라장터·공동주택 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.{usage.mode === "trial" && <><br />무료 체험 건수는 같은 사업자등록번호로 가입한 회원이 함께 씁니다.</>}</p>
-        {shared && <p className="mt-1 text-xs text-ink-500">이 중 내 아이디로 분석한 공고 {used.length.toLocaleString()}건</p>}
+        <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측입니다.<br />나라장터·공동주택 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
       </div>
       {used.length > 0 ? (
         <div className="mt-4 border-t border-ink-100 pt-4">

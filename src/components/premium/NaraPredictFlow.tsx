@@ -22,7 +22,7 @@ import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
 import { LoadingBar } from "./LoadingBar";
-import { CORP_LOOKUP_ON, fetchCorp, ScorePredictor } from "./ScorePredictor";
+import { CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore } from "./ScorePredictor";
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
 
@@ -40,6 +40,8 @@ export function NaraPredictFlow() {
   const [adminInput, setAdminInput] = useState("");
   /** 3단계 계산기의 '점수 계산에 쓰는 값' 입력 칸을 1단계 카드 안에 그릴 자리 */
   const [inputsSlot, setInputsSlot] = useState<HTMLDivElement | null>(null);
+  /** 점수 계산에 쓰는 업체 값: 공고를 고르기 전 1단계에서 입력하고, 공고를 바꿔도 남는다 */
+  const store = useCompanyStore();
   const top = useRef<HTMLDivElement>(null);
 
   const memberNo = acc.status === "in" && validBizno(acc.bizno) ? acc.bizno : null;
@@ -51,7 +53,7 @@ export function NaraPredictFlow() {
     try {
       const c = await fetchCorp(no);
       if (!c.corpName && !c.nts?.registered) setLookup({ status: "error", no, msg: "조회된 기업 정보가 없습니다. 회원 정보에 등록한 사업자등록번호가 맞는지 확인해 주세요." });
-      else setLookup({ status: "done", corp: c });
+      else { store.fill(c); setLookup({ status: "done", corp: c }); }
     } catch (e) {
       setLookup({ status: "error", no, msg: (e as Error).message || "조회에 실패했습니다. 잠시 후 다시 시도해 주세요." });
     }
@@ -145,9 +147,14 @@ export function NaraPredictFlow() {
             {corpOk && (
               <div className="mt-5 border-t border-ink-100 pt-5">
                 <h3 className="font-bold">점수 계산에 쓰는 값</h3>
-                {step === 3
-                  ? <div ref={setInputsSlot} />
-                  : <p className="mt-2 text-sm text-ink-500">업력·종업원 수·분야 기술인력·실적·신용평가등급 같은 값은 입찰 공고를 고르면 그 공고의 평가 기준에 맞춰 여기에 채워집니다.<br />조회한 기업 정보로 1차로 채우고, 증빙 서류와 다르면 고칠 수 있습니다.</p>}
+                {step === 3 ? <div ref={setInputsSlot} /> : corp && (
+                  // 공고를 고르기 전: 어느 공고에나 쓰는 값만 먼저 받는다. 공고를 고르면 그 공고 평가 기준에 필요한 항목이 더해진다
+                  <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
+                    <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm />
+                    <ProposalLevel store={store} />
+                    <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">입찰 공고를 고르면 그 공고의 평가 기준에 따라 필요한 항목(재무비율·기술등급·특허·신뢰도 가감점 등)이 더해지고, 위에 넣은 값은 그대로 이어서 씁니다.</p>
+                  </div>
+                )}
               </div>
             )}
             {(lookup.status === "error" || blocker) && <p className="mt-3 text-xs text-ink-500">입찰 기업 조회가 끝나야 다음 단계인 입찰 공고 선택으로 넘어갑니다.</p>}
@@ -206,7 +213,7 @@ export function NaraPredictFlow() {
             <StepTitle id="flow-score" n={3} title="입찰 점수 예측" />
             <p className="mt-2 text-sm text-ink-500">선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</p>
           </div>
-          <ScorePredictor flow={{ corp, bidId, onRepick: repick, inputsSlot }} />
+          <ScorePredictor flow={{ corp, bidId, onRepick: repick, inputsSlot, store }} />
         </section>
       ) : (
         <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">

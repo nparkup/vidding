@@ -218,13 +218,16 @@ jobs:
           PAGES_BASE_PATH: /${{ github.event.repository.name }}
           NEXT_PUBLIC_APPLY_EMAIL: ${{ vars.APPLY_EMAIL }}
           # 로봇 확인 위젯 사이트 키 (Cloudflare Turnstile, 공개 값이라 변수). 비밀 키는 Secrets TURNSTILE_SECRET → Worker
-          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          # 사이트 키를 변수(Variables)가 아닌 Secrets 에 넣었어도 쓰도록 둘 다 본다. 비어 있으면 확인란이 안 떠 로그인·가입이 막힌다(2026-11-30)
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY || secrets.TURNSTILE_SITE_KEY }}
           NEXT_PUBLIC_CORP_API: ${{ steps.corp.outputs.url }}
           NEXT_TELEMETRY_DISABLED: "1"
           # 정적 페이지 3만여 개를 만드는 워커마다 공고 파일 전체를 읽어 기본 힙(약 4GB)을 넘길 때가 있다 (2026-11-20 run 44705858677)
           NODE_OPTIONS: --max-old-space-size=6144
           NEXT_BUILD_CPUS: "2"
-        run: node scripts/build-static.mjs
+        run: |
+          if [ -z "$NEXT_PUBLIC_TURNSTILE_SITE_KEY" ]; then echo "::warning::TURNSTILE_SITE_KEY 없음: 로그인·가입 확인란이 화면에 뜨지 않습니다. Worker 에 TURNSTILE_SECRET 이 있으면 로그인이 막힙니다"; else echo "Turnstile 사이트 키 있음 (${#NEXT_PUBLIC_TURNSTILE_SITE_KEY}자)"; fi
+          node scripts/build-static.mjs
       # 발주처 분석 업종·기간 선택용 자료 (정적 빌드가 만든 발주처 목록 기준, 실패해도 계속)
       - name: 발주처 업종·기간 자료 받기
         continue-on-error: true

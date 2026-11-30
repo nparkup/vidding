@@ -8,10 +8,11 @@ import { useState } from "react";
 import { MoreButton } from "@/components/analysis/MoreList";
 import type { AgencySummary } from "@/lib/awards/agency";
 import { FAIL_YEARS, failRate, type FailStat } from "@/lib/awards/fail";
+import { failHref } from "@/lib/awards/failLink";
+import Link from "next/link";
 
 const pct = (v: number, d = 1) => `${(v * 100).toFixed(d).replace(/\.0+$/, "")}%`;
 const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-const g2bUrl = (no: string, ord: string) => `https://www.g2b.go.kr/link/PNPE027_01/single/?bidPbancNo=${no}&bidPbancOrd=${ord}`;
 
 function Bars({ rows, total, color = "bg-mint" }: { rows: [string, number][]; total: number; color?: string }) {
   const max = Math.max(1, ...rows.map((r) => r[1]));
@@ -30,7 +31,7 @@ function Bars({ rows, total, color = "bg-mint" }: { rows: [string, number][]; to
 
 /** 유찰·재입찰: 최근 FAIL_YEARS년 유찰률, 연도별 유찰, 사유, 최근 유찰 공고 */
 /** range: 발주처 분석 조회 기간 [시작일, 종료일] (YYYY-MM-DD)와 화면 표기. 주면 연도 집계·최근 유찰 공고를 그 기간으로 거른다 (사유·업무별은 최근 FAIL_YEARS년 자료뿐) */
-export function FailCard({ fail, title = "유찰·재입찰", range }: { fail?: FailStat; title?: string; range?: { from: string; to: string; label: string } }) {
+export function FailCard({ fail, title = "유찰·재입찰", range, agency }: { fail?: FailStat; title?: string; range?: { from: string; to: string; label: string }; agency?: { id: string; name: string } }) {
   const [n, setN] = useState(8);
   const today = kstToday();
   const since = Number(today.slice(0, 4)) - FAIL_YEARS;
@@ -82,7 +83,7 @@ export function FailCard({ fail, title = "유찰·재입찰", range }: { fail?: 
           <ul className="mt-2 divide-y divide-ink-100">
             {recent.slice(0, n).map(([no, ord, t, date, biz, why, text, bidders]) => (
               <li key={`${no}-${ord}`} className="min-w-0 py-2 text-sm">
-                <a href={g2bUrl(no, ord)} target="_blank" rel="noreferrer" className="font-semibold hover:text-mint-700">{t}</a>
+                <Link href={failHref({ no, ord, biz, title: t, date, reason: why, text, bidders, agency: agency?.name, agencyId: agency?.id })} className="font-semibold hover:text-mint-700">{t}</Link>
                 <p className="text-xs text-ink-500">{[date, biz, `${why}${text && text !== why ? ` (${text})` : ""}`, `참가 ${bidders}곳`].join(" · ")}</p>
               </li>
             ))}

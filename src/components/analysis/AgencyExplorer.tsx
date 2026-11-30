@@ -113,12 +113,12 @@ export function AgencyExplorer() {
     const qs = p.toString();
     router.replace(`/analysis/agency${qs ? `?${qs}` : ""}`, { scroll: false });
   };
-  const pick = (aid: string) => { setParam({ id: aid }); window.scrollTo({ top: 0 }); };
+  const pick = (aid: string) => setParam({ id: aid });
   const total = Object.values(kindCounts).reduce((a, b) => a + b, 0);
 
   return (
     <div className="container-x py-8">
-      {!id && <section className="card p-4 sm:p-5" aria-label="기관 구분 선택">
+      <section className="card p-4 sm:p-5" aria-label="기관 구분 선택">
         <p className="text-sm font-bold">기관 구분으로 찾기</p>
         <div className="mt-3 grid grid-cols-4 gap-1.5 sm:grid-cols-6 sm:gap-2 lg:grid-cols-11">
           <KindTile icon={LayoutGrid} label="전체" title="전체 수요기관" count={total} on={!kind} onClick={() => setParam({ kind: "" })} />
@@ -150,7 +150,7 @@ export function AgencyExplorer() {
           {region && " 지역은 기관 이름에 든 시·도로 나눠, 이름에 시·도가 없는 기관(중앙행정기관 본부, 대학 등)은 지역을 고르면 빠집니다."}
           {" "}구분은 기관 이름으로 나눈 것이라 일부 기관은 다른 구분에 들어갈 수 있습니다.
         </p>
-      </section>}
+      </section>
 
       {!id ? (
         <section className="card mt-6 overflow-hidden" aria-label="수요기관 목록">
@@ -184,9 +184,22 @@ export function AgencyExplorer() {
           )}
         </section>
       ) : (
-        <div className="min-w-0">
+        <div className="mt-6 grid gap-6 lg:grid-cols-[320px_1fr]">
+          <aside className="hidden min-w-0 lg:block">
+            <p className="text-xs text-ink-500">{matches.length.toLocaleString()}곳 · {SORTS.find((s) => s.key === sort)?.label ?? SORTS[0].label}</p>
+            <ul className="mt-2 max-h-[40rem] divide-y divide-ink-100 overflow-y-auto rounded-2xl border border-ink-100 bg-white">
+              {matches.map((r) => (
+                <li key={r.id}>
+                  <button type="button" onClick={() => pick(r.id)} className={`flex w-full min-w-0 items-baseline justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-paper ${r.id === id ? "bg-mint-50" : ""}`}>
+                    <span className="min-w-0 font-semibold">{r.name}</span>
+                    <span className="shrink-0 text-xs text-ink-500">공고 {r.open} · 낙찰 {r.n.toLocaleString()}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
           <div className="min-w-0">
-            <button type="button" className="btn-ghost mb-4 text-sm" onClick={() => { setParam({ id: "" }); window.scrollTo({ top: 0 }); }}>기관 선택</button>
+            <button type="button" className="btn-ghost mb-3 text-sm" onClick={() => setParam({ id: "" })}>목록으로</button>
             {sum === undefined && <p className="card p-6 text-sm text-ink-400">불러오는 중…</p>}
             {sum === null && <p className="card p-6 text-sm text-ink-500">이 기관의 낙찰 기록을 찾지 못했습니다.</p>}
             {sum && <AgencyDetail s={sum} bids={(bids ?? []).filter((b) => b.demandAgency === sum.name)} />}
@@ -219,49 +232,49 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
   // 업체 더 보기·찾기는 기본 기간에도 자료(cut)의 모든 업체를 쓴다
   const full = useMemo(() => (cut ? cutStats(cut, cat, period, today) : null), [cut, cat, period, today]);
   const cs = filtered ? full : null;
+  // 기관 요약 칸은 업종과 상관없이 고른 기간만 따른다 (기본 기간이면 요약 그대로)
+  const ps = useMemo(() => (cut && period !== RECENT ? cutStats(cut, -1, period, today) : null), [cut, period, today]);
   const first = useMemo(() => (cut ? cutFirst(cut) : "2016-01-01"), [cut]);
   const cutYears = useMemo(() => (cut ? [...new Set(cut.rows.map((r) => Math.floor(r[0] / 10000)))].sort((a, b) => b - a).slice(0, 11).map(String) : []), [cut]);
   const label = [cat >= 0 ? CATEGORIES[cat] : "", periodLabel(period)].filter(Boolean).join(" · ");
   const view = cs ? { groups: cs.groups, winners: cs.winners.map(([n, c, a]) => [n, c, a] as [string, number, number]), ranked: [] as [string, number][] } : s;
   return (
     <div className="space-y-6">
+      {cut && cut.rows.length > 0 && (
+        <section className="card p-4 sm:p-5" aria-label="조회 기간 선택">
+          <p className="label">조회 기간</p>
+          <PeriodChips opts={[RECENT, "all", ...cutYears]} value={period} onChange={setPeriod} />
+          <DateRange value={periodRange(period, today, first)} min={first} max={today} onChange={(a, b) => setPeriod(rangeKey(a, b))} className="mt-3" />
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다.</p>
+        </section>
+      )}
+
       <section className="card p-6">
         <h2 className="text-2xl font-extrabold tracking-tight"><AgencyLogo name={s.name} size={30} maxW={170} className="mr-3 -mt-1" />{s.name}</h2>
         <p className="mt-1 text-sm text-ink-500">나라장터 낙찰 {s.n.toLocaleString()}건 · {s.from} ~ {s.to}</p>
         <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Tile k={`${periodLabel(RECENT)} 낙찰`} v={`${recentN.toLocaleString()}건`} />
-          <Tile wide k={`${periodLabel(RECENT)} 낙찰금액`} v={won(s.groups.reduce((a, g) => a + g.amount, 0))} />
-          <Tile k="단독 참가 비율" v={`${Math.round(s.single * 100)}%`} sub="참가 1곳 낙찰" />
+          <Tile k={`${periodLabel(ps ? period : RECENT)} 낙찰`} v={`${(ps ? ps.n : recentN).toLocaleString()}건`} />
+          <Tile wide k={`${periodLabel(ps ? period : RECENT)} 낙찰금액`} v={won(ps ? ps.amount : s.groups.reduce((a, g) => a + g.amount, 0))} />
+          <Tile k="단독 참가 비율" v={`${Math.round((ps ? ps.single : s.single) * 100)}%`} sub="참가 1곳 낙찰" />
           <Tile k="지금 공고" v={`${bids.length}건`} />
         </dl>
       </section>
 
-      {cut && cut.rows.length > 0 && (
-        <section className="card p-4 sm:p-5" aria-label="업종·기간 선택">
-          <div className="grid gap-4">
-            <div className="min-w-0">
-              <p className="label">조회 기간</p>
-              <PeriodChips opts={[RECENT, "all", ...cutYears]} value={period} onChange={setPeriod} />
-              <DateRange value={periodRange(period, today, first)} min={first} max={today} onChange={(a, b) => setPeriod(rangeKey(a, b))} className="mt-3" />
-            </div>
-            {cats.length > 0 && (
-              <div className="min-w-0">
-                <label className="label" htmlFor="ag-cut-cat">업종</label>
-                <select id="ag-cut-cat" className="input" value={cat} onChange={(e) => setCat(Number(e.target.value))}>
-                  <option value={-1}>전체 업종</option>
-                  {cats.map(([c, n]) => <option key={c} value={c}>{CATEGORIES[c]} ({n.toLocaleString()}건)</option>)}
-                </select>
-              </div>
-            )}
-          </div>
-          {cs && (
+      {cut && cats.length > 0 && (
+        <section className="card p-4 sm:p-5" aria-label="업종 선택">
+          <label className="label" htmlFor="ag-cut-cat">업종</label>
+          <select id="ag-cut-cat" className="input" value={cat} onChange={(e) => setCat(Number(e.target.value))}>
+            <option value={-1}>전체 업종</option>
+            {cats.map(([c, n]) => <option key={c} value={c}>{CATEGORIES[c]} ({n.toLocaleString()}건)</option>)}
+          </select>
+          {cs && cat >= 0 && (
             <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Tile k="낙찰" v={`${cs.n.toLocaleString()}건`} sub={label} />
               <Tile wide k="낙찰금액" v={won(cs.amount)} />
               <Tile k="낙찰받은 업체" v={`${cs.firms.toLocaleString()}곳`} sub={`단독 참가 ${Math.round(cs.single * 100)}%`} />
             </dl>
           )}
-          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다.<br />연도별 낙찰, 계약방법별 낙찰, 낙찰받은 업체 순위가 고른 기간·업종으로 바뀝니다. 사정율 분포와 관계도, 최근 낙찰은 전체 기준입니다.</p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">연도별 낙찰, 계약방법별 낙찰, 낙찰받은 업체 순위가 고른 기간·업종으로 바뀝니다.<br />사정율 분포와 관계도는 {periodLabel(RECENT)}, 최근 낙찰은 최근 1년 기준입니다.</p>
         </section>
       )}
 

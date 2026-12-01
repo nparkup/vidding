@@ -143,8 +143,10 @@ function ProfileForm({ m }: { m: AccountMember }) {
   return (
     <form onSubmit={save} className="card p-5 sm:p-6">
       <p className="font-bold">가입 정보</p>
-      <p className="mt-1 text-xs text-ink-400">회사명과 사업자등록번호는 바꿀 수 없습니다.<br />이메일을 바꾸면 로그인 이메일도 같이 바뀝니다.</p>
+      <p className="mt-1 text-xs text-ink-400">사업자명과 사업자등록번호는 가입 후 바꿀 수 없습니다.<br />이메일을 바꾸면 로그인 이메일도 같이 바뀝니다.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="min-w-0"><label className="label" htmlFor="a-company">사업자명 <span className="font-normal text-ink-300">(변경 불가)</span></label><input id="a-company" className="input cursor-not-allowed bg-ink-50 text-ink-500" readOnly disabled value={m.company ?? ""} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="a-bizno">사업자등록번호 <span className="font-normal text-ink-300">(변경 불가)</span></label><input id="a-bizno" className="input cursor-not-allowed bg-ink-50 tabular-nums text-ink-500" readOnly disabled value={bizFmt(m.bizno ?? "")} /></div>
         <div><label className="label" htmlFor="a-name">담당자 이름</label><input id="a-name" className="input" required maxLength={40} value={f.name} onChange={set("name")} /></div>
         <div><label className="label" htmlFor="a-phone">연락처</label><input id="a-phone" className="input" required maxLength={30} value={f.phone} onChange={set("phone")} /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-email">이메일</label><input id="a-email" type="email" className="input" required maxLength={120} value={f.email} onChange={set("email")} /></div>

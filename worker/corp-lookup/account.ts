@@ -307,7 +307,7 @@ export async function createMemberByAdmin(bucket: AdminBucket, body: Record<stri
     agreePrivacy: body.agreePrivacy === true, agreeMail: body.agreeMail === true, plan: s(body.plan, 20),
     status: body.status === "suspended" ? "suspended" : "active", memo: s(body.memo, 1000),
   };
-  if (!m.company || !m.name || !m.phone) return { error: "회사명, 담당자 이름, 연락처를 입력해 주세요.", status: 400 };
+  if (!m.company || !m.name || !m.phone) return { error: "사업자명, 담당자 이름, 연락처를 입력해 주세요.", status: 400 };
   let pw = String(body.password ?? "");
   let temp: string | undefined;
   if (!pw) pw = temp = makeTempPassword();
@@ -474,7 +474,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       licenses: list(body.licenses, 40), regions: list(body.regions, 20), size: s(body.size, 40), keywords: s(body.keywords, 200),
       agreePrivacy: body.agreePrivacy === true, agreeMail: body.agreeMail === true, plan: s(body.plan, 20),
     };
-    if (!m.company || !m.name || !m.phone) return json({ error: "회사명, 담당자 이름, 연락처를 입력해 주세요." }, 400);
+    if (!m.company || !m.name || !m.phone) return json({ error: "사업자명, 담당자 이름, 연락처를 입력해 주세요." }, 400);
     if (!m.agreePrivacy) return json({ error: "개인정보 수집·이용에 동의해 주세요." }, 400);
     // 한 회사에서 여러 명이 가입할 수 있다: 사업자번호에 이미 회원이 있으면 새 회원 ID로 따로 만든다. 로그인 이메일만 겹치지 않게 한다
     const TAKEN = "이 이메일로는 새로 가입할 수 없습니다. 이미 가입하셨다면 로그인해 주세요. 비밀번호를 잊으셨으면 고객센터로 문의해 주세요.";
@@ -496,6 +496,9 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
   switch (action) {
     case "me": {
       if (post) {
+        // 사업자명·사업자등록번호는 가입 때 정한 값으로 고정한다 (사용자 요청 2026-12-01). 다른 값을 보내면 거부한다
+        const same = (k: "company" | "bizno") => !(k in body) || (k === "bizno" ? normalizeBizno(s(body.bizno, 20)) === String(rec.bizno ?? "") : s(body.company, 100) === String(rec.company ?? ""));
+        if (!same("company") || !same("bizno")) return json({ error: "사업자명과 사업자등록번호는 바꿀 수 없습니다." }, 400, noStore);
         const next: Rec = { ...rec };
         for (const [k, max] of [["name", 40], ["phone", 30], ["size", 40], ["keywords", 200]] as [string, number][]) if (k in body) next[k] = s(body[k], max);
         for (const [k, max] of [["licenses", 40], ["regions", 20]] as [string, number][]) if (k in body) next[k] = list(body[k], max);

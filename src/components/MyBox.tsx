@@ -7,6 +7,7 @@ import { loadMyBox, MYBOX_EVENT, removeFromMyBox, updateMyBox, type MyBoxItem } 
 import { useBids } from "@/lib/useBids";
 import { changeLabel, changesByNo, changeSummary } from "@/lib/noticeChanges";
 import { useNoticeChanges } from "@/lib/useSiteJson";
+import { useAccount } from "@/lib/account";
 
 const DAY = 86400e3;
 /** KST 날짜 YYYY-MM-DD */
@@ -18,7 +19,8 @@ const dday = (iso: string) => {
 };
 
 /** 관심공고 서류함: 담은 공고 목록(라벨·메모·서류 준비 진행), 달력, 캘린더 파일 */
-export function MyBox() {
+export function MyBox({ embedded = false }: { embedded?: boolean } = {}) {
+  const loggedIn = useAccount().status === "in";
   const [items, setItems] = useState<MyBoxItem[]>([]);
   const [ready, setReady] = useState(false);
   const [label, setLabel] = useState("");
@@ -43,9 +45,9 @@ export function MyBox() {
   const open = shown.filter((x) => Date.parse(x.closeAt) >= now);
   const past = shown.filter((x) => Date.parse(x.closeAt) < now);
 
-  if (!ready) return <div className="container-x py-10 text-sm text-ink-400">불러오는 중…</div>;
+  if (!ready) return <div className={`${embedded ? "" : "container-x py-10"} text-sm text-ink-400`}>불러오는 중…</div>;
   return (
-    <div className="container-x py-8">
+    <div className={embedded ? "" : "container-x py-8"}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex rounded-full border border-ink-100 bg-white p-1">
           {(["list", "cal"] as const).map((v) => (
@@ -76,7 +78,7 @@ export function MyBox() {
         </>
       )}
       {items.length > 0 && view === "cal" && <Calendar rows={shown} />}
-      <p className="mt-6 text-xs text-ink-400">서류함은 이 브라우저에만 저장됩니다.<br />다른 기기에서는 따로 담아야 합니다.</p>
+      <p className="mt-6 text-xs text-ink-400">{loggedIn ? <>로그인한 상태에서 담은 공고는 회원 계정에 같이 저장되어<br />다른 기기에서 로그인해도 그대로 보입니다.</> : <>서류함은 이 브라우저에만 저장됩니다.<br />다른 기기에서는 따로 담아야 합니다.</>}</p>
     </div>
   );
 }

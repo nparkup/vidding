@@ -111,12 +111,12 @@ export function NaraPredictFlow() {
             <p className="text-sm leading-relaxed text-ink-700">
               입찰 기업은 회원가입 때 등록한 기업명과 사업자등록번호로 조회합니다.<br />
               {acc.status === "in"
-                ? "회원 정보에 사업자등록번호가 없습니다. 내 정보에서 기업명과 사업자등록번호를 등록해 주세요."
+                ? "회원 정보에 사업자등록번호가 없습니다. 마이페이지 회원정보에서 기업명과 사업자등록번호를 등록해 주세요."
                 : "로그인해 주세요. 아직 회원이 아니면 회원가입에서 기업명과 사업자등록번호를 등록하면 바로 조회됩니다."}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {acc.status === "in" ? (
-                <Link href="/account" className="btn-mint">내 정보에서 기업 등록</Link>
+                <Link href="/account" className="btn-mint">마이페이지에서 기업 등록</Link>
               ) : (
                 <>
                   <Link href="/apply" className="btn-mint">회원가입하고 기업 등록</Link>
@@ -138,7 +138,7 @@ export function NaraPredictFlow() {
                 <p className="mt-1 text-ink-700">{lookup.msg}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" className="btn-ghost btn-sm" onClick={() => run(lookup.no)}>다시 조회</button>
-                  <Link href="/account" className="btn-ghost btn-sm">내 정보 확인</Link>
+                  <Link href="/account" className="btn-ghost btn-sm">마이페이지 확인</Link>
                 </div>
               </div>
             )}

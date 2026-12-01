@@ -142,7 +142,7 @@ export function useAccount(): AccountState {
   return useSyncExternalStore(subscribe, () => state, () => LOADING);
 }
 
-/** 이 화면이 열릴 때 사용 건수를 다시 받는다 (내 정보·입찰점수 예측) */
+/** 이 화면이 열릴 때 사용 건수를 다시 받는다 (마이페이지·입찰점수 예측) */
 export function useAccountRefresh() {
   useEffect(() => { if (readSaved()) refreshAccount(); }, []);
 }

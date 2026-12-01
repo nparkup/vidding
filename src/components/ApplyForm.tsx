@@ -166,6 +166,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
 
   const section = "space-y-4 border-t border-ink-100 pt-5";
   return (
+      <>
         <form action={action} onSubmit={action ? undefined : onStatic} className="card space-y-5 p-6 sm:p-8">
           <div>
             <h2 className="text-xl font-extrabold">회원가입</h2>
@@ -258,9 +259,10 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
             </label>
           </fieldset>
 
-          {gate.modal}
-          <button className="btn-mint w-full text-base" disabled={busy}>{busy ? "가입하는 중…" : "가입하고 무료 체험 시작"}</button>
+          <button className="btn-mint w-full text-base" disabled={busy || gate.open}>{gate.open ? "확인하는 중…" : busy ? "가입하는 중…" : "가입하고 무료 체험 시작"}</button>
           <p className="text-center text-xs text-ink-300">가입하면 바로 로그인됩니다.<br />다른 기기에서는 이메일과 비밀번호로 로그인하세요.</p>
         </form>
+        {gate.panel}
+      </>
   );
 }

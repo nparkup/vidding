@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { MyPageNav } from "@/components/account/MyPage";
 
-/** 마이페이지: 회원정보 · 이용권 구매내역 · 이용권 이용내역 · 입찰점수예측 이용내역 · 즐겨찾기 */
+/** 마이페이지: 회원정보 · 사업자정보설정 · 이용권 구매내역 · 이용권 이용내역 · 입찰점수예측 이용내역 · 즐겨찾기 */
 export default function MyPageLayout({ children }: { children: ReactNode }) {
   return (
     <div className="container-x max-w-5xl py-10 sm:py-14">

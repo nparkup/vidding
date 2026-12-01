@@ -13,6 +13,7 @@ import { kstToday, periodOf } from "@/lib/usagePeriod";
 /** 마이페이지 하위 메뉴 (회원정보 화면이 /account) */
 export const MYPAGE_MENU = [
   { href: "/account", label: "회원정보" },
+  { href: "/account/business", label: "사업자정보설정" },
   { href: "/account/purchases", label: "이용권 구매내역" },
   { href: "/account/usage", label: "이용권 이용내역" },
   { href: "/account/predictions", label: "입찰점수예측 이용내역" },

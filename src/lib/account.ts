@@ -11,6 +11,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { saveMember } from "./member";
 import { loadMyBox, MYBOX_EVENT, MYBOX_KEY, type MyBoxItem } from "./mybox";
 import type { PaidPlanId, WithdrawInfo } from "./usagePeriod";
+import type { BizProfile } from "./bizProfile";
 
 export const ACCOUNT_API = process.env.NEXT_PUBLIC_STATIC_SITE === "1" ? process.env.NEXT_PUBLIC_CORP_API ?? "" : "";
 export const AUTH_KEY = "bm-auth.v1";
@@ -37,6 +38,8 @@ export interface AccountMember {
   /** 탈퇴 예약 (이용권 마지막 날까지 쓰고 다음 날 지운다) */
   withdraw?: WithdrawInfo;
   login: { email: string; lastLogin: string | null; temp: boolean } | null;
+  /** 마이페이지 사업자정보설정에 저장한 점수 계산 값 */
+  biz?: BizProfile;
 }
 
 export type Usage =

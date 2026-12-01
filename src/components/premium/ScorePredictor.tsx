@@ -267,7 +267,7 @@ export interface PredictFlow {
   corp: CorpLookup;
   bidId: string;
   onRepick: () => void;
-  /** 1단계 '입찰 기업 조회' 카드 안의 자리. 있으면 '점수 계산에 쓰는 값' 입력 칸을 그 자리에 그린다 (사용자 요청 2026-11-30) */
+  /** 1단계 '입찰 기업 조회' 카드 안의 자리. 있으면 '입찰 기업 정보' 입력 칸을 그 자리에 그린다 (사용자 요청 2026-11-30) */
   inputsSlot?: HTMLElement | null;
   /** 1단계에서 입력한 업체 값 */
   store?: CompanyStore;
@@ -931,7 +931,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
         <section id="corp" className="card scroll-mt-24 p-6">
           <Step n={flow ? "3-2" : 2} title={flow ? "입찰 기업 참가자격" : "우리 회사 조회"} />
           <p className="mt-2 text-sm text-ink-500">{flow
-            ? <>1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 조회의 점수 계산에 쓰는 값에 채웠습니다.</>
+            ? <>1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 조회의 입찰 기업 정보에 채웠습니다.</>
             : "사업자번호나 기업명 하나로 참가자격을 확인하고, 업력·종업원 수·유사 실적을 아래 3번에 채웁니다."}</p>
           <div className="mt-4">
             <div className="min-w-0">
@@ -956,10 +956,10 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
           </div>
         </section>
 
-        {/* 3. 점수 계산에 쓰는 값: 3단계 흐름에서는 1단계 입찰 기업 조회 카드 안에 그린다 */}
+        {/* 3. 입찰 기업 정보: 3단계 흐름에서는 1단계 입찰 기업 조회 카드 안에 그린다 */}
         {flow?.inputsSlot ? createPortal(inputsGrid, flow.inputsSlot) : (
         <section className="card p-6">
-          <Step n={flow ? "3-3" : 3} title="점수 계산에 쓰는 값" />
+          <Step n={flow ? "3-3" : 3} title="입찰 기업 정보" />
           {inputsGrid}
         </section>
         )}

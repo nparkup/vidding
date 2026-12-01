@@ -79,7 +79,7 @@ export function BusinessSettings() {
     return (
       <div className="card p-6 text-center sm:p-10">
         <p className="text-xl font-extrabold">로그인이 필요합니다</p>
-        <p className="mt-2 text-sm text-ink-500">로그인하면 회원가입 때 등록한 사업자정보로 입찰 기업 정보을 저장할 수 있습니다.</p>
+        <p className="mt-2 text-sm text-ink-500">로그인하면 회원가입 때 등록한 사업자정보로 입찰 기업 정보를 저장할 수 있습니다.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link href="/login?next=/account/business" className="btn-primary">로그인</Link>
           <Link href="/apply" className="btn-ghost">회원가입</Link>

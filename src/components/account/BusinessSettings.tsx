@@ -2,7 +2,7 @@
 
 /**
  * 마이페이지 사업자정보설정 (사용자 요청 2026-12-01).
- * 회원가입 때 등록한 사업자등록번호로 기업 정보를 조회하고, 입찰점수 예측의 '점수 계산에 쓰는 값'(업력·종업원 수·기술인력·
+ * 회원가입 때 등록한 사업자등록번호로 기업 정보를 조회하고, 입찰점수 예측의 '입찰 기업 정보'(업력·종업원 수·기술인력·
  * 직접 추가 실적·신용평가등급·창업기업 여부)을 고쳐 회원 정보에 저장한다. 제안서 준비 수준은 공고마다 달라 넣지 않는다.
  * 저장한 값은 입찰점수 예측(NaraPredictFlow·ScorePredictor)이 기업 조회 뒤 자동 값 위에 덮어 쓴다.
  */
@@ -79,7 +79,7 @@ export function BusinessSettings() {
     return (
       <div className="card p-6 text-center sm:p-10">
         <p className="text-xl font-extrabold">로그인이 필요합니다</p>
-        <p className="mt-2 text-sm text-ink-500">로그인하면 회원가입 때 등록한 사업자정보로 점수 계산에 쓰는 값을 저장할 수 있습니다.</p>
+        <p className="mt-2 text-sm text-ink-500">로그인하면 회원가입 때 등록한 사업자정보로 입찰 기업 정보를 저장할 수 있습니다.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link href="/login?next=/account/business" className="btn-primary">로그인</Link>
           <Link href="/apply" className="btn-ghost">회원가입</Link>
@@ -103,11 +103,11 @@ export function BusinessSettings() {
       </section>
 
       <section className="card p-5 sm:p-6">
-        <p className="font-bold">점수 계산에 쓰는 값</p>
+        <p className="font-bold">입찰 기업 정보</p>
         {!ready ? <div className="mt-4 h-40 animate-pulse rounded-2xl bg-ink-100/60" /> : (
           <>
             <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
-              <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm />
+              <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm perfLabel="실적 (억원)" />
             </div>
             <p className="mt-4 text-xs leading-relaxed text-ink-500">
               저장한 값은 나라장터·누리장터 입찰 예측에서 이 회사를 조회하면 자동으로 불러옵니다.<br />

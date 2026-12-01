@@ -38,7 +38,7 @@ export function NaraPredictFlow() {
   const [bidId, setBidId] = useState<string | null>(null);
   const [asking, setAsking] = useState<Bid | null>(null);
   const [adminInput, setAdminInput] = useState("");
-  /** 3단계 계산기의 '점수 계산에 쓰는 값' 입력 칸을 1단계 카드 안에 그릴 자리 */
+  /** 3단계 계산기의 '입찰 기업 정보' 입력 칸을 1단계 카드 안에 그릴 자리 */
   const [inputsSlot, setInputsSlot] = useState<HTMLDivElement | null>(null);
   /** 점수 계산에 쓰는 업체 값: 공고를 고르기 전 1단계에서 입력하고, 공고를 바꿔도 남는다 */
   const store = useCompanyStore();
@@ -162,7 +162,7 @@ export function NaraPredictFlow() {
             {corp && <button type="button" className="mt-3 text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => run(corp.bizno)}>다시 조회</button>}
             {corpOk && (
               <div className="mt-5 border-t border-ink-100 pt-5">
-                <h3 className="font-bold">점수 계산에 쓰는 값</h3>
+                <h3 className="font-bold">입찰 기업 정보</h3>
                 {step === 3 ? <div ref={setInputsSlot} /> : corp && (
                   // 공고를 고르기 전: 어느 공고에나 쓰는 값만 먼저 받는다. 공고를 고르면 그 공고 평가 기준에 필요한 항목이 더해진다
                   <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">

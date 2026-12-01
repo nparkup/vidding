@@ -68,6 +68,7 @@ export function LoginForm({ email }: { email: string }) {
   }
 
   return (
+    <>
     <form onSubmit={submit} className="card space-y-5 p-6 sm:p-8">
       <div>
         <h2 className="text-xl font-extrabold">{mode === "login" ? "로그인" : "비밀번호 처음 정하기"}</h2>
@@ -94,8 +95,7 @@ export function LoginForm({ email }: { email: string }) {
         </div>
       )}
 
-      {gate.modal}
-      <button className="btn-mint w-full text-base" disabled={busy || !ACCOUNT_API}>{busy ? "확인하는 중…" : mode === "login" ? "로그인" : "비밀번호 정하고 로그인"}</button>
+      <button className="btn-mint w-full text-base" disabled={busy || gate.open || !ACCOUNT_API}>{busy || gate.open ? "확인하는 중…" : mode === "login" ? "로그인" : "비밀번호 정하고 로그인"}</button>
 
       <div className="space-y-2 border-t border-ink-100 pt-4 text-sm text-ink-500">
         {mode === "login" ? (
@@ -109,5 +109,7 @@ export function LoginForm({ email }: { email: string }) {
         )}
       </div>
     </form>
+    {gate.panel}
+    </>
   );
 }

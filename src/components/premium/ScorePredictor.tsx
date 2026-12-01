@@ -33,6 +33,8 @@ import { PassAmount } from "./PassAmount";
 import { PerfCapCard } from "./PerfCapCard";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
+import { useAccount } from "@/lib/account";
+import type { BizProfile } from "@/lib/bizProfile";
 import { readMember } from "@/lib/member";
 import { TrialIntro, TrialLocked, TrialNote } from "./TrialGate";
 import { PredictSummary, StepBar, type SummaryTile, type Tone } from "./PredictSummary";
@@ -197,6 +199,34 @@ export function useCompanyStore(): CompanyStore {
   return { co, setCo, auto, setAuto, perfEok, setPerfEok, manualPerf, setManualPerf, creditMsg, setCreditMsg, filledFor, fill };
 }
 
+/** 마이페이지 사업자정보설정에 저장한 값으로 덮어 쓴다 (기업 조회로 자동 값을 채운 뒤에 부른다) */
+export function applyBizProfile(store: CompanyStore, p: BizProfile | null | undefined) {
+  if (!p) return;
+  store.setCo((c) => ({
+    ...c,
+    ...(p.years !== null ? { years: p.years } : {}),
+    ...(p.employees !== null ? { employees: p.employees } : {}),
+    ...(p.techStaff !== null ? { techStaff: p.techStaff } : {}),
+    ...(p.creditGrade ? { creditGrade: p.creditGrade as CreditGrade | "없음" } : {}),
+    ...(p.smallFirm !== null ? { smallFirm: p.smallFirm } : {}),
+  }));
+  store.setPerfEok(p.perfEok);
+  store.setManualPerf(Math.round((Number(p.perfEok) || 0) * 1e8));
+}
+
+/** 지금 입력 값을 저장할 모양으로. 업력·종업원 수는 자동 값과 같으면 저장하지 않는다 */
+export function bizProfileOf(store: CompanyStore): BizProfile {
+  const { co, auto } = store;
+  return {
+    years: auto.years && Number(auto.years.value) === co.years ? null : co.years,
+    employees: auto.employees && Number(auto.employees.value) === co.employees ? null : co.employees,
+    techStaff: co.techStaff,
+    perfEok: store.perfEok,
+    creditGrade: co.creditGrade,
+    smallFirm: co.smallFirm,
+  };
+}
+
 /** 증빙 기준: 이 값을 무엇으로 확인하는지 */
 const EVIDENCE: Record<string, string> = {
   years: "사업자등록증 개업일 또는 법인등기부 설립일",
@@ -257,6 +287,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [sheet, setSheet] = useState<EvalSheet | null>(null);
   const localStore = useCompanyStore();
   const store = flow?.store ?? localStore;
+  /** 로그인 회원이 마이페이지 사업자정보설정에 저장한 값 (자기 회사를 조회했을 때만 쓴다) */
+  const account = useAccount();
+  const savedBiz = account.status === "in" ? { bizno: account.bizno, biz: account.member?.biz } : null;
   const { co, setCo, perfEok, setPerfEok, creditMsg, setCreditMsg, manualPerf, setManualPerf, auto, setAuto } = store;
   // 흐름에서 받은 업체 값은 앞 공고의 투찰률·기준비율·신뢰도 가감점 선택이 남아 있을 수 있어, 공고마다 처음 값으로 되돌린다
   useEffect(() => {
@@ -549,7 +582,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (PERF_API && (c.corpName || c.nts?.registered)) setPerfBizno(c.bizno);
     // 공공데이터로 얻을 수 있는 값을 1차로 채운다. 고객이 증빙 기준으로 고치면 '수정됨'으로 표시한다
     // 흐름에서 1단계가 이미 채운 기업이면 고객이 고친 값을 덮어쓰지 않는다
-    const facts = flow?.store && store.filledFor === c.bizno ? corpFacts(c) : store.fill(c);
+    const refill = !(flow?.store && store.filledFor === c.bizno);
+    const facts = refill ? store.fill(c) : corpFacts(c);
+    if (refill && savedBiz?.bizno === c.bizno) applyBizProfile(store, savedBiz.biz);
     const ta = trustFromCorp(c);
     setTrustAuto(ta);
     setCo((prev) => ({ ...prev, trustItems: applyTrustAuto(prev.trustItems ?? [], ta) }));

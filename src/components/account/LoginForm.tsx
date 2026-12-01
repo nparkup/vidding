@@ -60,7 +60,7 @@ export function LoginForm({ email }: { email: string }) {
       <div className="card p-6 sm:p-8">
         <p className="text-xl font-extrabold">{acc.company}(으)로 로그인되어 있습니다</p>
         <div className="mt-5 flex flex-wrap gap-2">
-          <Link href="/account" className="btn-primary">내 정보</Link>
+          <Link href="/account" className="btn-primary">마이페이지</Link>
           <Link href="/premium#predict" className="btn-ghost">공고 분석하기</Link>
         </div>
       </div>

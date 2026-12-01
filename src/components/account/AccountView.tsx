@@ -13,7 +13,7 @@ const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86400_0
 const when = (t: number) => new Date(t).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" });
 const bidHref = (k: string) => (k.startsWith("apt:") ? `/premium/apt?apt=${encodeURIComponent(k.slice(4))}` : `/premium?bid=${encodeURIComponent(k.slice(5))}#predict`);
 
-/** 내 정보: 이용권·이번 달 사용 건수, 가입 정보 고치기, 비밀번호 바꾸기, 로그아웃, 회원 탈퇴 */
+/** 마이페이지 회원정보: 가입 정보 고치기, 비밀번호 바꾸기, 로그아웃, 회원 탈퇴 (이용권 사용 건수는 이용권 이용내역 화면 UsageCard) */
 export function AccountView({ email }: { email: string }) {
   const acc = useAccount();
   useAccountRefresh();
@@ -32,7 +32,7 @@ export function AccountView({ email }: { email: string }) {
     return (
       <div className="card p-6 text-center sm:p-10">
         <p className="text-xl font-extrabold">로그인이 필요합니다</p>
-        <p className="mt-2 text-sm text-ink-500">로그인하면 이용권과 이번 달 공고 예측 사용 건수를 볼 수 있습니다.</p>
+        <p className="mt-2 text-sm text-ink-500">로그인하면 회원정보와 이용권, 입찰점수 예측 이용내역, 즐겨찾기를 볼 수 있습니다.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link href="/login?next=/account" className="btn-primary">로그인</Link>
           <Link href="/apply" className="btn-ghost">회원가입</Link>
@@ -54,7 +54,6 @@ export function AccountView({ email }: { email: string }) {
         <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />아래에서 비밀번호를 새로 정해 주세요.</p>
       )}
       {m?.status === "suspended" && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">이용이 정지된 계정입니다.<br />새 공고를 분석할 수 없습니다. {email}로 문의해 주세요.</p>}
-      <UsageCard usage={acc.usage} />
       {m ? <ProfileForm m={m} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
       <PasswordForm />
       {m && <WithdrawCard m={m} usage={acc.usage} onDone={() => setLeft(acc.company)} />}
@@ -62,7 +61,7 @@ export function AccountView({ email }: { email: string }) {
   );
 }
 
-function UsageCard({ usage }: { usage?: Usage }) {
+export function UsageCard({ usage, list = true }: { usage?: Usage; list?: boolean }) {
   const trialLimit = useSiteConfig().trialLimit;
   const [all, setAll] = useState(false);
   if (!usage) return <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />;
@@ -99,7 +98,7 @@ function UsageCard({ usage }: { usage?: Usage }) {
         )}
         <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측입니다.<br />나라장터·공동주택 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
       </div>
-      {used.length > 0 ? (
+      {!list ? null : used.length > 0 ? (
         <div className="mt-4 border-t border-ink-100 pt-4">
           <p className="text-xs font-semibold text-ink-500">내가 분석한 공고</p>
           <ul className="mt-2 divide-y divide-ink-100 text-sm">
@@ -177,7 +176,7 @@ function PasswordForm() {
   }
   return (
     <form onSubmit={save} className="card p-5 sm:p-6">
-      <p className="font-bold">비밀번호 바꾸기</p>
+      <p className="font-bold">비밀번호 변경</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
         <div><label className="label" htmlFor="p-cur">지금 비밀번호</label><input id="p-cur" name="current" type="password" required autoComplete="current-password" maxLength={64} className="input" /></div>
         <div><label className="label" htmlFor="p-new">새 비밀번호</label><input id="p-new" name="next" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
@@ -185,7 +184,7 @@ function PasswordForm() {
       </div>
       <p className="mt-2 text-xs text-ink-400">영문과 숫자를 함께 넣어 8자 이상.</p>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
-      <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "바꾸는 중…" : "비밀번호 바꾸기"}</button>
+      <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "바꾸는 중…" : "비밀번호 변경"}</button>
     </form>
   );
 }

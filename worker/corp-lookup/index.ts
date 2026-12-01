@@ -15,7 +15,7 @@
  * 백업 (backup.ts): 매일 0시 10분 회원·결제 자료를 bidmate-backup 버킷에, 탈퇴 회원 결제 기록 5년 보존·정리.
  * 보안 (security.ts): IP별 요청 제한(RL_AUTH·RL_AI·RL_API), Claude 하루 상한, 모든 응답 보안 헤더, 관리자 2단계 인증.
  *
- * 회원 로그인 (account.ts): ?account=동작. 가입·로그인·내 정보·이용권 공고 예측 건수 차감·내 서류함.
+ * 회원 로그인 (account.ts): ?account=동작. 가입·로그인·마이페이지·이용권 공고 예측 건수 차감·내 서류함.
  * 관리자 화면 (admin.ts): ?admin=동작. 로그인 뒤 서명 토큰으로 회원·결제·사용량·지표를 읽고 쓴다.
  * 운영 지표 (metrics.ts): 요청마다 경로·상태·처리 시간과 바깥 API 호출 수를 Durable Object Metrics에 날짜별로 더한다. ?pv= 는 페이지 조회.
  *

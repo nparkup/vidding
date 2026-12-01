@@ -10,6 +10,8 @@
  * - POST use      : 공고 예측 1건 사용 { k: "nara:공고ID" | "apt:입찰번호" | "nuri:공고번호-차수", title }. 유료면 이용권 월 건수에서, 아니면 무료 체험에서 뺀다.
  *                   이미 쓴 공고는 다시 빼지 않는다
  * - GET  mybox / POST mybox : 내 서류함 (담은 공고 목록)
+ * - POST biz      : 마이페이지 사업자정보설정. 점수 계산에 쓰는 값(src/lib/bizProfile.ts)을 회원 기록 biz 에 저장 (GET me 의 member.biz 로 돌려준다)
+ * - GET  history  : 마이페이지 내역. 이용권(구매) 기록과 결제·환불 내역, 지난 기간별 공고 예측 사용 공고, 무료 체험 사용 공고
  * - POST withdraw : 회원 탈퇴 { password, mode: "now" | "scheduled", reason }. 남은 이용권이 있으면 scheduled 로
  *                   이용권 마지막 날까지 쓰고 다음 날 지울 수 있다(다음 결제 없음). now 는 바로 지우고 남은 기간은 환불하지 않는다
  * - POST withdraw-cancel : 탈퇴 예약 취소
@@ -38,6 +40,7 @@ import { kstToday, limitOf, passLastDay, type BillingLike, type LimitInfo, type 
 import { readSiteConfig, type AdminBucket } from "./admin";
 import { turnstileCheck } from "./security";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
+import { cleanBizProfile } from "../../src/lib/bizProfile";
 
 export interface AccountEnv {
   AWARDS?: AdminBucket;
@@ -579,6 +582,37 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       if (!post) break;
       const next = await cancelWithdraw(bucket, rec);
       return json({ status: "ok", member: publicMember(next) }, 200, noStore);
+    }
+    case "biz": {
+      if (!post) break;
+      const biz = { ...cleanBizProfile(body), savedAt: nowIso() };
+      const next: Rec = { ...rec, biz, updatedAt: nowIso() };
+      await putJson(bucket, key, next);
+      return json({ status: "ok", member: publicMember(next) }, 200, noStore);
+    }
+    case "history": {
+      // 마이페이지 이용권 구매내역·이용내역·입찰점수 예측 이용내역. 관리자 메모는 보내지 않는다
+      const billing = await readJson<Record<string, unknown>>(bucket, `billing/${mid}.json`);
+      const pays = Array.isArray(billing?.payments) ? (billing!.payments as Record<string, unknown>[]) : [];
+      const pass = billing && billing.plan ? {
+        plan: String(billing.plan), status: String(billing.status ?? "none"), start: String(billing.start ?? ""), end: String(billing.end ?? ""),
+        payments: pays.map((p) => ({ date: String(p.date ?? ""), kind: p.kind === "refund" ? "refund" : "pay", amount: Number(p.amount) || 0, method: String(p.method ?? "") })),
+      } : null;
+      const keys: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const r = await bucket.list({ prefix: `usage/${mid}/`, cursor, limit: 1000 });
+        for (const o of r.objects) if (/\/\d{4}-\d{2}-\d{2}\.json$/.test(o.key)) keys.push(o.key);
+        cursor = r.truncated ? r.cursor : undefined;
+      } while (cursor);
+      keys.sort().reverse();
+      const periods = await Promise.all(keys.slice(0, 36).map(async (k) => {
+        const u = await readJson<{ used?: UseEntry[] }>(bucket, k);
+        return { from: k.slice(-15, -5), used: (u?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title })) };
+      }));
+      const t = await readJson<{ used?: UseEntry[] }>(bucket, `trial/${mid}.json`);
+      const trial = (t?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title }));
+      return json({ pass, periods, trial }, 200, noStore);
     }
     case "mybox": {
       const mk = `mybox/${mid}.json`;

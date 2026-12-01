@@ -107,7 +107,7 @@ export function BusinessSettings() {
         {!ready ? <div className="mt-4 h-40 animate-pulse rounded-2xl bg-ink-100/60" /> : (
           <>
             <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
-              <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm />
+              <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm perfLabel="실적 (억원)" />
             </div>
             <p className="mt-4 text-xs leading-relaxed text-ink-500">
               저장한 값은 나라장터·누리장터 입찰 예측에서 이 회사를 조회하면 자동으로 불러옵니다.<br />

@@ -370,20 +370,40 @@ function RecentAwards({ s, rec, range }: { s: AgencySummary; rec: AgencyRecentFi
       <h3 className="font-bold">낙찰 목록 <span className="text-sm font-normal text-ink-400">{range.label} · {total.toLocaleString()}건</span></h3>
       {rec === undefined && <p className="mt-3 text-sm text-ink-400">불러오는 중…</p>}
       {rec !== undefined && items.length === 0 && <p className="mt-3 text-sm text-ink-500">이 기간 낙찰 목록이 없습니다.</p>}
-      <ul className="mt-3 divide-y divide-ink-100">
+      <div className="mt-3 space-y-3">
         {items.slice(0, n).map(([no, title, date, biz, m, amount, rate, bidders, winner]) => (
-          <li key={no} className="min-w-0">
-            <Link href={`/awards/view?agency=${id}&no=${encodeURIComponent(no)}`} className="group -mx-2 block rounded-lg px-2 py-2 text-sm hover:bg-paper">
-              <p className="font-semibold group-hover:underline">{title}</p>
-              <p className="text-xs text-ink-500">{[date, `${biz} ${METHOD_NAME[m as keyof typeof METHOD_NAME] ?? ""}`, winner, amount > 100 ? `낙찰금액 ${won(amount)}${rate ? ` (낙찰률 ${pct(rate)})` : ""}` : rate ? `낙찰률 ${pct(rate)}` : "", bidders ? `${bidders}곳 참가` : ""].filter(Boolean).join(" · ")}</p>
-            </Link>
-          </li>
+          <AwardRow key={no} href={`/awards/view?agency=${id}&no=${encodeURIComponent(no)}`} agency={s.name} title={title} date={date} biz={biz} method={METHOD_NAME[m as keyof typeof METHOD_NAME] ?? ""} amount={amount} rate={rate} bidders={bidders} winner={winner} />
         ))}
-      </ul>
+      </div>
       <MoreButton left={items.length - n} step={50} unit="건" onClick={() => setN((v) => v + 50)} />
       {short && <p className="mt-2 text-xs text-ink-500">낙찰 목록은 {dotDate(short)}부터 담고 있어, 그 앞 낙찰은 목록에 없습니다. 위 집계는 고른 기간 전체입니다.</p>}
       <p className="mt-2 text-xs text-ink-400">공고를 누르면 참가 업체 전체 개찰 순위와 투찰금액, 복수예비가격을 볼 수 있습니다.</p>
     </section>
+  );
+}
+
+/** 낙찰 카드: '이 기관의 지금 공고'(BidRow)와 같은 모양. 낙찰일·업무·계약방법 칩, 사업명, 기관·낙찰 업체, 오른쪽 낙찰금액 */
+function AwardRow({ href, agency, title, date, biz, method, amount, rate, bidders, winner }: { href: string; agency: string; title: string; date: string; biz: string; method: string; amount: number; rate: number; bidders: number; winner: string }) {
+  return (
+    <Link href={href} className="group grid w-full min-w-0 grid-cols-1 gap-3 rounded-2xl border border-ink-100 bg-white p-4 text-left transition hover:border-mint hover:shadow-card sm:grid-cols-[1fr_auto] sm:items-center sm:p-5">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="chip border-mint/30 bg-mint-100/60 text-mint-700">낙찰 {dotDate(date)}</span>
+          {biz && <span className="chip">{biz}</span>}
+          {method && <span className="chip">{method}</span>}
+          {bidders > 0 && <span className="chip">{bidders.toLocaleString()}곳 참가</span>}
+        </div>
+        <p className="mt-2 text-[16px] font-semibold leading-snug group-hover:text-mint-600 [overflow-wrap:anywhere]">{title}</p>
+        <p className="mt-1 text-sm text-ink-500">
+          <AgencyLogo name={agency} size={16} maxW={72} className="mr-1.5 -mt-0.5" />
+          {agency}{winner ? ` · 낙찰 ${winner}` : ""}
+        </p>
+      </div>
+      <div className="sm:text-right">
+        {amount > 100 ? <p className="text-lg font-bold tabular-nums">{won(amount)}</p> : <p className="text-sm text-ink-400">낙찰금액 없음</p>}
+        <p className="text-xs text-ink-300">{rate ? `낙찰률 ${pct(rate)}` : ""}</p>
+      </div>
+    </Link>
   );
 }
 

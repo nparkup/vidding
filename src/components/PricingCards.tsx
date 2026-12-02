@@ -12,8 +12,19 @@ const FREE_FEATURES = [
   "나라장터·공동주택 입찰공고 입찰점수 예측",
   "배점표 판독과 낙찰 결과로 본 예측 포함",
   "이미 분석한 공고는 다시 열어도 차감 없음",
-  "입찰공고 찾기·입찰 분석 메뉴 이용",
+  "입찰 분석 1건 = 기관·공고·낙찰 업체 조회 1건",
+  "입찰공고 찾기 메뉴 이용",
 ];
+
+/** 공고 예측·입찰 분석 건수 두 줄 */
+function QuotaBox({ predict, analysis, month }: { predict: number; analysis: number; month?: boolean }) {
+  return (
+    <div className="mt-3 space-y-1 rounded-xl bg-mint-50 px-3 py-2 text-sm font-bold text-mint-700">
+      <p>공고 예측 {month ? "월 " : ""}<span className="tabular-nums">{won(predict)}</span>건</p>
+      <p>입찰 분석 {month ? "월 " : ""}<span className="tabular-nums">{won(analysis)}</span>건</p>
+    </div>
+  );
+}
 
 /** 무료 체험(FREE) 카드와 월간 이용권 카드 두 장. 모두 같은 디자인이고 추천 표시는 없다. 금액·건수는 관리자 화면의 페이지 설정 값 */
 export function PricingCards() {
@@ -27,9 +38,7 @@ export function PricingCards() {
         <p className="mt-6 text-4xl font-extrabold tracking-tight tabular-nums sm:text-5xl lg:text-4xl xl:text-5xl">
           0<span className="text-lg font-bold">원</span>
         </p>
-        <p className="mt-3 rounded-xl bg-mint-50 px-3 py-2 text-sm font-bold text-mint-700">
-          입찰공고 <span className="tabular-nums">{won(site.trialLimit)}</span>건 무료
-        </p>
+        <QuotaBox predict={site.trialLimit} analysis={site.trialAnalysis} />
         <p className="mt-2 text-xs text-ink-400">카드 등록 없음 · 자동 결제 없음</p>
         <ul className="mt-6 flex-1 space-y-3 border-t border-ink-100 pt-6 text-sm">
           {FREE_FEATURES.map((f) => (
@@ -48,9 +57,7 @@ export function PricingCards() {
               {won(c.price)}<span className="text-lg font-bold">원</span>
               <span className="ml-1 text-sm font-medium text-ink-400">/ 월</span>
             </p>
-            <p className="mt-3 rounded-xl bg-mint-50 px-3 py-2 text-sm font-bold text-mint-700">
-              공고 예측 월 <span className="tabular-nums">{won(c.quota ?? 0)}</span>건
-            </p>
+            <QuotaBox predict={c.quota ?? 0} analysis={c.analysis} month />
             <p className="mt-2 text-xs text-ink-400">VAT 포함 · 약정 없음 · 낙찰 성공보수 없음</p>
             <ul className="mt-6 flex-1 space-y-3 border-t border-ink-100 pt-6 text-sm">
               {FEATURES.map((f) => (

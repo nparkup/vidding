@@ -62,8 +62,10 @@ export function AccountView({ email }: { email: string }) {
   );
 }
 
-export function UsageCard({ usage, list = true }: { usage?: Usage; list?: boolean }) {
-  const trialLimit = useSiteConfig().trialLimit;
+export function UsageCard({ usage, list = true, kind = "predict" }: { usage?: Usage; list?: boolean; kind?: "predict" | "analysis" }) {
+  const site = useSiteConfig();
+  const A = kind === "analysis";
+  const trialLimit = A ? site.trialAnalysis : site.trialLimit;
   const [all, setAll] = useState(false);
   if (!usage) return <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />;
   const used = [...usage.used].sort((a, b) => b.t - a.t);
@@ -75,7 +77,7 @@ export function UsageCard({ usage, list = true }: { usage?: Usage; list?: boolea
   const shown = all ? used : used.slice(0, 8);
   return (
     <section className="card p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {!A && <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold text-ink-500">이용권</p>
           <p className="mt-1 text-lg font-extrabold">{usage.mode === "paid" ? `${planName(usage.plan)} 이용권` : "무료 체험"}</p>
@@ -86,10 +88,10 @@ export function UsageCard({ usage, list = true }: { usage?: Usage; list?: boolea
           )}
         </div>
         <Link href="/pricing" className="btn-ghost btn-sm">{usage.mode === "paid" ? "이용권 보기" : "요금제 보기"}</Link>
-      </div>
-      <div className="mt-4">
+      </div>}
+      <div className={A ? "" : "mt-4"}>
         <p className="flex items-baseline justify-between text-sm">
-          <span className="font-semibold">{usage.mode === "paid" ? "이번 달 공고 예측" : "무료 체험 공고"}</span>
+          <span className="font-semibold">{A ? (usage.mode === "paid" ? "이번 달 입찰 분석" : "무료 체험 입찰 분석") : usage.mode === "paid" ? "이번 달 공고 예측" : "무료 체험 공고"}</span>
           <span className="tabular-nums"><b className="text-lg">{count.toLocaleString()}</b>{quota !== null ? ` / ${quota.toLocaleString()}건` : "건 (무제한)"}</span>
         </p>
         {quota !== null && (
@@ -97,7 +99,11 @@ export function UsageCard({ usage, list = true }: { usage?: Usage; list?: boolea
             <div className={`h-full rounded-full ${pct >= 100 ? "bg-coral" : "bg-mint"}`} style={{ width: `${pct}%` }} />
           </div>
         )}
-        <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측입니다.<br />나라장터·공동주택 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
+        {A ? (
+          <p className="mt-2 text-xs text-ink-400">입찰 분석 1건은 입찰 분석 메뉴에서 기관(발주처 분석)·공고(낙찰 상세)·낙찰 업체(경쟁사 투찰 성향·우리 회사 진단) 하나를 조회한 것입니다.<br />이미 조회한 항목은 다시 열어도 차감되지 않습니다.</p>
+        ) : (
+          <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측입니다.<br />나라장터·공동주택 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
+        )}
       </div>
       {!list ? null : used.length > 0 ? (
         <div className="mt-4 border-t border-ink-100 pt-4">

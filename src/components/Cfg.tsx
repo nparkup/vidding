@@ -11,9 +11,10 @@ export function Price({ k }: { k: PriceKey }) {
   return <>{Math.round(v).toLocaleString("ko-KR")}</>;
 }
 
-/** 무료 체험 공고 수 */
-export function TrialN() {
-  return <>{useSiteConfig().trialLimit}</>;
+/** 무료 체험 공고 수 (analysis 면 무료 체험 입찰 분석 건수) */
+export function TrialN({ analysis }: { analysis?: boolean } = {}) {
+  const c = useSiteConfig();
+  return <>{analysis ? c.trialAnalysis : c.trialLimit}</>;
 }
 
 const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);

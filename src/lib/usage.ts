@@ -10,7 +10,7 @@ import { ACCOUNT_API, accountCall, refreshAccount, useAccount, type Usage, type 
 import { useTrial, type TrialState } from "./trial";
 import { TRIAL_LIMIT_ENABLED } from "./trialLimit";
 import { useIsAdmin } from "./adminSession";
-import type { PaidPlanId } from "./usagePeriod";
+import type { PaidPlanId, UsageKind } from "./usagePeriod";
 
 export type UsageState = TrialState & {
   /** 로그인 회원 (서버가 센 값) */
@@ -41,7 +41,10 @@ function toState(r: UseResp): UsageState {
   return { status: "ok", used, left, fresh: r.fresh, ...extra };
 }
 
-export function useUsage(key: string | null, title?: string): UsageState | null {
+/**
+ * kind = "analysis" 면 입찰 분석 조회(기관 agency:, 공고 bid:, 낙찰 업체 corp:) 1건을 센다. 공고 예측과 건수는 따로다.
+ */
+export function useUsage(key: string | null, title?: string, kind: UsageKind = "predict"): UsageState | null {
   const acc = useAccount();
   // 관리자로 로그인한 브라우저는 한도 없이 쓰고 건수를 세지 않는다 (확인되기 전에는 세지 않고 기다린다)
   const admin = useIsAdmin();
@@ -50,13 +53,13 @@ export function useUsage(key: string | null, title?: string): UsageState | null 
   if (off || admin !== false) key = null;
   const server = acc.status === "in" && !!ACCOUNT_API;
   // 로그인하지 않았을 때만 브라우저 기준으로 센다 (로그인 상태를 알기 전에는 세지 않는다)
-  const local = useTrial(acc.status === "out" || (acc.status === "in" && !ACCOUNT_API) ? key : null, title);
+  const local = useTrial(acc.status === "out" || (acc.status === "in" && !ACCOUNT_API) ? key : null, title, kind);
   const [srv, setSrv] = useState<{ key: string; st: UsageState } | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!server || !key) return;
     let alive = true;
-    accountCall<UseResp>("use", { k: key, title })
+    accountCall<UseResp>("use", { k: key, title, ...(kind === "analysis" ? { kind } : {}) })
       .then((r) => { if (!alive) return; setSrv({ key, st: toState(r) }); if (r.fresh) refreshAccount(); })
       .catch((e: Error & { status?: number }) => {
         if (!alive || e.status === 401) return; // 로그아웃되면 브라우저 기준으로 넘어간다
@@ -65,7 +68,7 @@ export function useUsage(key: string | null, title?: string): UsageState | null 
     return () => { alive = false; };
     // title 은 처음 쓸 때 저장할 이름이라 바뀌어도 다시 부르지 않는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [server, key, retry]);
+  }, [server, key, retry, kind]);
   useEffect(() => {
     // 확인 실패는 10초 뒤 한 번 더
     if (srv?.st.error) { const t = setTimeout(() => setRetry((n) => n + 1), 10_000); return () => clearTimeout(t); }

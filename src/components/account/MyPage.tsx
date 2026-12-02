@@ -9,6 +9,7 @@ import { UsageCard } from "@/components/account/AccountView";
 import { accountCall, useAccount, useAccountRefresh } from "@/lib/account";
 import { planName } from "@/lib/plans";
 import { kstToday, periodOf } from "@/lib/usagePeriod";
+import { analysisHref, analysisLabel, analysisTarget } from "@/lib/analysisUsage";
 
 /** 마이페이지 하위 메뉴 (회원정보 화면이 /account) */
 export const MYPAGE_MENU = [
@@ -16,6 +17,7 @@ export const MYPAGE_MENU = [
   { href: "/account/purchases", label: "이용권 구매내역" },
   { href: "/account/usage", label: "이용권 이용내역" },
   { href: "/account/predictions", label: "입찰점수예측 이용내역" },
+  { href: "/account/analysis", label: "입찰분석 이용내역" },
   { href: "/account/favorites", label: "즐겨찾기" },
   { href: "/account", label: "회원정보" },
 ];
@@ -63,7 +65,7 @@ function MemberOnly({ next, children }: { next: string; children: ReactNode }) {
     return (
       <div className="card p-6 text-center sm:p-10">
         <p className="text-xl font-extrabold">로그인이 필요합니다</p>
-        <p className="mt-2 text-sm text-ink-500">로그인하면 회원정보와 이용권, 입찰점수 예측 이용내역, 즐겨찾기를 볼 수 있습니다.</p>
+        <p className="mt-2 text-sm text-ink-500">로그인하면 회원정보와 이용권, 입찰점수 예측·입찰 분석 이용내역, 즐겨찾기를 볼 수 있습니다.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link href={`/login?next=${next}`} className="btn-primary">로그인</Link>
           <Link href="/apply" className="btn-ghost">회원가입</Link>
@@ -90,6 +92,8 @@ interface History {
   pass: { plan: string; status: string; start: string; end: string; payments: { date: string; kind: "pay" | "refund"; amount: number; method: string }[] } | null;
   periods: { from: string; used: HistEntry[] }[];
   trial: HistEntry[];
+  /** 입찰 분석 조회 기록 (기관·공고·낙찰 업체) */
+  analysis: { periods: { from: string; used: HistEntry[] }[]; trial: HistEntry[] };
 }
 
 function useHistory() {
@@ -101,7 +105,7 @@ function useHistory() {
     if (!inside) return;
     let live = true;
     accountCall<History>("history")
-      .then((j) => { if (live) setH({ pass: j.pass ?? null, periods: j.periods ?? [], trial: j.trial ?? [] }); })
+      .then((j) => { if (live) setH({ pass: j.pass ?? null, periods: j.periods ?? [], trial: j.trial ?? [], analysis: { periods: j.analysis?.periods ?? [], trial: j.analysis?.trial ?? [] } }); })
       .catch((e: Error) => { if (live) setErr(e.message); });
     return () => { live = false; };
   }, [inside]);
@@ -200,25 +204,36 @@ function PassUsageInner() {
   const acc = useAccount();
   const { h, err } = useHistory();
   const usage = acc.status === "in" ? acc.usage : undefined;
+  const usageA = acc.status === "in" ? acc.usageAnalysis : undefined;
   const quota = usage?.quota ?? null;
+  const quotaA = usageA?.quota ?? null;
+  // 공고 예측·입찰 분석 기간을 합친 목록 (최근 순)
+  const rowsOf = (hh: History) => {
+    const m = new Map<string, { p: number; a: number }>();
+    for (const x of hh.periods) m.set(x.from, { p: x.used.length, a: 0 });
+    for (const x of hh.analysis.periods) m.set(x.from, { p: m.get(x.from)?.p ?? 0, a: x.used.length });
+    return [...m.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 36);
+  };
   return (
     <div className="space-y-5">
       <UsageCard usage={usage} list={false} />
+      {usageA && <UsageCard usage={usageA} list={false} kind="analysis" />}
       {!h ? <Loading err={err} /> : (
         <section className="card p-5 sm:p-6">
           <p className="font-bold">월별 이용내역</p>
-          {h.periods.length ? (
+          {rowsOf(h).length ? (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[420px] text-sm">
-                <thead><tr className="border-b border-ink-100 text-left text-xs text-ink-400"><th className="py-2 font-semibold">이용 기간</th><th className="py-2 text-right font-semibold">입찰점수 예측</th></tr></thead>
+                <thead><tr className="border-b border-ink-100 text-left text-xs text-ink-400"><th className="py-2 font-semibold">이용 기간</th><th className="py-2 text-right font-semibold">입찰점수 예측</th><th className="py-2 text-right font-semibold">입찰 분석</th></tr></thead>
                 <tbody className="divide-y divide-ink-100">
-                  {h.periods.map((x) => {
-                    const to = periodOf(h.pass?.start || undefined, x.from).to;
-                    const cur = usage?.mode === "paid" && usage.period.from === x.from;
+                  {rowsOf(h).map(([from, c]) => {
+                    const to = periodOf(h.pass?.start || undefined, from).to;
+                    const cur = usage?.mode === "paid" && usage.period.from === from;
                     return (
-                      <tr key={x.from}>
-                        <td className="py-2.5 tabular-nums">{day(x.from)} ~ {day(dayBefore(to))}{cur && <span className="ml-2 text-xs font-semibold text-mint-700">이번 달</span>}</td>
-                        <td className="py-2.5 text-right font-semibold tabular-nums">{x.used.length.toLocaleString()}건{cur && quota !== null ? ` / ${quota.toLocaleString()}건` : ""}</td>
+                      <tr key={from}>
+                        <td className="py-2.5 tabular-nums">{day(from)} ~ {day(dayBefore(to))}{cur && <span className="ml-2 text-xs font-semibold text-mint-700">이번 달</span>}</td>
+                        <td className="py-2.5 text-right font-semibold tabular-nums">{c.p.toLocaleString()}건{cur && quota !== null ? ` / ${quota.toLocaleString()}건` : ""}</td>
+                        <td className="py-2.5 text-right font-semibold tabular-nums">{c.a.toLocaleString()}건{cur && quotaA !== null ? ` / ${quotaA.toLocaleString()}건` : ""}</td>
                       </tr>
                     );
                   })}
@@ -226,11 +241,14 @@ function PassUsageInner() {
               </table>
             </div>
           ) : (
-            <p className="mt-2 text-sm text-ink-500">이용권으로 분석한 공고가 아직 없습니다.</p>
+            <p className="mt-2 text-sm text-ink-500">이용권으로 분석·조회한 기록이 아직 없습니다.</p>
           )}
-          {h.trial.length > 0 && <p className="mt-3 text-sm text-ink-500">무료 체험으로 분석한 공고 {h.trial.length.toLocaleString()}건은 이용권 건수에 들어가지 않습니다.</p>}
+          {(h.trial.length > 0 || h.analysis.trial.length > 0) && <p className="mt-3 text-sm text-ink-500">무료 체험으로 쓴 공고 예측 {h.trial.length.toLocaleString()}건·입찰 분석 {h.analysis.trial.length.toLocaleString()}건은 이용권 건수에 들어가지 않습니다.</p>}
           <p className="mt-3 text-xs text-ink-400">이용권 한 달 건수는 이용 시작일과 같은 날짜에 새로 시작합니다.</p>
-          <Link href="/account/predictions" className="mt-3 inline-block text-sm font-semibold text-mint-600 hover:underline">분석한 공고 목록 보기</Link>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+            <Link href="/account/predictions" className="text-sm font-semibold text-mint-600 hover:underline">분석한 공고 목록 보기</Link>
+            <Link href="/account/analysis" className="text-sm font-semibold text-mint-600 hover:underline">조회한 입찰 분석 목록 보기</Link>
+          </div>
         </section>
       )}
     </div>
@@ -294,6 +312,61 @@ function PredictInner() {
       </ul>
       {shown.length > n && <button type="button" onClick={() => setN((x) => x + 100)} className="mt-2 text-sm font-semibold text-mint-600 hover:underline">{(shown.length - n).toLocaleString()}건 더 보기</button>}
       <p className="mt-3 text-xs text-ink-400">공고를 처음 분석한 시각입니다. 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
+    </section>
+  );
+}
+
+/* ---------- 입찰분석 이용내역 ---------- */
+
+export function AnalysisHistory() {
+  return <MemberOnly next="/account/analysis"><AnalysisInner /></MemberOnly>;
+}
+
+function AnalysisInner() {
+  const { h, err } = useHistory();
+  const [kind, setKind] = useState("");
+  const [n, setN] = useState(50);
+  const rows = useMemo(() => {
+    if (!h) return [];
+    const out: (HistEntry & { kind: "paid" | "trial" })[] = [];
+    for (const p of h.analysis.periods) for (const e of p.used) out.push({ ...e, kind: "paid" });
+    for (const e of h.analysis.trial) out.push({ ...e, kind: "trial" });
+    return out.sort((a, b) => b.t - a.t);
+  }, [h]);
+  if (!h) return <Loading err={err} />;
+  if (!rows.length) {
+    return (
+      <Empty action={<><Link href="/analysis/agency" className="btn-mint btn-sm">발주처 분석</Link><Link href="/awards" className="btn-ghost btn-sm">최근 낙찰 결과</Link><Link href="/analysis/rival" className="btn-ghost btn-sm">경쟁사 투찰 성향</Link></>}>
+        아직 입찰 분석으로 조회한 기관·공고·낙찰 업체가 없습니다.
+      </Empty>
+    );
+  }
+  const kinds = [...new Set(rows.map((e) => analysisTarget(e.k)))];
+  const shown = rows.filter((e) => !kind || analysisTarget(e.k) === kind);
+  const today = kstToday();
+  return (
+    <section className="card p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setKind("")} className={`chip ${!kind ? "border-ink text-ink" : ""}`}>전체 {rows.length.toLocaleString()}</button>
+        {kinds.length > 1 && kinds.map((s) => <button key={s} type="button" onClick={() => setKind(s)} className={`chip ${kind === s ? "border-ink text-ink" : ""}`}>{s} {rows.filter((e) => analysisTarget(e.k) === s).length.toLocaleString()}</button>)}
+      </div>
+      <ul className="mt-3 divide-y divide-ink-100 text-sm">
+        {shown.slice(0, n).map((e) => {
+          const href = analysisHref(e.k);
+          const label = <><span className="mr-1.5 text-xs font-medium text-ink-400">{analysisTarget(e.k)}</span>{e.title || analysisLabel(e.k)}</>;
+          return (
+            <li key={`${e.kind}${e.k}${e.t}`} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              {href ? <Link href={href} className="min-w-0 font-semibold hover:text-mint-600 [overflow-wrap:anywhere]">{label}</Link> : <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{label}</span>}
+              <span className="shrink-0 text-xs tabular-nums text-ink-400">
+                {e.kind === "trial" && <span className="mr-2 font-semibold text-ink-500">무료 체험</span>}
+                {kday(e.t) === today ? `오늘 ${hm(e.t)}` : `${day(kday(e.t))} ${hm(e.t)}`}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {shown.length > n && <button type="button" onClick={() => setN((x) => x + 100)} className="mt-2 text-sm font-semibold text-mint-600 hover:underline">{(shown.length - n).toLocaleString()}건 더 보기</button>}
+      <p className="mt-3 text-xs text-ink-400">처음 조회한 시각입니다. 이용권은 한 달 안에 같은 항목을 다시 열면 차감되지 않습니다.</p>
     </section>
   );
 }

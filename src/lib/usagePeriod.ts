@@ -7,7 +7,17 @@ export type PaidPlanId = "lite" | "standard" | "unlimited" | "monthly" | "annual
 
 export interface BillingLike { plan?: string; status?: string; start?: string; end?: string }
 
-export interface PricingLike { liteQuota: number; standardQuota: number }
+/** liteAnalysis·standardAnalysis: 한 달 입찰 분석 조회 건수 (없으면 공고 예측 건수와 같게 본다) */
+export interface PricingLike { liteQuota: number; standardQuota: number; liteAnalysis?: number; standardAnalysis?: number }
+
+/**
+ * 세는 기능: predict = 공고 예측(입찰점수 예측·배점표 판독·낙찰 결과로 본 예측 공고 1건),
+ * analysis = 입찰 분석 조회(발주처 분석의 기관, 낙찰 상세의 공고, 경쟁사·우리 회사의 낙찰 업체 1건).
+ * 두 기능은 건수를 따로 센다.
+ */
+export type UsageKind = "predict" | "analysis";
+export const USAGE_KINDS: UsageKind[] = ["predict", "analysis"];
+export const KIND_LABEL: Record<UsageKind, string> = { predict: "공고 예측", analysis: "입찰 분석" };
 
 /** 한국 날짜 YYYY-MM-DD */
 export function kstToday(now = Date.now()): string {
@@ -24,10 +34,11 @@ export function activePlan(b: BillingLike | null | undefined, today = kstToday()
   return b.plan as PaidPlanId;
 }
 
-/** 한 달 공고 예측 건수. null = 무제한 (없앤 무제한 이용권과 예전 월간·연간 결제 기록은 건수 제한 없이 본다) */
-export function quotaOf(plan: PaidPlanId, pricing: PricingLike): number | null {
-  if (plan === "lite") return pricing.liteQuota;
-  if (plan === "standard") return pricing.standardQuota;
+/** 한 달 공고 예측(또는 입찰 분석) 건수. null = 무제한 (없앤 무제한 이용권과 예전 월간·연간 결제 기록은 건수 제한 없이 본다) */
+export function quotaOf(plan: PaidPlanId, pricing: PricingLike, kind: UsageKind = "predict"): number | null {
+  const a = kind === "analysis";
+  if (plan === "lite") return a ? pricing.liteAnalysis ?? pricing.liteQuota : pricing.liteQuota;
+  if (plan === "standard") return a ? pricing.standardAnalysis ?? pricing.standardQuota : pricing.standardQuota;
   return null;
 }
 
@@ -56,8 +67,11 @@ export function periodOf(start: string | undefined, today = kstToday()): { from:
  * 없으면 요금제 기본 한도(라이트·스탠다드 월 건수, 무료 체험 건수)를 쓴다. quota null = 무제한.
  * 지금 요금제(유료 이용권 또는 무료 체험)에 그대로 적용된다.
  */
-/** admin: 관리자(운영자) 계정. 한도 없이 쓰고 사용 건수를 남기지 않는다 */
-export interface LimitOverride { quota: number | null; admin?: boolean; memo?: string; at?: string }
+/**
+ * admin: 관리자(운영자) 계정. 한도 없이 쓰고 사용 건수를 남기지 않는다.
+ * quota: 공고 예측 개별 한도, analysis: 입찰 분석 개별 한도 (없으면 요금제 기본. 단 quota 가 무제한이면 입찰 분석도 무제한)
+ */
+export interface LimitOverride { quota: number | null; analysis?: number | null; admin?: boolean; memo?: string; at?: string }
 
 export const MAX_QUOTA = 100_000;
 
@@ -67,7 +81,13 @@ export function readOverride(v: unknown): LimitOverride | null {
   if (o.admin === true) return { quota: null, admin: true, memo: typeof o.memo === "string" ? o.memo.slice(0, 200) : undefined, at: typeof o.at === "string" ? o.at : undefined };
   const q = o.quota === null ? null : Math.round(Number(o.quota));
   if (q !== null && !(Number.isFinite(q) && q >= 0 && q <= MAX_QUOTA)) return null;
-  return { quota: q, memo: typeof o.memo === "string" ? o.memo.slice(0, 200) : undefined, at: typeof o.at === "string" ? o.at : undefined };
+  let a: number | null | undefined;
+  if (o.analysis === null) a = null;
+  else if (o.analysis !== undefined) {
+    const n = Math.round(Number(o.analysis));
+    a = Number.isFinite(n) && n >= 0 && n <= MAX_QUOTA ? n : undefined;
+  }
+  return { quota: q, ...(a !== undefined ? { analysis: a } : {}), memo: typeof o.memo === "string" ? o.memo.slice(0, 200) : undefined, at: typeof o.at === "string" ? o.at : undefined };
 }
 
 export interface LimitInfo {
@@ -85,16 +105,23 @@ export interface LimitInfo {
   period: { from: string; to: string } | null;
 }
 
-/** 회원 한 명의 지금 요금제·한도. 중계 서버의 차감(account.ts)과 관리자 목록이 같은 계산을 쓴다 */
-export function limitOf(billing: BillingLike | null | undefined, pricing: PricingLike, trialLimit: number, override: unknown, today = kstToday()): LimitInfo {
+/**
+ * 회원 한 명의 지금 요금제·한도. 중계 서버의 차감(account.ts)과 관리자 목록이 같은 계산을 쓴다.
+ * kind = "analysis" 면 입찰 분석 한도 (trialLimit 자리에 무료 체험 입찰 분석 건수를 넘긴다).
+ */
+export function limitOf(billing: BillingLike | null | undefined, pricing: PricingLike, trialLimit: number, override: unknown, today = kstToday(), kind: UsageKind = "predict"): LimitInfo {
   const plan = activePlan(billing, today);
   const o = readOverride(override);
-  const base = plan ? quotaOf(plan, pricing) : trialLimit;
+  const base = plan ? quotaOf(plan, pricing, kind) : trialLimit;
+  let quota = base;
+  let custom = false;
+  if (o && kind === "predict") { quota = o.quota; custom = true; }
+  else if (o && (o.admin || o.analysis !== undefined || o.quota === null)) { quota = o.admin ? null : o.analysis !== undefined ? o.analysis : null; custom = true; }
   return {
     tier: plan ?? "trial",
     base,
-    quota: o ? o.quota : base,
-    custom: !!o,
+    quota,
+    custom,
     ...(o?.admin ? { admin: true } : {}),
     period: plan ? periodOf(billing?.start || undefined, today) : null,
   };

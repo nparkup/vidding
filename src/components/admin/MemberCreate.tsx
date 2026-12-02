@@ -36,6 +36,7 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
     const f = new FormData(e.currentTarget);
     const s = (k: string) => String(f.get(k) ?? "").trim();
     setErr("");
+    if (!s("company")) { setErr("사업자명을 입력해 주세요."); return; }
     const bizno = normalizeBizno(s("bizno"));
     if (!validBizno(bizno)) { setErr("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
     let password = "";

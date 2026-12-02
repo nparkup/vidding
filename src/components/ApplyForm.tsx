@@ -60,6 +60,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const s = (k: string) => String(f.get(k) ?? "").trim();
+    if (!s("company")) { setMsg("사업자명을 입력해 주세요."); return; }
     const bizno = normalizeBizno(s("bizno"));
     if (!validBizno(bizno)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
     if (!f.get("agreePrivacy")) { setMsg("개인정보 수집·이용에 동의해 주세요."); return; }
@@ -179,7 +180,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
               <p className="mt-2 text-xs text-ink-500">이미 가입하셨나요? <Link href="/login" className="font-semibold text-mint-600 underline">로그인</Link></p>
             )}
           </div>
-          {(error || msg) && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg || "회사명, 이메일, 연락처는 꼭 입력해 주세요."}</p>}
+          {(error || msg) && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg || "사업자명, 사업자등록번호, 이메일, 연락처는 꼭 입력해 주세요."}</p>}
           {plan && <input type="hidden" name="message" value={`관심 이용권: ${planName(plan)}`} />}
 
           <fieldset className="space-y-4">

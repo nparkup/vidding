@@ -16,7 +16,7 @@ export function LoginForm({ email }: { email: string }) {
   const [mode, setMode] = useState<"login" | "claim">("login");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const [next, setNext] = useState("/account");
+  const [next, setNext] = useState("/account/business");
   const gate = useTurnstileGate();
   useEffect(() => {
     // 로그인 뒤 돌아갈 화면 (사이트 안 주소만)

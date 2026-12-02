@@ -75,6 +75,31 @@ export async function membersOfBizno(bucket: AdminBucket, bizno: string): Promis
 }
 
 /** 새 회원 ID: 그 사업자번호로 처음이면 사업자번호, 아니면 비어 있는 '사업자번호-8자리' */
+/**
+ * 사업자등록번호 변경 (사용자 요청 2026-12-02): 유료 이용권을 이용 중인 회원만, 한국 날짜 기준 한 달에 한 번.
+ * 회원 ID·파일 위치는 그대로 두고 회원 기록의 bizno 만 바꾼다. 바꾼 회원은 bizmove/{새 번호}.json 에 회원 ID를 남겨
+ * 새 번호로도 로그인되게 한다 (예전 번호로는 더 이상 로그인되지 않는다).
+ */
+export const kstMonth = (d = new Date()) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 7);
+export interface BiznoChange { from: string; to: string; at: string }
+export const biznoLogOf = (rec: Record<string, unknown>) => (Array.isArray(rec.biznoLog) ? (rec.biznoLog as BiznoChange[]) : []);
+/** 이번 달(한국 날짜)에 이미 바꿨는지 */
+export const biznoChangedThisMonth = (rec: Record<string, unknown>) => biznoLogOf(rec).some((c) => kstMonth(new Date(c.at)) === kstMonth());
+/** 다음 달 1일 (YYYY-MM-01) */
+export const nextMonthStart = () => { const [y, m] = kstMonth().split("-").map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`; };
+
+/** 사업자번호로 로그인할 수 있는 회원 ID (지금 기록의 bizno 가 그 번호인 회원만) */
+async function loginIdsOfBizno(bucket: AdminBucket, bizno: string): Promise<string[]> {
+  const moved = (await readJson<{ ids?: string[] }>(bucket, `bizmove/${bizno}.json`))?.ids ?? [];
+  const ids = [...(await membersOfBizno(bucket, bizno)).map((k) => k.slice(8, -5)), ...moved.filter((x) => MEMBER_ID.test(x))];
+  const out: string[] = [];
+  for (const id of [...new Set(ids)]) {
+    const r = await readJson<Rec>(bucket, `members/${id}.json`);
+    if (r && String(r.bizno ?? "") === bizno) out.push(id);
+  }
+  return out;
+}
+
 async function newMemberId(bucket: AdminBucket, bizno: string): Promise<string> {
   if (!(await bucket.get(`members/${bizno}.json`))) return bizno;
   for (;;) {
@@ -307,7 +332,7 @@ export async function createMemberByAdmin(bucket: AdminBucket, body: Record<stri
     agreePrivacy: body.agreePrivacy === true, agreeMail: body.agreeMail === true, plan: s(body.plan, 20),
     status: body.status === "suspended" ? "suspended" : "active", memo: s(body.memo, 1000),
   };
-  if (!m.company || !m.name || !m.phone) return { error: "회사명, 담당자 이름, 연락처를 입력해 주세요.", status: 400 };
+  if (!m.company || !m.name || !m.phone) return { error: "사업자명, 담당자 이름, 연락처를 입력해 주세요.", status: 400 };
   let pw = String(body.password ?? "");
   let temp: string | undefined;
   if (!pw) pw = temp = makeTempPassword();
@@ -421,9 +446,9 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       const digits = normalizeBizno(id);
       if (!id.includes("@") && digits.length === 10) {
         // 사업자번호로는 그 번호의 회원이 한 명일 때만 로그인한다 (여러 명이면 누구인지 알 수 없다)
-        const keys = await membersOfBizno(bucket, digits);
-        if (keys.length > 1) return json({ error: "이 사업자등록번호로 가입한 회원이 여러 명입니다. 가입한 이메일로 로그인해 주세요.", code: "use-email" }, 400, noStore);
-        mid = keys.length ? keys[0].slice(8, -5) : "";
+        const ids = await loginIdsOfBizno(bucket, digits);
+        if (ids.length > 1) return json({ error: "이 사업자등록번호로 가입한 회원이 여러 명입니다. 가입한 이메일로 로그인해 주세요.", code: "use-email" }, 400, noStore);
+        mid = ids[0] ?? "";
       } else mid = idOfIndex(await readJson<{ id?: string; bizno?: string }>(bucket, await emailKey(id)));
       let rec = mid ? await readJson(bucket, `members/${mid}.json`) : null;
       if (await finishIfDue(bucket, rec)) rec = null;
@@ -474,7 +499,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       licenses: list(body.licenses, 40), regions: list(body.regions, 20), size: s(body.size, 40), keywords: s(body.keywords, 200),
       agreePrivacy: body.agreePrivacy === true, agreeMail: body.agreeMail === true, plan: s(body.plan, 20),
     };
-    if (!m.company || !m.name || !m.phone) return json({ error: "회사명, 담당자 이름, 연락처를 입력해 주세요." }, 400);
+    if (!m.company || !m.name || !m.phone) return json({ error: "사업자명, 담당자 이름, 연락처를 입력해 주세요." }, 400);
     if (!m.agreePrivacy) return json({ error: "개인정보 수집·이용에 동의해 주세요." }, 400);
     // 한 회사에서 여러 명이 가입할 수 있다: 사업자번호에 이미 회원이 있으면 새 회원 ID로 따로 만든다. 로그인 이메일만 겹치지 않게 한다
     const TAKEN = "이 이메일로는 새로 가입할 수 없습니다. 이미 가입하셨다면 로그인해 주세요. 비밀번호를 잊으셨으면 고객센터로 문의해 주세요.";
@@ -496,6 +521,9 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
   switch (action) {
     case "me": {
       if (post) {
+        // 사업자명·사업자등록번호는 가입 때 정한 값으로 고정한다 (사용자 요청 2026-12-01). 다른 값을 보내면 거부한다
+        const same = (k: "company" | "bizno") => !(k in body) || (k === "bizno" ? normalizeBizno(s(body.bizno, 20)) === String(rec.bizno ?? "") : s(body.company, 100) === String(rec.company ?? ""));
+        if (!same("company") || !same("bizno")) return json({ error: "사업자명과 사업자등록번호는 바꿀 수 없습니다." }, 400, noStore);
         const next: Rec = { ...rec };
         for (const [k, max] of [["name", 40], ["phone", 30], ["size", 40], ["keywords", 200]] as [string, number][]) if (k in body) next[k] = s(body[k], max);
         for (const [k, max] of [["licenses", 40], ["regions", 20]] as [string, number][]) if (k in body) next[k] = list(body[k], max);
@@ -518,7 +546,32 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
         await putJson(bucket, key, next);
         return json({ status: "ok", member: publicMember(next) }, 200, noStore);
       }
-      return json({ member: publicMember(rec), usage: usageView(await usageOf(bucket, rec)) }, 200, noStore);
+      const u = await usageOf(bucket, rec);
+      const done = biznoChangedThisMonth(rec);
+      const biznoChange = { paid: u.mode === "paid", usedThisMonth: done, nextFrom: done ? nextMonthStart() : null };
+      return json({ member: publicMember(rec), usage: usageView(u), biznoChange }, 200, noStore);
+    }
+    case "bizno": {
+      // 유료 이용권 회원만 한 달에 한 번 사업자등록번호를 바꾼다 (사업자명은 그대로)
+      if (!post) break;
+      if ((await usageOf(bucket, rec)).mode !== "paid") return json({ error: "사업자등록번호 변경은 이용권을 구매해 이용 중인 회원만 할 수 있습니다." }, 403, noStore);
+      if (biznoChangedThisMonth(rec)) return json({ error: `사업자등록번호는 한 달에 한 번만 바꿀 수 있습니다. ${nextMonthStart()}부터 다시 바꿀 수 있습니다.` }, 429, noStore);
+      if (!(await checkPassword(String(body.password ?? ""), rec.auth!.pw))) {
+        await new Promise((r) => setTimeout(r, 800));
+        return json({ error: "비밀번호가 맞지 않습니다." }, 400, noStore);
+      }
+      const to = normalizeBizno(s(body.bizno, 20));
+      if (!validBizno(to)) return json({ error: "올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요." }, 400);
+      const from = String(rec.bizno ?? "");
+      if (to === from) return json({ error: "지금 사업자등록번호와 같습니다." }, 400);
+      const at = nowIso();
+      // 회원 ID는 그대로 (예전 회원은 id 가 없어 사업자번호가 곧 ID라 id 를 적어 둔다)
+      const next: Rec = { ...rec, id: mid, bizno: to, biznoLog: [...biznoLogOf(rec), { from, to, at }].slice(-24), updatedAt: at };
+      await putJson(bucket, key, next);
+      const mk = `bizmove/${to}.json`;
+      const cur = (await readJson<{ ids?: string[] }>(bucket, mk))?.ids ?? [];
+      if (!cur.includes(mid)) await putJson(bucket, mk, { ids: [...cur, mid] });
+      return json({ status: "ok", ...(await issue(next)) }, 200, noStore);
     }
     case "password": {
       if (!post) break;

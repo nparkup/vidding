@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { accountCall, logout, refreshAccount, saveSession, useAccount, useAccountRefresh, type AccountMember, type Usage } from "@/lib/account";
+import { accountCall, logout, refreshAccount, saveSession, useAccount, useAccountRefresh, type AccountMember, type BiznoChangeInfo, type Usage } from "@/lib/account";
 import { planName } from "@/lib/plans";
 import { daysBetween, kstToday, nextDay } from "@/lib/usagePeriod";
 import { useSiteConfig } from "@/lib/siteConfig";
+import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 
 const bizFmt = (n: string) => `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`;
 const day = (d: string) => `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
@@ -54,7 +55,7 @@ export function AccountView({ email }: { email: string }) {
         <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />아래에서 비밀번호를 새로 정해 주세요.</p>
       )}
       {m?.status === "suspended" && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">이용이 정지된 계정입니다.<br />새 공고를 분석할 수 없습니다. {email}로 문의해 주세요.</p>}
-      {m ? <ProfileForm m={m} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
+      {m ? <ProfileForm m={m} bc={acc.biznoChange} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
       <PasswordForm />
       {m && <WithdrawCard m={m} usage={acc.usage} onDone={() => setLeft(acc.company)} />}
     </div>
@@ -124,10 +125,11 @@ export function UsageCard({ usage, list = true }: { usage?: Usage; list?: boolea
   );
 }
 
-function ProfileForm({ m }: { m: AccountMember }) {
+function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
   const [f, setF] = useState({ name: m.name, phone: m.phone, email: m.email, keywords: m.keywords ?? "", agreeMail: !!m.agreeMail });
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bizOpen, setBizOpen] = useState(false);
   useEffect(() => { setF({ name: m.name, phone: m.phone, email: m.email, keywords: m.keywords ?? "", agreeMail: !!m.agreeMail }); }, [m]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   async function save(e: React.FormEvent) {
@@ -143,10 +145,19 @@ function ProfileForm({ m }: { m: AccountMember }) {
   return (
     <form onSubmit={save} className="card p-5 sm:p-6">
       <p className="font-bold">가입 정보</p>
-      <p className="mt-1 text-xs text-ink-400">사업자명과 사업자등록번호는 가입 후 바꿀 수 없습니다.<br />이메일을 바꾸면 로그인 이메일도 같이 바뀝니다.</p>
+      <p className="mt-1 text-xs text-ink-400">사업자명은 가입 후 바꿀 수 없습니다. 사업자등록번호는 이용권을 이용 중일 때만 한 달에 한 번 바꿀 수 있습니다.<br />이메일을 바꾸면 로그인 이메일도 같이 바뀝니다.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div className="min-w-0"><label className="label" htmlFor="a-company">사업자명 <span className="font-normal text-ink-300">(변경 불가)</span></label><input id="a-company" className="input cursor-not-allowed bg-ink-50 text-ink-500" readOnly disabled value={m.company ?? ""} /></div>
-        <div className="min-w-0"><label className="label" htmlFor="a-bizno">사업자등록번호 <span className="font-normal text-ink-300">(변경 불가)</span></label><input id="a-bizno" className="input cursor-not-allowed bg-ink-50 tabular-nums text-ink-500" readOnly disabled value={bizFmt(m.bizno ?? "")} /></div>
+        <div className="min-w-0">
+          <label className="label" htmlFor="a-bizno">사업자등록번호 <span className="font-normal text-ink-300">{bc?.paid && !bc.usedThisMonth ? "(이번 달 1회 변경 가능)" : "(변경 불가)"}</span></label>
+          <div className="flex gap-2">
+            <input id="a-bizno" className="input min-w-0 flex-1 cursor-not-allowed bg-ink-50 tabular-nums text-ink-500" readOnly disabled value={bizFmt(m.bizno ?? "")} />
+            {bc?.paid && !bc.usedThisMonth && !bizOpen && <button type="button" className="btn-ghost btn-sm shrink-0" onClick={() => setBizOpen(true)}>변경</button>}
+          </div>
+          {bc?.paid && bc.usedThisMonth && bc.nextFrom && <p className="mt-1 text-xs text-ink-400">이번 달에 이미 바꾸셨습니다. {day(bc.nextFrom)}부터 다시 바꿀 수 있습니다.</p>}
+          {bc && !bc.paid && <p className="mt-1 text-xs text-ink-400">이용권을 구매해 이용 중일 때 한 달에 한 번 바꿀 수 있습니다.</p>}
+        </div>
+        {bizOpen && <BiznoChange onClose={() => setBizOpen(false)} />}
         <div><label className="label" htmlFor="a-name">담당자 이름</label><input id="a-name" className="input" required maxLength={40} value={f.name} onChange={set("name")} /></div>
         <div><label className="label" htmlFor="a-phone">연락처</label><input id="a-phone" className="input" required maxLength={30} value={f.phone} onChange={set("phone")} /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-email">이메일</label><input id="a-email" type="email" className="input" required maxLength={120} value={f.email} onChange={set("email")} /></div>
@@ -156,6 +167,42 @@ function ProfileForm({ m }: { m: AccountMember }) {
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
       <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "저장 중…" : "저장"}</button>
     </form>
+  );
+}
+
+/** 사업자등록번호 변경 (유료 이용권 회원, 한 달에 한 번). 가입 정보 폼 안이라 form 을 겹치지 않고 버튼으로 보낸다 */
+function BiznoChange({ onClose }: { onClose: () => void }) {
+  const [no, setNo] = useState("");
+  const [pw, setPw] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    const digits = normalizeBizno(no);
+    if (!validBizno(digits)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
+    if (!pw) { setMsg("비밀번호를 입력해 주세요."); return; }
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await accountCall<{ token: string; exp: number; member: AccountMember }>("bizno", { bizno: digits, password: pw });
+      saveSession(r);
+      onClose();
+    } catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
+  }
+  const enter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } };
+  return (
+    <div className="rounded-xl border border-ink-100 bg-ink-50/60 p-4 sm:col-span-2">
+      <p className="text-sm font-bold">사업자등록번호 변경</p>
+      <p className="mt-1 text-xs text-ink-500">바꾸면 이번 달에는 다시 바꿀 수 없습니다. 사업자번호로 로그인할 때는 새 번호를 쓰셔야 합니다.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="min-w-0"><label className="label" htmlFor="b-no">새 사업자등록번호</label><input id="b-no" className="input tabular-nums" inputMode="numeric" maxLength={14} placeholder="000-00-00000" value={no} onChange={(e) => setNo(e.target.value)} onKeyDown={enter} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="b-pw">비밀번호 확인</label><input id="b-pw" type="password" autoComplete="current-password" maxLength={64} className="input" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={enter} /></div>
+      </div>
+      {msg && <p className="mt-2 text-sm text-coral">{msg}</p>}
+      <div className="mt-3 flex gap-2">
+        <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={send}>{busy ? "바꾸는 중…" : "변경"}</button>
+        <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={onClose}>취소</button>
+      </div>
+    </div>
   );
 }
 

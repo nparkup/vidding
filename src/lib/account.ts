@@ -48,10 +48,13 @@ export type Usage =
 
 interface Saved { token: string; exp: number; bizno: string; company: string }
 
+/** 사업자등록번호 변경 가능 여부: 유료 이용권 이용 중(paid)이고 이번 달(한국 날짜)에 바꾸지 않았을 때만 */
+export interface BiznoChangeInfo { paid: boolean; usedThisMonth: boolean; nextFrom: string | null }
+
 export type AccountState =
   | { status: "loading" }
   | { status: "out" }
-  | { status: "in"; bizno: string; company: string; member?: AccountMember; usage?: Usage };
+  | { status: "in"; bizno: string; company: string; member?: AccountMember; usage?: Usage; biznoChange?: BiznoChangeInfo };
 
 const LOADING: AccountState = { status: "loading" };
 let state: AccountState = LOADING;
@@ -112,8 +115,8 @@ export async function refreshAccount() {
   const saved = readSaved();
   if (!saved || !ACCOUNT_API) { if (state.status !== "out") set({ status: "out" }); return; }
   try {
-    const j = await accountCall<{ member: AccountMember; usage: Usage }>("me");
-    set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage });
+    const j = await accountCall<{ member: AccountMember; usage: Usage; biznoChange?: BiznoChangeInfo }>("me");
+    set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage, biznoChange: j.biznoChange });
   } catch {
     // 연결이 안 되면 저장된 정보로 로그인 상태만 둔다
     const s = readSaved();

@@ -60,7 +60,11 @@ export function AgencyExplorer() {
   const kind = (sp.get("kind") ?? "") as AgencyKind | "";
   const region = sp.get("region") ?? "";
   const sort = sp.get("sort") ?? "";
-  const { bids } = useBids();
+  const { bids: allBids } = useBids();
+  // 정적 빌드 자료라 화면에서 지금 시각 기준으로 마감 지난 공고를 뺀다 (1분마다 다시 셈)
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
+  const bids = useMemo(() => (allBids ?? []).filter((b) => !b.closeAt || new Date(b.closeAt).getTime() > now), [allBids, now]);
   const [list, setList] = useState<[string, string, number][] | null>(null);
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(PAGE);
@@ -78,7 +82,7 @@ export function AgencyExplorer() {
 
   const openCount = useMemo(() => {
     const m = new Map<string, number>();
-    for (const b of bids ?? []) m.set(b.demandAgency, (m.get(b.demandAgency) ?? 0) + 1);
+    for (const b of bids) m.set(b.demandAgency, (m.get(b.demandAgency) ?? 0) + 1);
     return m;
   }, [bids]);
   const rows = useMemo<Row[]>(
@@ -203,7 +207,7 @@ export function AgencyExplorer() {
             <button type="button" className="btn-ghost mb-3 text-sm" onClick={() => setParam({ id: "" })}>목록으로</button>
             {sum === undefined && <p className="card p-6 text-sm text-ink-400">불러오는 중…</p>}
             {sum === null && <p className="card p-6 text-sm text-ink-500">이 기관의 낙찰 기록을 찾지 못했습니다.</p>}
-            {sum && <AgencyDetail s={sum} bids={(bids ?? []).filter((b) => b.demandAgency === sum.name)} />}
+            {sum && <AgencyDetail s={sum} bids={bids.filter((b) => b.demandAgency === sum.name)} />}
           </div>
         </div>
       )}

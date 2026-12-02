@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { accountCall, logout, refreshAccount, saveSession, useAccount, useAccountRefresh, type AccountMember, type Usage } from "@/lib/account";
+import { accountCall, logout, refreshAccount, saveSession, useAccount, useAccountRefresh, type AccountMember, type BiznoChangeInfo, type Usage } from "@/lib/account";
 import { planName } from "@/lib/plans";
 import { daysBetween, kstToday, nextDay } from "@/lib/usagePeriod";
 import { useSiteConfig } from "@/lib/siteConfig";
+import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 
 const bizFmt = (n: string) => `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`;
 const day = (d: string) => `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
@@ -13,7 +14,7 @@ const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86400_0
 const when = (t: number) => new Date(t).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" });
 const bidHref = (k: string) => (k.startsWith("apt:") ? `/premium/apt?apt=${encodeURIComponent(k.slice(4))}` : `/premium?bid=${encodeURIComponent(k.slice(5))}#predict`);
 
-/** 내 정보: 이용권·이번 달 사용 건수, 가입 정보 고치기, 비밀번호 바꾸기, 로그아웃, 회원 탈퇴 */
+/** 마이페이지 회원정보: 가입 정보 고치기, 비밀번호 바꾸기, 로그아웃, 회원 탈퇴 (이용권 사용 건수는 이용권 이용내역 화면 UsageCard) */
 export function AccountView({ email }: { email: string }) {
   const acc = useAccount();
   useAccountRefresh();
@@ -32,7 +33,7 @@ export function AccountView({ email }: { email: string }) {
     return (
       <div className="card p-6 text-center sm:p-10">
         <p className="text-xl font-extrabold">로그인이 필요합니다</p>
-        <p className="mt-2 text-sm text-ink-500">로그인하면 이용권과 이번 달 공고 예측 사용 건수를 볼 수 있습니다.</p>
+        <p className="mt-2 text-sm text-ink-500">로그인하면 회원정보와 이용권, 입찰점수 예측 이용내역, 즐겨찾기를 볼 수 있습니다.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link href="/login?next=/account" className="btn-primary">로그인</Link>
           <Link href="/apply" className="btn-ghost">회원가입</Link>
@@ -54,16 +55,17 @@ export function AccountView({ email }: { email: string }) {
         <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />아래에서 비밀번호를 새로 정해 주세요.</p>
       )}
       {m?.status === "suspended" && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">이용이 정지된 계정입니다.<br />새 공고를 분석할 수 없습니다. {email}로 문의해 주세요.</p>}
-      <UsageCard usage={acc.usage} />
-      {m ? <ProfileForm m={m} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
+      {m ? <ProfileForm m={m} bc={acc.biznoChange} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
       <PasswordForm />
       {m && <WithdrawCard m={m} usage={acc.usage} onDone={() => setLeft(acc.company)} />}
     </div>
   );
 }
 
-function UsageCard({ usage }: { usage?: Usage }) {
-  const trialLimit = useSiteConfig().trialLimit;
+export function UsageCard({ usage, list = true, kind = "predict" }: { usage?: Usage; list?: boolean; kind?: "predict" | "analysis" }) {
+  const site = useSiteConfig();
+  const A = kind === "analysis";
+  const trialLimit = A ? site.trialAnalysis : site.trialLimit;
   const [all, setAll] = useState(false);
   if (!usage) return <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />;
   const used = [...usage.used].sort((a, b) => b.t - a.t);
@@ -75,7 +77,7 @@ function UsageCard({ usage }: { usage?: Usage }) {
   const shown = all ? used : used.slice(0, 8);
   return (
     <section className="card p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {!A && <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold text-ink-500">이용권</p>
           <p className="mt-1 text-lg font-extrabold">{usage.mode === "paid" ? `${planName(usage.plan)} 이용권` : "무료 체험"}</p>
@@ -86,10 +88,10 @@ function UsageCard({ usage }: { usage?: Usage }) {
           )}
         </div>
         <Link href="/pricing" className="btn-ghost btn-sm">{usage.mode === "paid" ? "이용권 보기" : "요금제 보기"}</Link>
-      </div>
-      <div className="mt-4">
+      </div>}
+      <div className={A ? "" : "mt-4"}>
         <p className="flex items-baseline justify-between text-sm">
-          <span className="font-semibold">{usage.mode === "paid" ? "이번 달 공고 예측" : "무료 체험 공고"}</span>
+          <span className="font-semibold">{A ? (usage.mode === "paid" ? "이번 달 입찰 분석" : "무료 체험 입찰 분석") : usage.mode === "paid" ? "이번 달 공고 예측" : "무료 체험 공고"}</span>
           <span className="tabular-nums"><b className="text-lg">{count.toLocaleString()}</b>{quota !== null ? ` / ${quota.toLocaleString()}건` : "건 (무제한)"}</span>
         </p>
         {quota !== null && (
@@ -97,9 +99,13 @@ function UsageCard({ usage }: { usage?: Usage }) {
             <div className={`h-full rounded-full ${pct >= 100 ? "bg-coral" : "bg-mint"}`} style={{ width: `${pct}%` }} />
           </div>
         )}
-        <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측입니다.<br />나라장터·공동주택 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
+        {A ? (
+          <p className="mt-2 text-xs text-ink-400">입찰 분석 1건은 입찰 분석 메뉴에서 기관(발주처 분석)·공고(낙찰 상세)·낙찰 업체(경쟁사 투찰 성향·우리 회사 진단) 하나를 조회한 것입니다.<br />이미 조회한 항목은 다시 열어도 차감되지 않습니다.</p>
+        ) : (
+          <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측입니다.<br />나라장터·공동주택 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
+        )}
       </div>
-      {used.length > 0 ? (
+      {!list ? null : used.length > 0 ? (
         <div className="mt-4 border-t border-ink-100 pt-4">
           <p className="text-xs font-semibold text-ink-500">내가 분석한 공고</p>
           <ul className="mt-2 divide-y divide-ink-100 text-sm">
@@ -125,10 +131,11 @@ function UsageCard({ usage }: { usage?: Usage }) {
   );
 }
 
-function ProfileForm({ m }: { m: AccountMember }) {
+function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
   const [f, setF] = useState({ name: m.name, phone: m.phone, email: m.email, keywords: m.keywords ?? "", agreeMail: !!m.agreeMail });
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bizOpen, setBizOpen] = useState(false);
   useEffect(() => { setF({ name: m.name, phone: m.phone, email: m.email, keywords: m.keywords ?? "", agreeMail: !!m.agreeMail }); }, [m]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   async function save(e: React.FormEvent) {
@@ -144,8 +151,19 @@ function ProfileForm({ m }: { m: AccountMember }) {
   return (
     <form onSubmit={save} className="card p-5 sm:p-6">
       <p className="font-bold">가입 정보</p>
-      <p className="mt-1 text-xs text-ink-400">회사명과 사업자등록번호는 바꿀 수 없습니다.<br />이메일을 바꾸면 로그인 이메일도 같이 바뀝니다.</p>
+      <p className="mt-1 text-xs text-ink-400">사업자명은 가입 후 바꿀 수 없습니다. 사업자등록번호는 이용권을 이용 중일 때만 한 달에 한 번 바꿀 수 있습니다.<br />이메일을 바꾸면 로그인 이메일도 같이 바뀝니다.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="min-w-0"><label className="label" htmlFor="a-company">사업자명 <span className="font-normal text-ink-300">(변경 불가)</span></label><input id="a-company" className="input cursor-not-allowed bg-ink-50 text-ink-500" readOnly disabled value={m.company ?? ""} /></div>
+        <div className="min-w-0">
+          <label className="label" htmlFor="a-bizno">사업자등록번호 <span className="font-normal text-ink-300">{bc?.paid && !bc.usedThisMonth ? "(이번 달 1회 변경 가능)" : "(변경 불가)"}</span></label>
+          <div className="flex gap-2">
+            <input id="a-bizno" className="input min-w-0 flex-1 cursor-not-allowed bg-ink-50 tabular-nums text-ink-500" readOnly disabled value={bizFmt(m.bizno ?? "")} />
+            {bc?.paid && !bc.usedThisMonth && !bizOpen && <button type="button" className="btn-ghost btn-sm shrink-0" onClick={() => setBizOpen(true)}>변경</button>}
+          </div>
+          {bc?.paid && bc.usedThisMonth && bc.nextFrom && <p className="mt-1 text-xs text-ink-400">이번 달에 이미 바꾸셨습니다. {day(bc.nextFrom)}부터 다시 바꿀 수 있습니다.</p>}
+          {bc && !bc.paid && <p className="mt-1 text-xs text-ink-400">이용권을 구매해 이용 중일 때 한 달에 한 번 바꿀 수 있습니다.</p>}
+        </div>
+        {bizOpen && <BiznoChange onClose={() => setBizOpen(false)} />}
         <div><label className="label" htmlFor="a-name">담당자 이름</label><input id="a-name" className="input" required maxLength={40} value={f.name} onChange={set("name")} /></div>
         <div><label className="label" htmlFor="a-phone">연락처</label><input id="a-phone" className="input" required maxLength={30} value={f.phone} onChange={set("phone")} /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-email">이메일</label><input id="a-email" type="email" className="input" required maxLength={120} value={f.email} onChange={set("email")} /></div>
@@ -155,6 +173,42 @@ function ProfileForm({ m }: { m: AccountMember }) {
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
       <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "저장 중…" : "저장"}</button>
     </form>
+  );
+}
+
+/** 사업자등록번호 변경 (유료 이용권 회원, 한 달에 한 번). 가입 정보 폼 안이라 form 을 겹치지 않고 버튼으로 보낸다 */
+function BiznoChange({ onClose }: { onClose: () => void }) {
+  const [no, setNo] = useState("");
+  const [pw, setPw] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    const digits = normalizeBizno(no);
+    if (!validBizno(digits)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
+    if (!pw) { setMsg("비밀번호를 입력해 주세요."); return; }
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await accountCall<{ token: string; exp: number; member: AccountMember }>("bizno", { bizno: digits, password: pw });
+      saveSession(r);
+      onClose();
+    } catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
+  }
+  const enter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } };
+  return (
+    <div className="rounded-xl border border-ink-100 bg-ink-50/60 p-4 sm:col-span-2">
+      <p className="text-sm font-bold">사업자등록번호 변경</p>
+      <p className="mt-1 text-xs text-ink-500">바꾸면 이번 달에는 다시 바꿀 수 없습니다. 사업자번호로 로그인할 때는 새 번호를 쓰셔야 합니다.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="min-w-0"><label className="label" htmlFor="b-no">새 사업자등록번호</label><input id="b-no" className="input tabular-nums" inputMode="numeric" maxLength={14} placeholder="000-00-00000" value={no} onChange={(e) => setNo(e.target.value)} onKeyDown={enter} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="b-pw">비밀번호 확인</label><input id="b-pw" type="password" autoComplete="current-password" maxLength={64} className="input" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={enter} /></div>
+      </div>
+      {msg && <p className="mt-2 text-sm text-coral">{msg}</p>}
+      <div className="mt-3 flex gap-2">
+        <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={send}>{busy ? "바꾸는 중…" : "변경"}</button>
+        <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={onClose}>취소</button>
+      </div>
+    </div>
   );
 }
 
@@ -177,7 +231,7 @@ function PasswordForm() {
   }
   return (
     <form onSubmit={save} className="card p-5 sm:p-6">
-      <p className="font-bold">비밀번호 바꾸기</p>
+      <p className="font-bold">비밀번호 변경</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
         <div><label className="label" htmlFor="p-cur">지금 비밀번호</label><input id="p-cur" name="current" type="password" required autoComplete="current-password" maxLength={64} className="input" /></div>
         <div><label className="label" htmlFor="p-new">새 비밀번호</label><input id="p-new" name="next" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
@@ -185,7 +239,7 @@ function PasswordForm() {
       </div>
       <p className="mt-2 text-xs text-ink-400">영문과 숫자를 함께 넣어 8자 이상.</p>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
-      <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "바꾸는 중…" : "비밀번호 바꾸기"}</button>
+      <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "바꾸는 중…" : "비밀번호 변경"}</button>
     </form>
   );
 }

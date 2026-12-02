@@ -36,6 +36,7 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
     const f = new FormData(e.currentTarget);
     const s = (k: string) => String(f.get(k) ?? "").trim();
     setErr("");
+    if (!s("company")) { setErr("사업자명을 입력해 주세요."); return; }
     const bizno = normalizeBizno(s("bizno"));
     if (!validBizno(bizno)) { setErr("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
     let password = "";
@@ -48,7 +49,10 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
     if (lim === "num") {
       const n = Number(s("quota").replace(/[^\d]/g, ""));
       if (!s("quota") || !Number.isFinite(n) || n < 0 || n > MAX_QUOTA) { setErr(`개별 한도는 0 ~ ${MAX_QUOTA.toLocaleString()}건 사이 숫자로 적어 주세요.`); return; }
-      limit = { ...limit, quota: n };
+      // 입찰 분석 칸을 비우면 요금제 기본
+      const a = s("analysisQuota") ? Number(s("analysisQuota").replace(/[^\d]/g, "")) : undefined;
+      if (a !== undefined && (!Number.isFinite(a) || a < 0 || a > MAX_QUOTA)) { setErr(`입찰 분석 한도는 0 ~ ${MAX_QUOTA.toLocaleString()}건 사이 숫자로 적어 주세요.`); return; }
+      limit = { ...limit, quota: n, ...(a !== undefined ? { analysis: a } : {}) };
     }
     const body = {
       company: s("company"), bizno, name: s("contactName"), phone: s("phone"), email: s("email"),
@@ -72,7 +76,8 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
   }
 
   const quotaOfPlan = (id: string) => (id === "lite" ? cfg.pricing.liteQuota : id === "standard" ? cfg.pricing.standardQuota : null);
-  const baseText = plan ? `월 ${(quotaOfPlan(plan) ?? 0).toLocaleString()}건` : `무료 체험 누적 ${cfg.trialLimit.toLocaleString()}건`;
+  const analysisOfPlan = (id: string) => (id === "lite" ? cfg.pricing.liteAnalysis : id === "standard" ? cfg.pricing.standardAnalysis : null);
+  const baseText = plan ? `공고 예측 월 ${(quotaOfPlan(plan) ?? 0).toLocaleString()}건 · 입찰 분석 월 ${(analysisOfPlan(plan) ?? 0).toLocaleString()}건` : `무료 체험 공고 예측 ${cfg.trialLimit.toLocaleString()}건 · 입찰 분석 ${cfg.trialAnalysis.toLocaleString()}건`;
 
   return (
     <div className="card mt-5 p-5 sm:p-6">
@@ -141,9 +146,12 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
           <div className="flex flex-col gap-1.5 text-sm">
             <label className="flex items-center gap-2"><input type="radio" name="limMode" checked={lim === "base"} onChange={() => setLim("base")} />요금제 기본 한도 ({baseText})</label>
             <label className="flex flex-wrap items-center gap-2">
-              <input type="radio" name="limMode" checked={lim === "num"} onChange={() => setLim("num")} />개별 한도
-              <input name="quota" className="input w-24 py-1 text-right tabular-nums" inputMode="numeric" onFocus={() => setLim("num")} aria-label="개별 한도 건수" />
-              <span className="text-ink-500">건{plan ? " (월)" : " (누적)"}</span>
+              <input type="radio" name="limMode" checked={lim === "num"} onChange={() => setLim("num")} />개별 한도{plan ? " (월)" : " (누적)"}
+              <span className="text-ink-500">공고 예측</span>
+              <input name="quota" className="input w-24 py-1 text-right tabular-nums" inputMode="numeric" onFocus={() => setLim("num")} aria-label="공고 예측 개별 한도 건수" />
+              <span className="text-ink-500">건 · 입찰 분석</span>
+              <input name="analysisQuota" className="input w-24 py-1 text-right tabular-nums" inputMode="numeric" onFocus={() => setLim("num")} placeholder="기본" aria-label="입찰 분석 개별 한도 건수" />
+              <span className="text-ink-500">건</span>
             </label>
             <label className="flex items-center gap-2"><input type="radio" name="limMode" checked={lim === "unlimited"} onChange={() => setLim("unlimited")} />무제한</label>
             <label className="flex items-center gap-2"><input type="radio" name="limMode" checked={lim === "admin"} onChange={() => setLim("admin")} />관리자 계정 (한도 없음, 사용 건수 안 셈)</label>

@@ -33,6 +33,8 @@ import { PassAmount } from "./PassAmount";
 import { PerfCapCard } from "./PerfCapCard";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
+import { useAccount } from "@/lib/account";
+import type { BizProfile } from "@/lib/bizProfile";
 import { readMember } from "@/lib/member";
 import { TrialIntro, TrialLocked, TrialNote } from "./TrialGate";
 import { PredictSummary, StepBar, type SummaryTile, type Tone } from "./PredictSummary";
@@ -197,6 +199,34 @@ export function useCompanyStore(): CompanyStore {
   return { co, setCo, auto, setAuto, perfEok, setPerfEok, manualPerf, setManualPerf, creditMsg, setCreditMsg, filledFor, fill };
 }
 
+/** 마이페이지 사업자정보설정에 저장한 값으로 덮어 쓴다 (기업 조회로 자동 값을 채운 뒤에 부른다) */
+export function applyBizProfile(store: CompanyStore, p: BizProfile | null | undefined) {
+  if (!p) return;
+  store.setCo((c) => ({
+    ...c,
+    ...(p.years !== null ? { years: p.years } : {}),
+    ...(p.employees !== null ? { employees: p.employees } : {}),
+    ...(p.techStaff !== null ? { techStaff: p.techStaff } : {}),
+    ...(p.creditGrade ? { creditGrade: p.creditGrade as CreditGrade | "없음" } : {}),
+    ...(p.smallFirm !== null ? { smallFirm: p.smallFirm } : {}),
+  }));
+  store.setPerfEok(p.perfEok);
+  store.setManualPerf(Math.round((Number(p.perfEok) || 0) * 1e8));
+}
+
+/** 지금 입력 값을 저장할 모양으로. 업력·종업원 수는 자동 값과 같으면 저장하지 않는다 */
+export function bizProfileOf(store: CompanyStore): BizProfile {
+  const { co, auto } = store;
+  return {
+    years: auto.years && Number(auto.years.value) === co.years ? null : co.years,
+    employees: auto.employees && Number(auto.employees.value) === co.employees ? null : co.employees,
+    techStaff: co.techStaff,
+    perfEok: store.perfEok,
+    creditGrade: co.creditGrade,
+    smallFirm: co.smallFirm,
+  };
+}
+
 /** 증빙 기준: 이 값을 무엇으로 확인하는지 */
 const EVIDENCE: Record<string, string> = {
   years: "사업자등록증 개업일 또는 법인등기부 설립일",
@@ -237,7 +267,7 @@ export interface PredictFlow {
   corp: CorpLookup;
   bidId: string;
   onRepick: () => void;
-  /** 1단계 '입찰 기업 조회' 카드 안의 자리. 있으면 '점수 계산에 쓰는 값' 입력 칸을 그 자리에 그린다 (사용자 요청 2026-11-30) */
+  /** 1단계 '입찰 기업 조회' 카드 안의 자리. 있으면 '입찰 기업 정보' 입력 칸을 그 자리에 그린다 (사용자 요청 2026-11-30) */
   inputsSlot?: HTMLElement | null;
   /** 1단계에서 입력한 업체 값 */
   store?: CompanyStore;
@@ -257,6 +287,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [sheet, setSheet] = useState<EvalSheet | null>(null);
   const localStore = useCompanyStore();
   const store = flow?.store ?? localStore;
+  /** 로그인 회원이 마이페이지 사업자정보설정에 저장한 값 (자기 회사를 조회했을 때만 쓴다) */
+  const account = useAccount();
+  const savedBiz = account.status === "in" ? { bizno: account.bizno, biz: account.member?.biz } : null;
   const { co, setCo, perfEok, setPerfEok, creditMsg, setCreditMsg, manualPerf, setManualPerf, auto, setAuto } = store;
   // 흐름에서 받은 업체 값은 앞 공고의 투찰률·기준비율·신뢰도 가감점 선택이 남아 있을 수 있어, 공고마다 처음 값으로 되돌린다
   useEffect(() => {
@@ -549,7 +582,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (PERF_API && (c.corpName || c.nts?.registered)) setPerfBizno(c.bizno);
     // 공공데이터로 얻을 수 있는 값을 1차로 채운다. 고객이 증빙 기준으로 고치면 '수정됨'으로 표시한다
     // 흐름에서 1단계가 이미 채운 기업이면 고객이 고친 값을 덮어쓰지 않는다
-    const facts = flow?.store && store.filledFor === c.bizno ? corpFacts(c) : store.fill(c);
+    const refill = !(flow?.store && store.filledFor === c.bizno);
+    const facts = refill ? store.fill(c) : corpFacts(c);
+    if (refill && savedBiz?.bizno === c.bizno) applyBizProfile(store, savedBiz.biz);
     const ta = trustFromCorp(c);
     setTrustAuto(ta);
     setCo((prev) => ({ ...prev, trustItems: applyTrustAuto(prev.trustItems ?? [], ta) }));
@@ -896,7 +931,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
         <section id="corp" className="card scroll-mt-24 p-6">
           <Step n={flow ? "3-2" : 2} title={flow ? "입찰 기업 참가자격" : "우리 회사 조회"} />
           <p className="mt-2 text-sm text-ink-500">{flow
-            ? <>1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 조회의 점수 계산에 쓰는 값에 채웠습니다.</>
+            ? <>1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 조회의 입찰 기업 정보에 채웠습니다.</>
             : "사업자번호나 기업명 하나로 참가자격을 확인하고, 업력·종업원 수·유사 실적을 아래 3번에 채웁니다."}</p>
           <div className="mt-4">
             <div className="min-w-0">
@@ -921,10 +956,10 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
           </div>
         </section>
 
-        {/* 3. 점수 계산에 쓰는 값: 3단계 흐름에서는 1단계 입찰 기업 조회 카드 안에 그린다 */}
+        {/* 3. 입찰 기업 정보: 3단계 흐름에서는 1단계 입찰 기업 조회 카드 안에 그린다 */}
         {flow?.inputsSlot ? createPortal(inputsGrid, flow.inputsSlot) : (
         <section className="card p-6">
-          <Step n={flow ? "3-3" : 3} title="점수 계산에 쓰는 값" />
+          <Step n={flow ? "3-3" : 3} title="입찰 기업 정보" />
           {inputsGrid}
         </section>
         )}
@@ -1115,7 +1150,7 @@ const VERDICT_TITLE: Record<Verdict, string> = {
 
 /** 사업자번호 조회 결과와 공고의 업종·지역 제한을 대조한 참가자격 1차 판정 */
 /** 공고와 관계없이 쓰는 업체 값 (업력·종업원 수·기술인력·실적·신용평가등급·창업기업). 나라장터 흐름은 공고를 고르기 전 1단계에서도 보여 준다 */
-export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm }: { store: CompanyStore; corp?: CorpLookup | null; perfAuto: boolean; credit: boolean; smallFirm: boolean }) {
+export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLabel }: { store: CompanyStore; corp?: CorpLookup | null; perfAuto: boolean; credit: boolean; smallFirm: boolean; /** 실적 칸 이름 (마이페이지 사업자정보설정은 "실적 (억원)") */ perfLabel?: string }) {
   const { co, setCo, auto, perfEok, setPerfEok, setManualPerf, creditMsg } = store;
   const set = <K extends keyof CompanyInput>(k: K, v: CompanyInput[K]) => setCo((c) => ({ ...c, [k]: v }));
   return (
@@ -1127,7 +1162,7 @@ export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm }: { st
     <Num label="종업원 수 (명)" value={co.employees} onChange={(v) => set("employees", v)} tag={<FactTag auto={auto.employees} current={co.employees} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
     <Num label="분야 기술인력 (명)" value={co.techStaff} onChange={(v) => set("techStaff", v)} tag={<FactTag />} hint={EVIDENCE.techStaff} />
     <div>
-      <span className="label flex flex-wrap items-center gap-1.5">{perfAuto ? "직접 추가 실적 (억원)" : "유사 실적 합계 (억원)"} <FactTag /></span>
+      <span className="label flex flex-wrap items-center gap-1.5">{perfLabel ?? (perfAuto ? "직접 추가 실적 (억원)" : "유사 실적 합계 (억원)")} <FactTag /></span>
       <input className="input" inputMode="decimal" placeholder="예: 6.5" value={perfEok} onChange={(e) => { setPerfEok(e.target.value); setManualPerf(Math.round((Number(e.target.value) || 0) * 1e8)); }} />
       <p className="mt-1 text-xs text-ink-500">{perfAuto ? "자동 조회에 없는 실적: 수의계약·민간·하도급, 조회 기간 이전 실적. " : ""}증빙: {EVIDENCE.perf}</p>
     </div>

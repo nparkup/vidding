@@ -1,5 +1,7 @@
 /** 무료 체험으로 분석할 수 있는 입찰공고 수. 서버 컴포넌트에서도 쓰도록 따로 둔다 (worker/corp-lookup TRIAL_LIMIT 와 같게) */
 export const TRIAL_LIMIT = 3;
+/** 무료 체험으로 조회할 수 있는 입찰 분석 건수 (기관·공고·낙찰 업체 조회 1건씩) */
+export const TRIAL_ANALYSIS = 3;
 
 /**
  * 무료 체험 건수 제한을 켤지. 테스트 기간이라 잠시 꺼 둔다 (2026-11-23).

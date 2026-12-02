@@ -16,7 +16,7 @@ export function LoginForm({ email }: { email: string }) {
   const [mode, setMode] = useState<"login" | "claim">("login");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const [next, setNext] = useState("/account");
+  const [next, setNext] = useState("/account/business");
   const gate = useTurnstileGate();
   useEffect(() => {
     // 로그인 뒤 돌아갈 화면 (사이트 안 주소만)
@@ -60,7 +60,7 @@ export function LoginForm({ email }: { email: string }) {
       <div className="card p-6 sm:p-8">
         <p className="text-xl font-extrabold">{acc.company}(으)로 로그인되어 있습니다</p>
         <div className="mt-5 flex flex-wrap gap-2">
-          <Link href="/account" className="btn-primary">내 정보</Link>
+          <Link href="/account" className="btn-primary">마이페이지</Link>
           <Link href="/premium#predict" className="btn-ghost">공고 분석하기</Link>
         </div>
       </div>
@@ -68,6 +68,7 @@ export function LoginForm({ email }: { email: string }) {
   }
 
   return (
+    <>
     <form onSubmit={submit} className="card space-y-5 p-6 sm:p-8">
       <div>
         <h2 className="text-xl font-extrabold">{mode === "login" ? "로그인" : "비밀번호 처음 정하기"}</h2>
@@ -94,8 +95,7 @@ export function LoginForm({ email }: { email: string }) {
         </div>
       )}
 
-      {gate.modal}
-      <button className="btn-mint w-full text-base" disabled={busy || !ACCOUNT_API}>{busy ? "확인하는 중…" : mode === "login" ? "로그인" : "비밀번호 정하고 로그인"}</button>
+      <button className="btn-mint w-full text-base" disabled={busy || gate.open || !ACCOUNT_API}>{busy || gate.open ? "확인하는 중…" : mode === "login" ? "로그인" : "비밀번호 정하고 로그인"}</button>
 
       <div className="space-y-2 border-t border-ink-100 pt-4 text-sm text-ink-500">
         {mode === "login" ? (
@@ -109,5 +109,7 @@ export function LoginForm({ email }: { email: string }) {
         )}
       </div>
     </form>
+    {gate.panel}
+    </>
   );
 }

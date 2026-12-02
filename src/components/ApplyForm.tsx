@@ -60,6 +60,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const s = (k: string) => String(f.get(k) ?? "").trim();
+    if (!s("company")) { setMsg("사업자명을 입력해 주세요."); return; }
     const bizno = normalizeBizno(s("bizno"));
     if (!validBizno(bizno)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
     if (!f.get("agreePrivacy")) { setMsg("개인정보 수집·이용에 동의해 주세요."); return; }
@@ -166,6 +167,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
 
   const section = "space-y-4 border-t border-ink-100 pt-5";
   return (
+      <>
         <form action={action} onSubmit={action ? undefined : onStatic} className="card space-y-5 p-6 sm:p-8">
           <div>
             <h2 className="text-xl font-extrabold">회원가입</h2>
@@ -178,7 +180,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
               <p className="mt-2 text-xs text-ink-500">이미 가입하셨나요? <Link href="/login" className="font-semibold text-mint-600 underline">로그인</Link></p>
             )}
           </div>
-          {(error || msg) && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg || "회사명, 이메일, 연락처는 꼭 입력해 주세요."}</p>}
+          {(error || msg) && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg || "사업자명, 사업자등록번호, 이메일, 연락처는 꼭 입력해 주세요."}</p>}
           {plan && <input type="hidden" name="message" value={`관심 이용권: ${planName(plan)}`} />}
 
           <fieldset className="space-y-4">
@@ -246,7 +248,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
               <ul className="mt-2 list-disc space-y-1 pl-4">
                 <li>수집 항목: 회사명, 사업자등록번호, 담당자 이름, 이메일, 연락처, 입력하신 맞춤 공고 조건, 비밀번호(복원할 수 없는 암호화 값으로만 저장)</li>
                 <li>이용 목적: 회원 확인과 로그인, 무료 체험·이용권 사용 건수 확인, 이용 안내와 요금제 상담</li>
-                <li>보유 기간: 회원 탈퇴 때까지. 탈퇴는 로그인 후 내 정보에서 직접 하실 수 있고, 탈퇴하면 바로 지웁니다(남은 이용권이 있으면 이용권이 끝난 다음 날 지우도록 고를 수 있습니다).</li>
+                <li>보유 기간: 회원 탈퇴 때까지. 탈퇴는 로그인 후 마이페이지 회원정보에서 직접 하실 수 있고, 탈퇴하면 바로 지웁니다(남은 이용권이 있으면 이용권이 끝난 다음 날 지우도록 고를 수 있습니다).</li>
                 <li>자료는 해외 클라우드(Cloudflare, 미국)에 저장됩니다. 탈퇴 후에도 결제 기록은 법에 따라 5년 보관합니다.</li>
                 <li>동의하지 않으실 수 있으며, 이 경우 회원가입과 무료 체험을 이용하실 수 없습니다.</li>
                 <li>자세한 내용은 <Link href="/privacy" target="_blank" className="font-semibold text-mint-600 underline">개인정보처리방침</Link>을 확인해 주세요.</li>
@@ -258,9 +260,10 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
             </label>
           </fieldset>
 
-          {gate.modal}
-          <button className="btn-mint w-full text-base" disabled={busy}>{busy ? "가입하는 중…" : "가입하고 무료 체험 시작"}</button>
+          <button className="btn-mint w-full text-base" disabled={busy || gate.open}>{gate.open ? "확인하는 중…" : busy ? "가입하는 중…" : "가입하고 무료 체험 시작"}</button>
           <p className="text-center text-xs text-ink-300">가입하면 바로 로그인됩니다.<br />다른 기기에서는 이메일과 비밀번호로 로그인하세요.</p>
         </form>
+        {gate.panel}
+      </>
   );
 }

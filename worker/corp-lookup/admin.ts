@@ -13,8 +13,8 @@
  * - POST member-delete&bizno= : 탈퇴 처리 (가입 정보·결제 기록 삭제, 무료 체험 사용 기록은 남긴다)
  * - POST withdraw-cancel&bizno= : 회원의 탈퇴 예약 취소
  * - POST trial-reset&bizno=   : 무료 체험 사용 기록 초기화
- * - POST member-limit&bizno=  : 회원별 개별 이용 한도 { quota: 숫자 | null(무제한), memo } 또는 { reset: true } (요금제 기본 한도로)
- * - POST usage-reset&bizno=   : 유료 이용권 이번 기간 공고 예측 사용 기록 초기화
+ * - POST member-limit&bizno=  : 회원별 개별 이용 한도 { quota: 숫자 | null(무제한), analysis?: 숫자 | null, memo } 또는 { reset: true } (요금제 기본 한도로)
+ * - POST usage-reset&bizno=   : 유료 이용권 이번 기간 공고 예측·입찰 분석 사용 기록 초기화
  * - POST password-temp&bizno= : 임시 비밀번호 발급 (회원 로그인, account.ts). 화면에 한 번만 보여 주고 저장하지 않는다
  * - GET  billing&bizno=       : 결제 기록 / POST billing&bizno= : 결제 기록 저장 (결제 대행사 연동 전이라 손으로 적는다)
  * - GET  hits&days=&kinds=    : 날짜별 집계 (요청·API·페이지 조회 등, metrics.ts)
@@ -39,6 +39,14 @@ import { DEFAULT_CONFIG, normalizeConfig, type SiteConfig } from "../../src/lib/
 
 /** 사이트 설정 (R2 config/site.json). 한 인스턴스 안에서 1분 동안 다시 읽지 않는다 */
 let cfgCache: { at: number; v: SiteConfig } | null = null;
+/** 입찰 분석 개별 한도 값: undefined = 요금제 기본, null = 무제한, false = 잘못된 값 */
+function analysisLimit(v: unknown): number | null | undefined | false {
+  if (v === undefined || v === "") return undefined;
+  if (v === null) return null;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 0 && n <= MAX_QUOTA ? n : false;
+}
+
 export async function readSiteConfig(bucket: AdminBucket | undefined): Promise<SiteConfig> {
   if (cfgCache && Date.now() - cfgCache.at < 60_000) return cfgCache.v;
   let v = DEFAULT_CONFIG;
@@ -171,7 +179,9 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       else if (lb.mode === "num") {
         const q = Math.round(Number(lb.quota));
         if (!(Number.isFinite(q) && q >= 0 && q <= MAX_QUOTA)) return json({ error: `한도는 0 ~ ${MAX_QUOTA.toLocaleString()}건 사이로 정해 주세요.` }, 400);
-        limit = { quota: q, memo: s(lb.memo, 200) || undefined, at };
+        const a = analysisLimit(lb.analysis);
+        if (a === false) return json({ error: `입찰 분석 한도는 0 ~ ${MAX_QUOTA.toLocaleString()}건 사이로 정해 주세요.` }, 400);
+        limit = { quota: q, ...(a !== undefined ? { analysis: a } : {}), memo: s(lb.memo, 200) || undefined, at };
       }
       let bill: Billing | null = null;
       if (b.billing && typeof b.billing === "object" && (b.billing as Record<string, unknown>).plan) {
@@ -218,6 +228,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     case "trial-reset": {
       if (!post || !needBizno()) break;
       await bucket.delete(`trial/${bizno}.json`);
+      await bucket.delete(`trial-a/${bizno}.json`);
       audit("trial-reset", bizno);
       return json({ status: "ok" }, 200, noStore);
     }
@@ -234,24 +245,29 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       else {
         const q = b.quota === null ? null : Math.round(Number(b.quota));
         if (q !== null && !(Number.isFinite(q) && q >= 0 && q <= MAX_QUOTA)) return json({ error: `한도는 0 ~ ${MAX_QUOTA.toLocaleString()}건 사이로 정해 주세요.` }, 400);
-        next.limit = { quota: q, memo: s(b.memo, 200) || undefined, at: new Date().toISOString() };
+        // analysis: 입찰 분석 개별 한도 (숫자 | null 무제한, 없으면 요금제 기본)
+        const a = q === null ? undefined : analysisLimit(b.analysis);
+        if (a === false) return json({ error: `입찰 분석 한도는 0 ~ ${MAX_QUOTA.toLocaleString()}건 사이로 정해 주세요.` }, 400);
+        next.limit = { quota: q, ...(a !== undefined ? { analysis: a } : {}), memo: s(b.memo, 200) || undefined, at: new Date().toISOString() };
       }
       await putJson(bucket, `members/${bizno}.json`, next);
       const cfg = await readSiteConfig(bucket);
       const bill = await readJson(bucket, `billing/${bizno}.json`);
       const t = await readJson(bucket, `trial/${bizno}.json`);
       const quota = await memberLimit(bucket, next, bill, cfg, trialCount(t));
-      audit("member-limit", `${bizno} ${b.reset === true ? "기본 한도" : b.admin === true ? "관리자 계정" : next.limit && (next.limit as { quota: number | null }).quota === null ? "무제한" : `${(next.limit as { quota: number }).quota}건`}`);
+      const nl = next.limit as { quota: number | null; analysis?: number | null } | undefined;
+      audit("member-limit", `${bizno} ${b.reset === true ? "기본 한도" : b.admin === true ? "관리자 계정" : nl && nl.quota === null ? "무제한" : `${nl?.quota}건${nl?.analysis !== undefined ? ` · 입찰 분석 ${nl.analysis === null ? "무제한" : `${nl.analysis}건`}` : ""}`}`);
       return json({ status: "ok", member: adminMember(next), quota }, 200, noStore);
     }
     case "usage-reset": {
-      // 유료 이용권 이번 기간 공고 예측 사용 기록을 지운다 (무료 체험은 trial-reset)
+      // 유료 이용권 이번 기간 공고 예측·입찰 분석 사용 기록을 지운다 (무료 체험은 trial-reset)
       if (!post || !needBizno()) break;
       const cfg = await readSiteConfig(bucket);
       const bill = await readJson(bucket, `billing/${bizno}.json`);
       const lim = limitOf(bill as Parameters<typeof limitOf>[0], cfg.pricing, cfg.trialLimit, null);
       if (lim.tier === "trial" || !lim.period) return json({ error: "이용 중인 이용권이 없습니다." }, 400);
       await bucket.delete(`usage/${bizno}/${lim.period.from}.json`);
+      await bucket.delete(`usage-a/${bizno}/${lim.period.from}.json`);
       audit("usage-reset", `${bizno} ${lim.period.from}`);
       return json({ status: "ok" }, 200, noStore);
     }

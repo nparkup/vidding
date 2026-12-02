@@ -171,8 +171,8 @@ export function SiteHeader() {
 
         <div className="flex shrink-0 items-center gap-2">
           {loggedIn ? (
-            <Link href="/account" className="btn-ghost btn-sm whitespace-nowrap sm:px-4">
-              내 정보
+            <Link href="/account/business" className="btn-ghost btn-sm whitespace-nowrap sm:px-4">
+              마이페이지
             </Link>
           ) : (
             <>
@@ -202,8 +202,8 @@ export function SiteHeader() {
       {mobile && (
         <div id="mobile-menu" className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-y-auto border-t border-ink-100 bg-white lg:hidden">
           <nav aria-label="주요 메뉴" className="container-x space-y-6 py-5 pb-24">
-            <Link href={loggedIn ? "/account" : "/login"} className="flex items-center justify-between rounded-xl bg-paper px-4 py-3 text-[15px] font-bold text-ink">
-              <span>{loggedIn ? "내 정보" : "로그인"}</span>
+            <Link href={loggedIn ? "/account/business" : "/login"} className="flex items-center justify-between rounded-xl bg-paper px-4 py-3 text-[15px] font-bold text-ink">
+              <span>{loggedIn ? "마이페이지" : "로그인"}</span>
               <span className="min-w-0 truncate pl-3 text-xs font-medium text-ink-400">{loggedIn && acc.status === "in" ? acc.company : "이메일 또는 사업자등록번호"}</span>
             </Link>
             <div className="grid grid-cols-2 gap-2">

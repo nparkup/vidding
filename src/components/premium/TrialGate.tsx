@@ -17,12 +17,15 @@ export function TrialNote({ state }: { state: UsageState | null }) {
   const TRIAL_LIMIT = useSiteConfig().trialLimit;
   if (state?.admin) return <p className="mt-3 rounded-xl bg-ink-50 px-3 py-2 text-xs text-ink-500">관리자로 로그인되어 있어 한도 없이 분석하고, 사용 건수에 넣지 않습니다.</p>;
   if (!state || state.status !== "ok" || state.off) return null;
+  // 이번에 연 공고로 1건이 차감됐는지 (이미 예측한 공고는 차감 없음)
+  const head = state.fresh ? "이 공고로 공고 예측 1건이 차감되었습니다." : "이미 예측한 공고라 차감되지 않았습니다.";
   if (state.paid) {
     const n = state.used.length;
     const q = state.paid.quota;
     return (
       <p className="mt-3 rounded-xl bg-mint-50 px-3 py-2 text-xs text-ink-700">
-        <b className="text-mint-700">{planName(state.paid.plan)} 이용권 이번 달 {q === null ? `${n.toLocaleString()}건 분석` : `${n.toLocaleString()}/${q.toLocaleString()}건 사용`}</b>
+        <b className="text-mint-700">{head}</b>{" "}
+        {planName(state.paid.plan)} 이용권 이번 달 공고 예측 {q === null ? `${n.toLocaleString()}건 분석` : `${n.toLocaleString()}/${q.toLocaleString()}건 사용`}
         {q !== null && ` · 남은 공고 ${Math.max(0, q - n).toLocaleString()}건`}
         <span className="text-ink-500"> · {md(state.paid.to)}에 새로 시작 · 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</span>
       </p>
@@ -31,6 +34,7 @@ export function TrialNote({ state }: { state: UsageState | null }) {
   const n = state.used.length || TRIAL_LIMIT - state.left;
   return (
     <p className="mt-3 rounded-xl bg-mint-50 px-3 py-2 text-xs text-ink-700">
+      <b className="text-mint-700">{head}</b>{" "}
       <b className="text-mint-700">무료 체험 {n}/{TRIAL_LIMIT}건 사용</b>
       {state.left > 0 ? ` · 남은 공고 ${state.left}건` : " · 남은 공고 없음"}
       <span className="text-ink-500"> · 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</span>
@@ -50,7 +54,7 @@ export function TrialIntro() {
   if (u?.mode === "paid") {
     return (
       <p className="mt-3 text-xs text-ink-500">
-        {planName(u.plan)} 이용권으로 분석합니다.<br />이번 달 {u.used.length.toLocaleString()}건{u.quota !== null ? ` 사용, ${Math.max(0, u.quota - u.used.length).toLocaleString()}건 남았습니다` : " 분석했습니다"}. 나라장터·공동주택 입찰공고를 합쳐 세고, {md(u.period.to)}에 새로 시작합니다.
+        {planName(u.plan)} 이용권으로 분석합니다. 공고 1건을 예측할 때마다 공고 예측 1건이 차감됩니다.<br />이번 달 {u.used.length.toLocaleString()}건{u.quota !== null ? ` 사용, ${Math.max(0, u.quota - u.used.length).toLocaleString()}건 남았습니다` : " 분석했습니다"}. 나라장터·공동주택 입찰공고를 합쳐 세고, {md(u.period.to)}에 새로 시작합니다.
       </p>
     );
   }
@@ -60,7 +64,7 @@ export function TrialIntro() {
   const left = Math.max(0, TRIAL_LIMIT - used.length);
   return (
     <p className="mt-3 text-xs text-ink-500">
-      무료 체험으로 입찰공고 {TRIAL_LIMIT}건까지 분석할 수 있습니다.<br />나라장터·공동주택 입찰공고를 합쳐 셉니다.{used.length ? ` 지금 ${used.length}건 사용, ${left}건 남았습니다.` : ""}
+      무료 체험으로 입찰공고 {TRIAL_LIMIT}건까지 분석할 수 있습니다. 공고 1건을 예측할 때마다 공고 예측 1건이 차감됩니다.<br />나라장터·공동주택 입찰공고를 합쳐 셉니다.{used.length ? ` 지금 ${used.length}건 사용, ${left}건 남았습니다.` : ""}
     </p>
   );
 }
@@ -127,4 +131,27 @@ export function TrialLocked({ used, onPick, state }: { used: TrialEntry[]; onPic
       )}
     </aside>
   );
+}
+
+/**
+ * 공고를 고르는 확인 창 안내: 확인하면 공고 예측 1건이 차감되는지와 남은 건수.
+ * 건수를 세지 않는 경우(무료 체험 제한을 꺼 둔 동안의 무료 회원)는 아무것도 보이지 않는다.
+ */
+export function PredictChargeLine({ k, className = "" }: { k: string | null; className?: string }) {
+  const TRIAL_LIMIT = useSiteConfig().trialLimit;
+  const acc = useAccount();
+  const admin = useIsAdmin();
+  const [local, setLocal] = useState<TrialEntry[]>([]);
+  useEffect(() => { setLocal(allowedTrial(readTrial())); }, [TRIAL_LIMIT]);
+  const u = acc.status === "in" ? acc.usage : undefined;
+  const box = (t: string) => <p className={`rounded-xl bg-mint-50 px-3 py-2 text-xs font-semibold text-mint-700 ${className}`}>{t}</p>;
+  if (admin || u?.admin) return box("관리자 계정은 공고 예측 건수를 차감하지 않습니다.");
+  const paid = u?.mode === "paid";
+  if (!paid && !TRIAL_LIMIT_ENABLED) return null;
+  const used = u ? u.used : local;
+  if (k && used.some((e) => e.k === k)) return box("이미 예측한 공고라 공고 예측 건수가 차감되지 않습니다.");
+  const quota = u ? (u.quota === undefined ? TRIAL_LIMIT : u.quota) : TRIAL_LIMIT;
+  const count = u?.count ?? used.length;
+  const left = quota === null ? null : Math.max(0, quota - count);
+  return box(`확인을 누르면 공고 예측 1건이 차감됩니다.${left === null ? "" : ` (${paid ? "이번 달" : "무료 체험"} 남은 ${left.toLocaleString()}건)`}`);
 }

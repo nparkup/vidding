@@ -13,9 +13,13 @@ import { useEffect, useMemo, useState } from "react";
 import { TRIAL_LIMIT } from "./trialLimit";
 import { CONFIG_EVENT, getSiteConfig } from "./siteConfig";
 export { TRIAL_LIMIT };
-/** 지금 무료 체험 공고 수 (관리자 화면 페이지 설정, 받기 전에는 기본값 TRIAL_LIMIT) */
-const limit = () => getSiteConfig().trialLimit;
+import type { UsageKind } from "./usagePeriod";
+/** 지금 무료 체험 건수 (관리자 화면 페이지 설정, 받기 전에는 기본값). 입찰 분석은 따로 센다 */
+const limit = (kind: UsageKind = "predict") => (kind === "analysis" ? getSiteConfig().trialAnalysis : getSiteConfig().trialLimit);
 export const TRIAL_KEY = "bm-trial.v1";
+/** 로그인하지 않은 브라우저의 입찰 분석(기관·공고·낙찰 업체 조회) 무료 체험 기록 */
+const TRIAL_KEY_ANALYSIS = "bm-trial-a.v1";
+const storeKey = (kind: UsageKind) => (kind === "analysis" ? TRIAL_KEY_ANALYSIS : TRIAL_KEY);
 const EVENT = "bm-trial";
 
 export interface TrialEntry {
@@ -31,37 +35,38 @@ export type TrialState =
   | { status: "ok"; used: TrialEntry[]; left: number; fresh: boolean }
   | { status: "locked"; used: TrialEntry[] };
 
-export function readTrial(): TrialEntry[] {
+export function readTrial(kind: UsageKind = "predict"): TrialEntry[] {
   try {
-    const j = JSON.parse(localStorage.getItem(TRIAL_KEY) ?? "null") as { v: 1; bids: TrialEntry[] } | null;
+    const j = JSON.parse(localStorage.getItem(storeKey(kind)) ?? "null") as { v: 1; bids: TrialEntry[] } | null;
     return Array.isArray(j?.bids) ? j.bids.filter((b) => typeof b?.k === "string" && typeof b?.t === "number") : [];
   } catch {
     return [];
   }
 }
 
-function writeTrial(bids: TrialEntry[]) {
+function writeTrial(bids: TrialEntry[], kind: UsageKind = "predict") {
   try {
-    localStorage.setItem(TRIAL_KEY, JSON.stringify({ v: 1, bids }));
+    localStorage.setItem(storeKey(kind), JSON.stringify({ v: 1, bids }));
     window.dispatchEvent(new Event(EVENT));
   } catch { /* 저장하지 못해도 화면은 그대로 */ }
 }
 
 /** 먼저 분석한 순서로 3건까지가 체험으로 쓸 수 있는 공고 */
-export function allowedTrial(list: TrialEntry[]): TrialEntry[] {
-  return [...list].sort((a, b) => a.t - b.t).slice(0, limit());
+export function allowedTrial(list: TrialEntry[], kind: UsageKind = "predict"): TrialEntry[] {
+  return [...list].sort((a, b) => a.t - b.t).slice(0, limit(kind));
 }
 
 /** 관리자가 이용 정지한 사업자번호로 확인되면 이 브라우저의 체험을 막는다 */
 const BLOCK_KEY = "bm-trial.blocked";
 const blocked = () => { try { return localStorage.getItem(BLOCK_KEY) === "1"; } catch { return false; } };
 
-export function judgeTrial(list: TrialEntry[], key: string): TrialState & { add?: boolean } {
-  const allowed = allowedTrial(list);
+export function judgeTrial(list: TrialEntry[], key: string, kind: UsageKind = "predict"): TrialState & { add?: boolean } {
+  const allowed = allowedTrial(list, kind);
+  const max = limit(kind);
   if (blocked() && !allowed.some((e) => e.k === key)) return { status: "locked", used: allowed };
-  if (allowed.some((e) => e.k === key)) return { status: "ok", used: allowed, left: limit() - allowed.length, fresh: false };
-  if (!list.some((e) => e.k === key) && allowed.length < limit()) {
-    return { status: "ok", used: allowed, left: limit() - allowed.length - 1, fresh: true, add: true };
+  if (allowed.some((e) => e.k === key)) return { status: "ok", used: allowed, left: max - allowed.length, fresh: false };
+  if (!list.some((e) => e.k === key) && allowed.length < max) {
+    return { status: "ok", used: allowed, left: max - allowed.length - 1, fresh: true, add: true };
   }
   return { status: "locked", used: allowed };
 }
@@ -80,7 +85,7 @@ export function mergeTrial(server: TrialEntry[]) {
  * 공고 하나를 체험으로 열 수 있는지. key가 없으면(공고를 고르기 전) null.
  * 새 공고를 열면 그 자리에서 1건을 차감한다.
  */
-export function useTrial(key: string | null, title?: string): TrialState | null {
+export function useTrial(key: string | null, title?: string, kind: UsageKind = "predict"): TrialState | null {
   const [ver, setVer] = useState(0);
   useEffect(() => {
     const on = () => setVer((v) => v + 1);
@@ -90,11 +95,11 @@ export function useTrial(key: string | null, title?: string): TrialState | null 
     return () => { window.removeEventListener(EVENT, on); window.removeEventListener(CONFIG_EVENT, on); window.removeEventListener("storage", on); };
   }, []);
   // 공고 목록은 브라우저에서 받은 뒤에야 key가 생기므로 여기서 localStorage를 읽어도 서버 렌더와 어긋나지 않는다
-  const judged = useMemo(() => (key && typeof window !== "undefined" ? judgeTrial(readTrial(), key) : null), [key, ver]);
+  const judged = useMemo(() => (key && typeof window !== "undefined" ? judgeTrial(readTrial(kind), key, kind) : null), [key, ver, kind]);
   useEffect(() => {
     if (!key || !judged?.add) return;
-    writeTrial([...readTrial(), { k: key, t: Date.now(), title }]);
-  }, [key, judged, title]);
+    writeTrial([...readTrial(kind), { k: key, t: Date.now(), title }], kind);
+  }, [key, judged, title, kind]);
   if (!judged) return null;
   return judged.status === "ok" ? { status: "ok", used: judged.used, left: judged.left, fresh: judged.fresh } : { status: "locked", used: judged.used };
 }

@@ -33,27 +33,31 @@ export class TurnstileCancelled extends Error {
 }
 
 /**
- * 버튼을 누를 때 확인 창을 띄우는 훅.
- * const gate = useTurnstileGate(); ... const token = await gate.ask(); (닫으면 TurnstileCancelled) ... {gate.modal}
+ * 버튼을 누를 때 확인란을 띄우는 훅. 확인란은 폼 카드 바로 아래({gate.panel}을 둔 자리)에 나온다.
+ * const gate = useTurnstileGate(); ... const token = await gate.ask(); (취소하면 TurnstileCancelled) ... {gate.panel}
  */
 export function useTurnstileGate() {
   const [req, setReq] = useState<{ resolve: (t: string) => void; reject: (e: Error) => void } | null>(null);
-  // 페이지가 이 스크립트를 미리 받아 두어 창이 빨리 뜨게 한다
+  // 페이지가 이 스크립트를 미리 받아 두어 확인란이 빨리 뜨게 한다
   useEffect(() => { if (TURNSTILE_SITE_KEY) loadScript().catch(() => undefined); }, []);
   const ask = useCallback((): Promise<string> => {
     if (!TURNSTILE_SITE_KEY) return Promise.resolve("");
-    return new Promise<string>((resolve, reject) => setReq({ resolve, reject }));
+    return new Promise<string>((resolve, reject) => setReq((old) => {
+      old?.reject(new TurnstileCancelled());
+      return { resolve, reject };
+    }));
   }, []);
-  const modal = req ? (
-    <TurnstileModal
+  const panel = req ? (
+    <TurnstilePanel
       onToken={(t) => { req.resolve(t); setReq(null); }}
       onCancel={() => { req.reject(new TurnstileCancelled()); setReq(null); }}
     />
   ) : null;
-  return { ask, modal };
+  return { ask, panel, open: req !== null };
 }
 
-function TurnstileModal({ onToken, onCancel }: { onToken: (t: string) => void; onCancel: () => void }) {
+function TurnstilePanel({ onToken, onCancel }: { onToken: (t: string) => void; onCancel: () => void }) {
+  const wrap = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const id = useRef<string | null>(null);
   const [err, setErr] = useState("");
@@ -62,6 +66,8 @@ function TurnstileModal({ onToken, onCancel }: { onToken: (t: string) => void; o
   done.current = onToken;
 
   useEffect(() => {
+    // 휴대폰처럼 화면이 작으면 확인란이 화면 밖에 있을 수 있어 보이는 곳까지 내린다
+    wrap.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     let gone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     loadScript().then(() => {
@@ -86,12 +92,6 @@ function TurnstileModal({ onToken, onCancel }: { onToken: (t: string) => void; o
     };
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-
   const retry = () => {
     setErr("");
     setOk(false);
@@ -99,16 +99,14 @@ function TurnstileModal({ onToken, onCancel }: { onToken: (t: string) => void; o
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 px-4" role="dialog" aria-modal="true" aria-labelledby="ts-title" onClick={onCancel}>
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <p id="ts-title" className="text-lg font-extrabold">자동 입력 방지 확인</p>
-        <p className="mt-1 text-sm text-ink-500">{ok ? "확인되었습니다. 이어서 진행합니다." : "사람인지 확인하는 중입니다. 확인란이 나오면 눌러 주세요."}</p>
-        <div ref={box} className="mt-4 flex min-h-[65px] justify-center" />
-        {err && <p className="mt-2 text-xs text-coral">{err}</p>}
-        <div className="mt-5 flex justify-end gap-2">
-          {err && <button type="button" onClick={retry} className="btn-ghost btn-sm">다시 시도</button>}
-          <button type="button" onClick={onCancel} className="btn-ghost btn-sm">취소</button>
-        </div>
+    <div ref={wrap} className="mt-6 scroll-mb-6 text-center" role="group" aria-labelledby="ts-title">
+      <p id="ts-title" className="text-sm font-bold text-ink-700">자동 입력 방지 확인</p>
+      <p className="mt-1 text-xs text-ink-500">{ok ? "확인되었습니다. 이어서 진행합니다." : "확인란이 나오면 눌러 주세요."}</p>
+      <div ref={box} className="mx-auto mt-3 flex min-h-[65px] max-w-full justify-center overflow-hidden" />
+      {err && <p className="mt-2 text-xs text-coral">{err}</p>}
+      <div className="mt-3 flex justify-center gap-2">
+        {err && <button type="button" onClick={retry} className="btn-ghost btn-sm">다시 시도</button>}
+        <button type="button" onClick={onCancel} className="btn-ghost btn-sm">취소</button>
       </div>
     </div>
   );

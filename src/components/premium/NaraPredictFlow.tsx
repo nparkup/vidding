@@ -22,7 +22,8 @@ import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
 import { LoadingBar } from "./LoadingBar";
-import { CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore } from "./ScorePredictor";
+import { PredictChargeLine } from "./TrialGate";
+import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore } from "./ScorePredictor";
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
 
@@ -38,11 +39,12 @@ export function NaraPredictFlow() {
   const [bidId, setBidId] = useState<string | null>(null);
   const [asking, setAsking] = useState<Bid | null>(null);
   const [adminInput, setAdminInput] = useState("");
-  /** 3단계 계산기의 '점수 계산에 쓰는 값' 입력 칸을 1단계 카드 안에 그릴 자리 */
+  /** 3단계 계산기의 '입찰 기업 정보' 입력 칸을 1단계 카드 안에 그릴 자리 */
   const [inputsSlot, setInputsSlot] = useState<HTMLDivElement | null>(null);
   /** 점수 계산에 쓰는 업체 값: 공고를 고르기 전 1단계에서 입력하고, 공고를 바꿔도 남는다 */
   const store = useCompanyStore();
   const top = useRef<HTMLDivElement>(null);
+  const bizApplied = useRef("");
 
   const memberNo = acc.status === "in" && validBizno(acc.bizno) ? acc.bizno : null;
   const memberCompany = acc.status === "in" ? acc.member?.company || acc.company : "";
@@ -53,7 +55,11 @@ export function NaraPredictFlow() {
     try {
       const c = await fetchCorp(no);
       if (!c.corpName && !c.nts?.registered) setLookup({ status: "error", no, msg: "조회된 기업 정보가 없습니다. 회원 정보에 등록한 사업자등록번호가 맞는지 확인해 주세요." });
-      else { store.fill(c); setLookup({ status: "done", corp: c }); }
+      else {
+        store.fill(c);
+        bizApplied.current = "";
+        setLookup({ status: "done", corp: c });
+      }
     } catch (e) {
       setLookup({ status: "error", no, msg: (e as Error).message || "조회에 실패했습니다. 잠시 후 다시 시도해 주세요." });
     }
@@ -68,6 +74,17 @@ export function NaraPredictFlow() {
   }, [memberNo]);
 
   const corp = lookup.status === "done" ? lookup.corp : null;
+
+  // 마이페이지 사업자정보설정에 저장한 값이 있으면 자동 값 위에 덮어 쓴다 (회원 자기 회사일 때만, 회원 정보가 늦게 와도)
+  const savedBiz = acc.status === "in" ? acc.member?.biz : undefined;
+  useEffect(() => {
+    if (!savedBiz || !corp || corp.bizno !== memberNo) return;
+    const k = `${corp.bizno}:${savedBiz.savedAt ?? ""}`;
+    if (bizApplied.current === k) return;
+    bizApplied.current = k;
+    applyBizProfile(store, savedBiz);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [corp, savedBiz, memberNo]);
   const blocker = corp ? corpBlocker(corp) : null;
   const corpOk = !!corp && !blocker;
   const judge = useMemo(() => (corp ? makeListJudge(corp) : null), [corp]);
@@ -111,12 +128,12 @@ export function NaraPredictFlow() {
             <p className="text-sm leading-relaxed text-ink-700">
               입찰 기업은 회원가입 때 등록한 기업명과 사업자등록번호로 조회합니다.<br />
               {acc.status === "in"
-                ? "회원 정보에 사업자등록번호가 없습니다. 내 정보에서 기업명과 사업자등록번호를 등록해 주세요."
+                ? "회원 정보에 사업자등록번호가 없습니다. 마이페이지 회원정보에서 기업명과 사업자등록번호를 등록해 주세요."
                 : "로그인해 주세요. 아직 회원이 아니면 회원가입에서 기업명과 사업자등록번호를 등록하면 바로 조회됩니다."}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {acc.status === "in" ? (
-                <Link href="/account" className="btn-mint">내 정보에서 기업 등록</Link>
+                <Link href="/account" className="btn-mint">마이페이지에서 기업 등록</Link>
               ) : (
                 <>
                   <Link href="/apply" className="btn-mint">회원가입하고 기업 등록</Link>
@@ -138,7 +155,7 @@ export function NaraPredictFlow() {
                 <p className="mt-1 text-ink-700">{lookup.msg}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" className="btn-ghost btn-sm" onClick={() => run(lookup.no)}>다시 조회</button>
-                  <Link href="/account" className="btn-ghost btn-sm">내 정보 확인</Link>
+                  <Link href="/account" className="btn-ghost btn-sm">마이페이지 확인</Link>
                 </div>
               </div>
             )}
@@ -146,10 +163,11 @@ export function NaraPredictFlow() {
             {corp && <button type="button" className="mt-3 text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => run(corp.bizno)}>다시 조회</button>}
             {corpOk && (
               <div className="mt-5 border-t border-ink-100 pt-5">
-                <h3 className="font-bold">점수 계산에 쓰는 값</h3>
+                <h3 className="font-bold">입찰 기업 정보</h3>
                 {step === 3 ? <div ref={setInputsSlot} /> : corp && (
                   // 공고를 고르기 전: 어느 공고에나 쓰는 값만 먼저 받는다. 공고를 고르면 그 공고 평가 기준에 필요한 항목이 더해진다
                   <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
+                    {savedBiz && memberNo === corp.bizno && <p className="text-xs text-mint-700 sm:col-span-3">마이페이지 사업자정보설정에 저장한 값을 불러왔습니다. <Link href="/account/business" className="font-semibold underline">사업자정보설정</Link>에서 바꿀 수 있습니다.</p>}
                     <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm />
                     <ProposalLevel store={store} />
                     <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">입찰 공고를 고르면 그 공고의 평가 기준에 따라 필요한 항목(재무비율·기술등급·특허·신뢰도 가감점 등)이 더해지고, 위에 넣은 값은 그대로 이어서 씁니다.</p>
@@ -236,7 +254,7 @@ function StepTitle({ id, n, title, muted }: { id?: string; n: number; title: str
   );
 }
 
-function CorpCard({ corp, blocker }: { corp: CorpLookup; blocker: string | null }) {
+export function CorpCard({ corp, blocker }: { corp: CorpLookup; blocker: string | null }) {
   const n = corp.nara;
   const today = new Date().toISOString().slice(0, 10);
   const inds = (n?.industries ?? []).filter((i) => !i.expiresAt || i.expiresAt >= today);
@@ -272,6 +290,7 @@ function ConfirmPick({ bid, onCancel, onOk }: { bid: Bid; onCancel: () => void; 
           <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
           <p className="mt-1 text-xs text-ink-500">{bid.demandAgency || bid.agency} · {bid.contractMethod} · {bid.baseAmount ? won(bid.baseAmount) : "금액 미공개"}</p>
         </div>
+        <PredictChargeLine k={`nara:${bid.id}`} className="mt-3" />
         <div className="mt-5 grid grid-cols-2 gap-2">
           <button type="button" onClick={onCancel} className="btn-ghost">취소</button>
           <button ref={ok} type="button" onClick={onOk} className="btn-mint">확인</button>

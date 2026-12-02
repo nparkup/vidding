@@ -2,13 +2,16 @@
  * 사이트 설정의 모양과 기본값, 다듬기 규칙. 화면(src/lib/siteConfig.ts)과 중계 서버(worker/corp-lookup)가 같이 쓴다. React를 쓰지 않는다.
  */
 import { PLANS } from "./plans";
-import { TRIAL_LIMIT } from "./trialLimit";
+import { TRIAL_ANALYSIS, TRIAL_LIMIT } from "./trialLimit";
 
 export interface SiteConfig {
   banner: { on: boolean; text: string; link: string; linkLabel: string; tone: "info" | "warn"; from: string; to: string };
-  /** 월간 이용권 금액(VAT 포함)과 한 달 공고 예측 건수 */
-  pricing: { lite: number; standard: number; liteQuota: number; standardQuota: number };
+  /** 월간 이용권 금액(VAT 포함)과 한 달 공고 예측·입찰 분석 건수 */
+  pricing: { lite: number; standard: number; liteQuota: number; standardQuota: number; liteAnalysis: number; standardAnalysis: number };
+  /** 무료 체험 공고 예측 건수 (누적) */
   trialLimit: number;
+  /** 무료 체험 입찰 분석 건수 (누적) */
+  trialAnalysis: number;
   features: { mybox: boolean };
   updatedAt?: string;
 }
@@ -18,9 +21,11 @@ export const DEFAULT_CONFIG: SiteConfig = {
   banner: { on: false, text: "", link: "", linkLabel: "", tone: "info", from: "", to: "" },
   pricing: {
     lite: PLANS[0].price, standard: PLANS[1].price,
-    liteQuota: PLANS[0].quota ?? 100, standardQuota: PLANS[1].quota ?? 200,
+    liteQuota: PLANS[0].quota ?? 50, standardQuota: PLANS[1].quota ?? 100,
+    liteAnalysis: PLANS[0].analysis, standardAnalysis: PLANS[1].analysis,
   },
   trialLimit: TRIAL_LIMIT,
+  trialAnalysis: TRIAL_ANALYSIS,
   features: { mybox: false },
 };
 
@@ -34,6 +39,8 @@ export function normalizeConfig(raw: unknown): SiteConfig {
   const b = (r.banner ?? {}) as Partial<SiteConfig["banner"]>;
   const date = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
   const link = str(b.link, 300);
+  // 입찰 분석 건수가 생기기 전(2026-12-02)에 저장된 설정은 공고 예측 건수도 새 기본값(라이트 50·스탠다드 100)을 쓴다
+  const fresh = !!r.pricing && "liteAnalysis" in r.pricing;
   return {
     banner: {
       on: b.on === true, text: str(b.text, 200), link: /^(https:\/\/|\/)/.test(link) ? link : "", linkLabel: str(b.linkLabel, 30),
@@ -43,10 +50,13 @@ export function normalizeConfig(raw: unknown): SiteConfig {
     pricing: {
       lite: num(r.pricing?.lite, d.pricing.lite, 1000, 10_000_000),
       standard: num(r.pricing?.standard, d.pricing.standard, 1000, 10_000_000),
-      liteQuota: num(r.pricing?.liteQuota, d.pricing.liteQuota, 1, 100_000),
-      standardQuota: num(r.pricing?.standardQuota, d.pricing.standardQuota, 1, 100_000),
+      liteQuota: fresh ? num(r.pricing?.liteQuota, d.pricing.liteQuota, 1, 100_000) : d.pricing.liteQuota,
+      standardQuota: fresh ? num(r.pricing?.standardQuota, d.pricing.standardQuota, 1, 100_000) : d.pricing.standardQuota,
+      liteAnalysis: num(r.pricing?.liteAnalysis, d.pricing.liteAnalysis, 1, 100_000),
+      standardAnalysis: num(r.pricing?.standardAnalysis, d.pricing.standardAnalysis, 1, 100_000),
     },
     trialLimit: num(r.trialLimit, d.trialLimit, 0, 50),
+    trialAnalysis: num(r.trialAnalysis, d.trialAnalysis, 0, 50),
     features: { mybox: r.features?.mybox === true },
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : undefined,
   };

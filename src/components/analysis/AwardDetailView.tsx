@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { AnalysisGate } from "./AnalysisGate";
+import { bidUseKey } from "@/lib/analysisUsage";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AgencyLogo } from "@/components/AgencyLogo";
@@ -80,6 +82,7 @@ function FailDetail({ f }: { f: FailLink }) {
   const stub: Base = { no: f.no, title: f.title, date: f.date, biz: f.biz, method: "" as unknown as MethodCode, amount: 0, rate: 0, bidders, winner: "" };
   return (
     <div className="container-x space-y-6 py-8 sm:py-10">
+      <AnalysisGate k={bidUseKey(f.no, f.agencyId || undefined)} title={f.title || undefined} noteClass="">
       <div className="flex flex-wrap gap-2">
         <Link href={back.href} className="btn-ghost btn-sm">{back.label}</Link>
       </div>
@@ -119,6 +122,7 @@ function FailDetail({ f }: { f: FailLink }) {
       )}
 
       {open && open.prices.length > 0 && <Prices prices={open.prices} base={base} />}
+      </AnalysisGate>
     </div>
   );
 }
@@ -175,6 +179,7 @@ function AwardDetail({ sp }: { sp: ReturnType<typeof useSearchParams> }) {
 
   return (
     <div className="container-x space-y-6 py-8 sm:py-10">
+      <AnalysisGate k={bidUseKey(b.no, agency)} title={b.title} noteClass="">
       <div className="flex flex-wrap gap-2">
         <Link href={backHref} className="btn-ghost btn-sm">발주처 분석으로</Link>
       </div>
@@ -212,6 +217,7 @@ function AwardDetail({ sp }: { sp: ReturnType<typeof useSearchParams> }) {
       <Ranks b={b} open={open} />
 
       {open && open.prices.length > 0 && <Prices prices={open.prices} base={base} />}
+      </AnalysisGate>
     </div>
   );
 }

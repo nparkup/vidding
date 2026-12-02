@@ -121,10 +121,10 @@ export function SignupCompanyFields() {
           </div>
         )}
       </div>
-      <div className="min-w-0"><label className="label" htmlFor="company">회사명 *</label><input id="company" name="company" required maxLength={100} className="input" placeholder="(주)한빛종합건설" value={company} onChange={(e) => setCompany(e.target.value)} /></div>
+      <div className="min-w-0"><label className="label" htmlFor="company">사업자명 *</label><input id="company" name="company" required aria-required="true" maxLength={100} className="input" placeholder="(주)한빛종합건설" value={company} onChange={(e) => setCompany(e.target.value)} /></div>
       <div className="min-w-0">
         <label className="label" htmlFor="bizno">사업자등록번호 *</label>
-        <input id="bizno" name="bizno" required inputMode="numeric" maxLength={14} className="input" placeholder="000-00-00000" value={bizno} onChange={(e) => setBizno(e.target.value)} />
+        <input id="bizno" name="bizno" required aria-required="true" inputMode="numeric" maxLength={14} className="input" placeholder="000-00-00000" value={bizno} onChange={(e) => setBizno(e.target.value)} />
       </div>
     </>
   );

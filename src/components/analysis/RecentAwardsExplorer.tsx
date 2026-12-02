@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AnalysisUsageIntro } from "./AnalysisGate";
 import { useEffect, useMemo, useState } from "react";
 import { AwardsCharts } from "@/components/analysis/AwardsCharts";
 import { won } from "@/lib/format";
@@ -97,6 +98,7 @@ export function RecentAwardsExplorer() {
 
   return (
     <div className="container-x py-8">
+      <AnalysisUsageIntro className="mb-4" />
       <div className="card grid grid-cols-2 gap-3 p-4 lg:grid-cols-6 sm:p-5">
         <label className="col-span-2 min-w-0">
           <span className="label">검색어</span>

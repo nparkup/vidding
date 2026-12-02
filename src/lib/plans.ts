@@ -1,7 +1,7 @@
 import type { PlanId } from "./types";
 
 /**
- * 월간 이용권 2종(라이트·스탠다드). 무제한 이용권은 2026-11-24에 없앴고, 예전 기록은 '무제한(이전)'으로 보인다. 기능은 같고 한 달에 쓸 수 있는 공고 예측 건수만 다르다. 금액은 VAT 포함.
+ * 월간 이용권 2종(라이트·스탠다드). 무제한 이용권은 2026-11-24에 없앴고, 예전 기록은 '무제한(이전)'으로 보인다. 기능은 같고 한 달에 쓸 수 있는 공고 예측·입찰 분석 건수만 다르다 (2026-12-02 라이트 50·50, 스탠다드 100·100). 금액은 VAT 포함.
  * 공고 예측 1건 = 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측 (나라장터·아파트 합산, 같은 공고 다시 열면 차감 없음).
  * 실제 금액·건수는 관리자 화면 페이지 설정 값이 우선한다 (siteConfigCore.ts).
  */
@@ -12,12 +12,14 @@ export interface Plan {
   price: number;
   /** 한 달 공고 예측 건수. null = 무제한 */
   quota: number | null;
+  /** 한 달 입찰 분석 조회 건수 (발주처 분석 기관·낙찰 상세 공고·경쟁사/우리 회사 낙찰 업체 1건씩) */
+  analysis: number;
   tagline: string;
 }
 
 export const PLANS: Plan[] = [
-  { id: "lite", name: "라이트", price: 29000, quota: 100, tagline: "관심 업종 공고를 꾸준히 보는 회사" },
-  { id: "standard", name: "스탠다드", price: 49000, quota: 200, tagline: "여러 업종·지역에 참가하는 회사" },
+  { id: "lite", name: "라이트", price: 29000, quota: 50, analysis: 50, tagline: "관심 업종 공고를 꾸준히 보는 회사" },
+  { id: "standard", name: "스탠다드", price: 49000, quota: 100, analysis: 100, tagline: "여러 업종·지역에 참가하는 회사" },
 ];
 
 export const PLAN_IDS = PLANS.map((p) => p.id);

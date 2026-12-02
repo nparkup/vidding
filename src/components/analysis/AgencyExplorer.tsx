@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AnalysisGate, AnalysisUsageIntro } from "./AnalysisGate";
+import { agencyUseKey } from "@/lib/analysisUsage";
 import { readAgencyReturn, saveAgencyReturn } from "@/lib/agencyReturn";
 import { BookOpen, Building, Building2, Ellipsis, Factory, Handshake, HeartHandshake, Landmark, LayoutGrid, School, Shield, type LucideIcon } from "lucide-react";
 import { AgencyLogo } from "@/components/AgencyLogo";
@@ -155,6 +157,7 @@ export function AgencyExplorer() {
           {region && " 지역은 기관 이름에 든 시·도로 나눠, 이름에 시·도가 없는 기관(중앙행정기관 본부, 대학 등)은 지역을 고르면 빠집니다."}
           {" "}구분은 기관 이름으로 나눈 것이라 일부 기관은 다른 구분에 들어갈 수 있습니다.
         </p>
+        <AnalysisUsageIntro className="mt-3" />
       </section>
 
       {!id ? (
@@ -207,7 +210,11 @@ export function AgencyExplorer() {
             <button type="button" className="btn-ghost mb-3 text-sm" onClick={() => setParam({ id: "" })}>목록으로</button>
             {sum === undefined && <p className="card p-6 text-sm text-ink-400">불러오는 중…</p>}
             {sum === null && <p className="card p-6 text-sm text-ink-500">이 기관의 낙찰 기록을 찾지 못했습니다.</p>}
-            {sum && <AgencyDetail s={sum} bids={bids.filter((b) => b.demandAgency === sum.name)} />}
+            {sum && (
+              <AnalysisGate k={agencyUseKey(id)} title={sum.name}>
+                <AgencyDetail s={sum} bids={bids.filter((b) => b.demandAgency === sum.name)} />
+              </AnalysisGate>
+            )}
           </div>
         </div>
       )}

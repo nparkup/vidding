@@ -24,23 +24,24 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
   const [sort, setSort] = useState<"active" | "trial" | "seen" | "rate">("active");
   const [tier, setTier] = useState<Tier>("all");
   const quotaOf = useMemberQuota();
-  const pricing = useSiteConfig().pricing;
+  const site = useSiteConfig();
+  const pricing = site.pricing;
   const qs = useMemo(() => new Map(members.map((m) => [memberKey(m), quotaOf(m)])), [members, quotaOf]);
   const tiers = useMemo(() => {
     const defs: { k: Exclude<Tier, "all">; name: string; base: string }[] = [
-      { k: "trial", name: "무료 체험", base: `누적 ${limit.toLocaleString()}건` },
-      { k: "lite", name: planName("lite"), base: `월 ${pricing.liteQuota.toLocaleString()}건` },
-      { k: "standard", name: planName("standard"), base: `월 ${pricing.standardQuota.toLocaleString()}건` },
+      { k: "trial", name: "무료 체험", base: `누적 ${limit.toLocaleString()}·${site.trialAnalysis.toLocaleString()}건` },
+      { k: "lite", name: planName("lite"), base: `월 ${pricing.liteQuota.toLocaleString()}·${pricing.liteAnalysis.toLocaleString()}건` },
+      { k: "standard", name: planName("standard"), base: `월 ${pricing.standardQuota.toLocaleString()}·${pricing.standardAnalysis.toLocaleString()}건` },
     ];
     const list = [...qs.values()];
     const other = list.filter((q) => tierKey(q) === "other");
     const out = defs.map((d) => {
       const g = list.filter((q) => tierKey(q) === d.k);
-      return { ...d, n: g.length, used: g.reduce((a, q) => a + q.used, 0), full: g.filter(fullOf).length, custom: g.filter((q) => q.custom).length };
+      return { ...d, n: g.length, used: g.reduce((a, q) => a + q.used, 0), usedA: g.reduce((a, q) => a + (q.analysis?.used ?? 0), 0), full: g.filter(fullOf).length, custom: g.filter((q) => q.custom).length };
     });
-    if (other.length) out.push({ k: "other", name: "예전 이용권", base: "무제한", n: other.length, used: other.reduce((a, q) => a + q.used, 0), full: other.filter(fullOf).length, custom: other.filter((q) => q.custom).length });
+    if (other.length) out.push({ k: "other", name: "예전 이용권", base: "무제한", n: other.length, used: other.reduce((a, q) => a + q.used, 0), usedA: other.reduce((a, q) => a + (q.analysis?.used ?? 0), 0), full: other.filter(fullOf).length, custom: other.filter((q) => q.custom).length });
     return out;
-  }, [qs, limit, pricing]);
+  }, [qs, limit, pricing, site.trialAnalysis]);
   const days = useMemo(() => lastDays(30), []);
 
   useEffect(() => {
@@ -97,9 +98,9 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
       <div className="mt-5 grid gap-3 sm:grid-cols-3">
         {tiers.map((t) => (
           <button key={t.k} type="button" onClick={() => setTier(tier === t.k ? "all" : t.k)} className={`card min-w-0 p-4 text-left transition ${tier === t.k ? "ring-2 ring-mint" : "hover:border-mint-300"}`} aria-pressed={tier === t.k}>
-            <p className="flex items-baseline justify-between gap-2"><span className="font-bold">{t.name}</span><span className="text-xs tabular-nums text-ink-500">기본 한도 {t.base}</span></p>
+            <p className="flex items-baseline justify-between gap-2"><span className="font-bold">{t.name}</span><span className="text-xs tabular-nums text-ink-500">기본 한도(예측·분석) {t.base}</span></p>
             <p className="mt-2 text-2xl font-extrabold tabular-nums">{t.n.toLocaleString()}<span className="ml-0.5 text-sm font-semibold text-ink-500">명</span></p>
-            <p className="mt-1 text-xs tabular-nums text-ink-500">{t.k === "trial" ? "누적" : "이번 기간"} 사용 {t.used.toLocaleString()}건 · 한도 모두 사용 {t.full.toLocaleString()}명{t.custom ? ` · 개별 한도 ${t.custom.toLocaleString()}명` : ""}</p>
+            <p className="mt-1 text-xs tabular-nums text-ink-500">{t.k === "trial" ? "누적" : "이번 기간"} 공고 예측 {t.used.toLocaleString()}건 · 입찰 분석 {t.usedA.toLocaleString()}건 · 공고 예측 한도 모두 사용 {t.full.toLocaleString()}명{t.custom ? ` · 개별 한도 ${t.custom.toLocaleString()}명` : ""}</p>
           </button>
         ))}
       </div>
@@ -129,7 +130,7 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
       <div className="card mt-3 overflow-x-auto">
         <table className="table-x min-w-[920px]">
           <thead>
-            <tr><th>회사명 · 사업자번호</th><th>요금제</th><th className="min-w-[11rem]">이용 한도 (공고 예측)</th><th>분석한 공고 (체험)</th><th className="text-right">조회</th><th>마지막 활동</th></tr>
+            <tr><th>회사명 · 사업자번호</th><th>요금제</th><th className="min-w-[11rem]">이용 한도 (공고 예측)</th><th className="min-w-[8rem]">입찰 분석</th><th>분석한 공고 (체험)</th><th className="text-right">조회</th><th>마지막 활동</th></tr>
           </thead>
           <tbody>
             {sorted.map((m) => {
@@ -144,6 +145,14 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
                     <p className="flex items-baseline justify-between gap-2 text-sm tabular-nums"><span><b>{q.used.toLocaleString()}</b> / {quotaText(q.quota)}</span><span className={`text-xs ${fullOf(q) ? "font-bold text-coral" : "text-ink-400"}`}>{left === null ? unitOf(q) : `${unitOf(q)} · 남음 ${left.toLocaleString()}`}</span></p>
                     <div className="mt-1"><QuotaBar q={q} /></div>
                     {q.period && <p className="mt-0.5 text-[11px] tabular-nums text-ink-400">{periodText(q)}</p>}
+                  </td>
+                  <td>
+                    {q.analysis ? (
+                      <>
+                        <p className="text-sm tabular-nums"><b>{q.analysis.used.toLocaleString()}</b> / {quotaText(q.analysis.quota)}</p>
+                        <div className="mt-1"><QuotaBar q={q.analysis} /></div>
+                      </>
+                    ) : <span className="text-ink-300">-</span>}
                   </td>
                   <td className="max-w-[16rem] text-xs text-ink-500">{m.trial.length ? m.trial.map((t) => t.k.replace(/^(nara|apt|nuri):/, (x) => (x === "apt:" ? "공동주택 " : x === "nuri:" ? "누리장터 " : ""))).join(", ") : "-"}</td>
                   <td className="text-right tabular-nums">{(m.seen?.n ?? 0).toLocaleString()}</td>

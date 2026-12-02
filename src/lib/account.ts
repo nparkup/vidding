@@ -54,7 +54,7 @@ export interface BiznoChangeInfo { paid: boolean; usedThisMonth: boolean; nextFr
 export type AccountState =
   | { status: "loading" }
   | { status: "out" }
-  | { status: "in"; bizno: string; company: string; member?: AccountMember; usage?: Usage; biznoChange?: BiznoChangeInfo };
+  | { status: "in"; bizno: string; company: string; member?: AccountMember; usage?: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo };
 
 const LOADING: AccountState = { status: "loading" };
 let state: AccountState = LOADING;
@@ -115,8 +115,8 @@ export async function refreshAccount() {
   const saved = readSaved();
   if (!saved || !ACCOUNT_API) { if (state.status !== "out") set({ status: "out" }); return; }
   try {
-    const j = await accountCall<{ member: AccountMember; usage: Usage; biznoChange?: BiznoChangeInfo }>("me");
-    set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage, biznoChange: j.biznoChange });
+    const j = await accountCall<{ member: AccountMember; usage: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo }>("me");
+    set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage, usageAnalysis: j.usageAnalysis, biznoChange: j.biznoChange });
   } catch {
     // 연결이 안 되면 저장된 정보로 로그인 상태만 둔다
     const s = readSaved();

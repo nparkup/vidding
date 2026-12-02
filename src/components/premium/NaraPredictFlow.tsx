@@ -22,6 +22,7 @@ import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
 import { LoadingBar } from "./LoadingBar";
+import { PredictChargeLine } from "./TrialGate";
 import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore } from "./ScorePredictor";
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
@@ -289,6 +290,7 @@ function ConfirmPick({ bid, onCancel, onOk }: { bid: Bid; onCancel: () => void; 
           <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
           <p className="mt-1 text-xs text-ink-500">{bid.demandAgency || bid.agency} · {bid.contractMethod} · {bid.baseAmount ? won(bid.baseAmount) : "금액 미공개"}</p>
         </div>
+        <PredictChargeLine k={`nara:${bid.id}`} className="mt-3" />
         <div className="mt-5 grid grid-cols-2 gap-2">
           <button type="button" onClick={onCancel} className="btn-ghost">취소</button>
           <button ref={ok} type="button" onClick={onOk} className="btn-mint">확인</button>

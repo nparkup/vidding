@@ -6,7 +6,7 @@
  */
 import { useState } from "react";
 import type { TabProps } from "./AdminConsole";
-import { dt, type Member, type MemberQuota, memberKey } from "./adminApi";
+import { dt, type AnalysisQuota, type Member, type MemberQuota, memberKey } from "./adminApi";
 import { planName } from "@/lib/plans";
 import { useSiteConfig } from "@/lib/siteConfig";
 import { limitOf, MAX_QUOTA } from "@/lib/usagePeriod";
@@ -15,9 +15,11 @@ import { limitOf, MAX_QUOTA } from "@/lib/usagePeriod";
 export function useMemberQuota() {
   const cfg = useSiteConfig();
   return (m: Member): MemberQuota => {
-    if (m.quota) return m.quota;
+    const la = limitOf(m.billing ?? null, cfg.pricing, cfg.trialAnalysis, m.limit, undefined, "analysis");
+    const analysis: AnalysisQuota = { base: la.base, quota: la.quota, custom: la.custom, used: 0 };
+    if (m.quota) return m.quota.analysis ? m.quota : { ...m.quota, analysis };
     const lim = limitOf(m.billing ?? null, cfg.pricing, cfg.trialLimit, m.limit);
-    return { ...lim, used: lim.tier === "trial" ? m.trial.length : 0 };
+    return { ...lim, used: lim.tier === "trial" ? m.trial.length : 0, analysis };
   };
 }
 
@@ -27,7 +29,7 @@ export const tierLabel = (q: MemberQuota) => (q.admin ? "관리자" : tierName(q
 export const quotaText = (n: number | null) => (n === null ? "무제한" : `${n.toLocaleString()}건`);
 /** 한도 단위: 유료 이용권은 한 달, 무료 체험은 누적 */
 export const unitOf = (q: MemberQuota) => (q.tier === "trial" ? "누적" : "월");
-export const leftOf = (q: MemberQuota) => (q.quota === null ? null : Math.max(0, q.quota - q.used));
+export const leftOf = (q: Pick<MemberQuota, "quota" | "used">) => (q.quota === null ? null : Math.max(0, q.quota - q.used));
 export const fullOf = (q: MemberQuota) => q.quota !== null && q.used >= q.quota;
 
 const dayBefore = (d: string) => {
@@ -48,7 +50,7 @@ export function QuotaBadge({ q }: { q: MemberQuota }) {
 }
 
 /** 사용률 막대 */
-export function QuotaBar({ q }: { q: MemberQuota }) {
+export function QuotaBar({ q }: { q: Pick<MemberQuota, "quota" | "used"> }) {
   if (q.quota === null) return <div className="h-1.5 rounded-full bg-mint-100" title="무제한" />;
   const pct = q.quota ? Math.min(100, Math.round((q.used / q.quota) * 100)) : 100;
   return (
@@ -65,6 +67,8 @@ export function LimitEditor({ m, call, guard, onSaved }: {
   const q = useMemberQuota()(m);
   const [mode, setMode] = useState<"base" | "num" | "unlimited" | "admin">(!m.limit ? "base" : m.limit.admin ? "admin" : m.limit.quota === null ? "unlimited" : "num");
   const [n, setN] = useState(m.limit?.quota != null ? String(m.limit.quota) : q.base !== null ? String(q.base) : "");
+  const qa = q.analysis;
+  const [na, setNa] = useState(m.limit?.analysis != null ? String(m.limit.analysis) : qa?.base != null ? String(qa.base) : "");
   const [memo, setMemo] = useState(m.limit?.memo ?? "");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -79,12 +83,14 @@ export function LimitEditor({ m, call, guard, onSaved }: {
     else {
       const v = Number(n.replace(/[^\d]/g, ""));
       if (!n.trim() || !Number.isFinite(v) || v < 0 || v > MAX_QUOTA) { setErr(`한도는 0 ~ ${MAX_QUOTA.toLocaleString()}건 사이 숫자로 적어 주세요.`); return; }
-      body = { quota: v, memo };
+      const a = Number(na.replace(/[^\d]/g, ""));
+      if (!na.trim() || !Number.isFinite(a) || a < 0 || a > MAX_QUOTA) { setErr(`입찰 분석 한도는 0 ~ ${MAX_QUOTA.toLocaleString()}건 사이 숫자로 적어 주세요.`); return; }
+      body = { quota: v, analysis: a, memo };
     }
     setBusy(true);
     try {
       const r = await guard(call<{ member: Member; quota: MemberQuota }>("member-limit", { params: { bizno: memberKey(m) }, body }));
-      if (r) onSaved({ ...m, limit: (r.member.limit as Member["limit"]) ?? null, quota: r.quota }, `${m.company} 이용 한도를 ${mode === "base" ? "요금제 기본으로 되돌렸습니다" : mode === "admin" ? "관리자 계정(한도 없음·차감 없음)으로 정했습니다" : `${quotaText(r.quota.quota)}으로 정했습니다`}.`);
+      if (r) onSaved({ ...m, limit: (r.member.limit as Member["limit"]) ?? null, quota: r.quota }, `${m.company} 이용 한도를 ${mode === "base" ? "요금제 기본으로 되돌렸습니다" : mode === "admin" ? "관리자 계정(한도 없음·차감 없음)으로 정했습니다" : `공고 예측 ${quotaText(r.quota.quota)}${r.quota.analysis ? `·입찰 분석 ${quotaText(r.quota.analysis.quota)}` : ""}으로 정했습니다`}.`);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -92,7 +98,7 @@ export function LimitEditor({ m, call, guard, onSaved }: {
     setBusy(true);
     setErr("");
     try {
-      if (await guard(call("usage-reset", { params: { bizno: memberKey(m) }, body: {} }))) onSaved({ ...m, quota: { ...q, used: 0 } }, `${m.company} 이번 달 공고 예측 사용 기록을 초기화했습니다.`);
+      if (await guard(call("usage-reset", { params: { bizno: memberKey(m) }, body: {} }))) onSaved({ ...m, quota: { ...q, used: 0, ...(q.analysis ? { analysis: { ...q.analysis, used: 0 } } : {}) } }, `${m.company} 이번 달 공고 예측·입찰 분석 사용 기록을 초기화했습니다.`);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); setConfirm(false); }
   }
 
@@ -108,22 +114,35 @@ export function LimitEditor({ m, call, guard, onSaved }: {
         <span className="tabular-nums"><b className="text-lg">{q.used.toLocaleString()}</b> / {quotaText(q.quota)}</span>
       </p>
       <div className="mt-1.5"><QuotaBar q={q} /></div>
+      {qa && (
+        <>
+          <p className="mt-3 flex items-baseline justify-between text-sm">
+            <span className="text-ink-500">{q.tier === "trial" ? "입찰 분석 (누적)" : "이번 달 입찰 분석"}</span>
+            <span className="tabular-nums"><b className="text-lg">{qa.used.toLocaleString()}</b> / {quotaText(qa.quota)}</span>
+          </p>
+          <div className="mt-1.5"><QuotaBar q={qa} /></div>
+        </>
+      )}
       <dl className="mt-3 grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1 text-sm">
-        <dt className="text-xs text-ink-500">요금제 기본</dt><dd className="tabular-nums">{q.tier === "trial" ? "" : "월 "}{quotaText(q.base)}</dd>
-        <dt className="text-xs text-ink-500">적용 한도</dt><dd className="tabular-nums">{quotaText(q.quota)}{q.admin ? " (관리자 계정, 차감 없음)" : q.custom ? " (개별 한도)" : ""}</dd>
-        <dt className="text-xs text-ink-500">남은 건수</dt><dd className="tabular-nums">{left === null ? "제한 없음" : `${left.toLocaleString()}건`}</dd>
+        <dt className="text-xs text-ink-500">요금제 기본</dt><dd className="tabular-nums">공고 예측 {q.tier === "trial" ? "" : "월 "}{quotaText(q.base)}{qa ? ` · 입찰 분석 ${q.tier === "trial" ? "" : "월 "}${quotaText(qa.base)}` : ""}</dd>
+        <dt className="text-xs text-ink-500">적용 한도</dt><dd className="tabular-nums">공고 예측 {quotaText(q.quota)}{qa ? ` · 입찰 분석 ${quotaText(qa.quota)}` : ""}{q.admin ? " (관리자 계정, 차감 없음)" : q.custom ? " (개별 한도)" : ""}</dd>
+        <dt className="text-xs text-ink-500">남은 건수</dt><dd className="tabular-nums">공고 예측 {left === null ? "제한 없음" : `${left.toLocaleString()}건`}{qa ? ` · 입찰 분석 ${leftOf(qa) === null ? "제한 없음" : `${leftOf(qa)!.toLocaleString()}건`}` : ""}</dd>
         {m.limit?.at && <><dt className="text-xs text-ink-500">개별 한도 설정</dt><dd>{dt(m.limit.at)}{m.limit.memo ? ` · ${m.limit.memo}` : ""}</dd></>}
       </dl>
 
       <div className="mt-4 space-y-2 border-t border-ink-100 pt-3">
         <p className="text-xs font-semibold text-ink-500">이 회원의 한도</p>
         <div className="flex flex-col gap-1.5 text-sm">
-          <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "base"} onChange={() => setMode("base")} />요금제 기본 한도 ({quotaText(q.base)})</label>
-          <label className="flex flex-wrap items-center gap-2">
-            <input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "num"} onChange={() => setMode("num")} />개별 한도
-            <input className="input w-24 py-1 text-right tabular-nums" inputMode="numeric" value={n} onFocus={() => setMode("num")} onChange={(e) => setN(e.target.value.replace(/[^\d]/g, ""))} aria-label="개별 한도 건수" />
-            <span className="text-ink-500">건{q.tier === "trial" ? " (누적)" : " (월)"}</span>
-          </label>
+          <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "base"} onChange={() => setMode("base")} />요금제 기본 한도 (공고 예측 {quotaText(q.base)}{qa ? ` · 입찰 분석 ${quotaText(qa.base)}` : ""})</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "num"} onChange={() => setMode("num")} />개별 한도{q.tier === "trial" ? " (누적)" : " (월)"}</label>
+            <label className="flex items-center gap-1.5 text-ink-500">공고 예측
+              <input className="input w-24 py-1 text-right tabular-nums" inputMode="numeric" value={n} onFocus={() => setMode("num")} onChange={(e) => setN(e.target.value.replace(/[^\d]/g, ""))} aria-label="공고 예측 개별 한도 건수" />건
+            </label>
+            <label className="flex items-center gap-1.5 text-ink-500">입찰 분석
+              <input className="input w-24 py-1 text-right tabular-nums" inputMode="numeric" value={na} onFocus={() => setMode("num")} onChange={(e) => setNa(e.target.value.replace(/[^\d]/g, ""))} aria-label="입찰 분석 개별 한도 건수" />건
+            </label>
+          </div>
           <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "unlimited"} onChange={() => setMode("unlimited")} />무제한</label>
           <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "admin"} onChange={() => setMode("admin")} />관리자 계정 (한도 없음, 사용 건수 안 셈)</label>
         </div>
@@ -131,11 +150,11 @@ export function LimitEditor({ m, call, guard, onSaved }: {
         {err && <p className="rounded-xl bg-coral-100 p-2.5 text-sm text-coral">{err}</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={save} className="btn-primary btn-sm" disabled={busy}>{busy ? "저장 중…" : "한도 저장"}</button>
-          {q.tier !== "trial" && !confirm && <button type="button" onClick={() => setConfirm(true)} className="btn-ghost btn-sm" disabled={busy || !q.used}>이번 달 사용 초기화</button>}
+          {q.tier !== "trial" && !confirm && <button type="button" onClick={() => setConfirm(true)} className="btn-ghost btn-sm" disabled={busy || (!q.used && !qa?.used)}>이번 달 사용 초기화</button>}
         </div>
         {confirm && (
           <div className="rounded-xl bg-coral-100/60 p-3">
-            <p className="text-sm text-coral">이번 달({periodText(q)}) 공고 예측 사용 기록 {q.used.toLocaleString()}건을 지웁니다. 되돌릴 수 없습니다.</p>
+            <p className="text-sm text-coral">이번 달({periodText(q)}) 공고 예측 사용 기록 {q.used.toLocaleString()}건{qa ? `과 입찰 분석 사용 기록 ${qa.used.toLocaleString()}건` : ""}을 지웁니다. 되돌릴 수 없습니다.</p>
             <div className="mt-2 flex gap-2">
               <button type="button" onClick={resetUse} disabled={busy} className="rounded-full bg-coral px-4 py-1.5 text-sm font-bold text-white">초기화</button>
               <button type="button" onClick={() => setConfirm(false)} className="btn-ghost btn-sm">취소</button>

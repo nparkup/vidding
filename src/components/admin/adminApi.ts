@@ -4,7 +4,9 @@
 
 import type { LimitInfo, LimitOverride, WithdrawInfo } from "@/lib/usagePeriod";
 
-export type MemberQuota = LimitInfo & { used: number };
+/** analysis: 입찰 분석 조회 한도·사용 건수 (예전 중계 서버 응답이면 없다) */
+export interface AnalysisQuota { base: number | null; quota: number | null; custom: boolean; used: number }
+export type MemberQuota = LimitInfo & { used: number; analysis?: AnalysisQuota };
 
 export interface TrialUse { k: string; t: number }
 export interface Payment { id: string; date: string; kind: "pay" | "refund"; amount: number; method: string; memo: string }

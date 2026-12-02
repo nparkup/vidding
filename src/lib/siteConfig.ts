@@ -63,14 +63,14 @@ export function useSiteConfig(): SiteConfig {
 /** 요금 값들 (VAT 포함) */
 export function priceOf(c: SiteConfig) {
   const p = c.pricing;
-  return { lite: p.lite, standard: p.standard, liteQuota: p.liteQuota, standardQuota: p.standardQuota };
+  return { lite: p.lite, standard: p.standard, liteQuota: p.liteQuota, standardQuota: p.standardQuota, liteAnalysis: p.liteAnalysis, standardAnalysis: p.standardAnalysis };
 }
 
-/** 이용권별 금액·한 달 공고 예측 건수 */
-export function plansOf(c: SiteConfig): { id: PlanId; price: number; quota: number | null }[] {
+/** 이용권별 금액·한 달 공고 예측 건수·입찰 분석 건수 */
+export function plansOf(c: SiteConfig): { id: PlanId; price: number; quota: number | null; analysis: number }[] {
   const p = c.pricing;
   return [
-    { id: "lite", price: p.lite, quota: p.liteQuota },
-    { id: "standard", price: p.standard, quota: p.standardQuota },
+    { id: "lite", price: p.lite, quota: p.liteQuota, analysis: p.liteAnalysis },
+    { id: "standard", price: p.standard, quota: p.standardQuota, analysis: p.standardAnalysis },
   ];
 }

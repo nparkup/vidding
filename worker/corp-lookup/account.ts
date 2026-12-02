@@ -30,13 +30,14 @@
  * - billing/{회원 ID}.json          : 결제 기록 (이용권은 회원 ID마다)
  * - usage/{회원 ID}/{기간 시작일}.json : 유료 이용권 공고 예측 사용 공고
  * - trial/{회원 ID}.json            : 무료 체험 사용 공고
+ * - usage-a/{회원 ID}/{기간 시작일}.json, trial-a/{회원 ID}.json : 입찰 분석 조회(기관·공고·낙찰 업체) 사용 기록 (이용권 한 달·무료 체험 누적)
  * - mybox/{회원 ID}.json            : 내 서류함
  * - withdraw/pending/{회원 ID}.json : 탈퇴 예약 (on = 마지막 이용일). 매일 0시 10분(한국) 예약 작업과 로그인·관리자 목록이 지난 예약을 처리한다
  * - withdraw/done/{회원 ID}.json    : 탈퇴한 회원 기록 (회사명·사업자번호·탈퇴 방식·날짜만. 담당자·연락처·이메일은 남기지 않는다). 5년 뒤 지운다
  * - retain/billing/{삭제일}-{사업자번호}-{시각}.json : 탈퇴한 회원의 결제 기록 (전자상거래법 5년 보존, backup.ts purgeRetained 가 지운다)
  */
 import { normalizeBizno, validBizno } from "../../src/lib/corpLookup";
-import { kstToday, limitOf, passLastDay, type BillingLike, type LimitInfo, type WithdrawInfo } from "../../src/lib/usagePeriod";
+import { kstToday, limitOf, passLastDay, type BillingLike, type LimitInfo, type UsageKind, type WithdrawInfo } from "../../src/lib/usagePeriod";
 import { readSiteConfig, type AdminBucket } from "./admin";
 import { turnstileCheck } from "./security";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
@@ -363,22 +364,28 @@ export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, id
  * used = 이 회원이 분석한 공고만, count = 한도에 세는 건수, all = 파일에 저장된 전부.
  * 유료 이용권·무료 체험 모두 회원 ID마다 따로 센다.
  */
-async function usageOf(bucket: AdminBucket, rec: Rec) {
+/** 사용 기록 위치: 공고 예측은 usage/·trial/, 입찰 분석은 usage-a/·trial-a/ */
+const USAGE_DIR: Record<UsageKind, { paid: string; trial: string }> = { predict: { paid: "usage", trial: "trial" }, analysis: { paid: "usage-a", trial: "trial-a" } };
+/** 세는 항목 키: 공고 예측은 공고, 입찰 분석은 기관(agency:)·공고(bid:)·낙찰 업체(corp:) */
+const USE_KEY: Record<UsageKind, RegExp> = { predict: /^(nara|apt|nuri):[A-Za-z0-9._-]{1,60}$/, analysis: /^(agency|bid|corp):[A-Za-z0-9._-]{1,60}$/ };
+
+async function usageOf(bucket: AdminBucket, rec: Rec, kind: UsageKind = "predict") {
   const id = memberId(rec);
+  const dir = USAGE_DIR[kind];
   const [billing, cfg] = await Promise.all([readJson(bucket, `billing/${id}.json`), readSiteConfig(bucket)]);
-  const lim = limitOf(billing as Parameters<typeof limitOf>[0], cfg.pricing, cfg.trialLimit, rec.limit);
+  const lim = limitOf(billing as Parameters<typeof limitOf>[0], cfg.pricing, kind === "analysis" ? cfg.trialAnalysis : cfg.trialLimit, rec.limit, undefined, kind);
   if (lim.tier !== "trial" && lim.period) {
     const period = lim.period;
-    const u = await readJson<{ used?: UseEntry[] }>(bucket, `usage/${id}/${period.from}.json`);
+    const u = await readJson<{ used?: UseEntry[] }>(bucket, `${dir.paid}/${id}/${period.from}.json`);
     const all = u?.used ?? [];
-    return { mode: "paid" as const, plan: lim.tier, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, period, end: String(billing?.end ?? ""), used: all, count: all.length, all, key: `usage/${id}/${period.from}.json`, rest: {} as Record<string, unknown> };
+    return { mode: "paid" as const, kind, plan: lim.tier, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, period, end: String(billing?.end ?? ""), used: all, count: all.length, all, key: `${dir.paid}/${id}/${period.from}.json`, rest: {} as Record<string, unknown> };
   }
-  const t = await readJson<{ used?: UseEntry[] } & Record<string, unknown>>(bucket, `trial/${id}.json`);
+  const t = await readJson<{ used?: UseEntry[] } & Record<string, unknown>>(bucket, `${dir.trial}/${id}.json`);
   const all = t?.used ?? [];
   const used = all.map(({ m: _m, ...e }) => { void _m; return e; });
   const { used: _u, ...rest } = t ?? {};
   void _u;
-  return { mode: "trial" as const, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used, count: used.length, all, key: `trial/${id}.json`, rest };
+  return { mode: "trial" as const, kind, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used, count: used.length, all, key: `${dir.trial}/${id}.json`, rest };
 }
 interface UseEntry { k: string; t: number; title?: string; m?: string }
 /** 화면에 돌려줄 사용 현황 (저장 위치·다른 회원 기록은 빼고) */
@@ -546,10 +553,10 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
         await putJson(bucket, key, next);
         return json({ status: "ok", member: publicMember(next) }, 200, noStore);
       }
-      const u = await usageOf(bucket, rec);
+      const [u, ua] = await Promise.all([usageOf(bucket, rec), usageOf(bucket, rec, "analysis")]);
       const done = biznoChangedThisMonth(rec);
       const biznoChange = { paid: u.mode === "paid", usedThisMonth: done, nextFrom: done ? nextMonthStart() : null };
-      return json({ member: publicMember(rec), usage: usageView(u), biznoChange }, 200, noStore);
+      return json({ member: publicMember(rec), usage: usageView(u), usageAnalysis: usageView(ua), biznoChange }, 200, noStore);
     }
     case "bizno": {
       // 유료 이용권 회원만 한 달에 한 번 사업자등록번호를 바꾼다 (사업자명은 그대로)
@@ -588,9 +595,11 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
     }
     case "use": {
       if (!post) break;
+      // kind: 공고 예측(기본) 또는 입찰 분석. 두 기능은 건수를 따로 센다
+      const kind: UsageKind = body.kind === "analysis" ? "analysis" : "predict";
       const k = s(body.k, 70);
-      if (!/^(nara|apt|nuri):[A-Za-z0-9._-]{1,60}$/.test(k)) return json({ error: "잘못된 공고" }, 400);
-      const u = await usageOf(bucket, rec);
+      if (!USE_KEY[kind].test(k)) return json({ error: kind === "analysis" ? "잘못된 조회 항목" : "잘못된 공고" }, 400);
+      const u = await usageOf(bucket, rec, kind);
       const suspended = rec.status === "suspended";
       let fresh = false;
       let ok = u.used.some((e) => e.k === k);
@@ -651,21 +660,27 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
         plan: String(billing.plan), status: String(billing.status ?? "none"), start: String(billing.start ?? ""), end: String(billing.end ?? ""),
         payments: pays.map((p) => ({ date: String(p.date ?? ""), kind: p.kind === "refund" ? "refund" : "pay", amount: Number(p.amount) || 0, method: String(p.method ?? "") })),
       } : null;
-      const keys: string[] = [];
-      let cursor: string | undefined;
-      do {
-        const r = await bucket.list({ prefix: `usage/${mid}/`, cursor, limit: 1000 });
-        for (const o of r.objects) if (/\/\d{4}-\d{2}-\d{2}\.json$/.test(o.key)) keys.push(o.key);
-        cursor = r.truncated ? r.cursor : undefined;
-      } while (cursor);
-      keys.sort().reverse();
-      const periods = await Promise.all(keys.slice(0, 36).map(async (k) => {
-        const u = await readJson<{ used?: UseEntry[] }>(bucket, k);
-        return { from: k.slice(-15, -5), used: (u?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title })) };
-      }));
-      const t = await readJson<{ used?: UseEntry[] }>(bucket, `trial/${mid}.json`);
-      const trial = (t?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title }));
-      return json({ pass, periods, trial }, 200, noStore);
+      // 공고 예측(periods·trial)과 입찰 분석(analysis.periods·analysis.trial)
+      const read = async (kind: UsageKind) => {
+        const dir = USAGE_DIR[kind];
+        const keys: string[] = [];
+        let cursor: string | undefined;
+        do {
+          const r = await bucket.list({ prefix: `${dir.paid}/${mid}/`, cursor, limit: 1000 });
+          for (const o of r.objects) if (/\/\d{4}-\d{2}-\d{2}\.json$/.test(o.key)) keys.push(o.key);
+          cursor = r.truncated ? r.cursor : undefined;
+        } while (cursor);
+        keys.sort().reverse();
+        const periods = await Promise.all(keys.slice(0, 36).map(async (k) => {
+          const u = await readJson<{ used?: UseEntry[] }>(bucket, k);
+          return { from: k.slice(-15, -5), used: (u?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title })) };
+        }));
+        const t = await readJson<{ used?: UseEntry[] }>(bucket, `${dir.trial}/${mid}.json`);
+        const trial = (t?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title }));
+        return { periods, trial };
+      };
+      const [p, a] = await Promise.all([read("predict"), read("analysis")]);
+      return json({ pass, periods: p.periods, trial: p.trial, analysis: a }, 200, noStore);
     }
     case "mybox": {
       const mk = `mybox/${mid}.json`;
@@ -683,10 +698,16 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
   return json({ error: "지원하지 않는 요청입니다." }, 400);
 }
 
-/** 관리자 화면 회원 목록용: 지금 요금제·적용 한도와 이번 기간 사용 건수 (무료 체험은 누적 건수) */
-export async function memberLimit(bucket: AdminBucket, rec: Rec, billing: Record<string, unknown> | null, cfg: { pricing: { liteQuota: number; standardQuota: number }; trialLimit: number }, trialUsed: number): Promise<LimitInfo & { used: number }> {
+/** 관리자 화면 회원 목록용: 지금 요금제·적용 한도와 이번 기간 사용 건수 (무료 체험은 누적 건수). analysis = 입찰 분석 한도·사용 건수 */
+export async function memberLimit(bucket: AdminBucket, rec: Rec, billing: Record<string, unknown> | null, cfg: { pricing: { liteQuota: number; standardQuota: number; liteAnalysis?: number; standardAnalysis?: number }; trialLimit: number; trialAnalysis?: number }, trialUsed: number): Promise<LimitInfo & { used: number; analysis: { base: number | null; quota: number | null; custom: boolean; used: number } }> {
+  const id = memberId(rec);
   const lim = limitOf(billing as Parameters<typeof limitOf>[0], cfg.pricing, cfg.trialLimit, rec.limit);
-  if (lim.tier === "trial" || !lim.period) return { ...lim, used: trialUsed };
-  const u = await readJson<{ used?: UseEntry[] }>(bucket, `usage/${memberId(rec)}/${lim.period.from}.json`);
-  return { ...lim, used: u?.used?.length ?? 0 };
+  const la = limitOf(billing as Parameters<typeof limitOf>[0], cfg.pricing, cfg.trialAnalysis ?? cfg.trialLimit, rec.limit, undefined, "analysis");
+  const paid = lim.tier !== "trial" && !!lim.period;
+  const [u, a] = await Promise.all([
+    paid ? readJson<{ used?: UseEntry[] }>(bucket, `usage/${id}/${lim.period!.from}.json`) : null,
+    readJson<{ used?: UseEntry[] }>(bucket, paid ? `usage-a/${id}/${lim.period!.from}.json` : `trial-a/${id}.json`),
+  ]);
+  const analysis = { base: la.base, quota: la.quota, custom: la.custom, used: a?.used?.length ?? 0 };
+  return { ...lim, used: paid ? u?.used?.length ?? 0 : trialUsed, analysis };
 }

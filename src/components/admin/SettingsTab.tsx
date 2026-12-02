@@ -79,14 +79,17 @@ export function SettingsTab({ call, guard }: TabProps) {
 
       <section className="card mt-5 p-5 sm:p-6">
         <h2 className="text-lg font-bold">요금</h2>
-        <p className="mt-1 text-sm text-ink-500">월간 이용권 2종(라이트·스탠다드)의 금액(VAT 포함, 월)과 한 달 공고 예측 건수입니다. 메인·요금제·회원가입 화면과 요금 FAQ에 반영됩니다.</p>
+        <p className="mt-1 text-sm text-ink-500">월간 이용권 2종(라이트·스탠다드)의 금액(VAT 포함, 월)과 한 달 공고 예측·입찰 분석 건수입니다. 메인·요금제·회원가입 화면과 요금 FAQ에 반영됩니다.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {([["lite", "라이트"], ["standard", "스탠다드"]] as const).map(([k, label]) => (
             <Field key={k} label={`${label} (월)`}><input className="input text-right tabular-nums" inputMode="numeric" value={cfg.pricing[k].toLocaleString()} onChange={(e) => setCfg({ ...cfg, pricing: { ...cfg.pricing, [k]: num(e.target.value) } })} /></Field>
           ))}
           <Field label="라이트 공고 예측 건수 (월)"><input className="input text-right tabular-nums" inputMode="numeric" value={cfg.pricing.liteQuota.toLocaleString()} onChange={(e) => setCfg({ ...cfg, pricing: { ...cfg.pricing, liteQuota: num(e.target.value) } })} /></Field>
           <Field label="스탠다드 공고 예측 건수 (월)"><input className="input text-right tabular-nums" inputMode="numeric" value={cfg.pricing.standardQuota.toLocaleString()} onChange={(e) => setCfg({ ...cfg, pricing: { ...cfg.pricing, standardQuota: num(e.target.value) } })} /></Field>
+          <Field label="라이트 입찰 분석 건수 (월)"><input className="input text-right tabular-nums" inputMode="numeric" value={cfg.pricing.liteAnalysis.toLocaleString()} onChange={(e) => setCfg({ ...cfg, pricing: { ...cfg.pricing, liteAnalysis: num(e.target.value) } })} /></Field>
+          <Field label="스탠다드 입찰 분석 건수 (월)"><input className="input text-right tabular-nums" inputMode="numeric" value={cfg.pricing.standardAnalysis.toLocaleString()} onChange={(e) => setCfg({ ...cfg, pricing: { ...cfg.pricing, standardAnalysis: num(e.target.value) } })} /></Field>
         </div>
+        <p className="mt-2 text-xs text-ink-400">입찰 분석 1건 = 발주처 분석의 기관, 최근 낙찰 결과의 공고, 경쟁사 투찰 성향·우리 회사 진단의 낙찰 업체 하나를 조회한 것입니다. 이미 조회한 항목은 다시 열어도 차감하지 않습니다.</p>
         {!(cfg.pricing.lite < cfg.pricing.standard && cfg.pricing.liteQuota < cfg.pricing.standardQuota) && <p className="mt-2 text-sm text-coral">스탠다드의 금액·건수가 라이트보다 적거나 같습니다. 값을 다시 확인해 주세요.</p>}
         <p className="mt-2 text-xs text-ink-400">이미 결제한 회원의 금액은 바뀌지 않습니다.</p>
       </section>
@@ -98,6 +101,10 @@ export function SettingsTab({ call, guard }: TabProps) {
             <input className="input w-28 text-right tabular-nums" inputMode="numeric" value={cfg.trialLimit} onChange={(e) => setCfg({ ...cfg, trialLimit: Math.min(50, num(e.target.value)) })} />
           </Field>
           <p className="pb-2 text-sm text-ink-500">건 (0이면 무료 체험을 막습니다)</p>
+          <Field label="조회할 수 있는 입찰 분석 수">
+            <input className="input w-28 text-right tabular-nums" inputMode="numeric" value={cfg.trialAnalysis} onChange={(e) => setCfg({ ...cfg, trialAnalysis: Math.min(50, num(e.target.value)) })} />
+          </Field>
+          <p className="pb-2 text-sm text-ink-500">건</p>
         </div>
         <p className="mt-2 text-xs text-ink-400">안내 문구의 건수와 중계 서버의 사업자번호별 한도가 함께 바뀝니다. 줄여도 이미 분석한 공고는 그대로 다시 열 수 있습니다.</p>
       </section>

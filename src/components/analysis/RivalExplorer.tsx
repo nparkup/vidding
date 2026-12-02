@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { AnalysisGate, AnalysisUsageIntro } from "./AnalysisGate";
+import { corpUseKey } from "@/lib/analysisUsage";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { DistChart } from "@/components/BidPriceAnalysis";
@@ -91,6 +93,7 @@ export function RivalExplorer({ mode = "rival" }: { mode?: Mode }) {
           value={input} onChange={setInput} onBizno={(no, name) => look(no, name)} busy={loading} />
         {err && <p className="mt-2 text-sm text-coral">{err}</p>}
         <p className="mt-2 text-xs leading-relaxed text-ink-500">{mode === "mine" ? "기업명으로 찾으면 같은 이름 업체를 사업자번호와 함께 보여 드립니다. 고른 번호는 이 브라우저에만 남아 다음에 바로 진단합니다." : "기업명으로 찾으면 같은 이름 업체를 사업자번호와 함께 보여 드립니다. 조회한 업체는 관심 업체로 이 브라우저에 남습니다. 공고 상세의 참가 예상 기업이나 개찰 순위에 나온 업체를 넣어 보세요."}</p>
+        <AnalysisUsageIntro className="mt-3" />
         {saved.length > 0 && (
           <ul className="mt-3 divide-y divide-ink-100 overflow-hidden rounded-2xl border border-ink-100 bg-white">
             {saved.map((s) => (
@@ -112,7 +115,11 @@ export function RivalExplorer({ mode = "rival" }: { mode?: Mode }) {
             이전 기업으로: {prev(back)}
           </button>
         )}
-        {data && <RivalDetail wins={data.wins} bizno={bizno} from={data.meta?.from} mine={mode === "mine"} onPick={pick} />}
+        {data && (
+          <AnalysisGate k={corpUseKey(bizno)} title={winnerName(data.wins) || saved.find((x) => x.bizno === bizno)?.name || undefined}>
+            <RivalDetail wins={data.wins} bizno={bizno} from={data.meta?.from} mine={mode === "mine"} onPick={pick} />
+          </AnalysisGate>
+        )}
       </div>
     </div>
   );

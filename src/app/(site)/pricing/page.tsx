@@ -11,12 +11,13 @@ export const metadata: Metadata = { title: "요금제" };
 type Cell = boolean | string | React.ReactNode;
 interface Row { k: string; d?: string; v: [Cell, Cell, Cell] }
 
-/** 비교표: 무료 체험과 월간 이용권 2종(라이트·스탠다드). 이용권끼리는 공고 예측 건수만 다르다 */
+/** 비교표: 무료 체험과 월간 이용권 2종(라이트·스탠다드). 이용권끼리는 공고 예측·입찰 분석 건수만 다르다 */
 const GROUPS: { title: string; rows: Row[] }[] = [
   {
     title: "공고 분석",
     rows: [
       { k: "공고 예측", d: "공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측을 1건으로 셉니다. 나라장터·공동주택 합산", v: [<>공고 <TrialN />건</>, <>월 <Price k="liteQuota" />건</>, <>월 <Price k="standardQuota" />건</>] },
+      { k: "입찰 분석", d: "발주처 분석의 기관, 최근 낙찰 결과의 공고, 경쟁사 투찰 성향·우리 회사 진단의 낙찰 업체를 1건 조회할 때마다 1건으로 셉니다", v: [<><TrialN analysis />건</>, <>월 <Price k="liteAnalysis" />건</>, <>월 <Price k="standardAnalysis" />건</>] },
       { k: "제출 서류 목록", d: "관심 공고 기준", v: [false, "제한 없음", "제한 없음"] },
       { k: "입찰 가능성 점수·투찰 가이드", d: "항목별 100점 평가, S~C 등급", v: [false, true, true] },
     ],
@@ -44,11 +45,11 @@ const cell = (v: Cell) => (v === true ? <span className="mx-auto grid h-6 w-6 pl
 export default function Pricing() {
   return (
     <>
-    <PageHero center title={<>비드<span className="text-mint-600">매트릭스</span>의 놀라운<br /><span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">입찰점수 예측</span>을 경험해보세요!</>} lead={<>가입하면 바로 입찰공고 <TrialN />건을 무료로 분석해 볼 수 있습니다.<br />이후에는 필요한 공고 예측 건수에 맞춰 월간 이용권을 고르세요.<br />VAT 포함 · 약정 없음 · 언제든 해지</>} />
+    <PageHero center title={<>비드<span className="text-mint-600">매트릭스</span>의 놀라운<br /><span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">입찰점수 예측</span>을 경험해보세요!</>} lead={<>가입하면 바로 공고 예측 <TrialN />건, 입찰 분석 <TrialN analysis />건을 무료로 써 볼 수 있습니다.<br />이후에는 필요한 공고 예측·입찰 분석 건수에 맞춰 월간 이용권을 고르세요.<br />VAT 포함 · 약정 없음 · 언제든 해지</>} />
     <div className="container-x">
       <div className="relative z-10 -mt-6">
         <PricingCards />
-        <p className="mt-3 text-center text-xs text-ink-400">두 이용권은 기능이 같고 한 달 공고 예측 건수만 다릅니다.<br />모두 매달 결제하는 월간 이용권입니다.</p>
+        <p className="mt-3 text-center text-xs text-ink-400">두 이용권은 기능이 같고 한 달 공고 예측·입찰 분석 건수만 다릅니다.<br />모두 매달 결제하는 월간 이용권입니다.</p>
       </div>
 
       <h2 className="mt-20 text-2xl font-extrabold tracking-tight">기능 한눈에 비교</h2>

@@ -38,7 +38,8 @@
  */
 import { normalizeBizno, validBizno } from "../../src/lib/corpLookup";
 import { kstToday, limitOf, passLastDay, type BillingLike, type LimitInfo, type UsageKind, type WithdrawInfo } from "../../src/lib/usagePeriod";
-import { readSiteConfig, type AdminBucket } from "./admin";
+import { checkAdmin, readSiteConfig, type AdminBucket } from "./admin";
+import { TRIAL_LIMIT_ENABLED } from "../../src/lib/trialLimit";
 import { turnstileCheck } from "./security";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
 import { cleanBizProfile } from "../../src/lib/bizProfile";
@@ -48,6 +49,9 @@ export interface AccountEnv {
   MEMBER_SECRET?: string;
   /** Turnstile 비밀 키 (선택). 있으면 가입·로그인에서 로봇 확인 */
   TURNSTILE_SECRET?: string;
+  /** 관리자 토큰 확인용 (admin.ts checkAdmin) */
+  ADMIN_ID?: string;
+  ADMIN_PASSWORD?: string;
 }
 
 type Json = (body: unknown, status?: number, extra?: Record<string, string>) => Response;
@@ -377,17 +381,25 @@ async function usageOf(bucket: AdminBucket, rec: Rec, kind: UsageKind = "predict
   if (lim.tier !== "trial" && lim.period) {
     const period = lim.period;
     const u = await readJson<{ used?: UseEntry[] }>(bucket, `${dir.paid}/${id}/${period.from}.json`);
-    const all = u?.used ?? [];
-    return { mode: "paid" as const, kind, plan: lim.tier, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, period, end: String(billing?.end ?? ""), used: all, count: all.length, all, key: `${dir.paid}/${id}/${period.from}.json`, rest: {} as Record<string, unknown> };
+    const all = uniqUse(u?.used ?? []);
+    return { mode: "paid" as const, kind, plan: lim.tier, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, period, end: String(billing?.end ?? ""), used: all, count: charged(all), all, key: `${dir.paid}/${id}/${period.from}.json`, rest: {} as Record<string, unknown> };
   }
   const t = await readJson<{ used?: UseEntry[] } & Record<string, unknown>>(bucket, `${dir.trial}/${id}.json`);
-  const all = t?.used ?? [];
+  const all = uniqUse(t?.used ?? []);
   const used = all.map(({ m: _m, ...e }) => { void _m; return e; });
   const { used: _u, ...rest } = t ?? {};
   void _u;
-  return { mode: "trial" as const, kind, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used, count: used.length, all, key: `${dir.trial}/${id}.json`, rest };
+  return { mode: "trial" as const, kind, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used, count: charged(used), all, key: `${dir.trial}/${id}.json`, rest };
 }
-interface UseEntry { k: string; t: number; title?: string; m?: string }
+/** f = 건수에서 빼지 않고 기록만 남긴 사용 (무료 체험 제한을 꺼 둔 기간, 관리자 계정·관리자 로그인 브라우저) */
+interface UseEntry { k: string; t: number; title?: string; m?: string; f?: 1 }
+/** 한도에 세는 건수 (기록만 남긴 f 는 빼고) */
+const charged = (list: UseEntry[]) => list.filter((e) => !e.f).length;
+/** 같은 항목은 처음 기록 하나만 (예전 저장 오류로 1건이 두 번 들어간 파일 정리) */
+function uniqUse<T extends { k: string }>(list: T[]): T[] {
+  const seen = new Set<string>();
+  return list.filter((e) => (e && typeof e.k === "string" && !seen.has(e.k) ? (seen.add(e.k), true) : false));
+}
 /** 화면에 돌려줄 사용 현황 (저장 위치·다른 회원 기록은 빼고) */
 const usageView = (u: Awaited<ReturnType<typeof usageOf>>) => {
   const { key: _k, all: _a, rest: _r, ...v } = u;
@@ -603,14 +615,23 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       const suspended = rec.status === "suspended";
       let fresh = false;
       let ok = u.used.some((e) => e.k === k);
-      // 관리자 계정은 한도 없이 열고 사용 건수를 남기지 않는다
-      if (!ok && !suspended && u.admin) ok = true;
       const entry: UseEntry = { k, t: Date.now(), title: s(body.title, 120) || undefined };
       const save = async () => {
         u.all.push(entry);
-        u.used.push({ k: entry.k, t: entry.t, title: entry.title });
+        // 유료 이용권은 used 와 all 이 같은 배열이라 한 번만 넣는다 (두 번 넣으면 1건이 2건으로 저장된다)
+        if (u.used !== u.all) u.used.push({ k: entry.k, t: entry.t, title: entry.title, ...(entry.f ? { f: entry.f } : {}) });
         await putJson(bucket, u.key, { ...u.rest, used: u.all });
       };
+      // 한도 없이 여는 경우에도 마이페이지 이용내역이 실제 사용과 맞도록 기록은 남기고, 건수에는 세지 않는다(f).
+      // 관리자 계정(개별 한도), 관리자 화면에 로그인한 브라우저(adminToken), 무료 체험 제한을 꺼 둔 기간의 무료 체험 회원
+      const free = u.admin
+        || (typeof body.adminToken === "string" && body.adminToken.length < 200 && await checkAdmin(body.adminToken, env, bucket))
+        || (u.mode === "trial" && !TRIAL_LIMIT_ENABLED);
+      if (!ok && !suspended && free) {
+        entry.f = 1;
+        await save();
+        ok = fresh = true;
+      }
       if (!ok && !suspended && (u.quota === null || u.count < u.quota)) {
         await save();
         u.count++;
@@ -673,10 +694,10 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
         keys.sort().reverse();
         const periods = await Promise.all(keys.slice(0, 36).map(async (k) => {
           const u = await readJson<{ used?: UseEntry[] }>(bucket, k);
-          return { from: k.slice(-15, -5), used: (u?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title })) };
+          return { from: k.slice(-15, -5), used: uniqUse(u?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title, ...(e.f ? { f: 1 } : {}) })) };
         }));
         const t = await readJson<{ used?: UseEntry[] }>(bucket, `${dir.trial}/${mid}.json`);
-        const trial = (t?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title }));
+        const trial = uniqUse(t?.used ?? []).map((e) => ({ k: e.k, t: e.t, title: e.title, ...(e.f ? { f: 1 } : {}) }));
         return { periods, trial };
       };
       const [p, a] = await Promise.all([read("predict"), read("analysis")]);
@@ -708,6 +729,6 @@ export async function memberLimit(bucket: AdminBucket, rec: Rec, billing: Record
     paid ? readJson<{ used?: UseEntry[] }>(bucket, `usage/${id}/${lim.period!.from}.json`) : null,
     readJson<{ used?: UseEntry[] }>(bucket, paid ? `usage-a/${id}/${lim.period!.from}.json` : `trial-a/${id}.json`),
   ]);
-  const analysis = { base: la.base, quota: la.quota, custom: la.custom, used: a?.used?.length ?? 0 };
-  return { ...lim, used: paid ? u?.used?.length ?? 0 : trialUsed, analysis };
+  const analysis = { base: la.base, quota: la.quota, custom: la.custom, used: charged(uniqUse(a?.used ?? [])) };
+  return { ...lim, used: paid ? charged(uniqUse(u?.used ?? [])) : trialUsed, analysis };
 }

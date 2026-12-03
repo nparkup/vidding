@@ -507,8 +507,9 @@ async function listMembers(bucket: AdminBucket, env: AdminEnv, cfg: SiteConfig) 
 
 /** 무료 체험 사용 건수 (같은 공고는 한 번) */
 function trialCount(t: Record<string, unknown> | null): number {
-  const used = (t?.used as { k?: string }[] | undefined) ?? [];
-  return new Set(used.map((e) => e.k)).size;
+  const used = (t?.used as { k?: string; f?: number }[] | undefined) ?? [];
+  // f = 건수에 세지 않고 기록만 한 사용 (account.ts use)
+  return new Set(used.filter((e) => !e.f).map((e) => e.k)).size;
 }
 
 /** 관리자 비밀번호 비교: 해시끼리 끝까지 비교해 응답 시간으로 맞힌 글자 수를 알 수 없게 한다 */

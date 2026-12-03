@@ -87,7 +87,8 @@ export function PageTitle({ title, lead }: { title: string; lead?: string }) {
 
 /* ---------- 내역 자료 (중계 서버 ?account=history) ---------- */
 
-interface HistEntry { k: string; t: number; title?: string }
+/** f = 건수에서 빼지 않고 기록만 남긴 사용 (무료 체험 제한 해제 기간, 관리자 계정·관리자 로그인 브라우저) */
+interface HistEntry { k: string; t: number; title?: string; f?: 1 }
 interface History {
   pass: { plan: string; status: string; start: string; end: string; payments: { date: string; kind: "pay" | "refund"; amount: number; method: string }[] } | null;
   periods: { from: string; used: HistEntry[] }[];
@@ -209,9 +210,11 @@ function PassUsageInner() {
   const quotaA = usageA?.quota ?? null;
   // 공고 예측·입찰 분석 기간을 합친 목록 (최근 순)
   const rowsOf = (hh: History) => {
+    // 건수에 세는 것만 (기록만 남긴 f 는 빼고)
+    const n = (u: HistEntry[]) => u.filter((e) => !e.f).length;
     const m = new Map<string, { p: number; a: number }>();
-    for (const x of hh.periods) m.set(x.from, { p: x.used.length, a: 0 });
-    for (const x of hh.analysis.periods) m.set(x.from, { p: m.get(x.from)?.p ?? 0, a: x.used.length });
+    for (const x of hh.periods) m.set(x.from, { p: n(x.used), a: 0 });
+    for (const x of hh.analysis.periods) m.set(x.from, { p: m.get(x.from)?.p ?? 0, a: n(x.used) });
     return [...m.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 36);
   };
   return (
@@ -244,6 +247,7 @@ function PassUsageInner() {
             <p className="mt-2 text-sm text-ink-500">이용권으로 분석·조회한 기록이 아직 없습니다.</p>
           )}
           {(h.trial.length > 0 || h.analysis.trial.length > 0) && <p className="mt-3 text-sm text-ink-500">무료 체험으로 쓴 공고 예측 {h.trial.length.toLocaleString()}건·입찰 분석 {h.analysis.trial.length.toLocaleString()}건은 이용권 건수에 들어가지 않습니다.</p>}
+          {free(h) > 0 && <p className="mt-2 text-sm text-ink-500">건수를 빼지 않고 연 {free(h).toLocaleString()}건은 위 표에 들어가지 않고, 각 이용내역 목록에 &lsquo;차감 없음&rsquo;으로 보입니다.</p>}
           <p className="mt-3 text-xs text-ink-400">이용권 한 달 건수는 이용 시작일과 같은 날짜에 새로 시작합니다.</p>
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
             <Link href="/account/predictions" className="text-sm font-semibold text-mint-600 hover:underline">분석한 공고 목록 보기</Link>
@@ -253,6 +257,15 @@ function PassUsageInner() {
       )}
     </div>
   );
+}
+
+/** 이용권 기간 기록 중 건수를 빼지 않은 것 (공고 예측·입찰 분석) */
+const free = (h: History) => [...h.periods, ...h.analysis.periods].reduce((a, p) => a + p.used.filter((e) => e.f).length, 0);
+
+/** 목록 오른쪽 표시: 무료 체험 / 차감 없음 */
+function UseTag({ e }: { e: HistEntry & { kind: "paid" | "trial" } }) {
+  if (e.f) return <span className="mr-2 font-semibold text-ink-500">{e.kind === "trial" ? "무료 체험 · 차감 없음" : "차감 없음"}</span>;
+  return e.kind === "trial" ? <span className="mr-2 font-semibold text-ink-500">무료 체험</span> : null;
 }
 
 /* ---------- 입찰점수예측 이용내역 ---------- */
@@ -304,7 +317,7 @@ function PredictInner() {
               {e.title || e.k.replace(/^(nara|apt|nuri):/, "공고 ")}
             </Link>
             <span className="shrink-0 text-xs tabular-nums text-ink-400">
-              {e.kind === "trial" && <span className="mr-2 font-semibold text-ink-500">무료 체험</span>}
+              <UseTag e={e} />
               {kday(e.t) === today ? `오늘 ${hm(e.t)}` : `${day(kday(e.t))} ${hm(e.t)}`}
             </span>
           </li>
@@ -358,7 +371,7 @@ function AnalysisInner() {
             <li key={`${e.kind}${e.k}${e.t}`} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               {href ? <Link href={href} className="min-w-0 font-semibold hover:text-mint-600 [overflow-wrap:anywhere]">{label}</Link> : <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{label}</span>}
               <span className="shrink-0 text-xs tabular-nums text-ink-400">
-                {e.kind === "trial" && <span className="mr-2 font-semibold text-ink-500">무료 체험</span>}
+                <UseTag e={e} />
                 {kday(e.t) === today ? `오늘 ${hm(e.t)}` : `${day(kday(e.t))} ${hm(e.t)}`}
               </span>
             </li>

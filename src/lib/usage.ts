@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { ACCOUNT_API, accountCall, refreshAccount, useAccount, type Usage, type UseEntry } from "./account";
 import { useTrial, type TrialState } from "./trial";
 import { TRIAL_LIMIT_ENABLED } from "./trialLimit";
-import { useIsAdmin } from "./adminSession";
+import { savedAdminToken, useIsAdmin } from "./adminSession";
 import type { PaidPlanId, UsageKind } from "./usagePeriod";
 
 export type UsageState = TrialState & {
@@ -50,12 +50,24 @@ export function useUsage(key: string | null, title?: string, kind: UsageKind = "
   const admin = useIsAdmin();
   // 무료 체험 제한을 꺼 두면 유료 이용권 회원만 센다 (관리자 계정으로 정한 회원은 서버가 세지 않는다)
   const off = !TRIAL_LIMIT_ENABLED && !(acc.status === "in" && acc.usage?.mode === "paid" && !acc.usage.admin);
-  if (off || admin !== false) key = null;
   const server = acc.status === "in" && !!ACCOUNT_API;
+  // 로그인한 회원은 한도 없이 여는 경우(제한 해제 기간·관리자)에도 서버에 기록만 남긴다 (마이페이지 이용내역이 실제 사용과 맞게).
+  // 서버가 건수에서 뺄지 정한다 (account.ts use 의 f 기록)
+  const logKey = server && admin !== null ? key : null;
+  if (off || admin !== false) key = null;
   // 로그인하지 않았을 때만 브라우저 기준으로 센다 (로그인 상태를 알기 전에는 세지 않는다)
   const local = useTrial(acc.status === "out" || (acc.status === "in" && !ACCOUNT_API) ? key : null, title, kind);
   const [srv, setSrv] = useState<{ key: string; st: UsageState } | null>(null);
   const [retry, setRetry] = useState(0);
+  const logOnly = !key && !!logKey;
+  useEffect(() => {
+    if (!logOnly || !logKey) return;
+    // 기록만: 결과는 화면에 쓰지 않는다 (실패해도 화면은 그대로 연다)
+    accountCall<UseResp>("use", { k: logKey, title, ...(kind === "analysis" ? { kind } : {}), ...(admin ? { adminToken: savedAdminToken() } : {}) })
+      .then((r) => { if (r.fresh) refreshAccount(); })
+      .catch(() => { /* 무시 */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [logOnly, logKey, kind, admin]);
   useEffect(() => {
     if (!server || !key) return;
     let alive = true;

@@ -14,7 +14,7 @@ const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86400_0
 const when = (t: number) => new Date(t).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" });
 const bidHref = (k: string) => (k.startsWith("apt:") ? `/premium/apt?apt=${encodeURIComponent(k.slice(4))}` : `/premium?bid=${encodeURIComponent(k.slice(5))}#predict`);
 
-/** 마이페이지 회원정보: 가입 정보 고치기, 비밀번호 바꾸기, 로그아웃, 회원 탈퇴 (이용권 사용 건수는 이용권 이용내역 화면 UsageCard) */
+/** 마이페이지 회원정보: 가입 정보 고치기, 비밀번호 바꾸기, 회원 탈퇴 (로그아웃은 상단 헤더 회원명 옆) (이용권 사용 건수는 이용권 이용내역 화면 UsageCard) */
 export function AccountView({ email }: { email: string }) {
   const acc = useAccount();
   useAccountRefresh();
@@ -44,12 +44,11 @@ export function AccountView({ email }: { email: string }) {
   const m = acc.member;
   return (
     <div className="space-y-5">
-      <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+      <div className="card p-5 sm:p-6">
         <div className="min-w-0">
           <p className="text-xl font-extrabold [overflow-wrap:anywhere]">{acc.company}</p>
           <p className="mt-0.5 text-sm tabular-nums text-ink-400">{bizFmt(acc.bizno)}{m?.login?.email ? ` · ${m.login.email}` : ""}</p>
         </div>
-        <button type="button" onClick={logout} className="btn-ghost btn-sm self-start sm:self-auto">로그아웃</button>
       </div>
       {m?.login?.temp && (
         <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />아래에서 비밀번호를 새로 정해 주세요.</p>

@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
 import { Logo } from "./Logo";
 import { useMyboxOn } from "@/lib/useMyboxOn";
-import { useAccount } from "@/lib/account";
+import { logout, useAccount } from "@/lib/account";
 import { hardGo } from "@/lib/hardGo";
 
 type Item = { href: string; label: string; desc: string; /** 관리자 화면에서 서류함을 켰을 때만 */ mybox?: boolean };
@@ -57,6 +57,8 @@ const isOn = (path: string, href: string) => (href === "/premium" ? path === hre
 export function SiteHeader() {
   const myboxOn = useMyboxOn();
   const acc = useAccount();
+  const company = acc.status === "in" ? acc.company : "";
+  const router = useRouter();
   const loggedIn = acc.status === "in";
   const nav = NAV.map((e) => ("items" in e ? { ...e, items: e.items.filter((i) => !i.mybox || myboxOn) } : e));
   const path = clean(usePathname() || "/");
@@ -70,6 +72,12 @@ export function SiteHeader() {
    * 화면 메모리에만 두므로 새로고침하거나 로고를 누르면 선택 표시가 풀린다.
    */
   const [picked, setPicked] = useState<string | null>(null);
+  /** 로그아웃: 회원 화면을 보고 있었으면 첫 화면으로 보낸다 */
+  const signOut = () => {
+    logout();
+    setMobile(false);
+    if (path.startsWith("/account")) router.push("/");
+  };
   const lit = (href: string) => !!picked && isOn(path, href) && isOn(path, picked);
   const litEntry = (e: Entry) => ("href" in e ? lit(e.href) : e.items.some((i) => lit(i.href)));
   /** 메뉴 링크를 누를 때: 지금 보고 있는 화면이면 그 화면을 처음 상태로 새로 연다 */
@@ -171,9 +179,18 @@ export function SiteHeader() {
 
         <div className="flex shrink-0 items-center gap-2">
           {loggedIn ? (
-            <Link href="/account/business" className="btn-ghost btn-sm whitespace-nowrap sm:px-4">
-              마이페이지
-            </Link>
+            <>
+              <Link href="/account/business" title="마이페이지" className="hidden max-w-[12rem] items-baseline lg:max-w-[7rem] xl:max-w-[12rem] gap-1 whitespace-nowrap rounded-full px-2 py-2 text-sm font-bold text-ink transition hover:text-mint-600 sm:flex">
+                <span className="truncate">{company}</span>
+                <span className="shrink-0 font-medium text-ink-400">님</span>
+              </Link>
+              <Link href="/account/business" className="btn-ghost btn-sm whitespace-nowrap sm:hidden">
+                마이페이지
+              </Link>
+              <button type="button" onClick={signOut} className="btn-ghost btn-sm hidden whitespace-nowrap sm:inline-flex sm:px-4">
+                로그아웃
+              </button>
+            </>
           ) : (
             <>
               <Link href="/login" className="hidden whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold text-ink-500 transition hover:text-ink sm:inline-block">
@@ -202,10 +219,25 @@ export function SiteHeader() {
       {mobile && (
         <div id="mobile-menu" className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-y-auto border-t border-ink-100 bg-white lg:hidden">
           <nav aria-label="주요 메뉴" className="container-x space-y-6 py-5 pb-24">
-            <Link href={loggedIn ? "/account/business" : "/login"} className="flex items-center justify-between rounded-xl bg-paper px-4 py-3 text-[15px] font-bold text-ink">
-              <span>{loggedIn ? "마이페이지" : "로그인"}</span>
-              <span className="min-w-0 truncate pl-3 text-xs font-medium text-ink-400">{loggedIn && acc.status === "in" ? acc.company : "이메일 또는 사업자등록번호"}</span>
-            </Link>
+            {loggedIn ? (
+              <div className="flex items-center gap-2 rounded-xl bg-paper p-2 pl-4">
+                <Link href="/account/business" onClick={() => setMobile(false)} className="flex min-w-0 flex-1 items-baseline gap-1 py-1 text-[15px] font-bold text-ink">
+                  <span className="truncate">{company}</span>
+                  <span className="shrink-0 text-sm font-medium text-ink-400">님</span>
+                </Link>
+                <Link href="/account/business" onClick={() => setMobile(false)} className="btn-ghost btn-sm shrink-0 whitespace-nowrap bg-white">
+                  마이페이지
+                </Link>
+                <button type="button" onClick={signOut} className="btn-ghost btn-sm shrink-0 whitespace-nowrap bg-white">
+                  로그아웃
+                </button>
+              </div>
+            ) : (
+              <Link href="/login" className="flex items-center justify-between rounded-xl bg-paper px-4 py-3 text-[15px] font-bold text-ink">
+                <span>로그인</span>
+                <span className="min-w-0 truncate pl-3 text-xs font-medium text-ink-400">이메일 또는 사업자등록번호</span>
+              </Link>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {nav.filter((e): e is { label: string; href: string } => "href" in e).map((e) => {
                 const on = lit(e.href);

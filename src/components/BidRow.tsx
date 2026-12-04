@@ -7,6 +7,8 @@ import { CloseDdayBadge, ScoreMeter } from "./Badges";
 import { bidHref } from "@/lib/links";
 import { closedLabel } from "@/lib/bidMethod";
 import { AgencyLogo } from "./AgencyLogo";
+import { CardActions } from "./FavShare";
+import { favOfBid } from "@/lib/favorites";
 
 /**
  * 공고 카드. 기본은 공고 상세로 가는 링크, onPick 을 주면 고르기 버튼(입찰점수 예측 2단계)이 된다.
@@ -25,6 +27,7 @@ export function BidRow({ bid, match, href, onPick, note }: { bid: Bid; match?: M
           <span className="chip">{bid.contractMethod}</span>
           {bid.amend && <span className="chip border-amber/40 bg-amber-100/60 text-ink" title={bid.amend.fields.length ? `바뀐 항목: ${bid.amend.fields.join(", ")}` : "공고서 정정"}>정정 {Number(bid.bidNtceOrd)}차{bid.amend.fields.length ? ` · ${bid.amend.fields.slice(0, 2).join("·")}` : ""}</span>}
           {closed && <span className="chip border-coral/30 bg-coral-100/60 text-coral" title={closed}>참가 불가 · {closed.split(" · ")[1]}</span>}
+          {!onPick && <CardActions item={favOfBid(bid)} />}
         </div>
         <p className="mt-2 text-[16px] font-semibold leading-snug group-hover:text-mint-600 [overflow-wrap:anywhere]">
           <CloseDay iso={bid.closeAt} />

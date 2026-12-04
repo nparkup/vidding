@@ -6,6 +6,9 @@ import { CloseDdayBadge } from "@/components/Badges";
 import { LicenseLaws } from "@/components/LicenseLaws";
 import { PlanCtaButton } from "@/components/PlanCtaButton";
 import { agencyKey, type NuriBid, type NuriBidsFile, type NuriContract, type NuriResult } from "@/lib/nuri";
+import { nuriBidHref } from "@/lib/links";
+import { FavoriteButton, ShareButton } from "@/components/FavShare";
+import { favOfNuri } from "@/lib/favorites";
 import { dateTime, won } from "@/lib/format";
 
 interface Cell { k: string; v: ReactNode; sub?: string; wide?: boolean }
@@ -83,6 +86,8 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
           <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">{b.agency}{b.refNo ? ` · ${b.refNo}` : ""}</p>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
+          <FavoriteButton item={favOfNuri(b)} />
+          <ShareButton href={nuriBidHref(b.no)} title={b.title} />
           <a href={NURI_HOME} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">누리장터에서 보기</a>
           {rate && <a href="#rate" className="btn-ghost btn-sm">지난 1순위 투찰률 <span className="font-extrabold tabular-nums text-mint">{pct(rate.p50)}</span></a>}
           <Link href={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} className="btn-primary btn-sm">입찰점수 예측</Link>

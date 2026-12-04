@@ -21,7 +21,9 @@ import { loadAwardAnalysis } from "@/components/premium/AwardAnalysis";
 import type { AwardAnalysis } from "@/lib/awards/analysis";
 import { usesAssess } from "@/lib/awards/assess";
 import { agencyId, isVagueAgency } from "@/lib/awards/agency";
-import { MyBoxButton } from "@/components/MyBoxButton";
+import { FavoriteButton, ShareButton } from "@/components/FavShare";
+import { favOfBid } from "@/lib/favorites";
+import { bidHref } from "@/lib/links";
 import { PlanCtaButton } from "@/components/PlanCtaButton";
 
 /** 공고 분석 화면 (서버 배포의 /bids/[id] 와 정적 배포의 /bids/view 공용) */
@@ -91,7 +93,8 @@ export function BidDetailView({ bid }: { bid: Bid }) {
         </div>
         {/* 버튼 줄: 원문·입찰 가능성·입찰점수 예측·준비 도움·요금제 (예전 오른쪽 패널을 한 줄로) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <MyBoxButton bid={bid} />
+          <FavoriteButton item={favOfBid(bid)} />
+          <ShareButton href={bidHref(bid.id)} title={bid.title} />
           <a href={bid.detailUrl} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터 원문</a>
           <Suspense fallback={<span className="btn-ghost btn-sm text-ink-300">입찰 가능성</span>}>
             <ProfileScoreButton bid={bid} open={scoreOpen} onToggle={() => setScoreOpen((v) => !v)} />

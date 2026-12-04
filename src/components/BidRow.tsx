@@ -7,7 +7,8 @@ import { CloseDdayBadge, ScoreMeter } from "./Badges";
 import { bidHref } from "@/lib/links";
 import { closedLabel } from "@/lib/bidMethod";
 import { AgencyLogo } from "./AgencyLogo";
-import { CardActions, favOfBid } from "./FavShare";
+import { CardActions } from "./FavShare";
+import { favOfBid } from "@/lib/favorites";
 
 /**
  * 공고 카드. 기본은 공고 상세로 가는 링크, onPick 을 주면 고르기 버튼(입찰점수 예측 2단계)이 된다.

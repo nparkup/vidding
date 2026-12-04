@@ -4,24 +4,10 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAccount } from "@/lib/account";
 import { addFavorite, inMyBox, MYBOX_EVENT, removeFromMyBox, type FavInput } from "@/lib/mybox";
-import { aptBidHref, bidHref, nuriBidHref } from "@/lib/links";
-import type { Bid } from "@/lib/types";
-import type { AptBid } from "@/lib/apt";
-import type { NuriBid } from "@/lib/nuri";
+import { bidHref } from "@/lib/links";
+
 
 /* 공고 즐겨찾기·공유하기 버튼. 공고 카드(icon)와 상세(full) 두 모양. 즐겨찾기는 로그인 회원 계정에 저장되고, 마감 후 3개월이 지나면 지워진다 (src/lib/mybox.ts) */
-
-export function favOfBid(b: Pick<Bid, "id" | "bidNtceNo" | "title" | "demandAgency" | "agency" | "closeAt" | "openAt">): FavInput {
-  return { src: "nara", no: b.bidNtceNo, id: b.id, href: bidHref(b.id), title: b.title, agency: b.demandAgency || b.agency, closeAt: b.closeAt, openAt: b.openAt };
-}
-
-export function favOfApt(b: Pick<AptBid, "no" | "title" | "apt" | "closeAt">): FavInput {
-  return { src: "apt", no: `apt:${b.no}`, id: b.no, href: aptBidHref(b.no), title: b.title, agency: b.apt, closeAt: b.closeAt };
-}
-
-export function favOfNuri(b: Pick<NuriBid, "no" | "ord" | "title" | "agency" | "closeAt" | "openAt">): FavInput {
-  return { src: "nuri", no: `nuri:${b.no}`, id: `${b.no}-${b.ord}`, href: nuriBidHref(b.no), title: b.title, agency: b.agency, closeAt: b.closeAt, openAt: b.openAt };
-}
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 

@@ -6,7 +6,8 @@ import { Ellipsis, HardHat, LayoutGrid, Package, Wrench, type LucideIcon } from 
 import { NURI_BIZ, type NuriBid, type NuriBidsFile } from "@/lib/nuri";
 import { shortDate, won } from "@/lib/format";
 import { nuriBidHref } from "@/lib/links";
-import { CardActions, favOfNuri } from "./FavShare";
+import { CardActions } from "./FavShare";
+import { favOfNuri } from "@/lib/favorites";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { CloseDdayBadge } from "./Badges";
 import { CloseDay } from "./CloseDay";

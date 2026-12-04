@@ -7,7 +7,8 @@ import { LicenseLaws } from "@/components/LicenseLaws";
 import { PlanCtaButton } from "@/components/PlanCtaButton";
 import { agencyKey, type NuriBid, type NuriBidsFile, type NuriContract, type NuriResult } from "@/lib/nuri";
 import { nuriBidHref } from "@/lib/links";
-import { FavoriteButton, ShareButton, favOfNuri } from "@/components/FavShare";
+import { FavoriteButton, ShareButton } from "@/components/FavShare";
+import { favOfNuri } from "@/lib/favorites";
 import { dateTime, won } from "@/lib/format";
 
 interface Cell { k: string; v: ReactNode; sub?: string; wide?: boolean }

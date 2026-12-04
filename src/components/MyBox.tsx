@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { bidHref } from "@/lib/links";
-import { loadMyBox, MYBOX_EVENT, removeFromMyBox, updateMyBox, type MyBoxItem } from "@/lib/mybox";
+import { favExpiresAt, FAV_KEEP_MONTHS, loadMyBox, MYBOX_EVENT, removeFromMyBox, updateMyBox, type MyBoxItem } from "@/lib/mybox";
 import { useBids } from "@/lib/useBids";
 import { changeLabel, changesByNo, changeSummary } from "@/lib/noticeChanges";
 import { useNoticeChanges } from "@/lib/useSiteJson";
@@ -36,7 +36,7 @@ export function MyBox({ embedded = false }: { embedded?: boolean } = {}) {
   // 지금 목록의 최신 차수 (정정으로 차수가 바뀌었으면 그 공고로 연결하고 마감일도 새 값)
   const latest = useMemo(() => new Map((bids ?? []).map((b) => [b.bidNtceNo, b])), [bids]);
   const rows = useMemo(() => items.map((x) => {
-    const b = latest.get(x.no);
+    const b = !x.src || x.src === "nara" ? latest.get(x.no) : undefined;
     return { ...x, savedId: x.id, id: b?.id ?? x.id, closeAt: b?.closeAt ?? x.closeAt, openAt: b?.openAt ?? x.openAt, changed: !!b && b.id !== x.id };
   }).sort((a, b) => a.closeAt.localeCompare(b.closeAt)), [items, latest]);
   const labels = [...new Set(items.map((x) => x.label).filter(Boolean) as string[])];
@@ -61,7 +61,7 @@ export function MyBox({ embedded = false }: { embedded?: boolean } = {}) {
 
       {!items.length && (
         <div className="card mt-6 p-6 text-sm leading-relaxed text-ink-500">
-          아직 담은 공고가 없습니다. 공고 상세의 <b className="text-ink">서류함에 담기</b>를 누르면 여기에 모이고, 마감·개찰 일정을 달력으로 볼 수 있습니다.
+          아직 즐겨찾기한 공고가 없습니다. 공고 카드나 공고 상세의 <b className="text-ink">즐겨찾기</b>를 누르면 나라장터·공동주택·누리장터 공고가 여기에 모이고, 마감·개찰 일정을 달력으로 볼 수 있습니다.
           <Link href="/bids" className="btn-primary btn-sm mt-4 flex w-fit">공고 검색으로</Link>
         </div>
       )}
@@ -71,19 +71,22 @@ export function MyBox({ embedded = false }: { embedded?: boolean } = {}) {
           <ul className="mt-5 space-y-3">{open.map((x) => <Row key={x.no} x={x} labels={labels} />)}</ul>
           {past.length > 0 && (
             <details className="mt-6">
-              <summary className="cursor-pointer text-sm font-semibold text-ink-500">마감 지난 공고 {past.length}건</summary>
+              <summary className="cursor-pointer text-sm font-semibold text-ink-500">마감 지난 공고 {past.length}건 <span className="font-normal text-ink-400">· 마감 {FAV_KEEP_MONTHS}개월 뒤 자동 삭제</span></summary>
               <ul className="mt-3 space-y-3 opacity-80">{past.map((x) => <Row key={x.no} x={x} labels={labels} />)}</ul>
             </details>
           )}
         </>
       )}
       {items.length > 0 && view === "cal" && <Calendar rows={shown} />}
-      <p className="mt-6 text-xs text-ink-400">{loggedIn ? <>로그인한 상태에서 담은 공고는 회원 계정에 같이 저장되어<br />다른 기기에서 로그인해도 그대로 보입니다.</> : <>서류함은 이 브라우저에만 저장됩니다.<br />다른 기기에서는 따로 담아야 합니다.</>}</p>
+      <p className="mt-6 text-xs leading-relaxed text-ink-400">{loggedIn ? <>즐겨찾기한 공고는 회원 계정에 저장되어 다른 기기에서 로그인해도 그대로 보입니다.</> : <>즐겨찾기는 이 브라우저에만 저장됩니다. 다른 기기에서는 따로 담아야 합니다.</>}<br />공고 마감 후 {FAV_KEEP_MONTHS}개월이 지나면 즐겨찾기에서 자동으로 지워집니다.</p>
     </div>
   );
 }
 
 type RowT = MyBoxItem & { changed: boolean; savedId: string };
+
+/** 상세 주소: 저장한 주소(공동주택·누리장터)가 있으면 그것, 나라장터는 최신 차수 id */
+const favHref = (x: RowT) => (!x.src || x.src === "nara" ? bidHref(x.id) : x.href ?? bidHref(x.id));
 
 function Row({ x, labels }: { x: RowT; labels: string[] }) {
   const [memo, setMemo] = useState(x.memo ?? "");
@@ -93,10 +96,12 @@ function Row({ x, labels }: { x: RowT; labels: string[] }) {
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={`chip ${d === "오늘마감" || /^D-[0-3]$/.test(d) ? "border-coral/30 bg-coral-100/60 text-coral" : ""}`}>{d}</span>
         {x.label && <span className="chip border-ink-300 text-ink">{x.label}</span>}
+        {x.src && x.src !== "nara" && <span className="chip">{x.src === "apt" ? "공동주택" : "누리장터"}</span>}
         {x.changed && <span className="chip border-amber bg-amber-100 text-ink">차수 바뀜</span>}
-        <NoticeChangeBadge no={x.no} />
+        {(!x.src || x.src === "nara") && <NoticeChangeBadge no={x.no} />}
+        {Date.parse(x.closeAt) < Date.now() && <span className="chip text-ink-400">{kday(favExpiresAt(x))} 삭제 예정</span>}
       </div>
-      <Link href={bidHref(x.id)} className="mt-2 block font-bold leading-snug hover:underline">{x.title}</Link>
+      <Link href={favHref(x)} className="mt-2 block font-bold leading-snug hover:underline">{x.title}</Link>
       <p className="mt-1 text-sm text-ink-500">{x.agency} · 마감 {kday(x.closeAt)} {hm(x.closeAt)}{x.openAt ? ` · 개찰 ${kday(x.openAt)} ${hm(x.openAt)}` : ""}</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto]">
         <input list={`labels-${x.no}`} className="input py-1.5 text-sm" placeholder="라벨 (예: 준비 중)" defaultValue={x.label ?? ""} onBlur={(e) => updateMyBox(x.no, { label: e.target.value.trim() || undefined })} />
@@ -134,7 +139,7 @@ function Calendar({ rows }: { rows: RowT[] }) {
           <div key={d} className={`min-h-[64px] min-w-0 bg-white p-1 sm:min-h-[88px] ${d.slice(0, 7) !== month ? "opacity-40" : ""}`}>
             <p className={`tabular-nums ${d === today ? "font-extrabold text-mint-700" : "text-ink-500"}`}>{Number(d.slice(8))}</p>
             {(ev.get(d) ?? []).slice(0, 3).map(({ kind, x }) => (
-              <Link key={kind + x.no} href={bidHref(x.id)} title={`${kind} ${x.title}`} className={`mt-0.5 block truncate rounded px-1 ${kind === "마감" ? "bg-coral-100 text-ink" : "bg-mint-50 text-mint-700"}`}>
+              <Link key={kind + x.no} href={favHref(x)} title={`${kind} ${x.title}`} className={`mt-0.5 block truncate rounded px-1 ${kind === "마감" ? "bg-coral-100 text-ink" : "bg-mint-50 text-mint-700"}`}>
                 {kind} <span className="hidden sm:inline">{x.title}</span>
               </Link>
             ))}

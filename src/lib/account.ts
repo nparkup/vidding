@@ -107,6 +107,8 @@ export function saveSession(r: { token: string; exp: number; member: AccountMemb
 
 export function logout() {
   try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(MYBOX_SYNC_KEY); } catch { /* 무시 */ }
+  // 즐겨찾기는 계정 것이므로 로그아웃하면 이 브라우저에서도 지운다 (다시 로그인하면 서버에서 받는다)
+  try { applying = true; localStorage.removeItem(MYBOX_KEY); window.dispatchEvent(new Event(MYBOX_EVENT)); } catch { /* 무시 */ } finally { applying = false; }
   set({ status: "out" });
 }
 
@@ -129,6 +131,7 @@ function start() {
   if (started || typeof window === "undefined") return;
   started = true;
   window.addEventListener(MYBOX_EVENT, onMyBoxChange);
+  window.addEventListener("pagehide", flushMyBox);
   window.addEventListener("storage", (e) => { if (e.key === AUTH_KEY) { const s = readSaved(); set(s ? { status: "in", bizno: s.bizno, company: s.company } : { status: "out" }); } });
   const saved = readSaved();
   if (!saved) { set({ status: "out" }); return; }
@@ -170,6 +173,18 @@ function onMyBoxChange() {
   }, 800);
 }
 
+/** 화면을 닫거나 다른 사이트로 나갈 때 아직 안 올린 즐겨찾기를 바로 보낸다 (keepalive) */
+function flushMyBox() {
+  if (!pushing || !ACCOUNT_API) return;
+  clearTimeout(pushing);
+  pushing = null;
+  const token = authToken();
+  try {
+    void fetch(`${ACCOUNT_API}?account=mybox`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ items: loadMyBox() }) })
+      .then((r) => r.json()).then((r: { at?: number }) => { if (r.at) localStorage.setItem(MYBOX_SYNC_KEY, String(r.at)); }).catch(() => undefined);
+  } catch { /* 무시 */ }
+}
+
 /** 서버 서류함 받기. 로그인 직후(merge)는 이 브라우저에 담아 둔 공고와 합친다 */
 async function pullMyBox(merge: boolean) {
   if (!readSaved() || !ACCOUNT_API) return;
@@ -183,7 +198,12 @@ async function pullMyBox(merge: boolean) {
     } else {
       const last = Number(localStorage.getItem(MYBOX_SYNC_KEY) ?? 0);
       // 이 브라우저가 마지막으로 올린 뒤 서버가 바뀌지 않았으면 그대로 둔다
-      if (j.at && j.at <= last) return;
+      if (j.at && j.at <= last) {
+        // 올리기 전에 화면을 떠났으면 이 브라우저 쪽이 새것이므로 다시 올린다
+        const sig = (xs: MyBoxItem[]) => xs.map((x) => `${x.no}|${x.label ?? ""}|${x.memo ?? ""}`).join("\n");
+        if (sig(local) !== sig(items)) onMyBoxChange();
+        return;
+      }
       if (!j.at) items = local;
     }
     applying = true;

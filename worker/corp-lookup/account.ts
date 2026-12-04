@@ -705,12 +705,25 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
     }
     case "mybox": {
       const mk = `mybox/${mid}.json`;
-      if (!post) return json((await readJson(bucket, mk)) ?? { items: [], at: 0 }, 200, noStore);
+      // 즐겨찾기: 마감 후 3개월이 지난 공고는 돌려주지 않고 저장할 때 지운다 (src/lib/mybox.ts favExpiresAt 와 같은 규칙)
+      const keep = (x: { closeAt?: string; addedAt?: string }) => {
+        const base = Date.parse(x.closeAt ?? "") || Date.parse(x.addedAt ?? "");
+        if (!base) return true;
+        const d = new Date(base);
+        d.setUTCMonth(d.getUTCMonth() + 3);
+        return d.getTime() >= Date.now();
+      };
+      if (!post) {
+        const cur = (await readJson<{ items?: { closeAt?: string; addedAt?: string }[]; at?: number }>(bucket, mk)) ?? { items: [], at: 0 };
+        return json({ ...cur, items: (cur.items ?? []).filter(keep) }, 200, noStore);
+      }
       const items = Array.isArray(body.items) ? body.items.slice(0, 500) : [];
       const clean = items.map((x) => {
         const o = (x ?? {}) as Record<string, unknown>;
-        return { no: s(o.no, 40), id: s(o.id, 50), title: s(o.title, 300), agency: s(o.agency, 100), closeAt: s(o.closeAt, 40), openAt: s(o.openAt, 40) || undefined, label: s(o.label, 30) || undefined, memo: s(o.memo, 1000) || undefined, addedAt: s(o.addedAt, 40) };
-      }).filter((x) => x.no && x.id);
+        const src = o.src === "apt" || o.src === "nuri" ? o.src : undefined;
+        const href = s(o.href, 200);
+        return { no: s(o.no, 40), id: s(o.id, 50), title: s(o.title, 300), agency: s(o.agency, 100), closeAt: s(o.closeAt, 40), openAt: s(o.openAt, 40) || undefined, label: s(o.label, 30) || undefined, memo: s(o.memo, 1000) || undefined, addedAt: s(o.addedAt, 40), ...(src ? { src } : {}), ...(/^\/[\w\-/]*\?[\w\-=&%.]*$/.test(href) ? { href } : {}) };
+      }).filter((x) => x.no && x.id && keep(x));
       const out = { items: clean, at: Date.now() };
       await putJson(bucket, mk, out);
       return json({ status: "ok", at: out.at }, 200, noStore);

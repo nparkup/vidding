@@ -2,12 +2,14 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteBanner } from "@/components/Cfg";
 import { PageReset } from "@/components/PageReset";
+import { BuyBar } from "@/components/checkout/BuyNudge";
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
       <SiteBanner />
       <SiteHeader />
+      <BuyBar />
       <main>
         <PageReset>{children}</PageReset>
       </main>

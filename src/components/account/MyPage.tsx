@@ -146,8 +146,8 @@ function PurchaseInner() {
   const p = h.pass;
   if (!p) {
     return (
-      <Empty action={<Link href="/pricing" className="btn-primary btn-sm">요금제 보기</Link>}>
-        아직 구매한 이용권이 없습니다. 지금은 무료 체험으로 이용 중입니다.
+      <Empty action={<><Link href="/checkout" className="btn-mint btn-sm">이용권 구매</Link><Link href="/pricing" className="btn-ghost btn-sm">요금제 보기</Link></>}>
+        아직 구매한 이용권이 없습니다. 지금은 무료 체험으로 이용 중입니다.<br />이용권을 구매하면 결제 즉시 시작되고, 매달 공고 예측·입찰 분석 건수가 새로 채워집니다.
       </Empty>
     );
   }
@@ -160,6 +160,7 @@ function PurchaseInner() {
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <p className="text-lg font-extrabold">{planName(p.plan)} 이용권</p>
           <span className={`chip ${p.status === "active" ? "border-mint bg-mint-50 text-mint-700" : ""}`}>{STATUS[p.status] ?? p.status}</span>
+          <Link href={p.plan === "lite" || p.plan === "standard" ? `/checkout?plan=${p.plan}` : "/checkout"} className="btn-mint btn-sm ml-auto">{p.status === "active" && (!p.end || p.end >= kday(Date.now())) ? "연장·변경" : "다시 구매"}</Link>
         </div>
         <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
           <div><dt className="text-xs text-ink-400">이용 시작일</dt><dd className="mt-0.5 font-semibold tabular-nums">{day(p.start) || "-"}</dd></div>

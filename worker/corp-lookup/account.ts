@@ -15,6 +15,11 @@
  * - POST withdraw : 회원 탈퇴 { password, mode: "now" | "scheduled", reason }. 남은 이용권이 있으면 scheduled 로
  *                   이용권 마지막 날까지 쓰고 다음 날 지울 수 있다(다음 결제 없음). now 는 바로 지우고 남은 기간은 환불하지 않는다
  * - POST withdraw-cancel : 탈퇴 예약 취소
+ * - GET  checkout : 이용권 구매 화면 자료. 결제 준비 여부(포트원 키), 지금 이용권, 이용권별 금액과 결제하면 바뀔 이용 기간(src/lib/purchase.ts)
+ * - POST checkout : 주문 만들기 { plan } → 주문 번호(포트원 paymentId)·금액·주문명·상점 아이디·채널 키. 금액은 서버의 페이지 설정 값으로 정한다 (orders/{주문 번호}.json)
+ * - POST confirm  : 결제 확인 { paymentId }. 포트원 결제 단건 조회로 '결제 완료(PAID)'이고 금액이 주문 금액과 같을 때만
+ *                   결제 기록(billing/)을 이용 중으로 바꾸고 결제 내역에 적는다. 같은 주문을 다시 보내면 처리된 결과를 돌려준다
+ *   결제대행사(나이스페이먼츠·NHN KCP 등)는 포트원 관리자 콘솔의 채널로 고른다. 대행사를 바꿔도 코드는 그대로이고 채널 키만 바꾼다
  *
  * 비밀번호는 PBKDF2-SHA256(10만 번, 사업자번호마다 다른 16바이트 salt)으로 만든 값만 저장한다. 원문은 어디에도 남기지 않는다.
  * 토큰 서명 키는 Worker 비밀값 MEMBER_SECRET, 없으면 처음 쓸 때 R2 config/auth-key.json 에 무작위로 만들어 둔다 (R2는 공개되지 않는다).
@@ -34,6 +39,7 @@
  * - mybox/{회원 ID}.json            : 내 서류함
  * - withdraw/pending/{회원 ID}.json : 탈퇴 예약 (on = 마지막 이용일). 매일 0시 10분(한국) 예약 작업과 로그인·관리자 목록이 지난 예약을 처리한다
  * - withdraw/done/{회원 ID}.json    : 탈퇴한 회원 기록 (회사명·사업자번호·탈퇴 방식·날짜만. 담당자·연락처·이메일은 남기지 않는다). 5년 뒤 지운다
+ * - orders/{주문 번호}.json       : 온라인 결제 주문 (회원 ID, 이용권, 금액, 상태 ready·done·failed, 승인 결과)
  * - retain/billing/{삭제일}-{사업자번호}-{시각}.json : 탈퇴한 회원의 결제 기록 (전자상거래법 5년 보존, backup.ts purgeRetained 가 지운다)
  */
 import { normalizeBizno, validBizno } from "../../src/lib/corpLookup";
@@ -43,8 +49,11 @@ import { TRIAL_LIMIT_ENABLED } from "../../src/lib/trialLimit";
 import { turnstileCheck } from "./security";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
 import { cleanBizProfile } from "../../src/lib/bizProfile";
+import { BUY_PLANS, ORDER_ID, isBuyPlan, purchasePlan, type BuyPlanId } from "../../src/lib/purchase";
+import { createOrder, orderKey, orderView, payReady, settleOrder, settlePending, type PayEnv } from "./payments";
+import { planName } from "../../src/lib/plans";
 
-export interface AccountEnv {
+export interface AccountEnv extends PayEnv {
   AWARDS?: AdminBucket;
   MEMBER_SECRET?: string;
   /** Turnstile 비밀 키 (선택). 있으면 가입·로그인에서 로봇 확인 */
@@ -52,6 +61,7 @@ export interface AccountEnv {
   /** 관리자 토큰 확인용 (admin.ts checkAdmin) */
   ADMIN_ID?: string;
   ADMIN_PASSWORD?: string;
+  /* 포트원 결제 키 PORTONE_* 는 PayEnv (payments.ts) */
 }
 
 type Json = (body: unknown, status?: number, extra?: Record<string, string>) => Response;
@@ -410,6 +420,17 @@ const usageView = (u: Awaited<ReturnType<typeof usageOf>>) => {
 const s = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 const list = (v: unknown, max: number) => (Array.isArray(v) ? v.map((x) => s(x, 60)).filter(Boolean).slice(0, max) : []);
 
+/** 30분 안에 이용권을 켠 온라인 결제 (가장 최근 하나) */
+async function recentDone(bucket: AdminBucket, mid: string) {
+  const r = await bucket.list({ prefix: `orders-m/${mid}/`, limit: 1000 });
+  const ids = r.objects.map((o) => o.key.split("/").pop() ?? "").sort().reverse().slice(0, 3);
+  for (const id of ids) {
+    const o = await readJson<Record<string, unknown>>(bucket, orderKey(id));
+    if (o?.status === "done" && Date.now() - Date.parse(String(o.at ?? "")) < 30 * 60_000) return { plan: String(o.plan), at: String(o.at), end: String(o.end ?? "") };
+  }
+  return null;
+}
+
 export async function handleAccount(req: Request, env: AccountEnv, json: Json): Promise<Response> {
   const sp = new URL(req.url).searchParams;
   const action = sp.get("account") ?? "";
@@ -568,7 +589,9 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       const [u, ua] = await Promise.all([usageOf(bucket, rec), usageOf(bucket, rec, "analysis")]);
       const done = biznoChangedThisMonth(rec);
       const biznoChange = { paid: u.mode === "paid", usedThisMonth: done, nextFrom: done ? nextMonthStart() : null };
-      return json({ member: publicMember(rec), usage: usageView(u), usageAnalysis: usageView(ua), biznoChange }, 200, noStore);
+      const b = await readJson<Record<string, unknown>>(bucket, `billing/${mid}.json`);
+      const pass = b && b.plan ? { plan: String(b.plan), status: String(b.status ?? "none"), start: String(b.start ?? ""), end: String(b.end ?? "") } : null;
+      return json({ member: publicMember(rec), usage: usageView(u), usageAnalysis: usageView(ua), biznoChange, pass }, 200, noStore);
     }
     case "bizno": {
       // 유료 이용권 회원만 한 달에 한 번 사업자등록번호를 바꾼다 (사업자명은 그대로)
@@ -675,6 +698,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
     }
     case "history": {
       // 마이페이지 이용권 구매내역·이용내역·입찰점수 예측 이용내역. 관리자 메모는 보내지 않는다
+      // 결제는 됐는데 성공 화면에 오지 못한 주문을 먼저 확인한다
+      await settlePending(bucket, env, mid).catch(() => []);
       const billing = await readJson<Record<string, unknown>>(bucket, `billing/${mid}.json`);
       const pays = Array.isArray(billing?.payments) ? (billing!.payments as Record<string, unknown>[]) : [];
       const pass = billing && billing.plan ? {
@@ -702,6 +727,48 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       };
       const [p, a] = await Promise.all([read("predict"), read("analysis")]);
       return json({ pass, periods: p.periods, trial: p.trial, analysis: a }, 200, noStore);
+    }
+    case "checkout": {
+      const ready = payReady(env);
+      const test = ready && env.PORTONE_TEST === "1";
+      // 결제는 됐는데 성공 화면에 오지 못한 주문을 먼저 확인한다 (payments.ts settlePending)
+      const settled = await settlePending(bucket, env, mid).catch(() => []);
+      const cfg = await readSiteConfig(bucket);
+      const prices: Record<BuyPlanId, number> = { lite: cfg.pricing.lite, standard: cfg.pricing.standard };
+      const billing = await readJson<BillingLike>(bucket, `billing/${mid}.json`);
+      if (!post) {
+        const plans = Object.fromEntries(BUY_PLANS.map((p) => [p, { price: prices[p], ...purchasePlan(billing, p, prices) }]));
+        // 30분 안에 결제한 주문 (같은 이용권을 실수로 또 결제하지 않게 화면이 알린다)
+        const recent = await recentDone(bucket, mid);
+        return json({ ready, test, plans, suspended: rec.status === "suspended", settled: settled.map((r) => orderView(r.order ?? {})), recent }, 200, noStore);
+      }
+      if (!ready) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
+      if (rec.status === "suspended") return json({ error: "이용이 정지된 계정은 이용권을 구매할 수 없습니다. 고객센터로 문의해 주세요." }, 403, noStore);
+      if (rec.withdraw) return json({ error: "탈퇴 예약 중에는 이용권을 구매할 수 없습니다. 마이페이지 회원정보에서 탈퇴 예약을 취소해 주세요." }, 400, noStore);
+      if (!isBuyPlan(body.plan)) return json({ error: "이용권을 골라 주세요." }, 400);
+      const plan = body.plan;
+      // 화면이 본 금액과 지금 서버 금액이 다르면(관리자가 요금을 바꾼 사이) 다시 확인하게 한다
+      if (body.amount !== undefined && Number(body.amount) !== prices[plan]) return json({ error: "이용권 금액이 바뀌었습니다. 화면을 새로 열어 금액을 확인해 주세요.", code: "price-changed" }, 409, noStore);
+      const orderId = `bm${Date.now().toString(36)}${hex(crypto.getRandomValues(new Uint8Array(6)))}`;
+      const amount = prices[plan];
+      // 나이스페이먼츠 상품명 40바이트 한도 안 (한글 3바이트)
+      const orderName = `${planName(plan)} 이용권 1개월`;
+      await createOrder(bucket, mid, { orderId, mid, bizno: String(rec.bizno ?? ""), plan, amount, orderName, status: "ready", createdAt: nowIso() });
+      return json({ orderId, amount, orderName, storeId: env.PORTONE_STORE_ID, channelKey: env.PORTONE_CHANNEL_KEY, test, customerName: String(rec.name ?? "").slice(0, 10), customerEmail: String(rec.email ?? rec.auth?.email ?? "").slice(0, 100) }, 200, noStore);
+    }
+    case "confirm": {
+      if (!post) break;
+      if (!env.PORTONE_API_SECRET) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
+      const orderId = s(body.paymentId ?? body.orderId, 64);
+      if (!ORDER_ID.test(orderId)) return json({ error: "결제 정보가 올바르지 않습니다." }, 400);
+      // 브라우저가 보낸 값으로는 아무것도 켜지 않는다: 포트원에 기록된 결제 상태·금액만 본다 (payments.ts settleOrder)
+      const r = await settleOrder(bucket, env, orderId, mid);
+      if (r.status === "done") return json({ status: "ok", order: orderView(r.order!) }, 200, noStore);
+      if (r.status === "missing") return json({ error: "주문을 찾지 못했습니다. 다시 구매해 주세요." }, 404, noStore);
+      if (r.status === "busy") return json({ error: "결제를 확인하고 있습니다. 잠시 뒤 마이페이지 이용권 구매내역에서 확인해 주세요.", code: "busy" }, 409, noStore);
+      if (r.status === "refunded") return json({ error: `이 결제는 이용권에 적용할 수 없어 자동으로 취소(전액 환불)했습니다. 사유: ${String(r.order?.refundReason ?? r.error ?? "")}`, code: "refunded" }, 409, noStore);
+      if (r.status === "refund-failed") return json({ error: "이 결제는 이용권에 적용할 수 없는데 자동 취소를 마치지 못했습니다. 고객센터로 알려 주시면 바로 환불해 드립니다.", code: "refund-failed" }, 409, noStore);
+      return json({ error: "결제가 완료되지 않았습니다. 결제창에서 결제를 마치지 않았거나 취소한 경우 금액은 청구되지 않습니다.", code: "not-paid" }, 400, noStore);
     }
     case "mybox": {
       const mk = `mybox/${mid}.json`;

@@ -104,7 +104,7 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
           <legend className="text-sm font-bold">기본 정보</legend>
           <div className="grid gap-4 sm:grid-cols-2">
             <SignupCompanyFields />
-            <div><label className="label" htmlFor="mc-name">담당자 이름 *</label><input id="mc-name" name="contactName" required maxLength={40} className="input" /></div>
+            <div><label className="label" htmlFor="mc-name">회원명 *</label><input id="mc-name" name="contactName" required maxLength={40} className="input" /></div>
             <div><label className="label" htmlFor="mc-phone">연락처 *</label><input id="mc-phone" name="phone" required maxLength={30} className="input" placeholder="010-0000-0000" /></div>
             <div className="sm:col-span-2"><label className="label" htmlFor="mc-email">이메일 * <span className="font-normal text-ink-300">(로그인 아이디)</span></label><input id="mc-email" name="email" type="email" required maxLength={120} autoComplete="off" className="input" /></div>
           </div>

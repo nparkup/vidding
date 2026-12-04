@@ -164,7 +164,7 @@ function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
           {bc && !bc.paid && <p className="mt-1 text-xs text-ink-400">이용권을 구매해 이용 중일 때 한 달에 한 번 바꿀 수 있습니다.</p>}
         </div>
         {bizOpen && <BiznoChange onClose={() => setBizOpen(false)} />}
-        <div><label className="label" htmlFor="a-name">담당자 이름</label><input id="a-name" className="input" required maxLength={40} value={f.name} onChange={set("name")} /></div>
+        <div><label className="label" htmlFor="a-name">회원명</label><input id="a-name" className="input" required maxLength={40} value={f.name} onChange={set("name")} /></div>
         <div><label className="label" htmlFor="a-phone">연락처</label><input id="a-phone" className="input" required maxLength={30} value={f.phone} onChange={set("phone")} /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-email">이메일</label><input id="a-email" type="email" className="input" required maxLength={120} value={f.email} onChange={set("email")} /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-kw">관심 키워드 <span className="font-normal text-ink-300">(쉼표로 구분)</span></label><input id="a-kw" className="input" maxLength={200} value={f.keywords} onChange={set("keywords")} /></div>

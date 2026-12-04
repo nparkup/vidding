@@ -67,5 +67,5 @@ export function purchasePlan(billing: BillingLike | null | undefined, plan: BuyP
   return { mode: "switch", plan, start: today, end: addDays(passEnd(today, 1), bonusDays), bonusDays, current };
 }
 
-/** 주문 번호: 토스페이먼츠 규칙(6~64자, 영문·숫자·-·_·=) */
+/** 주문 번호(포트원 paymentId): 영문 소문자·숫자만, 대행사 주문번호 길이 한도(64자) 안 */
 export const ORDER_ID = /^bm[0-9a-z]{8,40}$/;

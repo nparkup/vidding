@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * 이용권 구매 (토스페이먼츠 결제창, 중계 서버 ?account=checkout·confirm).
- * 순서: 구매 화면 /checkout 에서 이용권 고르기 → 서버가 주문(금액은 서버 설정 값)을 만든다 → 토스페이먼츠 결제창
- * → 결제 성공 시 /checkout/success?paymentKey=&orderId=&amount= 로 돌아와 서버에 승인 요청 → 이용권이 바로 이용 중이 된다.
- * 실패·취소 시 /checkout/fail?code=&message=&orderId=.
- * 결제 키는 저장소 Secrets(TOSS_CLIENT_KEY·TOSS_SECRET_KEY) → Worker 비밀값으로만 둔다. 키가 없으면 구매 화면이 '준비 중'을 보여 준다.
+ * 이용권 구매 (포트원 V2 결제창, 중계 서버 ?account=checkout·confirm).
+ * 결제대행사(나이스페이먼츠·NHN KCP 등)는 포트원 콘솔의 '채널'로 고른다. 대행사를 바꿔도 이 코드는 그대로이고 채널 키만 바꾼다.
+ * 순서: 구매 화면 /checkout 에서 이용권 고르기 → 서버가 주문(금액은 서버 설정 값)을 만든다 → 포트원 결제창
+ * → 결제가 끝나면 /checkout/success?paymentId= 로 와서(PC는 바로, 휴대폰은 결제창이 돌려보냄) 서버가 포트원에 결제 상태·금액을 확인
+ * → 이용권이 바로 이용 중이 된다. 실패·취소면 결제창이 code·message 를 함께 준다.
+ * 결제 키는 저장소 Secrets(PORTONE_STORE_ID·PORTONE_CHANNEL_KEY·PORTONE_API_SECRET) → Worker 비밀값으로만 둔다. 없으면 구매 화면이 '준비 중'.
  */
 import { kstToday } from "./usagePeriod";
 import { TRIAL_LIMIT_ENABLED } from "./trialLimit";
@@ -19,25 +20,26 @@ export interface CheckoutInfo {
   plans: Record<BuyPlanId, PurchasePlan & { price: number }>;
 }
 
-export interface Order { orderId: string; amount: number; orderName: string; customerKey: string; clientKey: string; test: boolean; customerName: string; customerEmail: string }
+export interface Order { orderId: string; amount: number; orderName: string; storeId: string; channelKey: string; test: boolean; customerName: string; customerEmail: string }
 
 export interface ConfirmedOrder { orderId: string; plan: BuyPlanId; amount: number; start: string; end: string; method?: string; receipt?: string; approvedAt?: string }
 
-const SDK = "https://js.tosspayments.com/v2/standard";
+const SDK = "https://cdn.portone.io/v2/browser-sdk.js";
 
-type TossPayment = { requestPayment: (o: Record<string, unknown>) => Promise<void> };
-type TossFn = (clientKey: string) => { payment: (o: { customerKey: string }) => TossPayment };
+/** 결제창 결과 (PC). code 가 있으면 실패·취소 */
+export interface PayResult { paymentId?: string; txId?: string; code?: string; message?: string; pgMessage?: string }
+type PortOneSdk = { requestPayment: (o: Record<string, unknown>) => Promise<PayResult | undefined> };
 
-let loading: Promise<TossFn> | null = null;
-/** 토스페이먼츠 SDK 스크립트를 한 번만 불러온다 */
-export function loadToss(): Promise<TossFn> {
-  const w = window as unknown as { TossPayments?: TossFn };
-  if (w.TossPayments) return Promise.resolve(w.TossPayments);
-  loading ??= new Promise<TossFn>((resolve, reject) => {
+let loading: Promise<PortOneSdk> | null = null;
+/** 포트원 SDK 스크립트를 한 번만 불러온다 */
+export function loadPortOne(): Promise<PortOneSdk> {
+  const w = window as unknown as { PortOne?: PortOneSdk };
+  if (w.PortOne) return Promise.resolve(w.PortOne);
+  loading ??= new Promise<PortOneSdk>((resolve, reject) => {
     const s = document.createElement("script");
     s.src = SDK;
     s.async = true;
-    s.onload = () => (w.TossPayments ? resolve(w.TossPayments) : reject(new Error("결제창을 불러오지 못했습니다.")));
+    s.onload = () => (w.PortOne ? resolve(w.PortOne) : reject(new Error("결제창을 불러오지 못했습니다.")));
     s.onerror = () => { loading = null; reject(new Error("결제창을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.")); };
     document.head.appendChild(s);
   });

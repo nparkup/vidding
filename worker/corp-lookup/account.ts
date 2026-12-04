@@ -15,10 +15,11 @@
  * - POST withdraw : 회원 탈퇴 { password, mode: "now" | "scheduled", reason }. 남은 이용권이 있으면 scheduled 로
  *                   이용권 마지막 날까지 쓰고 다음 날 지울 수 있다(다음 결제 없음). now 는 바로 지우고 남은 기간은 환불하지 않는다
  * - POST withdraw-cancel : 탈퇴 예약 취소
- * - GET  checkout : 이용권 구매 화면 자료. 결제 준비 여부(토스페이먼츠 키), 지금 이용권, 이용권별 금액과 결제하면 바뀔 이용 기간(src/lib/purchase.ts)
- * - POST checkout : 주문 만들기 { plan } → 주문 번호·금액·주문명·고객 키·클라이언트 키. 금액은 서버의 페이지 설정 값으로 정한다 (orders/{주문 번호}.json)
- * - POST confirm  : 결제 승인 { paymentKey, orderId, amount }. 주문 금액과 같을 때만 토스페이먼츠에 승인 요청을 보내고,
- *                   승인되면 결제 기록(billing/)을 이용 중으로 바꾸고 결제 내역에 적는다. 같은 주문을 다시 보내면 처리된 결과를 돌려준다
+ * - GET  checkout : 이용권 구매 화면 자료. 결제 준비 여부(포트원 키), 지금 이용권, 이용권별 금액과 결제하면 바뀔 이용 기간(src/lib/purchase.ts)
+ * - POST checkout : 주문 만들기 { plan } → 주문 번호(포트원 paymentId)·금액·주문명·상점 아이디·채널 키. 금액은 서버의 페이지 설정 값으로 정한다 (orders/{주문 번호}.json)
+ * - POST confirm  : 결제 확인 { paymentId }. 포트원 결제 단건 조회로 '결제 완료(PAID)'이고 금액이 주문 금액과 같을 때만
+ *                   결제 기록(billing/)을 이용 중으로 바꾸고 결제 내역에 적는다. 같은 주문을 다시 보내면 처리된 결과를 돌려준다
+ *   결제대행사(나이스페이먼츠·NHN KCP 등)는 포트원 관리자 콘솔의 채널로 고른다. 대행사를 바꿔도 코드는 그대로이고 채널 키만 바꾼다
  *
  * 비밀번호는 PBKDF2-SHA256(10만 번, 사업자번호마다 다른 16바이트 salt)으로 만든 값만 저장한다. 원문은 어디에도 남기지 않는다.
  * 토큰 서명 키는 Worker 비밀값 MEMBER_SECRET, 없으면 처음 쓸 때 R2 config/auth-key.json 에 무작위로 만들어 둔다 (R2는 공개되지 않는다).
@@ -59,9 +60,15 @@ export interface AccountEnv {
   /** 관리자 토큰 확인용 (admin.ts checkAdmin) */
   ADMIN_ID?: string;
   ADMIN_PASSWORD?: string;
-  /** 토스페이먼츠 API 개별 연동 키 (Worker 비밀값, 저장소 Secrets TOSS_CLIENT_KEY·TOSS_SECRET_KEY). 둘 다 있어야 이용권 온라인 결제가 열린다 */
-  TOSS_CLIENT_KEY?: string;
-  TOSS_SECRET_KEY?: string;
+  /**
+   * 포트원 V2 결제 연동 (Worker 비밀값, 저장소 Secrets). 셋 다 있어야 이용권 온라인 결제가 열린다.
+   * PORTONE_STORE_ID: 상점 아이디, PORTONE_CHANNEL_KEY: 결제대행사 채널 키(나이스페이먼츠·KCP 등), PORTONE_API_SECRET: V2 API Secret.
+   * PORTONE_TEST = "1" 이면 테스트 채널로 보고 구매 화면에 '테스트 결제'를 표시한다
+   */
+  PORTONE_STORE_ID?: string;
+  PORTONE_CHANNEL_KEY?: string;
+  PORTONE_API_SECRET?: string;
+  PORTONE_TEST?: string;
 }
 
 type Json = (body: unknown, status?: number, extra?: Record<string, string>) => Response;
@@ -716,8 +723,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       return json({ pass, periods: p.periods, trial: p.trial, analysis: a }, 200, noStore);
     }
     case "checkout": {
-      const ready = !!(env.TOSS_CLIENT_KEY && env.TOSS_SECRET_KEY);
-      const test = ready && /^test_/.test(env.TOSS_CLIENT_KEY!);
+      const ready = !!(env.PORTONE_STORE_ID && env.PORTONE_CHANNEL_KEY && env.PORTONE_API_SECRET);
+      const test = ready && env.PORTONE_TEST === "1";
       const cfg = await readSiteConfig(bucket);
       const prices: Record<BuyPlanId, number> = { lite: cfg.pricing.lite, standard: cfg.pricing.standard };
       const billing = await readJson<BillingLike>(bucket, `billing/${mid}.json`);
@@ -730,60 +737,59 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       if (rec.withdraw) return json({ error: "탈퇴 예약 중에는 이용권을 구매할 수 없습니다. 마이페이지 회원정보에서 탈퇴 예약을 취소해 주세요." }, 400, noStore);
       if (!isBuyPlan(body.plan)) return json({ error: "이용권을 골라 주세요." }, 400);
       const plan = body.plan;
-      const rand = hex(crypto.getRandomValues(new Uint8Array(6)));
-      const orderId = `bm${Date.now().toString(36)}${rand}`;
+      const orderId = `bm${Date.now().toString(36)}${hex(crypto.getRandomValues(new Uint8Array(6)))}`;
       const amount = prices[plan];
-      const orderName = `비드매트릭스 ${planName(plan)} 이용권 1개월`;
+      // 나이스페이먼츠 상품명 40바이트 한도 안 (한글 3바이트)
+      const orderName = `${planName(plan)} 이용권 1개월`;
       await putJson(bucket, `orders/${orderId}.json`, { orderId, mid, bizno: String(rec.bizno ?? ""), plan, amount, orderName, status: "ready", createdAt: nowIso() });
-      // 고객 키: 회원 ID를 그대로 쓰지 않고 해시로 (토스페이먼츠 권고, 22~50자)
-      const customerKey = `c${(await sha(`bidmate-customer:${mid}`)).slice(0, 40)}`;
-      return json({ orderId, amount, orderName, customerKey, clientKey: env.TOSS_CLIENT_KEY, test, customerName: String(rec.name ?? "").slice(0, 50), customerEmail: String(rec.email ?? rec.auth?.email ?? "").slice(0, 100) }, 200, noStore);
+      return json({ orderId, amount, orderName, storeId: env.PORTONE_STORE_ID, channelKey: env.PORTONE_CHANNEL_KEY, test, customerName: String(rec.name ?? "").slice(0, 10), customerEmail: String(rec.email ?? rec.auth?.email ?? "").slice(0, 100) }, 200, noStore);
     }
     case "confirm": {
       if (!post) break;
-      if (!env.TOSS_SECRET_KEY) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
-      const orderId = s(body.orderId, 64);
-      const paymentKey = s(body.paymentKey, 200);
-      const amount = Math.round(Number(body.amount));
-      if (!ORDER_ID.test(orderId) || !paymentKey) return json({ error: "결제 정보가 올바르지 않습니다." }, 400);
+      if (!env.PORTONE_API_SECRET) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
+      const orderId = s(body.paymentId ?? body.orderId, 64);
+      if (!ORDER_ID.test(orderId)) return json({ error: "결제 정보가 올바르지 않습니다." }, 400);
       const okey = `orders/${orderId}.json`;
       const order = await readJson<Record<string, unknown>>(bucket, okey);
       if (!order || order.mid !== mid) return json({ error: "주문을 찾지 못했습니다. 다시 구매해 주세요." }, 404, noStore);
       const view = (o: Record<string, unknown>) => ({ orderId, plan: o.plan, amount: o.amount, start: o.start, end: o.end, method: o.method, receipt: o.receipt, approvedAt: o.approvedAt });
       if (order.status === "done") return json({ status: "ok", order: view(order) }, 200, noStore);
-      if (amount !== order.amount) {
-        await putJson(bucket, okey, { ...order, status: "failed", error: `금액 불일치 ${amount}`, at: nowIso() });
-        return json({ error: "결제 금액이 주문 금액과 달라 승인하지 않았습니다. 다시 구매해 주세요." }, 400, noStore);
-      }
-      // 같은 주문이 두 번 동시에 오면 한 번만 처리한다 (승인 요청 중 표시, 2분 지나면 다시 받는다)
-      if (order.status === "confirming" && Date.now() - Date.parse(String(order.at ?? "")) < 120_000) return json({ error: "결제를 승인하고 있습니다. 잠시 뒤 마이페이지 이용권 구매내역에서 확인해 주세요.", code: "busy" }, 409, noStore);
+      // 같은 주문이 두 번 동시에 오면 한 번만 처리한다 (확인 중 표시, 2분 지나면 다시 받는다)
+      if (order.status === "confirming" && Date.now() - Date.parse(String(order.at ?? "")) < 120_000) return json({ error: "결제를 확인하고 있습니다. 잠시 뒤 마이페이지 이용권 구매내역에서 확인해 주세요.", code: "busy" }, 409, noStore);
       await putJson(bucket, okey, { ...order, status: "confirming", at: nowIso() });
-      const r = await fetch("https://api.tosspayments.com/v1/payments/confirm", {
-        method: "POST",
-        headers: { Authorization: `Basic ${btoa(`${env.TOSS_SECRET_KEY}:`)}`, "Content-Type": "application/json", "Idempotency-Key": orderId },
-        body: JSON.stringify({ paymentKey, orderId, amount }),
-      });
+      // 포트원 결제 단건 조회. 브라우저가 보낸 값은 믿지 않고 포트원에 기록된 상태·금액만 본다
+      const r = await fetch(`https://api.portone.io/payments/${encodeURIComponent(orderId)}`, { headers: { Authorization: `PortOne ${env.PORTONE_API_SECRET}` } });
       const p = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!r.ok || p.status !== "DONE") {
-        const msg = typeof p.message === "string" ? p.message : "결제를 승인하지 못했습니다.";
-        await putJson(bucket, okey, { ...order, status: "failed", error: `${String(p.code ?? r.status)} ${msg}`.slice(0, 300), at: nowIso() });
-        return json({ error: `${msg} 결제는 완료되지 않았습니다.`, code: String(p.code ?? "") }, 400, noStore);
+      const total = Number((p.amount as { total?: unknown } | undefined)?.total);
+      if (!r.ok || p.status !== "PAID" || total !== order.amount) {
+        const why = !r.ok ? `조회 실패 ${r.status} ${String(p.type ?? p.message ?? "")}` : p.status !== "PAID" ? `상태 ${String(p.status ?? "")}` : `금액 불일치 ${total}`;
+        await putJson(bucket, okey, { ...order, status: "failed", error: why.slice(0, 300), at: nowIso() });
+        const error = r.ok && p.status === "PAID"
+          ? "결제 금액이 주문 금액과 달라 이용권을 시작하지 않았습니다. 고객센터로 문의해 주세요."
+          : "결제가 완료되지 않았습니다. 승인되지 않은 결제는 청구되지 않습니다.";
+        return json({ error, code: "not-paid" }, 400, noStore);
       }
-      // 승인됨: 이용 기간을 정하고 결제 기록을 이용 중으로 (기존 관리자 메모·결제 내역은 그대로)
+      // 결제 완료: 이용 기간을 정하고 결제 기록을 이용 중으로 (기존 관리자 메모·결제 내역은 그대로)
       const cfg = await readSiteConfig(bucket);
       const prices: Record<BuyPlanId, number> = { lite: cfg.pricing.lite, standard: cfg.pricing.standard };
       const plan = order.plan as BuyPlanId;
       const bkey = `billing/${mid}.json`;
       const billing = (await readJson<Record<string, unknown>>(bucket, bkey)) ?? {};
       const pp = purchasePlan(billing as BillingLike, plan, prices);
-      const method = `토스페이먼츠 ${typeof p.method === "string" ? p.method : ""}`.trim().slice(0, 30);
+      const m = (p.method ?? {}) as Record<string, unknown>;
+      const mt = String(m.type ?? "");
+      const kind = /Card/i.test(mt) ? "카드" : /Transfer/i.test(mt) ? "계좌이체" : /Easy/i.test(mt) ? "간편결제" : /Mobile/i.test(mt) ? "휴대폰" : /Virtual/i.test(mt) ? "가상계좌" : "온라인 결제";
+      const pg = String(((p.channel ?? {}) as Record<string, unknown>).pgProvider ?? "");
+      const pgName = /NICE/i.test(pg) ? "나이스페이먼츠" : /KCP/i.test(pg) ? "KCP" : pg;
+      const method = `${kind}${pgName ? ` (${pgName})` : ""}`.slice(0, 30);
       const note = pp.mode === "extend" ? "연장" : pp.mode === "switch" ? `변경${pp.bonusDays ? `, 이전 이용권 남은 기간 ${pp.bonusDays}일 더함` : ""}` : "구매";
       const pays = Array.isArray(billing.payments) ? (billing.payments as unknown[]) : [];
-      const pay = { id: orderId, date: kstToday(), kind: "pay", amount, method, memo: `${planName(plan)} ${note} ${pp.start}~${pp.end} · 결제키 ${paymentKey}`.slice(0, 200) };
+      const txId = String(p.transactionId ?? p.pgTxId ?? "");
+      const pay = { id: orderId, date: kstToday(), kind: "pay", amount: total, method, memo: `${planName(plan)} ${note} ${pp.start}~${pp.end} · 온라인 결제 ${orderId}${txId ? ` · 거래 ${txId}` : ""}`.slice(0, 200) };
       const at = nowIso();
       await putJson(bucket, bkey, { ...billing, plan, status: "active", start: pp.start, end: pp.end, memo: typeof billing.memo === "string" ? billing.memo : "", payments: [...pays, pay], updatedAt: at });
-      const receipt = (p.receipt as { url?: string } | undefined)?.url ?? "";
-      const done = { ...order, status: "done", paymentKey, method, receipt, approvedAt: String(p.approvedAt ?? at), start: pp.start, end: pp.end, mode: pp.mode, bonusDays: pp.bonusDays, at };
+      const receipt = typeof p.receiptUrl === "string" ? p.receiptUrl : "";
+      const done = { ...order, status: "done", method, pg, txId, receipt, approvedAt: String(p.paidAt ?? at), start: pp.start, end: pp.end, mode: pp.mode, bonusDays: pp.bonusDays, at };
       await putJson(bucket, okey, done);
       return json({ status: "ok", order: view(done) }, 200, noStore);
     }

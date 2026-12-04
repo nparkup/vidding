@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 결제창에서 돌아온 화면. success: 서버에 승인 요청(?account=confirm) → 이용권 시작. fail: 실패·취소 이유.
+ * 결제창에서 돌아온 화면. success: 서버가 포트원에 결제를 확인(?account=confirm) → 이용권 시작. 실패·취소면 이유를 보여 준다.
  * 새로고침하면 주소의 결제 값이 지워지므로(resetOnReload) 승인 결과는 마이페이지 이용권 구매내역에서 다시 본다.
  */
 import Link from "next/link";
@@ -23,12 +23,12 @@ export function CheckoutSuccess() {
   useEffect(() => {
     if (!inside || sent.current) return;
     const q = new URLSearchParams(window.location.search);
-    const paymentKey = q.get("paymentKey");
-    const orderId = q.get("orderId");
-    const amount = Number(q.get("amount"));
-    if (!paymentKey || !orderId) { setNone(true); return; }
+    const paymentId = q.get("paymentId");
+    if (!paymentId) { setNone(true); return; }
+    // 휴대폰 결제창이 실패·취소로 돌려보낸 경우
+    if (q.get("code")) { setErr(q.get("message") || "결제가 완료되지 않았습니다."); return; }
     sent.current = true;
-    accountCall<{ order: ConfirmedOrder }>("confirm", { paymentKey, orderId, amount })
+    accountCall<{ order: ConfirmedOrder }>("confirm", { paymentId })
       .then((j) => { setOrder(j.order); refreshAccount(); })
       .catch((e: Error) => setErr(e.message));
   }, [inside]);

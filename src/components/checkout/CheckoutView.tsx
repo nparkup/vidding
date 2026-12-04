@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * 이용권 구매 화면 (/checkout). 이용권 고르기 → 주문 내용 확인·동의 → 토스페이먼츠 결제창.
+ * 이용권 구매 화면 (/checkout). 이용권 고르기 → 주문 내용 확인·동의 → 포트원 결제창(나이스페이먼츠·KCP 등 채널).
  * 결제가 끝나면 /checkout/success 에서 서버가 승인하고 이용권이 바로 이용 중이 된다 (src/lib/checkout.ts).
  */
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { accountCall, useAccount, useAccountRefresh } from "@/lib/account";
-import { checkoutHref, dot, loadToss, md, siteUrl, type CheckoutInfo, type Order } from "@/lib/checkout";
+import { checkoutHref, dot, loadPortOne, md, siteUrl, type CheckoutInfo, type Order } from "@/lib/checkout";
 import { BUY_PLANS, isBuyPlan, type BuyPlanId } from "@/lib/purchase";
 import { PLANS, planName } from "@/lib/plans";
 import { plansOf, useSiteConfig } from "@/lib/siteConfig";
@@ -66,22 +66,25 @@ export function CheckoutView() {
     setMsg("");
     try {
       const o = await accountCall<Order>("checkout", { plan });
-      const Toss = await loadToss();
-      await Toss(o.clientKey).payment({ customerKey: o.customerKey }).requestPayment({
-        method: "CARD",
-        amount: { currency: "KRW", value: o.amount },
-        orderId: o.orderId,
+      const PortOne = await loadPortOne();
+      const r = await PortOne.requestPayment({
+        storeId: o.storeId,
+        channelKey: o.channelKey,
+        paymentId: o.orderId,
         orderName: o.orderName,
-        successUrl: siteUrl("/checkout/success"),
-        failUrl: siteUrl("/checkout/fail"),
-        ...(o.customerEmail ? { customerEmail: o.customerEmail } : {}),
-        ...(o.customerName ? { customerName: o.customerName } : {}),
-        card: { flowMode: "DEFAULT", useEscrow: false, useCardPoint: false, useAppCardOnly: false },
+        totalAmount: o.amount,
+        currency: "KRW",
+        payMethod: "CARD",
+        // 휴대폰 결제창은 결제 뒤 이 주소로 돌려보낸다 (paymentId, 실패면 code·message 를 붙여서)
+        redirectUrl: siteUrl("/checkout/success"),
+        customer: { ...(o.customerName ? { fullName: o.customerName } : {}), ...(o.customerEmail ? { email: o.customerEmail } : {}) },
       });
+      // PC: 결제창이 닫히면 결과가 온다
+      if (!r) return;
+      if (r.code) { setMsg(r.message || r.pgMessage || "결제가 완료되지 않았습니다. 금액은 청구되지 않았습니다."); return; }
+      window.location.href = siteUrl(`/checkout/success?paymentId=${encodeURIComponent(r.paymentId || o.orderId)}`);
     } catch (e) {
-      // 결제창을 닫으면 USER_CANCEL 로 끝난다
-      const code = (e as { code?: string }).code;
-      setMsg(code === "USER_CANCEL" ? "결제를 취소했습니다. 다시 결제하려면 버튼을 눌러 주세요." : (e as Error).message || "결제를 시작하지 못했습니다.");
+      setMsg((e as Error).message || "결제를 시작하지 못했습니다.");
     } finally {
       setBusy(false);
     }
@@ -153,7 +156,7 @@ export function CheckoutView() {
               <div className="flex justify-between gap-3"><dt className="text-ink-500">이용권</dt><dd className="font-semibold">{planName(plan)} 1개월</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-ink-500">구분</dt><dd className="font-semibold">{pv.mode === "extend" ? "연장" : pv.mode === "switch" ? "이용권 변경" : "새로 구매"}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-ink-500">이용 기간</dt><dd className="text-right font-semibold tabular-nums">{dot(pv.start)} ~ {dot(pv.end)}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-ink-500">결제 수단</dt><dd className="text-right font-semibold">카드·간편결제</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-ink-500">결제 수단</dt><dd className="text-right font-semibold">신용·체크카드</dd></div>
               <div className="flex items-baseline justify-between gap-3 border-t border-ink-100 pt-3"><dt className="font-bold">결제 금액</dt><dd className="text-2xl font-extrabold tabular-nums text-mint-700">{won(price)}</dd></div>
             </dl>
             <p className="mt-1 text-right text-xs text-ink-400">VAT 포함</p>
@@ -180,7 +183,7 @@ export function CheckoutView() {
             {info?.suspended && <p className="mt-2 text-xs text-coral">이용이 정지된 계정은 이용권을 구매할 수 없습니다. 고객센터로 문의해 주세요.</p>}
             {info?.test && <p className="mt-2 text-xs font-semibold text-amber-700">테스트 결제 모드입니다. 결제창에서 결제해도 실제 금액이 청구되지 않습니다.</p>}
             {msg && <p className="mt-2 text-sm text-coral" role="alert">{msg}</p>}
-            <p className="mt-3 text-center text-[11px] text-ink-400">결제는 토스페이먼츠 결제창에서 안전하게 진행됩니다.</p>
+            <p className="mt-3 text-center text-[11px] text-ink-400">결제는 전자결제대행사 결제창에서 안전하게 진행되며, 카드 정보는 이 사이트에 저장되지 않습니다.</p>
           </>
         )}
       </aside>

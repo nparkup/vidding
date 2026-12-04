@@ -33,6 +33,11 @@ on:
       - "src/lib/purchase.ts"
       - "src/lib/patents.ts"
       - "src/lib/privacy.ts"
+      - "src/lib/nara/bidLookup.ts"
+      - "src/lib/nara/mapStd.ts"
+      - "src/lib/nara/qualBuild.ts"
+      - "src/lib/noticeInfo.ts"
+      - "src/lib/classify.ts"
       - ".github/workflows/corp-worker.yml"
   # PR에서는 배포하지 않고 Cloudflare 토큰·계정 ID가 맞는지만 확인한다
   pull_request:
@@ -56,6 +61,11 @@ on:
       - "src/lib/purchase.ts"
       - "src/lib/patents.ts"
       - "src/lib/privacy.ts"
+      - "src/lib/nara/bidLookup.ts"
+      - "src/lib/nara/mapStd.ts"
+      - "src/lib/nara/qualBuild.ts"
+      - "src/lib/noticeInfo.ts"
+      - "src/lib/classify.ts"
       - ".github/workflows/corp-worker.yml"
   workflow_dispatch:
 

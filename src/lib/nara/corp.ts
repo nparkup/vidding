@@ -1,6 +1,7 @@
 import "server-only";
 import { call, COLLECT_DAYS, mapLimit, recentDays } from "./client";
 import type { BidAttachment } from "../types";
+import { attachmentsOf } from "./bidLookup";
 import { NARA_APIS } from "./endpoints";
 
 /**
@@ -14,18 +15,6 @@ const BID = NARA_APIS.find((a) => a.key === "bidPublic")!;
 export type Attachment = BidAttachment;
 
 type Item = Record<string, string | undefined>;
-
-function attachmentsOf(it: Item): Attachment[] {
-  // stdNtceDocUrl 은 대개 첨부 중 하나(공고문)를 가리킨다: 같은 파일이면 그 파일을 공고서로 표시한다
-  const std = it.stdNtceDocUrl;
-  const files: Attachment[] = [];
-  for (let n = 1; n <= 10; n++) {
-    const url = it[`ntceSpecDocUrl${n}`];
-    if (url) files.push({ name: it[`ntceSpecFileNm${n}`] || `첨부파일 ${n}`, url, kind: url === std ? "공고서" : "규격서·기타" });
-  }
-  if (std && !files.some((f) => f.url === std)) files.unshift({ name: "표준 공고서", url: std, kind: "공고서" });
-  return files;
-}
 
 /** 공고 첨부파일 목록 (공고서·규격서). 파일 자체는 나라장터에서 내려받는다 */
 export async function bidAttachments(bidNtceNo: string, bidNtceOrd = "000", bizType = "용역"): Promise<Attachment[]> {

@@ -51,10 +51,13 @@ interface Saved { token: string; exp: number; bizno: string; company: string }
 /** 사업자등록번호 변경 가능 여부: 유료 이용권 이용 중(paid)이고 이번 달(한국 날짜)에 바꾸지 않았을 때만 */
 export interface BiznoChangeInfo { paid: boolean; usedThisMonth: boolean; nextFrom: string | null }
 
+/** 결제 기록의 이용권 (관리자 메모·결제 내역은 빼고). 끝난 이용권도 들어 있어 '이용권이 끝났습니다' 안내에 쓴다 */
+export interface PassInfo { plan: string; status: string; start: string; end: string }
+
 export type AccountState =
   | { status: "loading" }
   | { status: "out" }
-  | { status: "in"; bizno: string; company: string; member?: AccountMember; usage?: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo };
+  | { status: "in"; bizno: string; company: string; member?: AccountMember; usage?: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo; pass?: PassInfo | null };
 
 const LOADING: AccountState = { status: "loading" };
 let state: AccountState = LOADING;
@@ -115,8 +118,8 @@ export async function refreshAccount() {
   const saved = readSaved();
   if (!saved || !ACCOUNT_API) { if (state.status !== "out") set({ status: "out" }); return; }
   try {
-    const j = await accountCall<{ member: AccountMember; usage: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo }>("me");
-    set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage, usageAnalysis: j.usageAnalysis, biznoChange: j.biznoChange });
+    const j = await accountCall<{ member: AccountMember; usage: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo; pass?: PassInfo | null }>("me");
+    set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage, usageAnalysis: j.usageAnalysis, biznoChange: j.biznoChange, pass: j.pass ?? null });
   } catch {
     // 연결이 안 되면 저장된 정보로 로그인 상태만 둔다
     const s = readSaved();

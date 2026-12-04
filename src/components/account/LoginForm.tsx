@@ -21,7 +21,7 @@ export function LoginForm({ email }: { email: string }) {
   useEffect(() => {
     // 로그인 뒤 돌아갈 화면 (사이트 안 주소만)
     const n = new URLSearchParams(window.location.search).get("next") ?? "";
-    if (/^\/[\w\-/]*$/.test(n)) setNext(n);
+    if (/^\/[\w\-/]*(\?plan=(lite|standard))?$/.test(n)) setNext(n);
   }, []);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {

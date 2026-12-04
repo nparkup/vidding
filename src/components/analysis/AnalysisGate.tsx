@@ -14,6 +14,7 @@ import { useIsAdmin } from "@/lib/adminSession";
 import { planName } from "@/lib/plans";
 import { TRIAL_LIMIT_ENABLED } from "@/lib/trialLimit";
 import { allowedTrial, readTrial } from "@/lib/trial";
+import { checkoutHref } from "@/lib/checkout";
 import { analysisHref, analysisLabel, analysisTarget } from "@/lib/analysisUsage";
 
 const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
@@ -46,7 +47,8 @@ export function AnalysisUsageIntro({ className = "" }: { className?: string }) {
   return box(
     <>
       <b className="text-ink">기관·공고·낙찰 업체를 1건 조회할 때마다 입찰 분석 1건이 차감됩니다.</b>{" "}
-      무료 체험 {used}/{max ?? "-"}건 사용{max !== null ? `, ${Math.max(0, max - used)}건 남음` : ""} · 이미 조회한 항목은 다시 열어도 차감되지 않습니다.
+      무료 체험 {used}/{max ?? "-"}건 사용{max !== null ? `, ${Math.max(0, max - used)}건 남음` : ""} · 이미 조회한 항목은 다시 열어도 차감되지 않습니다.{" "}
+      <Link href={checkoutHref()} className="font-semibold text-mint-700 underline underline-offset-2">이용권 구매</Link>
     </>,
   );
 }
@@ -72,6 +74,7 @@ export function AnalysisNote({ state, className = "" }: { state: UsageState | nu
   return (
     <p className={`rounded-xl bg-mint-50 px-3 py-2 text-xs text-ink-700 ${className}`}>
       <b className="text-mint-700">{head}</b> 무료 체험 입찰 분석 {n}/{max}건 사용{state.left > 0 ? ` · 남은 ${state.left}건` : " · 남은 건수 없음"}
+      {state.left <= 1 && <> <Link href={checkoutHref()} className="font-bold text-mint-700 underline underline-offset-2">이용권 구매</Link></>}
     </p>
   );
 }
@@ -105,7 +108,7 @@ export function AnalysisLocked({ state }: { state: UsageState }) {
         <>
           <p className="font-bold">무료 체험 입찰 분석 {site.trialAnalysis}건을 모두 사용했습니다</p>
           <p className="mt-2 text-sm text-ink-700">
-            무료 체험은 기관·공고·낙찰 업체 조회를 합쳐 {site.trialAnalysis}건까지 제공합니다.<br />다른 항목을 조회하려면 요금제를 신청해 주세요. 이미 조회한 항목은 다시 열 수 있습니다.
+            무료 체험은 기관·공고·낙찰 업체 조회를 합쳐 {site.trialAnalysis}건까지 제공합니다.<br />다른 항목을 조회하려면 이용권을 구매해 주세요. 결제하면 바로 이어서 조회할 수 있습니다. 이미 조회한 항목은 다시 열 수 있습니다.
           </p>
         </>
       )}
@@ -134,7 +137,12 @@ export function AnalysisLocked({ state }: { state: UsageState }) {
           </ul>
         </div>
       )}
-      {!state.error && !state.suspended && <Link href="/pricing" className="btn-primary mt-5 inline-flex">요금제 보기</Link>}
+      {!state.error && !state.suspended && (
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Link href={paid ? checkoutHref(paid.plan === "lite" ? "standard" : undefined) : acc.status === "in" ? checkoutHref() : `/login?next=${encodeURIComponent(checkoutHref())}`} className="btn-mint">{paid ? "이용권 바꾸기" : "이용권 구매"}</Link>
+          <Link href="/pricing" className="btn-ghost">요금제 보기</Link>
+        </div>
+      )}
       {acc.status !== "in" && (
         <p className="mt-3 text-xs text-ink-400">
           이용권을 쓰고 계시면 <Link href="/login" className="font-semibold text-mint-600 underline">로그인</Link>해 주세요.

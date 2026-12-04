@@ -87,6 +87,9 @@ interface Env {
   MEMBER_SECRET?: string;
   /** Turnstile 비밀 키 (선택, 저장소 Secrets TURNSTILE_SECRET). 있으면 가입·로그인에서 로봇 확인 (security.ts) */
   TURNSTILE_SECRET?: string;
+  /** 토스페이먼츠 API 개별 연동 키 (저장소 Secrets TOSS_CLIENT_KEY·TOSS_SECRET_KEY). 둘 다 있어야 이용권 온라인 결제가 열린다 (account.ts checkout·confirm) */
+  TOSS_CLIENT_KEY?: string;
+  TOSS_SECRET_KEY?: string;
   /** 실시간 이용자 수 (wrangler.toml durable_objects). 없으면 ?presence 는 503 */
   /** 회원·결제 자료 백업 버킷 (wrangler.toml, bidmate-backup). 없으면 백업하지 않는다 */
   BACKUP?: BBucket;

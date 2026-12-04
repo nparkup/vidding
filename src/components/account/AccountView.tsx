@@ -86,7 +86,10 @@ export function UsageCard({ usage, list = true, kind = "predict" }: { usage?: Us
             </p>
           )}
         </div>
-        <Link href="/pricing" className="btn-ghost btn-sm">{usage.mode === "paid" ? "이용권 보기" : "요금제 보기"}</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/pricing" className="btn-ghost btn-sm">요금제 보기</Link>
+          <Link href={usage.mode === "paid" && (usage.plan === "lite" || usage.plan === "standard") ? `/checkout?plan=${usage.plan}` : "/checkout"} className="btn-mint btn-sm">{usage.mode === "paid" ? "연장·변경" : "이용권 구매"}</Link>
+        </div>
       </div>}
       <div className={A ? "" : "mt-4"}>
         <p className="flex items-baseline justify-between text-sm">

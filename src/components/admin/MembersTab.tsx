@@ -78,7 +78,7 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
     if (why === null) return;
     const full = why.trim().length > 0;
     call("download", { body: { what: full ? `회원(전체) 사유: ${why.trim().slice(0, 60)}` : "회원(가림)", rows: shown.length } }).catch(() => undefined);
-    downloadCsv("회원", ["회사명", "사업자등록번호", "담당자", "연락처", "이메일", "가입일", "상태", "결제", "요금제", "적용 한도", "개별 한도", "이번 기간 사용", "체험 사용", "분석한 공고", "메일 수신 동의", "업종·면허", "지역", "규모", "관심 키워드", "메모"],
+    downloadCsv("회원", ["회사명", "사업자등록번호", "회원명", "연락처", "이메일", "가입일", "상태", "결제", "요금제", "적용 한도", "개별 한도", "이번 기간 사용", "체험 사용", "분석한 공고", "메일 수신 동의", "업종·면허", "지역", "규모", "관심 키워드", "메모"],
       shown.map((m) => [
         m.company, bizFmt(m.bizno), m.name, full ? m.phone : maskPhone(m.phone), full ? m.email : maskEmail(m.email), dt(m.joinedAt), m.status === "suspended" ? "이용 정지" : "정상",
         isPaid(m) ? planName(m.billing!.plan) : "", ...(() => { const q = quotaOf(m); return [tierName(q), q.quota === null ? "무제한" : q.quota, q.custom ? "예" : "", q.used]; })(), `${m.trial.length}/${limit}`, m.trial.map((t) => t.k).join(" "), m.agreeMail ? "동의" : "",
@@ -105,7 +105,7 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
       <Stats cols="sm:grid-cols-4" items={[["전체 회원", stats.total], ["최근 7일 가입", stats.recent], ["결제 중", stats.paid], ["로그인 계정", stats.login], ["체험 사용", stats.used], ["이용 정지", stats.suspended], ["탈퇴 예정", stats.leaving], ["탈퇴한 회원", withdrawn.length]]} />
 
       <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <input className="input sm:max-w-xs" placeholder="회사명·사업자번호·담당자·연락처·메모" value={q} onChange={(e) => setQ(e.target.value)} aria-label="회원 검색" />
+        <input className="input sm:max-w-xs" placeholder="회사명·사업자번호·회원명·연락처·메모" value={q} onChange={(e) => setQ(e.target.value)} aria-label="회원 검색" />
         <select className="input sm:w-auto" value={st} onChange={(e) => setSt(e.target.value as St)} aria-label="상태">
           <option value="all">상태 전체</option>
           <option value="active">정상</option>
@@ -273,7 +273,7 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <Field label="회사명"><input className="input" value={f.company} onChange={set("company")} /></Field>
-        <Field label="담당자"><input className="input" value={f.name} onChange={set("name")} /></Field>
+        <Field label="회원명"><input className="input" value={f.name} onChange={set("name")} /></Field>
         <Field label="연락처"><input className="input" value={f.phone} onChange={set("phone")} /></Field>
         <Field label="이메일"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
         <Field label="업종·면허 (쉼표로 구분)"><input className="input" value={f.licenses} onChange={set("licenses")} /></Field>

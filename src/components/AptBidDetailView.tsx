@@ -7,7 +7,8 @@ import { DocList } from "@/components/DocList";
 import { PlanCtaButton } from "@/components/PlanCtaButton";
 import { aptDetailUrl, aptFileUrl, type AptBid } from "@/lib/apt";
 import { aptBidHref } from "@/lib/links";
-import { FavoriteButton, ShareButton, favOfApt } from "@/components/FavShare";
+import { FavoriteButton, ShareButton } from "@/components/FavShare";
+import { favOfApt } from "@/lib/favorites";
 import { contractMonths, forecastAptPrice, type AptPriceModel } from "@/lib/aptPrice";
 import { dateTime, won, wonFull } from "@/lib/format";
 

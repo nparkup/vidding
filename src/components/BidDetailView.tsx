@@ -21,7 +21,8 @@ import { loadAwardAnalysis } from "@/components/premium/AwardAnalysis";
 import type { AwardAnalysis } from "@/lib/awards/analysis";
 import { usesAssess } from "@/lib/awards/assess";
 import { agencyId, isVagueAgency } from "@/lib/awards/agency";
-import { FavoriteButton, ShareButton, favOfBid } from "@/components/FavShare";
+import { FavoriteButton, ShareButton } from "@/components/FavShare";
+import { favOfBid } from "@/lib/favorites";
 import { bidHref } from "@/lib/links";
 import { PlanCtaButton } from "@/components/PlanCtaButton";
 

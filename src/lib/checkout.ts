@@ -18,7 +18,13 @@ export interface CheckoutInfo {
   test: boolean;
   suspended?: boolean;
   plans: Record<BuyPlanId, PurchasePlan & { price: number }>;
+  /** 결제는 됐는데 성공 화면에 오지 못해 이번에 처리한 주문 (done = 이용권 적용, refunded = 자동 취소) */
+  settled?: SettledOrder[];
+  /** 30분 안에 결제를 마친 이용권 (같은 결제 반복 방지 안내) */
+  recent?: { plan: string; at: string; end: string } | null;
 }
+
+export interface SettledOrder { orderId: string; status: "done" | "refunded" | "refund-failed"; plan: string; amount: number; start?: string; end?: string; refundReason?: string }
 
 export interface Order { orderId: string; amount: number; orderName: string; storeId: string; channelKey: string; test: boolean; customerName: string; customerEmail: string }
 

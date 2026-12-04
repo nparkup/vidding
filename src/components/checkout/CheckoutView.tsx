@@ -5,9 +5,9 @@
  * 결제가 끝나면 /checkout/success 에서 서버가 승인하고 이용권이 바로 이용 중이 된다 (src/lib/checkout.ts).
  */
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
-import { accountCall, useAccount, useAccountRefresh } from "@/lib/account";
+import { accountCall, refreshAccount, useAccount, useAccountRefresh } from "@/lib/account";
 import { checkoutHref, dot, loadPortOne, md, siteUrl, type CheckoutInfo, type Order } from "@/lib/checkout";
 import { BUY_PLANS, isBuyPlan, type BuyPlanId } from "@/lib/purchase";
 import { PLANS, planName } from "@/lib/plans";
@@ -25,6 +25,8 @@ export function CheckoutView() {
   const [err, setErr] = useState("");
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
+  // 버튼을 빠르게 두 번 눌러도 주문·결제창이 한 번만 열리게 (state 는 다음 그리기까지 바뀌지 않는다)
+  const lock = useRef(false);
   const [msg, setMsg] = useState("");
   const inside = acc.status === "in";
 
@@ -33,14 +35,22 @@ export function CheckoutView() {
     if (isBuyPlan(q)) setPlan(q);
   }, []);
 
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!inside) return;
     let live = true;
     accountCall<CheckoutInfo>("checkout")
-      .then((j) => { if (live) setInfo(j); })
+      .then((j) => { if (live) { setInfo(j); if (j.settled?.some((o) => o.status === "done")) refreshAccount(); } })
       .catch((e: Error) => { if (live) setErr(e.message); });
     return () => { live = false; };
-  }, [inside]);
+  }, [inside, tick]);
+
+  // 결제창에서 뒤로가기로 돌아오면(브라우저가 예전 화면을 그대로 보여 줄 때) 서버 상태를 다시 받는다
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) { setBusy(false); setAgree(false); setTick((n) => n + 1); } };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
 
   if (acc.status === "loading") return <div className="h-96 animate-pulse rounded-2xl bg-ink-100/60" />;
   if (acc.status === "out") {
@@ -61,11 +71,13 @@ export function CheckoutView() {
   const price = pv?.price ?? cfg.find((c) => c.id === plan)?.price ?? 0;
 
   async function pay() {
-    if (!pv || !info?.ready || !agree || busy) return;
+    if (!pv || !info?.ready || !agree || busy || lock.current) return;
+    lock.current = true;
     setBusy(true);
     setMsg("");
     try {
-      const o = await accountCall<Order>("checkout", { plan });
+      // 화면에 보인 금액을 같이 보내 서버 금액과 다르면 결제창을 열지 않는다
+      const o = await accountCall<Order>("checkout", { plan, amount: price });
       const PortOne = await loadPortOne();
       const r = await PortOne.requestPayment({
         storeId: o.storeId,
@@ -81,11 +93,16 @@ export function CheckoutView() {
       });
       // PC: 결제창이 닫히면 결과가 온다
       if (!r) return;
-      if (r.code) { setMsg(r.message || r.pgMessage || "결제가 완료되지 않았습니다. 금액은 청구되지 않았습니다."); return; }
+      if (r.code) {
+        setMsg(r.message || r.pgMessage || "결제가 완료되지 않았습니다. 금액은 청구되지 않았습니다.");
+        setTick((n) => n + 1);
+        return;
+      }
       window.location.href = siteUrl(`/checkout/success?paymentId=${encodeURIComponent(r.paymentId || o.orderId)}`);
     } catch (e) {
       setMsg((e as Error).message || "결제를 시작하지 못했습니다.");
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   }
@@ -99,6 +116,20 @@ export function CheckoutView() {
   return (
     <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
       <div className="min-w-0 space-y-5">
+        {info?.settled?.map((o) => (
+          <p key={o.orderId} className={`rounded-2xl px-4 py-3 text-sm ${o.status === "done" ? "bg-mint-50 text-ink-700" : "bg-amber-50 text-ink-700"}`} role="status">
+            {o.status === "done"
+              ? <>앞서 결제하신 {planName(o.plan)} 이용권을 확인해 적용했습니다. 이용 기간 {dot(o.start ?? "")} ~ {dot(o.end ?? "")}.</>
+              : o.status === "refunded"
+                ? <>이용권에 적용할 수 없는 결제가 있어 자동으로 취소(전액 환불)했습니다. 사유: {o.refundReason}</>
+                : <>이용권에 적용할 수 없는 결제가 있는데 자동 취소를 마치지 못했습니다. 고객센터로 알려 주시면 바로 환불해 드립니다.</>}
+          </p>
+        ))}
+        {info?.recent && (
+          <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-ink-700" role="status">
+            조금 전 {planName(info.recent.plan)} 이용권 결제가 완료되어 {dot(info.recent.end)}까지 이용하실 수 있습니다. 다시 결제하면 한 달이 더 추가되니, 같은 결제를 반복하지 않았는지 확인해 주세요.
+          </p>
+        )}
         <section className="card p-5 sm:p-6">
           <p className="text-xs font-semibold text-ink-500">지금 이용 중</p>
           {usage?.mode === "paid" ? (

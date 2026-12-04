@@ -15,6 +15,7 @@
  * 백업 (backup.ts): 매일 0시 10분 회원·결제 자료를 bidmate-backup 버킷에, 탈퇴 회원 결제 기록 5년 보존·정리.
  * 보안 (security.ts): IP별 요청 제한(RL_AUTH·RL_AI·RL_API), Claude 하루 상한, 모든 응답 보안 헤더, 관리자 2단계 인증.
  *
+ * 이용권 온라인 결제 알림 (payments.ts): POST ?pg-webhook=portone (포트원 콘솔 결제알림 주소).
  * 회원 로그인 (account.ts): ?account=동작. 가입·로그인·마이페이지·이용권 공고 예측 건수 차감·내 서류함.
  * 관리자 화면 (admin.ts): ?admin=동작. 로그인 뒤 서명 토큰으로 회원·결제·사용량·지표를 읽고 쓴다.
  * 운영 지표 (metrics.ts): 요청마다 경로·상태·처리 시간과 바깥 API 호출 수를 Durable Object Metrics에 날짜별로 더한다. ?pv= 는 페이지 조회.
@@ -50,6 +51,7 @@ import { liveKey, readSheetLive, type LiveDocs } from "../../src/lib/nara/liveSh
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
 import { handleAdmin, readSiteConfig } from "./admin";
 import { handleAccount, processDueWithdrawals } from "./account";
+import { handlePayWebhook } from "./payments";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
 export { Metrics } from "./metrics";
 import { purgeRetained, runBackup, type BBucket } from "./backup";
@@ -213,6 +215,10 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       if (sp0.has("admin") || sp0.has("adminlogin") || sp0.has("members")) {
         if (origin && !cors["Access-Control-Allow-Origin"]) return json({ error: "허용되지 않은 사이트입니다." }, 403);
         return handleAdmin(req, env, json, ctx);
+      }
+      if (sp0.has("pg-webhook")) {
+        // 포트원 결제 알림 (payments.ts). 본문은 믿지 않고 결제 번호로 포트원에 다시 확인한다
+        return handlePayWebhook(req, env);
       }
       if (sp0.has("account")) {
         // 회원 로그인 (account.ts)

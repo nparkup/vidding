@@ -26,8 +26,16 @@ import { favOfBid } from "@/lib/favorites";
 import { bidHref } from "@/lib/links";
 import { PlanCtaButton } from "@/components/PlanCtaButton";
 
+/** 마감·취소되어 공고 목록에 없어 나라장터에서 바로 받아 온 공고 (중계 서버 ?bidinfo=) */
+export interface EndedBid {
+  files: BidAttachment[];
+  qual?: BidQual;
+  /** 가장 최근 차수가 취소공고 */
+  cancelled: boolean;
+}
+
 /** 공고 분석 화면 (서버 배포의 /bids/[id] 와 정적 배포의 /bids/view 공용) */
-export function BidDetailView({ bid }: { bid: Bid }) {
+export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
   const profile = methodProfile(bid);
   const [files, setFiles] = useState<BidAttachment[]>([]);
   const [qual, setQual] = useState<BidQual>();
@@ -46,9 +54,11 @@ export function BidDetailView({ bid }: { bid: Bid }) {
     setFiles([]);
     setQual(undefined);
     setNotice(undefined);
+    if (ended) { setFiles(ended.files); setQual(ended.qual); return; }
     loadBidExtra(bid).then((x) => { if (alive) { setFiles(x.files); setQual(x.qual); setNotice(x.notice); } }).catch(() => {});
     return () => { alive = false; };
-  }, [bid]);
+  }, [bid, ended]);
+  const closed = !!ended && (ended.cancelled || new Date(bid.closeAt).getTime() < Date.now());
   const info = qual?.info;
   const [scoreOpen, setScoreOpen] = useState(false);
 
@@ -99,8 +109,14 @@ export function BidDetailView({ bid }: { bid: Bid }) {
           <Suspense fallback={<span className="btn-ghost btn-sm text-ink-300">입찰 가능성</span>}>
             <ProfileScoreButton bid={bid} open={scoreOpen} onToggle={() => setScoreOpen((v) => !v)} />
           </Suspense>
-          <Link href={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} className="btn-primary btn-sm">입찰점수 예측</Link>
-          <Link href="/apply" className="btn-mint btn-sm">이 공고 준비 도움받기</Link>
+          {closed ? (
+            <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
+          ) : (
+            <>
+              <Link href={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} className="btn-primary btn-sm">입찰점수 예측</Link>
+              <Link href="/apply" className="btn-mint btn-sm">이 공고 준비 도움받기</Link>
+            </>
+          )}
           <PlanCtaButton />
         </div>
         {scoreOpen && (
@@ -115,6 +131,12 @@ export function BidDetailView({ bid }: { bid: Bid }) {
           </section>
         )}
       </header>
+
+      {closed && (
+        <p className="mt-4 rounded-xl bg-coral-100/60 px-4 py-3 text-sm text-ink">
+          {ended?.cancelled ? "취소된 공고입니다." : "입찰이 마감된 공고입니다."} 나라장터에서 공고 내용을 바로 불러와 보여 드립니다. 입찰점수 예측은 마감 전 공고만 할 수 있습니다.
+        </p>
+      )}
 
       <BidChangeBanner bid={bid} />
 

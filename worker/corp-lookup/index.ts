@@ -38,6 +38,7 @@
  *   (src/lib/awards/relate.ts). 결과는 R2 ai-relate/v{버전}/{공고}-{후보 해시}.json
  */
 import { lookupCompany, normalizeBizno, validBizno } from "../../src/lib/corpLookup";
+import { lookupBid } from "../../src/lib/nara/bidLookup";
 import { MAX_QUOTA, readOverride } from "../../src/lib/usagePeriod";
 import { fetchNtceClasses, fetchWins, perfBizOf } from "../../src/lib/perfLookup";
 import { readAwards, type R2BucketLike } from "../../src/lib/awards/read";
@@ -435,6 +436,18 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         return await cached(`opening/${no}/${biz}`, async () => {
           const r = await fetchOpening(env.DATA_GO_KR_SERVICE_KEY, no, biz);
           return { body: r, ttl: r.error ? 0 : 86400 };
+        });
+      }
+      if (sp.has("bidinfo")) {
+        // 마감·취소되어 사이트 공고 목록에 없는 나라장터 공고 상세 (공고번호·차수로 바로 조회)
+        const no = (sp.get("bidinfo") ?? "").trim().toUpperCase();
+        const ord = (sp.get("ord") ?? "").trim();
+        if (!/^[A-Z0-9]{8,20}$/.test(no) || (ord && !/^\d{1,3}$/.test(ord))) return json({ error: "올바른 공고번호가 아닙니다." }, 400);
+        return await cached(`bidinfo/${no}/${ord}`, async () => {
+          const r = await lookupBid(env.DATA_GO_KR_SERVICE_KEY, no, ord || undefined);
+          if (!r) return { body: { error: "나라장터에서 이 공고를 찾지 못했습니다." }, ttl: 3600 };
+          // 마감된 공고는 더 바뀌지 않으니 하루, 아직 마감 전이면 정정이 붙을 수 있어 1시간
+          return { body: r, ttl: new Date(r.bid.closeAt).getTime() < Date.now() ? 86400 : 3600 };
         });
       }
       if (sp.has("ntce")) {

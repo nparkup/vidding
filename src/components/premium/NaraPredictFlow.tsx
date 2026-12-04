@@ -8,7 +8,7 @@
  *  3. 입찰 점수 예측: 기존 계산(ScorePredictor)을 그대로 쓴다. 이용 건수는 3단계에 들어갈 때 센다.
  */
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BidsExplorer } from "@/components/BidsExplorer";
 import { CorpSearch } from "@/components/CorpSearch";
@@ -21,7 +21,7 @@ import { corpBlocker, makeListJudge } from "@/lib/listEligibility";
 import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
-import { bidNoOf, findBidById, g2bBidUrl } from "@/lib/findBid";
+import { findBidById } from "@/lib/findBid";
 import { LoadingBar } from "./LoadingBar";
 import { PredictChargeLine } from "./TrialGate";
 import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore } from "./ScorePredictor";
@@ -95,15 +95,20 @@ export function NaraPredictFlow() {
   // 공고 상세의 '이 공고 점수 예측하기'로 들어오면, 기업 조회가 끝난 뒤 그 공고로 확인 창을 띄운다
   const urlBid = sp.get("bid");
   const [urlNote, setUrlNote] = useState("");
-  /** 주소의 공고가 마감·취소되어 지금 공고 목록에 없을 때 그 공고 ID */
-  const [urlGone, setUrlGone] = useState("");
   const urlDone = useRef(false);
+  // 마감·취소되어 지금 공고 목록에 없는 공고(이용내역에서 예전에 분석한 공고 등)는 공고 상세로 보낸다.
+  // 공고 상세가 나라장터에서 그 공고를 바로 받아 보여 준다
+  const router = useRouter();
+  const gone = !!urlBid && !!bids && !findBidById(bids, urlBid);
+  useEffect(() => {
+    if (gone && urlBid) router.replace(`/bids/view?id=${encodeURIComponent(urlBid)}`);
+  }, [gone, urlBid, router]);
   useEffect(() => {
     if (!urlBid || urlDone.current || !corpOk || !judge || !bids) return;
     urlDone.current = true;
     // 정정공고로 차수가 바뀌었으면 같은 공고번호의 최근 차수로 연다
     const b = findBidById(bids, urlBid);
-    if (!b) { setUrlGone(urlBid); return; }
+    if (!b) return;
     const v = judge(b);
     if (v.verdict === "불가") setUrlNote(`공고 상세에서 고른 '${b.title}'은 조회한 기업이 참가할 수 없어 고를 수 없습니다: ${v.reasons.join(" · ")}`);
     else setAsking(b);
@@ -114,7 +119,6 @@ export function NaraPredictFlow() {
     if (!asking) return;
     setBidId(asking.id);
     setAsking(null);
-    setUrlGone("");
     toTop();
   };
   const repick = () => { setBidId(null); toTop(); };
@@ -208,15 +212,6 @@ export function NaraPredictFlow() {
               공고를 누르면 그 공고로 입찰 점수를 예측합니다. 공고서 본문 요건은 3단계에서 첨부 자료로 다시 확인합니다.
             </p>
             {urlNote && <p className="mt-3 rounded-xl bg-coral-100/60 px-3 py-2 text-sm text-ink">{urlNote}</p>}
-            {urlGone && (
-              <div className="mt-3 rounded-xl bg-coral-100/60 px-3 py-2 text-sm text-ink">
-                <p>공고번호 {bidNoOf(urlGone)} 공고는 입찰이 마감되었거나 취소되어 지금 입찰점수를 예측할 수 있는 공고 목록에 없습니다. 입찰점수 예측은 마감 전 공고만 할 수 있습니다.</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <a href={g2bBidUrl(urlGone)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터에서 공고 보기</a>
-                  <Link href="/awards" className="btn-ghost btn-sm">최근 낙찰 결과</Link>
-                </div>
-              </div>
-            )}
           </div>
           <BidsExplorer picker={{ judge, onPick: setAsking }} />
         </section>

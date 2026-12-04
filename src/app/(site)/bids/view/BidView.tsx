@@ -2,15 +2,24 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect } from "react";
-import { BidDetailView } from "@/components/BidDetailView";
+import { useEffect, useState } from "react";
+import { BidDetailView, type EndedBid } from "@/components/BidDetailView";
+import { bidNoOf, bidOrdOf, findBidById, g2bBidUrl } from "@/lib/findBid";
+import type { Bid } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
 
-/** /bids/view?id=공고번호-차수 : 공고 목록 파일에서 한 건을 찾아 분석 화면을 그린다 */
+const API = process.env.NEXT_PUBLIC_CORP_API ?? "";
+
+/**
+ * /bids/view?id=공고번호-차수 : 공고 목록 파일에서 한 건을 찾아 분석 화면을 그린다.
+ * 목록 파일에는 마감 전 공고만 있으므로, 없으면 중계 서버(?bidinfo=)로 나라장터에서 바로 받아 온다 (마감·취소 공고)
+ */
 export function BidView() {
   const id = useSearchParams().get("id") ?? "";
   const { bids, error } = useBids();
-  const bid = bids?.find((b) => b.id === id) ?? bids?.find((b) => b.bidNtceNo === id.split("-")[0]);
+  const listed = bids ? findBidById(bids, id) : undefined;
+  const live = useEndedBid(bids && !listed && id ? id : "");
+  const bid = listed ?? (live ? live.bid : undefined);
 
   useEffect(() => {
     if (bid) document.title = `${bid.title} 공고 분석 | 비드매트릭스`;
@@ -18,16 +27,42 @@ export function BidView() {
 
   if (error) return <Message text="공고를 불러오지 못했습니다. 잠시 후 새로고침해 주세요." />;
   if (!bids) return <BidViewFallback />;
-  if (!bid) return <Message text="마감되었거나 취소된 공고일 수 있습니다." />;
-  return <BidDetailView bid={bid} />;
+  if (listed) return <BidDetailView bid={listed} />;
+  if (live === undefined) return <BidViewFallback />;
+  if (!live) return <Message text="마감되었거나 취소된 공고일 수 있습니다. 나라장터에서도 이 공고를 불러오지 못했습니다." id={id} />;
+  return <BidDetailView bid={live.bid} ended={live.ended} />;
 }
 
-function Message({ text }: { text: string }) {
+/** 목록에 없는 공고를 중계 서버에서 받는다. undefined = 받는 중, null = 못 받음 */
+function useEndedBid(id: string): { bid: Bid; ended: EndedBid } | null | undefined {
+  const [r, setR] = useState<{ id: string; v: { bid: Bid; ended: EndedBid } | null } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    if (!API || !/^[A-Za-z0-9]{8,20}(-\d{1,3})?$/.test(id)) { setR({ id, v: null }); return; }
+    let alive = true;
+    const ord = /-\d+$/.test(id) ? bidOrdOf(id) : "";
+    fetch(`${API}?bidinfo=${encodeURIComponent(bidNoOf(id))}${ord ? `&ord=${ord}` : ""}`)
+      .then((x) => (x.ok ? x.json() : null))
+      .then((j: { bid?: Bid; files?: EndedBid["files"]; qual?: EndedBid["qual"]; cancelled?: boolean } | null) => {
+        if (!alive) return;
+        setR({ id, v: j?.bid ? { bid: j.bid, ended: { files: j.files ?? [], qual: j.qual, cancelled: !!j.cancelled } } : null });
+      })
+      .catch(() => alive && setR({ id, v: null }));
+    return () => { alive = false; };
+  }, [id]);
+  if (!id) return null;
+  return r && r.id === id ? r.v : undefined;
+}
+
+function Message({ text, id }: { text: string; id?: string }) {
   return (
     <div className="container-x py-20 text-center">
       <p className="text-3xl font-extrabold tracking-tight">공고를 찾을 수 없습니다.</p>
       <p className="mt-3 text-ink-500">{text}</p>
-      <Link href="/bids" className="btn-primary mt-8">공고 검색으로</Link>
+      <div className="mt-8 flex flex-wrap justify-center gap-2">
+        <Link href="/bids" className="btn-primary">공고 검색으로</Link>
+        {id && /^[A-Za-z0-9]{8,20}/.test(id) && <a href={g2bBidUrl(id)} target="_blank" rel="noreferrer" className="btn-ghost">나라장터에서 공고 보기</a>}
+      </div>
     </div>
   );
 }

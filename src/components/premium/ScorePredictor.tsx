@@ -17,6 +17,7 @@ import { CorpSearch } from "@/components/CorpSearch";
 import { judgeEligibility, type BidQual, type Eligibility, type Verdict } from "@/lib/eligibility";
 import type { Bid, BidAttachment } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
+import { bidNoOf, findBidById, g2bBidUrl } from "@/lib/findBid";
 import { closedLabel, methodProfile } from "@/lib/bidMethod";
 import { estimateRival, MIN_SAMPLES, type AwardStats, type RivalEstimate } from "@/lib/rivalRate";
 import { sheetPerfPeriod } from "@/lib/perfLookup";
@@ -316,7 +317,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const pickedBid: Bid | undefined = useMemo(() => {
     if (!bids) return undefined;
     // 미리 고르지 않는다: 사용자가 검색해서 고른 공고(또는 공고 상세에서 넘어온 공고)만 쓴다
-    return bidId ? bids.find((b) => b.id === bidId) : undefined;
+    return bidId ? findBidById(bids, bidId) : undefined;
   }, [bids, bidId]);
   // 무료 체험: 공개 경쟁 공고를 고르면 1건 차감(이미 분석한 공고는 그대로). 3건을 넘으면 분석을 열지 않는다
   const trialKey = pickedBid && methodProfile(pickedBid).open ? `${NURI ? "nuri" : "nara"}:${pickedBid.id}` : null;
@@ -680,7 +681,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
 
   // 3단계 흐름: 고른 공고 자료가 오기 전
   if (flow && (!bid || !active || !result)) {
-    return <p className="card p-6 text-sm text-ink-300">{bids.some((b) => b.id === flow.bidId) ? "고른 공고의 평가 기준을 불러오는 중…" : "고른 공고를 찾지 못했습니다. 다른 입찰 공고를 선택해 주세요."}</p>;
+    return <p className="card p-6 text-sm text-ink-300">{findBidById(bids, flow.bidId) ? "고른 공고의 평가 기준을 불러오는 중…" : "고른 공고를 찾지 못했습니다. 다른 입찰 공고를 선택해 주세요."}</p>;
   }
 
   // 공고를 고르기 전: 검색과 바로 고를 수 있는 공고 몇 건, 결과 자리에는 무엇이 나오는지만 둔다
@@ -697,6 +698,12 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
           <Step n={1} title="공고 선택" />
           <p className="mt-2 text-sm text-ink-500">분석할 공고를 검색해 고르세요.<br />{NURI ? `첨부에서 평가 배점표를 읽은 누리장터 공고 ${bids.length.toLocaleString("ko-KR")}건 중에서 고를 수 있습니다.` : "고른 공고의 첨부파일에서 평가기준을 확인해 평가표를 바로 적용합니다."}</p>
           {pickedBid && !bid && <p className="mt-2 text-sm text-ink-300">고른 공고를 불러오는 중…</p>}
+          {!flow && bidId && !pickedBid && (
+            <div className="mt-3 rounded-xl bg-coral-100/60 px-3 py-2 text-sm text-ink">
+              <p>공고번호 {bidNoOf(bidId)} 공고는 입찰이 마감되었거나 취소되어 지금 입찰점수를 예측할 수 있는 공고 목록에 없습니다. 입찰점수 예측은 마감 전 공고만 할 수 있습니다.</p>
+              {!NURI && <a href={g2bBidUrl(bidId)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm mt-2">나라장터에서 공고 보기</a>}
+            </div>
+          )}
           {NURI && bid && (aiRead === "reading" ? (
             <div className="mt-3 rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">
               <p className="font-semibold text-ink">{bid.title}</p>

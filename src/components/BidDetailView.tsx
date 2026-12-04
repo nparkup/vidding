@@ -117,7 +117,7 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
               <Link href="/apply" className="btn-mint btn-sm">이 공고 준비 도움받기</Link>
             </>
           )}
-          <PlanCtaButton />
+          {!closed && <PlanCtaButton />}
         </div>
         {scoreOpen && (
           <section className="card mt-3 p-5">

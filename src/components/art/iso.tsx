@@ -79,7 +79,7 @@ export function Flat({ p, fill, z = 0, ...rest }: { p: [number, number][]; fill:
 }
 
 /** 둥근 나무 */
-export function Tree({ x, y, z = 0, s = 1, leaf = "#3DD6A3", shade = "#0B9A70", trunk = "#6B4F3A" }: { x: number; y: number; z?: number; s?: number; leaf?: string; shade?: string; trunk?: string }) {
+export function Tree({ x, y, z = 0, s = 1, leaf = "#4C95EC", shade = "#1F64C2", trunk = "#6B4F3A" }: { x: number; y: number; z?: number; s?: number; leaf?: string; shade?: string; trunk?: string }) {
   const [cx, cy] = iso(x, y, z);
   return (
     <g>
@@ -93,7 +93,7 @@ export function Tree({ x, y, z = 0, s = 1, leaf = "#3DD6A3", shade = "#0B9A70", 
 }
 
 /** 작은 사람(작업복) */
-export function Person({ x, y, z = 0, s = 1, body = "#12B886", head = "#F6C9A8", hat }: { x: number; y: number; z?: number; s?: number; body?: string; head?: string; hat?: string }) {
+export function Person({ x, y, z = 0, s = 1, body = "#2372D9", head = "#F6C9A8", hat }: { x: number; y: number; z?: number; s?: number; body?: string; head?: string; hat?: string }) {
   const [cx, cy] = iso(x, y, z);
   return (
     <g>

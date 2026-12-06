@@ -63,13 +63,13 @@ export default async function ServicePage() {
           <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-mint/20 blur-3xl" />
           <div className="container-x relative py-14 sm:py-20">
             <h1 className="max-w-4xl text-4xl font-extrabold leading-[1.15] tracking-[-0.04em] sm:text-[52px]">
-              공고를 찾고, 흐름을 읽고,<br /><span className="text-mint-400">점수를 계산해서 예측합니다.</span>
+              공고를 찾고, 흐름을 읽고,<br /><span className="text-gold">점수를 계산해서 예측합니다.</span>
             </h1>
             <p className="mt-5 max-w-2xl text-lg leading-relaxed text-ink-300">
               <Brand tail="매트릭스" dark />는 입찰공고와 10년간의 낙찰 기록을 분석하는 입찰 분석 정보 서비스입니다. 참가 여부와 투찰 금액을 정하는 데 필요한 숫자와 근거를 공고마다 정리해 드립니다.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link href="/apply" className="btn-mint">무료 체험</Link>
+              <Link href="/apply" className="btn-gold">무료 체험</Link>
               <Link href="/pricing" className="btn border border-white/20 bg-white/5 text-white hover:border-white/40">요금제 보기</Link>
             </div>
           </div>
@@ -128,7 +128,7 @@ export default async function ServicePage() {
           <div className="container-x flex flex-col justify-between gap-6 py-12 lg:flex-row lg:items-center">
             <h2 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-4xl">입찰공고 <TrialN />건은 무료로 먼저 분석해 보세요.</h2>
             <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
-              <Link href="/apply" className="btn-mint">무료 체험</Link>
+              <Link href="/apply" className="btn-gold">무료 체험</Link>
               <Link href="/pricing" className="btn border border-white/20 bg-white/5 text-white hover:border-white/40">요금제 보기</Link>
             </div>
           </div>

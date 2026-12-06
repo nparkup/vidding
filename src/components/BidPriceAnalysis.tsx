@@ -114,7 +114,7 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
           </div>
           <div>
             <p className="text-xs text-ink-300">투찰금액 {aVal > 0 ? "((예정가격 − A값) × 하한율 + A값)" : "(예정가격 × 하한율)"}</p>
-            <p className="text-2xl font-extrabold tabular-nums text-mint-300">{calc ? wonFull(calc.amount) : "하한율을 넣어 주세요"}</p>
+            <p className="text-2xl font-extrabold tabular-nums text-gold">{calc ? wonFull(calc.amount) : "하한율을 넣어 주세요"}</p>
           </div>
         </div>
         {aParts && (
@@ -171,19 +171,19 @@ export function TrendChart({ st, samples }: { st: AssessStats; samples: [string,
     <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 h-auto w-full" role="img" aria-label="사정율 흐름">
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={PL} x2={W - PR} y1={y(t)} y2={y(t)} stroke={t === 100 ? "#98A1B4" : "#E5E9F0"} strokeDasharray={t === 100 ? "3 3" : undefined} />
-          <text x={PL - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#6C778D">{t.toFixed(1)}</text>
+          <line x1={PL} x2={W - PR} y1={y(t)} y2={y(t)} stroke={t === 100 ? "#97A1B7" : "#E2E7F1"} strokeDasharray={t === 100 ? "3 3" : undefined} />
+          <text x={PL - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#6A768F">{t.toFixed(1)}</text>
         </g>
       ))}
-      <text x={PL} y={H - 6} fontSize="10" fill="#6C778D">{xs[0]?.[0].slice(0, 7)}</text>
-      <text x={W - PR} y={H - 6} textAnchor="end" fontSize="10" fill="#6C778D">{xs[xs.length - 1]?.[0].slice(0, 7)}</text>
+      <text x={PL} y={H - 6} fontSize="10" fill="#6A768F">{xs[0]?.[0].slice(0, 7)}</text>
+      <text x={W - PR} y={H - 6} textAnchor="end" fontSize="10" fill="#6A768F">{xs[xs.length - 1]?.[0].slice(0, 7)}</text>
       {xs.map((s, i) => (
-        <circle key={i} cx={x(i)} cy={y(s[1])} r={3} fill="#3DD6A3" stroke="#fff" strokeWidth={1}>
+        <circle key={i} cx={x(i)} cy={y(s[1])} r={3} fill="#4C95EC" stroke="#fff" strokeWidth={1}>
           <title>{`${s[0]} · 사정율 ${s[1].toFixed(3)}%${s[2] ? ` · 낙찰자 ${s[2].toFixed(3)}%` : ""}`}</title>
         </circle>
       ))}
-      <polyline points={ma.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none" stroke="#077A59" strokeWidth={2} />
-      <text x={W - PR} y={PT + 10} textAnchor="end" fontSize="10" fill="#077A59">선: 최근 10건 평균</text>
+      <polyline points={ma.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none" stroke="#1A55A6" strokeWidth={2} />
+      <text x={W - PR} y={PT + 10} textAnchor="end" fontSize="10" fill="#1A55A6">선: 최근 10건 평균</text>
     </svg>
   );
 }
@@ -196,22 +196,22 @@ export function DistChart({ st }: { st: AssessStats }) {
   const hot = (lo: number, hi: number) => st.windows.some((w) => lo < w.hi - 1e-9 && hi > w.lo + 1e-9);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 h-auto w-full" role="img" aria-label="사정율 구간별 분포">
-      <line x1={PL} x2={W - PR} y1={H - PB} y2={H - PB} stroke="#CBD2DE" />
-      <text x={PL - 6} y={PT + 8} textAnchor="end" fontSize="10" fill="#6C778D">{max}건</text>
+      <line x1={PL} x2={W - PR} y1={H - PB} y2={H - PB} stroke="#CAD2E1" />
+      <text x={PL - 6} y={PT + 8} textAnchor="end" fontSize="10" fill="#6A768F">{max}건</text>
       {st.bins.map((c, i) => {
         const lo = st.range[0] + i * st.binWidth, hi = lo + st.binWidth;
         const top = y(c);
         const h = Math.max(0, H - PB - top);
         return (
           <g key={i}>
-            <rect x={PL + i * bw + 1} y={top} width={Math.max(1, bw - 2)} height={h} rx={Math.min(4, h / 2)} fill={hot(lo, hi) ? "#077A59" : "#86EBC8"}>
+            <rect x={PL + i * bw + 1} y={top} width={Math.max(1, bw - 2)} height={h} rx={Math.min(4, h / 2)} fill={hot(lo, hi) ? "#1A55A6" : "#A3CDFA"}>
               <title>{`${lo.toFixed(1)} ~ ${hi.toFixed(1)}% · ${c}건`}</title>
             </rect>
           </g>
         );
       })}
       {[st.range[0], 100, st.range[1]].map((t) => (
-        <text key={t} x={PL + ((t - st.range[0]) / (st.range[1] - st.range[0])) * (W - PL - PR)} y={H - 6} textAnchor="middle" fontSize="10" fill="#6C778D">{t.toFixed(0)}%</text>
+        <text key={t} x={PL + ((t - st.range[0]) / (st.range[1] - st.range[0])) * (W - PL - PR)} y={H - 6} textAnchor="middle" fontSize="10" fill="#6A768F">{t.toFixed(0)}%</text>
       ))}
     </svg>
   );

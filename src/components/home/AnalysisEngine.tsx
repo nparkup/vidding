@@ -20,7 +20,7 @@ const GRADES = [
   { g: "C", from: 40, to: 57, c: "bg-ink-500 text-white" },
   { g: "B", from: 58, to: 71, c: "bg-sky text-white" },
   { g: "A", from: 72, to: 84, c: "bg-mint-600 text-white" },
-  { g: "S", from: 85, to: 100, c: "bg-mint text-white" },
+  { g: "S", from: 85, to: 100, c: "bg-gold text-ink" },
 ];
 
 const PIPELINE = [
@@ -41,7 +41,7 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
         <div className="pointer-events-none absolute -right-24 bottom-0 h-72 w-72 rounded-full bg-sky/20 blur-[110px]" />
         <div className="container-x relative">
           <div className="max-w-3xl">
-            <p className="text-sm font-bold tracking-wide text-mint-400">비드아틀라스 엔진으로 입찰 특화 분석</p>
+            <p className="text-sm font-bold tracking-wide text-gold">비드아틀라스 엔진으로 입찰 특화 분석</p>
             <h2 className="h-section mt-3"><EngineName id="atlas" dark /> 엔진으로<br />모든 입찰 공고를<br className="sm:hidden" /> 정밀 분석합니다.</h2>
             <p className="mt-5 text-base leading-relaxed text-ink-300 sm:text-lg">
               <Brand tail="아틀라스" dark />는 면허·지역·규모 3개 필수 조건을 먼저 판정하고, 통과한 공고만 경쟁 강도·실적·준비 기간을 가중해 점수와 등급을 매깁니다.
@@ -64,7 +64,7 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
                         {x.k}
                         <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${x.hard ? "bg-coral/20 text-coral-100" : "bg-white/10 text-ink-200"}`}>{x.hard ? "필수" : "가중"}</span>
                       </span>
-                      <span className="font-bold tabular-nums text-mint-300">{x.w}점</span>
+                      <span className="font-bold tabular-nums text-gold">{x.w}점</span>
                     </div>
                     <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10">
                       <div className={`h-full rounded-full ${x.hard ? "bg-mint" : "bg-sky"}`} style={{ width: `${(x.w / 30) * 100}%` }} />
@@ -94,7 +94,7 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
             <div className="overflow-hidden rounded-3xl border border-white/10 bg-ink-900">
               <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
                 <p className="text-xs font-semibold text-ink-300">평가 과정 · 오늘 공고 {total.toLocaleString()}건 중 1건</p>
-                <span className="rounded-full bg-mint/15 px-2.5 py-0.5 text-[11px] font-bold text-mint-300">평가 완료</span>
+                <span className="rounded-full bg-gold/15 px-2.5 py-0.5 text-[11px] font-bold text-gold">평가 완료</span>
               </div>
               <div className="px-5 pt-5">
                 <p className="text-xs text-ink-300">{bid.demandAgency} · {bid.contractMethod}</p>
@@ -109,9 +109,9 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
                       <span className="block font-sans text-xs text-ink-300">{f.note}</span>
                     </span>
                     <span className="text-right tabular-nums">
-                      <span className={f.ok ? "text-mint-300" : "text-coral"}>{String(f.score).padStart(2, " ")}</span>
+                      <span className={f.ok ? "text-gold" : "text-coral"}>{String(f.score).padStart(2, " ")}</span>
                       <span className="text-ink-400">/{f.max}</span>
-                      <span className={`ml-2 font-sans text-[11px] font-bold ${f.ok ? "text-mint-300" : "text-coral"}`}>{i < 3 ? (f.ok ? "통과" : "미달") : f.ok ? "양호" : "주의"}</span>
+                      <span className={`ml-2 font-sans text-[11px] font-bold ${f.ok ? "text-gold" : "text-coral"}`}>{i < 3 ? (f.ok ? "통과" : "미달") : f.ok ? "양호" : "주의"}</span>
                     </span>
                   </li>
                 ))}
@@ -119,9 +119,9 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
               <div className="flex items-center justify-between gap-4 border-t border-white/10 bg-white/[0.03] px-5 py-4">
                 <p className="text-sm font-semibold text-ink-200">총 배점 합계</p>
                 <p className="text-right">
-                  <span className="text-4xl font-extrabold tabular-nums text-mint">{ev.score}</span>
+                  <span className="text-4xl font-extrabold tabular-nums text-gold">{ev.score}</span>
                   <span className="text-sm text-ink-400">/100</span>
-                  <span className="ml-3 rounded-lg bg-mint px-2 py-1 text-sm font-extrabold text-white">{ev.grade}{ev.grade === "제외" ? "" : "등급"}</span>
+                  <span className="ml-3 rounded-lg bg-gold px-2 py-1 text-sm font-extrabold text-ink">{ev.grade}{ev.grade === "제외" ? "" : "등급"}</span>
                 </p>
               </div>
               <div className="border-t border-white/10 px-5 py-4">
@@ -129,7 +129,7 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
                 <p className="mt-1.5 font-mono text-[12px] leading-relaxed text-ink-200">
                   기초금액 {won(bid.baseAmount)} × 예정가격 ±2% × 낙찰하한율 {price.rate.toFixed(3).replace(/\.?0+$/, "")}%
                 </p>
-                <p className="mt-1 text-sm font-bold text-mint-300">
+                <p className="mt-1 text-sm font-bold text-gold">
                   {won(price.low)} ~ {won(price.high)}
                 </p>
               </div>
@@ -140,7 +140,7 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
           <ol className="mt-5 grid gap-px overflow-hidden rounded-3xl bg-white/10 sm:grid-cols-2 lg:grid-cols-5">
             {PIPELINE.map(([t, d], i) => (
               <li key={t} className="bg-ink-950 p-5">
-                <p className="font-mono text-xs font-bold text-mint-400">STEP 0{i + 1}</p>
+                <p className="font-mono text-xs font-bold text-gold">STEP 0{i + 1}</p>
                 <p className="mt-2 font-bold">{t}</p>
                 <p className="mt-1.5 text-xs leading-relaxed text-ink-300">{d}</p>
               </li>

@@ -46,7 +46,7 @@ export function AssessDistWide({ st }: { st: AssessStats }) {
           const h = Math.max(0, H - PB - t);
           return (
             <g key={i}>
-              <rect x={PL + i * bw + 1.5} y={t} width={Math.max(1, bw - 3)} height={h} rx={Math.min(4, h / 2)} fill={hot(a, b) ? CHART.barHot : "#86EBC8"}>
+              <rect x={PL + i * bw + 1.5} y={t} width={Math.max(1, bw - 3)} height={h} rx={Math.min(4, h / 2)} fill={hot(a, b) ? CHART.barHot : "#A3CDFA"}>
                 <title>{`${a.toFixed(1)} ~ ${b.toFixed(1)}% · ${c}건`}</title>
               </rect>
               {showCount && c > 0 && <text x={PL + i * bw + bw / 2} y={t - 4} textAnchor="middle" fontSize="10" fill={CHART.text} stroke="#fff" strokeWidth={3} paintOrder="stroke">{c}</text>}
@@ -65,7 +65,7 @@ export function AssessDistWide({ st }: { st: AssessStats }) {
       </svg>
       <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500">
         <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: CHART.barHot }} />낙찰이 많이 몰린 구간</li>
-        <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: "#86EBC8" }} />그 밖 구간 ({st.binWidth.toFixed(1)}%p씩)</li>
+        <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: "#A3CDFA" }} />그 밖 구간 ({st.binWidth.toFixed(1)}%p씩)</li>
         {marks.map((m) => <li key={m.label} className="flex items-center gap-1.5"><span className="h-3 w-0.5" style={{ background: m.color }} />{m.label}</li>)}
       </ul>
     </div>

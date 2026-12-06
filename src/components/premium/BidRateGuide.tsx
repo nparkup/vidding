@@ -193,16 +193,16 @@ function Slider({ label, rate, amount, onChange, min, max, marks, band, status, 
         <div className="pointer-events-none absolute inset-x-0 top-1/2 h-0">
           {band && <span className="absolute -top-1.5 h-3 rounded bg-mint/25" style={{ left: x(band.lo), width: `calc(${x(band.hi)} - ${x(band.lo)})` }} />}
           {marks.map((m) => (
-            <span key={m.label} className="absolute -top-4 h-8 w-0.5 -translate-x-1/2" style={{ left: x(m.rate), background: m.tone === "coral" ? "#EF5A43" : "#0B1426" }}>
+            <span key={m.label} className="absolute -top-4 h-8 w-0.5 -translate-x-1/2" style={{ left: x(m.rate), background: m.tone === "coral" ? "#EF5A43" : "#012060" }}>
               <span className={`absolute -top-4 whitespace-nowrap ${(m.rate - min) / (max - min) < 0.1 ? "left-0" : (m.rate - min) / (max - min) > 0.9 ? "right-0" : "left-1/2 -translate-x-1/2"} text-[10px] font-semibold ${m.tone === "coral" ? "text-coral" : "text-ink"}`}>{m.label}</span>
             </span>
           ))}
         </div>
-        <input type="range" min={min} max={max} step={0.01} value={rate} onChange={(e) => onChange(Number(e.target.value))} className="relative w-full accent-[#12B886]" aria-label={label} />
+        <input type="range" min={min} max={max} step={0.01} value={rate} onChange={(e) => onChange(Number(e.target.value))} className="relative w-full accent-[#2372D9]" aria-label={label} />
       </div>
       <div className="flex justify-between text-[11px] tabular-nums text-ink-300">
         <span>{min}%</span>
-        {band && <span className="text-mint-700">민트 = {band.label}</span>}
+        {band && <span className="text-mint-700">파랑 = {band.label}</span>}
         <span>{max}%</span>
       </div>
       {status && <p className={`mt-1 text-sm font-semibold ${statusTone}`}>{status.text}</p>}

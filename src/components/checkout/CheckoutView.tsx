@@ -198,7 +198,7 @@ export function CheckoutView() {
               <li>결제 영수증은 결제 후 화면과 마이페이지 이용권 구매내역에서 볼 수 있습니다.</li>
             </ul>
             <label className="mt-4 flex cursor-pointer gap-2.5 text-sm">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#12b886]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#2372D9]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
               <span>주문 내용(이용권·이용 기간·금액)을 확인했으며 결제에 동의합니다. 해지·환불은 <Link href="/faq#pricing" className="underline">요금 FAQ</Link> 기준을 따릅니다.</span>
             </label>
             {info?.ready ? (

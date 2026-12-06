@@ -10,10 +10,10 @@ import { agencyKind } from "@/lib/agencyKind";
 type Kind = "local" | "edu" | "corp" | "gov";
 
 const KIND: Record<Kind, { fill: string; ink: string; label: string }> = {
-  local: { fill: "#12B886", ink: "#FFFFFF", label: "지자체" },
-  edu: { fill: "#3B82F6", ink: "#FFFFFF", label: "교육기관" },
+  local: { fill: "#2372D9", ink: "#FFFFFF", label: "지자체" },
+  edu: { fill: "#59ACF8", ink: "#FFFFFF", label: "교육기관" },
   corp: { fill: "#F0A63A", ink: "#FFFFFF", label: "공기업·공단" },
-  gov: { fill: "#24304A", ink: "#FFFFFF", label: "중앙행정기관" },
+  gov: { fill: "#243F7C", ink: "#FFFFFF", label: "중앙행정기관" },
 };
 
 function kindOf(name: string): Kind {

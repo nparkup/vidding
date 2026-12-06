@@ -24,7 +24,7 @@ export function ApplyLayout({ children }: { children: React.ReactNode }) {
           <div className="bg-grid mask-fade pointer-events-none absolute inset-0" />
           <div className="pointer-events-none absolute -left-20 bottom-0 h-72 w-72 rounded-full bg-mint/25 blur-[100px]" />
           <div className="relative flex flex-1 flex-col">
-            <p className="text-sm font-semibold text-mint-400">무료 체험</p>
+            <p className="text-sm font-semibold text-gold">무료 체험</p>
             <h1 className="mt-3 text-3xl font-extrabold leading-[1.2] tracking-[-0.04em] sm:text-4xl">가입하고<br />입찰공고 <TrialN />건을<br />무료로 분석해 보세요.</h1>
             <p className="mt-4 leading-relaxed text-ink-300">요금제와 같은 분석을 공고 <TrialN />건까지 그대로 써 보실 수 있습니다.<br />나라장터와 공동주택 입찰공고를 합쳐 <TrialN />건이며, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
             <ul className="mt-6 flex flex-1 flex-col gap-3 ">
@@ -41,12 +41,12 @@ export function ApplyLayout({ children }: { children: React.ReactNode }) {
             <div className="mt-6 grid grid-cols-3 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10">
               {SOURCES.map(([k, v]) => (
                 <div key={k} className="min-w-0 bg-ink-900 px-3 py-4 sm:px-4">
-                  <p className="text-sm font-bold text-mint-400">{k}</p>
+                  <p className="text-sm font-bold text-gold">{k}</p>
                   <p className="mt-1 text-xs leading-relaxed text-ink-300">{v}</p>
                 </div>
               ))}
             </div>
-            <a href="#signup" className="btn-mint mt-6 w-full lg:hidden">회원가입하고 시작하기</a>
+            <a href="#signup" className="btn-gold mt-6 w-full lg:hidden">회원가입하고 시작하기</a>
           </div>
         </div>
       </div>

@@ -7,7 +7,7 @@ const BRAND_RE = /비드(매트릭스|파인더|아틀라스|인사이트)/g;
 export function Brand({ tail, dark = false }: { tail: string; dark?: boolean }) {
   return (
     <span className="whitespace-nowrap">
-      비드<span className={dark ? "text-mint-400" : "text-mint-600"}>{tail}</span>
+      비드<span className={dark ? "text-gold" : "text-mint-600"}>{tail}</span>
     </span>
   );
 }

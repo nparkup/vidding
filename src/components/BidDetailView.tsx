@@ -106,7 +106,7 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           <FavoriteButton item={favOfBid(bid)} />
           <ShareButton href={bidHref(bid.id)} title={bid.title} />
           <a href={bid.detailUrl} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터 원문</a>
-          <Suspense fallback={<span className="btn-ghost btn-sm text-ink-300">입찰 가능성</span>}>
+          <Suspense fallback={null}>
             <ProfileScoreButton bid={bid} open={scoreOpen} onToggle={() => setScoreOpen((v) => !v)} />
           </Suspense>
           {closed ? (

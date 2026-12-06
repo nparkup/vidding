@@ -43,11 +43,12 @@ export function ProfileScore({ bid }: { bid: Bid }) {
   );
 }
 
-/** 공고 상세 위쪽 버튼 줄의 입찰 가능성 버튼. 조건이 없으면 공고 검색 조건 입력으로, 있으면 점수를 보여 주고 눌러서 항목별 점수를 펼친다 */
+/** 공고 상세 위쪽 버튼 줄의 입찰 가능성 버튼. 공고 검색에서 조건(면허)을 넣고 들어온 경우에만 점수를 보여 주고 눌러서 항목별 점수를 펼친다.
+ *  조건 없이 들어오면 계산할 것이 없어 버튼을 그리지 않는다 (예전 "입찰 가능성 계산" 링크는 공고 검색으로 보내기만 해서 뺐다) */
 export function ProfileScoreButton({ bid, open, onToggle }: { bid: Bid; open: boolean; onToggle: () => void }) {
   const sp = useSearchParams();
   const lic = (sp.get("lic") ?? "").split(",").filter(Boolean) as License[];
-  if (!lic.length) return <Link href="/bids" className="btn-ghost btn-sm">입찰 가능성 계산</Link>;
+  if (!lic.length) return null;
   const rg = (sp.get("rg") ?? "").split(",").filter(Boolean) as Region[];
   const max = Number(sp.get("max") ?? 1e10);
   const ev = evaluate(bid, { licenses: lic, regions: rg, minAmount: Number(sp.get("min") ?? 0), maxAmount: max, pastPerformance: max });

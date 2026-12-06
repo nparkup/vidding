@@ -1,0 +1,20 @@
+name: elig-probe (임시)
+on:
+  push:
+    branches: [claude/project-thread-pcfgzq]
+    paths: [".github/workflows/elig-probe.yml", "scripts/probe/**"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: npx tsx --conditions=react-server scripts/probe/elig-tokens.ts 40

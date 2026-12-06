@@ -23,6 +23,8 @@ export interface IndustryLawTable {
   laws: Record<string, IndustryLaw & { industry: string; group?: string }>;
   /** 포함되는 업종코드 → 그 업종을 포함하는 업종 목록 */
   includedBy: Record<string, { code: string; name: string }[]>;
+  /** 업종코드 → 업종명 (지금은 안 쓰는 업종(indstrytyUseYn=N)도 이름이 있으면 넣는다. 예전 캐시엔 없을 수 있다) */
+  names?: Record<string, string>;
 }
 
 type Item = Record<string, string | undefined>;
@@ -40,8 +42,11 @@ export function parseInclusions(s?: string): { inner: { code: string; name: stri
 export function buildLawTable(items: Item[]): IndustryLawTable {
   const laws: IndustryLawTable["laws"] = {};
   const includedBy: IndustryLawTable["includedBy"] = {};
+  const names: Record<string, string> = {};
   for (const it of items) {
     const code = it.indstrytyCd?.trim();
+    const nm = it.indstrytyNm?.trim();
+    if (code && nm && (!names[code] || it.indstrytyUseYn !== "N")) names[code] = nm;
     if (!code || it.indstrytyUseYn === "N") continue;
     laws[code] = {
       industry: it.indstrytyNm?.trim() ?? "",
@@ -54,7 +59,25 @@ export function buildLawTable(items: Item[]): IndustryLawTable {
       if (!xs.some((x) => x.code === outer.code)) xs.push(outer);
     }
   }
-  return { laws, includedBy };
+  return { laws, includedBy, names };
+}
+
+/** 업종코드 → 업종명 표. names 가 없는 예전 캐시는 laws 에서 만든다 */
+export function codeNames(t: IndustryLawTable): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [c, l] of Object.entries(t.laws)) if (l.industry) out[c] = l.industry;
+  return { ...out, ...t.names };
+}
+
+export const INDUSTRY_CODES_FILE = "src/lib/industryCodes.json";
+
+/** 화면 빌드가 쓰는 업종코드 → 업종명 표(src/lib/industryCodes.json)를 새 자료로 바꾼다. 업종이 너무 적으면 그대로 둔다 */
+export function writeIndustryCodes(t: IndustryLawTable): number {
+  const names = codeNames(t);
+  const codes = Object.keys(names).filter((c) => /^\d{4}$/.test(c)).sort();
+  if (codes.length < 500) return 0;
+  writeFileSync(INDUSTRY_CODES_FILE, JSON.stringify(Object.fromEntries(codes.map((c) => [c, names[c]])), null, 0).replace(/","/g, '",\n"').replace(/^\{/, "{\n").replace(/\}$/, "\n}\n"));
+  return codes.length;
 }
 
 export async function fetchIndustryLaws(): Promise<IndustryLawTable> {

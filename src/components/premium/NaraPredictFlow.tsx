@@ -22,6 +22,7 @@ import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
 import { findBidById } from "@/lib/findBid";
+import { loadPrediction } from "@/lib/predSave";
 import { LoadingBar } from "./LoadingBar";
 import { PredictChargeLine } from "./TrialGate";
 import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore } from "./ScorePredictor";
@@ -90,7 +91,9 @@ export function NaraPredictFlow() {
   const corpOk = !!corp && !blocker;
   const judge = useMemo(() => (corp ? makeListJudge(corp) : null), [corp]);
   const step: 1 | 2 | 3 = !corpOk ? 1 : !bidId ? 2 : 3;
-  const picked = bidId ? bids?.find((b) => b.id === bidId) : undefined;
+  // 저장한 예측 결과로 연 공고 (마감되어 목록에 없을 수 있다)
+  const [savedBid, setSavedBid] = useState<Bid | null>(null);
+  const picked = bidId ? bids?.find((b) => b.id === bidId) ?? (savedBid?.id === bidId ? savedBid : undefined) : undefined;
 
   // 공고 상세의 '이 공고 점수 예측하기'로 들어오면, 기업 조회가 끝난 뒤 그 공고로 확인 창을 띄운다
   const urlBid = sp.get("bid");
@@ -99,20 +102,34 @@ export function NaraPredictFlow() {
   // 마감·취소되어 지금 공고 목록에 없는 공고(이용내역에서 예전에 분석한 공고 등)는 공고 상세로 보낸다.
   // 공고 상세가 나라장터에서 그 공고를 바로 받아 보여 준다
   const router = useRouter();
+  // 단, 저장한 예측 결과가 있으면(마감일 기준 3개월 보관) 그 결과를 연다
   const gone = !!urlBid && !!bids && !findBidById(bids, urlBid);
+  const [goneSaved, setGoneSaved] = useState<"checking" | "yes" | "no">("checking");
   useEffect(() => {
-    if (gone && urlBid) router.replace(`/bids/view?id=${encodeURIComponent(urlBid)}`);
+    if (!gone || !urlBid) return;
+    let alive = true;
+    loadPrediction<{ bid?: Bid }>(`nara:${urlBid}`).then((sv) => {
+      if (!alive) return;
+      if (sv?.common?.bid) { setSavedBid(sv.common.bid); setGoneSaved("yes"); }
+      else { setGoneSaved("no"); router.replace(`/bids/view?id=${encodeURIComponent(urlBid)}`); }
+    });
+    return () => { alive = false; };
   }, [gone, urlBid, router]);
   useEffect(() => {
     if (!urlBid || urlDone.current || !corpOk || !judge || !bids) return;
+    if (gone && goneSaved !== "yes") return;
     urlDone.current = true;
     // 정정공고로 차수가 바뀌었으면 같은 공고번호의 최근 차수로 연다
-    const b = findBidById(bids, urlBid);
+    const b = findBidById(bids, urlBid) ?? (savedBid?.id === urlBid ? savedBid : undefined);
     if (!b) return;
-    const v = judge(b);
-    if (v.verdict === "불가") setUrlNote(`공고 상세에서 고른 '${b.title}'은 조회한 기업이 참가할 수 없어 고를 수 없습니다: ${v.reasons.join(" · ")}`);
-    else setAsking(b);
-  }, [urlBid, corpOk, judge, bids]);
+    // 이미 저장한 예측 결과가 있는 공고는 확인 창 없이 바로 결과를 연다 (다시 세지 않는다)
+    loadPrediction(`nara:${b.id}`).then((sv) => {
+      if (sv) { setBidId(b.id); return; }
+      const v = judge(b);
+      if (v.verdict === "불가") setUrlNote(`공고 상세에서 고른 '${b.title}'은 조회한 기업이 참가할 수 없어 고를 수 없습니다: ${v.reasons.join(" · ")}`);
+      else setAsking(b);
+    });
+  }, [urlBid, corpOk, judge, bids, gone, goneSaved, savedBid]);
 
   const toTop = () => setTimeout(() => top.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   const confirmPick = () => {

@@ -325,7 +325,7 @@ function PredictInner() {
         ))}
       </ul>
       {shown.length > n && <button type="button" onClick={() => setN((x) => x + 100)} className="mt-2 text-sm font-semibold text-mint-600 hover:underline">{(shown.length - n).toLocaleString()}건 더 보기</button>}
-      <p className="mt-3 text-xs text-ink-400">공고를 처음 분석한 시각입니다. 이미 분석한 공고는 다시 열어도 차감되지 않습니다. 입찰이 마감되었거나 취소된 공고는 공고 상세로 열립니다.</p>
+      <p className="mt-3 text-xs text-ink-400">공고를 처음 분석한 시각입니다. 이미 분석한 공고는 다시 열어도 차감되지 않습니다. 예측 결과는 저장되어 다시 열면 저장한 결과를 보여 주고, 공고 마감일 기준 3개월 뒤 자동으로 지워집니다. 저장 결과가 없는 마감·취소 공고는 공고 상세로 열립니다.</p>
     </section>
   );
 }

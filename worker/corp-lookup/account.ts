@@ -10,6 +10,7 @@
  * - POST use      : 공고 예측 1건 사용 { k: "nara:공고ID" | "apt:입찰번호" | "nuri:공고번호-차수", title }. 유료면 이용권 월 건수에서, 아니면 무료 체험에서 뺀다.
  *                   이미 쓴 공고는 다시 빼지 않는다
  * - GET  mybox / POST mybox : 내 서류함 (담은 공고 목록)
+ * - GET  pred&k= / POST pred : 입찰점수 예측 결과 저장·불러오기 (predsave.ts)
  * - POST biz      : 마이페이지 사업자정보설정. 점수 계산에 쓰는 값(src/lib/bizProfile.ts)을 회원 기록 biz 에 저장 (GET me 의 member.biz 로 돌려준다)
  * - GET  history  : 마이페이지 내역. 이용권(구매) 기록과 결제·환불 내역, 지난 기간별 공고 예측 사용 공고, 무료 체험 사용 공고
  * - POST withdraw : 회원 탈퇴 { password, mode: "now" | "scheduled", reason }. 남은 이용권이 있으면 scheduled 로
@@ -37,6 +38,7 @@
  * - trial/{회원 ID}.json            : 무료 체험 사용 공고
  * - usage-a/{회원 ID}/{기간 시작일}.json, trial-a/{회원 ID}.json : 입찰 분석 조회(기관·공고·낙찰 업체) 사용 기록 (이용권 한 달·무료 체험 누적)
  * - mybox/{회원 ID}.json            : 내 서류함
+ * - pred/m/{회원 ID}/…, pred/c/…     : 입찰점수 예측 저장 결과 (predsave.ts, 마감일 기준 3개월 보관)
  * - withdraw/pending/{회원 ID}.json : 탈퇴 예약 (on = 마지막 이용일). 매일 0시 10분(한국) 예약 작업과 로그인·관리자 목록이 지난 예약을 처리한다
  * - withdraw/done/{회원 ID}.json    : 탈퇴한 회원 기록 (회사명·사업자번호·탈퇴 방식·날짜만. 담당자·연락처·이메일은 남기지 않는다). 5년 뒤 지운다
  * - orders/{주문 번호}.json       : 온라인 결제 주문 (회원 ID, 이용권, 금액, 상태 ready·done·failed, 승인 결과)
@@ -52,6 +54,7 @@ import { cleanBizProfile } from "../../src/lib/bizProfile";
 import { BUY_PLANS, ORDER_ID, isBuyPlan, purchasePlan, type BuyPlanId } from "../../src/lib/purchase";
 import { createOrder, orderKey, orderView, payReady, settleOrder, settlePending, type PayEnv } from "./payments";
 import { planName } from "../../src/lib/plans";
+import { deleteMemberPredictions, handlePred, PRED_MAX_BYTES, type PredBucket } from "./predsave";
 
 export interface AccountEnv extends PayEnv {
   AWARDS?: AdminBucket;
@@ -371,6 +374,7 @@ export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, id
     if (idOfIndex(cur) === id) await bucket.delete(k);
   }
   await bucket.delete(`mybox/${id}.json`);
+  await deleteMemberPredictions(bucket as unknown as PredBucket, id).catch(() => undefined);
 }
 
 /**
@@ -438,9 +442,12 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
   const bucket = env.AWARDS;
   const post = req.method === "POST";
   let body: Record<string, unknown> = {};
+  let rawSize = 0;
   if (post) {
     const raw = await req.text();
-    if (raw.length > 64_000) return json({ error: "입력이 너무 깁니다." }, 413);
+    rawSize = raw.length;
+    // 입찰점수 예측 결과 저장(pred)만 공고 자료를 함께 받아 한도가 크다
+    if (raw.length > (action === "pred" ? PRED_MAX_BYTES : 64_000)) return json({ error: "입력이 너무 깁니다." }, 413);
     try { body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}; } catch { return json({ error: "잘못된 요청" }, 400); }
   }
   const nowIso = () => new Date().toISOString();
@@ -769,6 +776,11 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       if (r.status === "refunded") return json({ error: `이 결제는 이용권에 적용할 수 없어 자동으로 취소(전액 환불)했습니다. 사유: ${String(r.order?.refundReason ?? r.error ?? "")}`, code: "refunded" }, 409, noStore);
       if (r.status === "refund-failed") return json({ error: "이 결제는 이용권에 적용할 수 없는데 자동 취소를 마치지 못했습니다. 고객센터로 알려 주시면 바로 환불해 드립니다.", code: "refund-failed" }, 409, noStore);
       return json({ error: "결제가 완료되지 않았습니다. 결제창에서 결제를 마치지 않았거나 취소한 경우 금액은 청구되지 않습니다.", code: "not-paid" }, 400, noStore);
+    }
+    case "pred": {
+      // 입찰점수 예측 결과 저장·불러오기 (predsave.ts). 마감일 기준 3개월 보관
+      const r = await handlePred(bucket as unknown as PredBucket, mid, post ? s(body.k, 70) : (sp.get("k") ?? ""), post, body, rawSize);
+      return json(r.body, r.status, noStore);
     }
     case "mybox": {
       const mk = `mybox/${mid}.json`;

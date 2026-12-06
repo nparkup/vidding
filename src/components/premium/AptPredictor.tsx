@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { aptDetailUrl, aptFileUrl, type AptBid, type AptBidsFile, type AptHistory } from "@/lib/apt";
 import { contractMonths, forecastAptPrice, type AptPriceCheck, type AptPriceForecast } from "@/lib/aptPrice";
@@ -14,6 +14,14 @@ import { useUsage } from "@/lib/usage";
 import { readMember } from "@/lib/member";
 import { TrialIntro, TrialLocked, TrialNote } from "./TrialGate";
 import { PredictSummary, StepBar, type SummaryTile } from "./PredictSummary";
+import { loadPrediction, predSaveOn, removePrediction, savePrediction, type SavedPrediction } from "@/lib/predSave";
+import type { AptPriceModel } from "@/lib/aptPrice";
+import { SavedNote } from "./SavedNote";
+
+/** 입찰점수 예측 저장 (src/lib/predSave.ts): 공고 공용 결과(공고·직전 계약·낙찰 이력 + 예측 비율)와 회원이 넣은 값 */
+interface AptCommon { v: 1; bid: AptBid; model: AptPriceModel }
+interface AptMine { v: 1; manualAmount: string; scale: string; months: string }
+const aptSig = (m: Omit<AptMine, "v">) => JSON.stringify([m.manualAmount, m.scale, m.months]);
 
 const TRIAL_API = process.env.NEXT_PUBLIC_STATIC_SITE === "1" ? process.env.NEXT_PUBLIC_CORP_API ?? "" : "";
 
@@ -63,15 +71,30 @@ export function AptPredictor() {
 
   const open = useMemo(() => (data?.items ?? []).filter((b) => PRICEABLE.has(b.category) && new Date(b.closeAt).getTime() > Date.now()), [data]);
   const [history, setHistory] = useState<Record<string, AptHistory> | null>(null);
+  // 저장한 예측 결과 (로그인 회원): 있으면 저장 당시 공고 자료와 입력값으로 보여 준다. 마감된 공고도 마감일 기준 3개월 동안
+  const predKey = picked ? `apt:${picked}` : null;
+  const [saved, setSaved] = useState<{ k: string; s: SavedPrediction<AptCommon, AptMine> | null } | null>(null);
+  useEffect(() => {
+    if (!predKey) return;
+    if (!predSaveOn()) { setSaved({ k: predKey, s: null }); return; }
+    let alive = true;
+    setSaved(null);
+    loadPrediction<AptCommon, AptMine>(predKey).then((s) => { if (alive) setSaved({ k: predKey, s: s?.common?.v === 1 && s.mine?.v === 1 ? s : null }); });
+    return () => { alive = false; };
+  }, [predKey]);
+  const savedReady = !predKey || saved?.k === predKey;
+  const savedPred = saved && saved.k === predKey ? saved.s : null;
+  const savedCommon = savedPred?.common ?? null;
   const pickedBid = useMemo(() => {
+    if (savedCommon?.bid) return savedCommon.bid;
     const b = (data?.items ?? []).find((x) => x.no === picked);
     return b && history?.[b.no] ? { ...b, history: history[b.no] } : b;
-  }, [data, picked, history]);
-  // 무료 체험: 공고를 고르면 1건 차감 (나라장터 예측과 합쳐 3건, 이미 분석한 공고는 그대로)
-  const trialKey = pickedBid ? `apt:${pickedBid.no}` : null;
+  }, [data, picked, history, savedCommon]);
+  // 무료 체험: 공고를 고르면 1건 차감 (나라장터 예측과 합쳐 3건, 이미 분석한 공고는 그대로). 저장한 결과를 다시 보는 것은 세지 않는다
+  const trialKey = pickedBid && savedReady && !savedPred ? `apt:${pickedBid.no}` : null;
   const trial = useUsage(trialKey, pickedBid ? `${pickedBid.apt} ${pickedBid.title}` : undefined);
   const trialLocked = !!pickedBid && trial?.status === "locked";
-  const bid = trialLocked || (trialKey && !trial) ? undefined : pickedBid;
+  const bid = trialLocked || (trialKey && !trial) || !savedReady ? undefined : pickedBid;
   // 가입한 사업자번호가 있으면 그 번호로 쓴 체험 건수도 중계 서버에서 맞춘다
   useEffect(() => {
     const m = readMember();
@@ -102,7 +125,48 @@ export function AptPredictor() {
     if (typeof window !== "undefined" && window.innerWidth < 1024) setTimeout(() => document.getElementById("predict")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
 
-  const model = data?.pricing;
+  const model = savedCommon?.model ?? data?.pricing;
+
+  // 저장한 입력값을 되살리고, 값이 정해지면 저장한다 (공고 공용 결과는 공고마다 처음 한 번만 보낸다)
+  const restored = useRef<string | null>(null);
+  const lastSaved = useRef<{ k: string; sig: string; common: boolean } | null>(null);
+  const [justSaved, setJustSaved] = useState<{ k: string; at: string } | null>(null);
+  useEffect(() => {
+    if (!savedPred || !predKey || !bid || restored.current === predKey) return;
+    restored.current = predKey;
+    const m = savedPred.mine;
+    setManualAmount(m.manualAmount ?? "");
+    setScale(m.scale || "1");
+    setMonths(m.months ?? "");
+    lastSaved.current = { k: `apt:${bid.no}`, sig: aptSig(m), common: true };
+  }, [savedPred, predKey, bid]);
+  useEffect(() => {
+    if (!bid || !model || history === null || !savedReady || !predSaveOn()) return;
+    if (savedPred && restored.current !== predKey) return;
+    const k = `apt:${bid.no}`;
+    const mine: AptMine = { v: 1, manualAmount, scale, months };
+    const sig = aptSig(mine);
+    const last = lastSaved.current;
+    if (last?.k === k && last.sig === sig) return;
+    const common: AptCommon | undefined = last?.k === k && last.common ? undefined : { v: 1, bid, model };
+    const t = setTimeout(() => {
+      savePrediction(k, bid.closeAt, mine, common).then((at) => {
+        if (!at) return;
+        lastSaved.current = { k, sig, common: true };
+        setJustSaved({ k, at });
+      });
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [bid, model, history, savedReady, savedPred, predKey, manualAmount, scale, months]);
+  const canRecalc = !!savedPred && !!data?.items.some((x) => x.no === picked);
+  const recalc = () => {
+    if (!predKey) return;
+    void removePrediction(predKey);
+    restored.current = null;
+    lastSaved.current = null;
+    setJustSaved(null);
+    setSaved({ k: predKey, s: null });
+  };
   const manual = digits(manualAmount) > 0;
   const prior = manual ? { amount: digits(manualAmount) } : bid?.prior;
   const priorMonths = !manual && bid?.prior ? contractMonths(bid.prior.start, bid.prior.end) : undefined;
@@ -180,7 +244,7 @@ export function AptPredictor() {
         <section className="card min-w-0 p-6">
           <Step n={1} title="공고 선택" />
           <p className="mt-2 text-sm text-ink-500">분석할 공동주택 입찰공고를 검색해 고르세요.<br />청소·경비·소독·승강기유지·전기안전관리·정화조·저수조·위탁관리 진행 중 공고 {open.length.toLocaleString("ko-KR")}건에서 찾습니다.</p>
-          {picked && <p className="mt-2 text-sm text-coral">고른 공고({picked})는 마감됐거나 목록에서 빠졌습니다.<br />다른 공고를 골라 주세요.</p>}
+          {picked && savedReady && <p className="mt-2 text-sm text-coral">고른 공고({picked})는 마감됐거나 목록에서 빠졌습니다.<br />다른 공고를 골라 주세요.</p>}
           {searchBox}
           <TrialIntro />
           {quick.length > 0 && (
@@ -265,6 +329,12 @@ export function AptPredictor() {
               <p className="mt-1 text-sm text-ink-500 [overflow-wrap:anywhere]">{bid.apt}{bid.region ? ` · ${bid.region}` : ""} · 마감 {shortDate(bid.closeAt)}</p>
             </div>
             <TrialNote state={trial} />
+            <SavedNote
+              restored={savedPred ? { savedAt: savedPred.savedAt, closeAt: savedPred.closeAt } : null}
+              savedAt={justSaved?.k === `apt:${bid.no}` ? justSaved.at : null}
+              closeAt={bid.closeAt}
+              onRecalc={canRecalc ? recalc : undefined}
+            />
             {searchBox}
             <div className="mt-4 border-t border-ink-100 pt-4">
               {!PRICEABLE.has(bid.category) && <p className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">{bid.category} 공고는 단지마다 일의 범위가 달라 금액을 예측하지 않습니다.</p>}

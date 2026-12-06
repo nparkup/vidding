@@ -58,6 +58,7 @@ export { Metrics } from "./metrics";
 import { purgeRetained, runBackup, type BBucket } from "./backup";
 import { overLimit, takeAiBudget, withSecurityHeaders, type RateLimiter } from "./security";
 import { keyringOf, readSealState, sealBucket, sealExisting, type Keyring } from "./sealed";
+import { purgePredictions, type PredBucket } from "./predsave";
 
 interface Env {
   DATA_GO_KR_SERVICE_KEY: string;
@@ -159,7 +160,8 @@ export default {
     return withSecurityHeaders(res);
   },
   /**
-   * 매일 0시 10분(한국, wrangler.toml crons): 남은 평문 회원 자료 암호화, 마지막 이용일이 지난 회원 탈퇴 예약 처리, 백업.
+   * 매일 0시 10분(한국, wrangler.toml crons): 남은 평문 회원 자료 암호화, 마지막 이용일이 지난 회원 탈퇴 예약 처리,
+   * 마감 3개월이 지난 입찰점수 예측 저장 결과 삭제, 백업.
    * 매시 25분: 암호화가 덜 끝났을 때만(키를 새로 넣었거나 바꾼 직후) 이어서 암호화한다.
    */
   async scheduled(ev: { cron?: string }, env0: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
@@ -180,6 +182,8 @@ export default {
     ctx.waitUntil((async () => {
       if (ring.current && !(await readSealState(sealRaw, ring).catch(() => null))?.done) await sealExisting(sealRaw, ring).catch(() => undefined);
       await processDueWithdrawals(bucket).catch(() => 0);
+      // 입찰점수 예측 저장 결과 중 마감일 기준 3개월이 지난 것을 지운다 (predsave.ts)
+      await purgePredictions(raw as unknown as PredBucket).catch(() => undefined);
       // 회원·결제 자료를 별도 버킷에 백업 (backup.ts). 암호화된 파일은 암호화된 그대로 복사한다. 보존 기간이 지난 기록 정리는 매달 1일
       await runBackup(raw as unknown as BBucket, env.BACKUP, env.BACKUP_KEY).catch(() => undefined);
       if (new Date(Date.now() + 9 * 3600e3).getUTCDate() === 1) await purgeRetained(bucket as unknown as BBucket).catch(() => 0);

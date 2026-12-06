@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { CloseDdayBadge, ScoreBar } from "@/components/Badges";
@@ -43,6 +43,9 @@ import { PatentBox } from "./PatentBox";
 import { isPatentItem, type PatentLookup } from "@/lib/patents";
 import { nuriAmountLabel, nuriPastOf, nuriRateOf, useNuriPredict } from "@/lib/nuriPredict";
 import { NuriRateCard } from "./NuriRateCard";
+import { loadPrediction, predSaveOn, removePrediction, savePrediction, type SavedPrediction } from "@/lib/predSave";
+import { SavedNote } from "./SavedNote";
+import type { NuriBid } from "@/lib/nuri";
 
 /** 공고 선택 검색에서 한 번에 보여줄 최대 공고 수 (목록은 스크롤) */
 const MAX_MATCHES = 100;
@@ -76,6 +79,18 @@ async function loadBidDocs(bid: Bid): Promise<BidDocs> {
 }
 
 type AiRead = "idle" | "reading" | "done" | "none" | "fail";
+
+/** 입찰점수 예측 저장 (src/lib/predSave.ts): 공고 공용 결과 */
+interface PredCommon { v: 1; bid: Bid; docs: BidDocs; analysis: AwardAnalysis | null; aiRead: AiRead; nuriRaw?: NuriBid }
+/** 입찰점수 예측 저장: 회원이 넣은 값과 그때 점수 */
+interface PredMine {
+  v: 1; co: CompanyInput; sheet: EvalSheet | null; perfEok: string; manualPerf: number; patentOff: string[]; patentExtra: number;
+  members: JointMember[]; corp?: CorpLookup; total?: number; max?: number; passed?: boolean;
+}
+type SavedPred = SavedPrediction<PredCommon, PredMine>;
+/** 저장할지 판단하는 값: 회원이 넣은 값만 (자동 조회 값이 늦게 와도 다시 저장하지 않는다) */
+const predSig = (m: Pick<PredMine, "co" | "sheet" | "perfEok" | "manualPerf" | "patentOff" | "patentExtra" | "members">) =>
+  JSON.stringify([m.co, m.sheet, m.perfEok, m.manualPerf, m.patentOff, m.patentExtra, m.members]);
 
 /**
  * 규칙 파서가 배점표를 못 읽은 공고: 중계 서버에 AI 판독을 부탁한다 (서버가 빌드 때 만든 본문으로 Claude를 부르고 결과를 캐시한다).
@@ -314,16 +329,36 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [patentExtra, setPatentExtra] = useState(0);
   const onPerf = useCallback((s: PerfSummary) => setAutoPerf((p) => (p.amount === s.amount && p.count === s.count ? p : s)), []);
 
+  // 저장한 예측 결과 (로그인 회원): 공고를 고르면 먼저 확인하고, 있으면 저장 당시 자료·입력값으로 보여 준다.
+  // 마감된 공고도 저장 결과가 있으면 마감일 기준 3개월 동안 다시 볼 수 있다
+  const SRC = NURI ? "nuri" : "nara";
+  const predKey = bidId ? `${SRC}:${bidId}` : null;
+  const [saved, setSaved] = useState<{ k: string; s: SavedPred | null } | null>(null);
+  useEffect(() => {
+    if (!predKey) return;
+    if (!predSaveOn()) { setSaved({ k: predKey, s: null }); return; }
+    let alive = true;
+    setSaved(null);
+    loadPrediction<PredCommon, PredMine>(predKey).then((s) => { if (alive) setSaved({ k: predKey, s: s?.common?.v === 1 && s.mine?.v === 1 ? s : null }); });
+    return () => { alive = false; };
+  }, [predKey]);
+  const savedReady = !predKey || saved?.k === predKey;
+  const savedPred = saved && saved.k === predKey ? saved.s : null;
+  const savedCommon = savedPred?.common ?? null;
+
   const pickedBid: Bid | undefined = useMemo(() => {
     if (!bids) return undefined;
     // 미리 고르지 않는다: 사용자가 검색해서 고른 공고(또는 공고 상세에서 넘어온 공고)만 쓴다
+    // 저장한 결과가 있으면 저장 당시 공고 자료로 보여 준다 (마감되어 목록에 없어도)
+    if (savedCommon?.bid) return savedCommon.bid;
     return bidId ? findBidById(bids, bidId) : undefined;
-  }, [bids, bidId]);
+  }, [bids, bidId, savedCommon]);
   // 무료 체험: 공개 경쟁 공고를 고르면 1건 차감(이미 분석한 공고는 그대로). 3건을 넘으면 분석을 열지 않는다
-  const trialKey = pickedBid && methodProfile(pickedBid).open ? `${NURI ? "nuri" : "nara"}:${pickedBid.id}` : null;
+  // 저장한 결과를 다시 보는 것은 새로 세지 않는다 (저장 결과를 확인한 뒤에 센다)
+  const trialKey = pickedBid && methodProfile(pickedBid).open && savedReady && !savedPred ? `${NURI ? "nuri" : "nara"}:${pickedBid.id}` : null;
   const trial = useUsage(trialKey, pickedBid?.title);
   const trialLocked = !!pickedBid && trial?.status === "locked";
-  const bid: Bid | undefined = trialLocked || (trialKey && !trial) ? undefined : pickedBid;
+  const bid: Bid | undefined = trialLocked || (trialKey && !trial) || !savedReady ? undefined : pickedBid;
   const pickTrial = (e: TrialEntry) => {
     const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
     if (e.k.startsWith(NURI ? "nuri:" : "nara:")) setBidId(e.k.slice(5));
@@ -331,7 +366,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     else window.location.href = `${base}/premium${e.k.startsWith("nuri:") ? "/nuri" : ""}?bid=${encodeURIComponent(e.k.slice(5))}#predict`;
   };
   // 민간 공고: 원래 공고(배정예산·기준금액 구분)와 같은 업무·낙찰방법의 지난 개찰 1순위 투찰률
-  const nuriRaw = NURI && bid ? nuri.data?.raw[bid.id] : undefined;
+  const nuriRaw = NURI && bid ? savedCommon?.nuriRaw ?? nuri.data?.raw[bid.id] : undefined;
   const nuriRate = NURI ? nuriRateOf(nuri.data?.rates ?? [], nuriRaw) : undefined;
   const amountLabel = NURI ? nuriAmountLabel(nuriRaw) : "기초금액";
   // 사업자번호를 조회했으면 그 번호로 쓴 체험 건수도 중계 서버에서 맞춘다 (다른 브라우저에서 쓴 공고 포함)
@@ -391,6 +426,12 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     setSheet(null);
     setAiRead("idle");
     if (!methodProfile(bid).open) return;
+    // 저장한 예측 결과: 저장 당시 첨부 자료·평가표를 그대로 쓴다
+    if (savedCommon) {
+      setDocs(savedCommon.docs ?? { files: [] });
+      setAiRead(savedCommon.aiRead === "reading" ? "idle" : savedCommon.aiRead ?? "idle");
+      return;
+    }
     // 민간 공고: 빌드가 읽은 평가표를 그대로 쓴다 (즉석 판독 없음)
     if (NURI) {
       const d: BidDocs = nuri.data?.docs[bid.id] ?? { files: [] };
@@ -442,6 +483,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [analysisLoading, setAnalysisLoading] = useState(false);
   useEffect(() => {
     if (!bid || NURI) return;
+    // 저장한 예측 결과: 저장 당시 낙찰 결과 분석(같은 사업 확인 포함)을 그대로 쓴다
+    if (savedCommon) { setAnalysis(savedCommon.analysis ?? null); setAnalysisLoading(false); return; }
     let alive = true;
     setAnalysis(null);
     setAnalysisLoading(true);
@@ -495,6 +538,73 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const scoreStage: "criteria" | "checking" | "blocked" | "score" = !CORP_API
     ? "score"
     : !corp ? "criteria" : !eligibility ? "checking" : eligibility.verdict === "불가" ? "blocked" : "score";
+
+  // 저장한 입력값을 되살린다: 공고 자료가 들어오고 기본값(투찰률·기준비율 등)이 정해진 뒤에 덮어 쓴다.
+  // 다른 기업을 조회해 둔 상태(관리자 등)면 입력값은 되살리지 않고, 새로 계산한 결과를 저장한다
+  const restored = useRef<string | null>(null);
+  const lastSaved = useRef<{ k: string; sig: string; common: boolean } | null>(null);
+  const [justSaved, setJustSaved] = useState<{ k: string; at: string } | null>(null);
+  const restoreReady = !!savedPred && !!bid && !!docs && !analysisLoading;
+  useEffect(() => {
+    if (!restoreReady || !savedPred || !predKey || !bid || restored.current === predKey) return;
+    restored.current = predKey;
+    const m = savedPred.mine;
+    const savedNo = m.corp?.bizno ?? m.co.bizno;
+    if (corp && savedNo && corp.bizno !== savedNo) return;
+    if (!corp && m.corp) {
+      setCorp(m.corp);
+      const ta = trustFromCorp(m.corp);
+      setTrustAuto(ta);
+      if (PERF_API && (m.corp.corpName || m.corp.nts?.registered)) setPerfBizno(m.corp.bizno);
+      setCorpMsg("저장 당시 조회한 기업 정보입니다. 다른 기업은 다시 조회해 주세요.");
+    }
+    setCo(m.co);
+    setSheet(m.sheet ?? null);
+    setPerfEok(m.perfEok ?? "");
+    setManualPerf(m.manualPerf ?? 0);
+    setPatentOff(new Set(m.patentOff ?? []));
+    setPatentExtra(m.patentExtra ?? 0);
+    setMembers(m.members ?? []);
+    lastSaved.current = { k: `${SRC}:${bid.id}`, sig: predSig(m), common: true };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoreReady, savedPred, predKey]);
+
+  // 점수를 계산하면 저장한다 (로그인 회원). 값을 고치면 2.5초 뒤 다시 저장하고, 공고 공용 결과는 공고마다 처음 한 번만 보낸다
+  useEffect(() => {
+    if (!bid || !active || !result || !docs || scoreStage !== "score" || analysisLoading || aiRead === "reading" || !savedReady || !predSaveOn()) return;
+    if (savedPred && restored.current !== predKey) return;
+    const k = `${SRC}:${bid.id}`;
+    const mine: PredMine = {
+      v: 1, co, sheet, perfEok, manualPerf, patentOff: [...patentOff].sort(), patentExtra, members,
+      ...(!flow && corp ? { corp } : {}),
+    };
+    const sig = predSig(mine);
+    const last = lastSaved.current;
+    if (last?.k === k && last.sig === sig) return;
+    const common: PredCommon | undefined = last?.k === k && last.common
+      ? undefined
+      : { v: 1, bid, docs, analysis: NURI ? null : analysis, aiRead, ...(NURI && nuriRaw ? { nuriRaw } : {}) };
+    const t = setTimeout(() => {
+      savePrediction(k, bid.closeAt, mine, common).then((at) => {
+        if (!at) return;
+        lastSaved.current = { k, sig, common: true };
+        setJustSaved({ k, at });
+      });
+    }, 2500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bid, active, result, docs, scoreStage, analysisLoading, aiRead, savedReady, savedPred, predKey, co, sheet, perfEok, manualPerf, patentOff, patentExtra, members, corp]);
+
+  /** 저장한 결과를 버리고 지금 공고 자료로 다시 계산한다 (지금 공고 목록에 있는 공고만) */
+  const canRecalc = !!savedPred && !!bids && !!bidId && !!findBidById(bids, bidId);
+  const recalc = () => {
+    if (!predKey) return;
+    void removePrediction(predKey);
+    restored.current = null;
+    lastSaved.current = null;
+    setJustSaved(null);
+    setSaved({ k: predKey, s: null });
+  };
   /** 이 평가표가 쓰는 업체 자료만 입력 칸을 보여 준다 */
   const needs = useMemo(() => {
     const it = active?.items ?? [];
@@ -681,7 +791,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
 
   // 3단계 흐름: 고른 공고 자료가 오기 전
   if (flow && (!bid || !active || !result)) {
-    return <p className="card p-6 text-sm text-ink-300">{findBidById(bids, flow.bidId) ? "고른 공고의 평가 기준을 불러오는 중…" : "고른 공고를 찾지 못했습니다. 다른 입찰 공고를 선택해 주세요."}</p>;
+    return <p className="card p-6 text-sm text-ink-300">{!savedReady ? "저장한 예측 결과를 확인하는 중…" : findBidById(bids, flow.bidId) || savedCommon ? "고른 공고의 평가 기준을 불러오는 중…" : "고른 공고를 찾지 못했습니다. 다른 입찰 공고를 선택해 주세요."}</p>;
   }
 
   // 공고를 고르기 전: 검색과 바로 고를 수 있는 공고 몇 건, 결과 자리에는 무엇이 나오는지만 둔다
@@ -698,7 +808,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
           <Step n={1} title="공고 선택" />
           <p className="mt-2 text-sm text-ink-500">분석할 공고를 검색해 고르세요.<br />{NURI ? `첨부에서 평가 배점표를 읽은 누리장터 공고 ${bids.length.toLocaleString("ko-KR")}건 중에서 고를 수 있습니다.` : "고른 공고의 첨부파일에서 평가기준을 확인해 평가표를 바로 적용합니다."}</p>
           {pickedBid && !bid && <p className="mt-2 text-sm text-ink-300">고른 공고를 불러오는 중…</p>}
-          {!flow && bidId && !pickedBid && (
+          {!flow && bidId && savedReady && !pickedBid && (
             <div className="mt-3 rounded-xl bg-coral-100/60 px-3 py-2 text-sm text-ink">
               <p>공고번호 {bidNoOf(bidId)} 공고는 입찰이 마감되었거나 취소되어 지금 입찰점수를 예측할 수 있는 공고 목록에 없습니다. 입찰점수 예측은 마감 전 공고만 할 수 있습니다.</p>
               {!NURI && <a href={g2bBidUrl(bidId)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm mt-2">나라장터에서 공고 보기</a>}
@@ -889,6 +999,13 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
             {NURI && <a href={bid.detailUrl} className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">누리장터 공고 상세 보기</a>}
           </div>
           <TrialNote state={trial} />
+          <SavedNote
+            restored={savedPred ? { savedAt: savedPred.savedAt, closeAt: savedPred.closeAt } : null}
+            savedAt={justSaved?.k === `${SRC}:${bid.id}` ? justSaved.at : null}
+            closeAt={bid.closeAt}
+            onRecalc={canRecalc ? recalc : undefined}
+            refetchNote="나라장터 유사 실적과 특허·신뢰도 가감점 자동 확인 값"
+          />
           {searchBox}
           {/* 고른 공고의 첨부파일을 자동으로 확인해 평가표를 적용한다 (첨부가 없으면 표시하지 않는다) */}
           {(!docs || docs.sheet || docs.files.length > 0) && (

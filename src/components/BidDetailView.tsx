@@ -112,10 +112,7 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           {closed ? (
             <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
           ) : (
-            <>
-              <Link href={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} className="btn-primary btn-sm">입찰점수 예측</Link>
-              <DetailCtaButtons />
-            </>
+            <DetailCtaButtons predictHref={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} />
           )}
         </div>
         {scoreOpen && (

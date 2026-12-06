@@ -90,8 +90,7 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
           <ShareButton href={nuriBidHref(b.no)} title={b.title} />
           <a href={NURI_HOME} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">누리장터에서 보기</a>
           {rate && <a href="#rate" className="btn-ghost btn-sm">지난 1순위 투찰률 <span className="font-extrabold tabular-nums text-mint">{pct(rate.p50)}</span></a>}
-          <Link href={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} className="btn-primary btn-sm">입찰점수 예측</Link>
-          <DetailCtaButtons />
+          <DetailCtaButtons predictHref={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} />
         </div>
         <p className="mt-2 text-xs text-ink-400">누리장터에서 공고번호 {b.no}로 찾을 수 있습니다.</p>
       </header>

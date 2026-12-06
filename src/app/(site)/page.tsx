@@ -635,10 +635,13 @@ export default async function Home() {
                 </p>
                 <p className="mt-2 text-center text-sm font-semibold text-ink-500">{p.point}</p>
                 <p className="mt-4 flex-1 border-t border-ink-100 pt-4 text-[15px] leading-relaxed text-ink-500">{p.d}</p>
-                {/* 이 회사가 주로 쓰는 메뉴: 라벨 없이 같은 너비 두 칸 */}
-                <ul className="mt-5 grid grid-cols-2 gap-2">
+                {/* 이 회사가 주로 쓰는 메뉴: 버튼처럼 보이지 않게 체크 표시 붙은 특징 목록으로 */}
+                <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5">
                   {p.use.map((u) => (
-                    <li key={u} className="flex min-h-[48px] min-w-0 items-center justify-center rounded-xl border border-mint-100 bg-mint-50 px-2 py-2 text-center text-[13px] font-bold leading-snug text-mint-700">{u}</li>
+                    <li key={u} className="flex min-w-0 items-center gap-1.5 text-sm font-bold text-ink-700">
+                      <Check className="h-4 w-4 shrink-0 text-mint-600" strokeWidth={3} aria-hidden />
+                      {u}
+                    </li>
                   ))}
                 </ul>
               </div>

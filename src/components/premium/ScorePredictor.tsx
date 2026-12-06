@@ -31,6 +31,7 @@ import { applyTrustAuto, trustFromCorp, type TrustAuto } from "@/lib/trustAuto";
 import { jointPredict, type JointMember } from "@/lib/joint";
 import { JointMembers } from "./JointMembers";
 import { PassAmount } from "./PassAmount";
+import { BidRateGuide } from "./BidRateGuide";
 import { PerfCapCard } from "./PerfCapCard";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
@@ -500,7 +501,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   // 협상: 예상 최저 경쟁 투찰률 = 과거 같은 사업·비슷한 공고의 개찰 1위 투찰률 > 같은 기관 유사 공고·같은 조건 평균 낙찰률 > 기본값
   const rivalDefault = fc.rival?.value ?? rivalEst?.rate ?? (NURI && bid?.contractMethod === "협상에 의한 계약" ? nuriRate?.p50 : undefined);
   useEffect(() => {
-    setCo((c) => ({ ...c, rivalRate: rivalDefault ? Math.min(100, Math.max(80, Math.round(rivalDefault * 100) / 100)) : DEFAULT_COMPANY.rivalRate }));
+    setCo((c) => ({ ...c, rivalRate: rivalDefault ? Math.min(100, Math.max(50, Math.round(rivalDefault * 100) / 100)) : DEFAULT_COMPANY.rivalRate }));
   }, [rivalDefault]);
   // 적격: 투찰률 기본값 = 이 공고 하한율 + 과거 낙찰자가 하한율보다 높게 쓴 폭 (중앙값)
   const suggestRate = fc.suggestRate?.value;
@@ -538,6 +539,17 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const scoreStage: "criteria" | "checking" | "blocked" | "score" = !CORP_API
     ? "score"
     : !corp ? "criteria" : !eligibility ? "checking" : eligibility.verdict === "불가" ? "blocked" : "score";
+  /** 투찰률별 낙찰 가능성 (추천 투찰금액 최소·중간·최대). 통과 여부는 통과 구간이 있으면 그 구간으로 본다 */
+  const chanceAt = useCallback((rate: number) => {
+    if (!bid || !analysis || !result || scoreStage !== "score") return undefined;
+    const w = result.rateWindow;
+    const passed = w ? rate >= w.low - 1e-9 && rate <= w.high + 1e-9 : result.passed;
+    const c = winChance({
+      method: bid.contractMethod, fc, similar: analysis.similar?.stat, history: analysis.history, bidRate: rate,
+      floor: active?.lowerLimit ?? bid.lowerLimitRate, passed, proposal: co.proposal, priceRatio: isNegoMethod(active?.method) ? Math.min(1, co.rivalRate / rate) : undefined,
+    });
+    return c && { low: c.low, high: c.high, level: c.level };
+  }, [bid, analysis, result, fc, co.proposal, co.rivalRate, active, scoreStage]);
 
   // 저장한 입력값을 되살린다: 공고 자료가 들어오고 기본값(투찰률·기준비율 등)이 정해진 뒤에 덮어 쓴다.
   // 다른 기업을 조회해 둔 상태(관리자 등)면 입력값은 되살리지 않고, 새로 계산한 결과를 저장한다
@@ -1088,37 +1100,36 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
         </section>
         )}
 
-        {/* 4. 투찰률 */}
+        {/* 4. 투찰금액: 낙찰 기준 금액을 먼저 보여 주고, 조절바로 내 투찰금액을 고른다 */}
         <section id="rate" className="card scroll-mt-24 p-6">
-          <Step n={flow ? "3-3" : 4} title="투찰률" />
-          <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
-            <Range
-              label="투찰률 (예정가격 대비)"
-              value={co.bidRate}
-              onChange={(v) => set("bidRate", v)}
-              base={bid?.baseAmount ?? 0}
-              baseLabel={amountLabel}
-              hint={!isNego && fc.suggestRate
-                ? `기본값 = 과거 낙찰자 투찰률 (낙찰 결과 분석). ${fc.suggestRate.basis}. 가운데 절반 ${fc.suggestRate.low}~${fc.suggestRate.high}%.`
-                : !isNego && rivalEst ? `참고: ${rivalBasis(rivalEst)}입니다.` : undefined}
-            />
-            {isNego && (
-              <Range
-                label="예상 최저 경쟁 투찰률"
-                value={co.rivalRate}
-                onChange={(v) => set("rivalRate", v)}
-                base={bid?.baseAmount ?? 0}
-                baseLabel={amountLabel}
-                hint={NURI
-                  ? nuriRate ? `기본값 = 같은 업무·낙찰방법 누리장터 공고 개찰 1순위 투찰률 가운데 값 (${nuriRate.n}건, ${nuriRate.p25}~${nuriRate.p75}%). 슬라이더로 바꿀 수 있습니다.` : `같은 업무·낙찰방법의 민간 개찰 결과가 없어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다. 슬라이더로 바꿀 수 있습니다.`
-                  : fc.rival
-                  ? `기본값 = ${fc.rival.basis} (낙찰 결과 분석). 슬라이더로 바꿀 수 있습니다.`
-                  : rivalEst
-                  ? `기본값 = ${rivalBasis(rivalEst)}${!rivalEst.prior && awardStats && awardStats.coverage.weeks < awardStats.coverage.totalWeeks ? ` (연간 ${awardStats.coverage.totalWeeks}주 중 ${awardStats.coverage.weeks}주 자료)` : ""}. 슬라이더로 바꿀 수 있습니다.`
-                  : `같은 수요기관의 과거 유사 공고가 없고 같은 조건 낙찰 표본도 ${MIN_SAMPLES}건 미만이라 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다. 슬라이더로 바꿀 수 있습니다.`}
-              />
-            )}
-          </div>
+          <Step n={flow ? "3-3" : 4} title="투찰금액 정하기" />
+          <BidRateGuide
+            kind={isNego ? "nego" : active.method === "적격심사" ? "qual" : "other"}
+            base={bid?.baseAmount ?? 0}
+            baseLabel={amountLabel}
+            info={docs?.qual?.info}
+            pre={NURI ? undefined : fc.pre}
+            floor={active.lowerLimit ?? bid?.lowerLimitRate}
+            window={scoreStage === "score" ? result.rateWindow : undefined}
+            suggest={isNego ? undefined : fc.suggestRate}
+            bidRate={co.bidRate}
+            onBidRate={(v) => set("bidRate", v)}
+            rivalRate={co.rivalRate}
+            onRivalRate={(v) => set("rivalRate", v)}
+            firstMean={!NURI && analysis?.similar?.stat?.ranks && analysis.similar.stat.ranks.mean[0] > 50 ? { value: analysis.similar.stat.ranks.mean[0], n: analysis.similar.stat.ranks.n } : undefined}
+            winRate={fc.winRate}
+            chanceAt={chanceAt}
+            bidHint={!isNego && fc.suggestRate
+              ? `처음 값 = 과거 낙찰자 투찰률 가운데 값. ${fc.suggestRate.basis}.`
+              : !isNego && rivalEst ? `참고: ${rivalBasis(rivalEst)}입니다.` : undefined}
+            rivalHint={NURI
+              ? nuriRate ? `같은 업무·낙찰방법 누리장터 공고 개찰 1순위 투찰률 가운데 값 (${nuriRate.n}건, ${nuriRate.p25}~${nuriRate.p75}%).` : `같은 업무·낙찰방법의 민간 개찰 결과가 없어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
+              : fc.rival
+              ? `${fc.rival.basis} (낙찰 결과 분석).`
+              : rivalEst
+              ? `${rivalBasis(rivalEst)}${!rivalEst.prior && awardStats && awardStats.coverage.weeks < awardStats.coverage.totalWeeks ? ` (연간 ${awardStats.coverage.totalWeeks}주 중 ${awardStats.coverage.weeks}주 자료)` : ""}.`
+              : `같은 수요기관의 과거 유사 공고가 없고 같은 조건 낙찰 표본도 ${MIN_SAMPLES}건 미만이라 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`}
+          />
         </section>
       </div>
 
@@ -1629,25 +1640,7 @@ function rivalBasis(e: RivalEstimate) {
 }
 
 /** base: 금액 환산 기준(원). 예정가격은 개찰 때 정해지므로 공고 기초금액으로 계산한다 */
-function Range({ label, value, onChange, hint, base, baseLabel = "기초금액" }: { label: string; value: number; onChange: (v: number) => void; hint?: string; base?: number; baseLabel?: string }) {
-  const amount = base && base > 0 ? Math.floor((base * value) / 100) : undefined;
-  return (
-    <div className="sm:col-span-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="label">{label}</span>
-        <span className="min-w-0 text-right tabular-nums">
-          {amount !== undefined
-            ? <><b className="text-base [overflow-wrap:anywhere]">{wonFull(amount)}</b><span className="ml-1.5 whitespace-nowrap text-xs font-semibold text-ink-500">({value.toFixed(2)}%)</span></>
-            : <b className="text-sm">{value.toFixed(2)}%</b>}
-        </span>
-      </div>
-      <input type="range" min={80} max={100} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-[#12B886]" />
-      {amount !== undefined && <p className="mt-1 text-xs text-ink-500">금액 = {baseLabel} {wonFull(base!)} × {value.toFixed(2)}% (예정가격은 개찰 때 정해지므로 {baseLabel} 기준)</p>}
-      {base !== undefined && amount === undefined && <p className="mt-1 text-xs text-ink-500">공고에 {baseLabel}이 없어 금액은 계산하지 않았습니다.</p>}
-      {hint && <p className="mt-1 text-xs text-ink-500">{hint}</p>}
-    </div>
-  );
-}
+const isNegoMethod = (m?: string) => m === "협상에 의한 계약" || m === "종합심사";
 
 function AddItem({ onAdd }: { onAdd: (label: string, max: number) => void }) {
   const [label, setLabel] = useState("");

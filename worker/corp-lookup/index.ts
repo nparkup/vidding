@@ -59,6 +59,7 @@ import { purgeRetained, runBackup, type BBucket } from "./backup";
 import { overLimit, takeAiBudget, withSecurityHeaders, type RateLimiter } from "./security";
 import { keyringOf, readSealState, sealBucket, sealExisting, type Keyring } from "./sealed";
 import { purgePredictions, type PredBucket } from "./predsave";
+import { industryName } from "../../src/lib/industryCodes";
 
 interface Env {
   DATA_GO_KR_SERVICE_KEY: string;
@@ -475,6 +476,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
 
     try {
       const data = await lookupCompany(no, env.DATA_GO_KR_SERVICE_KEY);
+      // 이름이 빈 옛 업종코드는 조달청 업종 표의 이름을 붙인다 (화면에 '업종코드 6906' 대신 업종명)
+      for (const i of data.nara?.industries ?? []) if (!i.name && i.code) i.name = industryName(i.code) ?? "";
       // 출처 중 하나라도 실패했으면 캐시하지 않는다 (일시 장애가 12시간 남지 않게)
       // 활용신청 전인 자료(등록되지 않은 서비스키)는 다시 불러도 같으니 캐시를 막지 않는다
       if (!Object.values(data.errors).some((m) => !/등록되지 않은 서비스키/.test(m))) {

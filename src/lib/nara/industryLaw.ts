@@ -106,6 +106,7 @@ export function applyIndustryLaws(quals: Record<string, BidQual>, t: IndustryLaw
         const law = r.code ? t.laws[r.code] : undefined;
         if (law?.law) { r.law = { law: law.law, clause: law.clause }; withLaw++; }
         if (!r.name && law?.industry) r.name = law.industry;
+        for (const a of r.alt) if (!a.name && a.code) a.name = t.names?.[a.code] ?? t.laws[a.code]?.industry ?? "";
         for (const o of r.code ? t.includedBy[r.code] ?? [] : []) {
           if (o.code === r.code || r.alt.some((a) => a.code === o.code)) continue;
           r.alt.push({ ...o, via: "포함" });

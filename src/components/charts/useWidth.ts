@@ -29,15 +29,15 @@ export function niceMax(v: number): number {
   return 10 * p;
 }
 
-/** 차트 색. 사이트 색(민트·잉크)에 맞추고 색약 구분을 확인한 4색 (순서 고정) */
+/** 차트 색. 사이트 색(남색·파랑)에 맞추고 색약 구분을 확인한 4색 (순서 고정) */
 export const CHART = {
-  bar: "#3DD6A3",
-  barHot: "#077A59",
-  line: "#077A59",
-  grid: "#E5E9F0",
-  axis: "#CBD2DE",
-  text: "#6C778D",
-  ink: "#0B1426",
-  ref: "#98A1B4",
-  cat: ["#0B9A70", "#3B82F6", "#C9771A", "#7C5CC4"],
+  bar: "#4C95EC",
+  barHot: "#1A55A6",
+  line: "#1A55A6",
+  grid: "#E2E7F1",
+  axis: "#CAD2E1",
+  text: "#6A768F",
+  ink: "#012060",
+  ref: "#97A1B7",
+  cat: ["#012060", "#59ACF8", "#C9771A", "#7C5CC4"],
 } as const;

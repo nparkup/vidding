@@ -167,11 +167,11 @@ function Explorer({ bids: allBids, picker }: { bids: Bid[]; picker?: BidPicker }
           {REGIONS.map((r) => <option key={r}>{r}</option>)}
         </select>
         <label className="flex items-center gap-2 whitespace-nowrap px-1 text-sm">
-          <input type="checkbox" name="urgent" value="1" defaultChecked={urgent} className="h-4 w-4 accent-[#0FA37F]" /> 3일 내 마감
+          <input type="checkbox" name="urgent" value="1" defaultChecked={urgent} className="h-4 w-4 accent-[#1F64C2]" /> 3일 내 마감
         </label>
         {picker ? <input type="hidden" name="hideClosed" value="1" /> : (
         <label className="flex items-center gap-2 whitespace-nowrap px-1 text-sm">
-          <input type="checkbox" name="hideClosed" value="1" defaultChecked={hideClosed} className="h-4 w-4 accent-[#0FA37F]" /> {EXCLUDE_CLOSED_LABEL}
+          <input type="checkbox" name="hideClosed" value="1" defaultChecked={hideClosed} className="h-4 w-4 accent-[#1F64C2]" /> {EXCLUDE_CLOSED_LABEL}
         </label>
         )}
         <button className="btn-primary">검색</button>
@@ -264,7 +264,7 @@ function ProfileForm({ onApply }: { onApply: (p: Record<string, string>) => void
           <div><p className="label">최근 5년 유사 실적 (만원)</p><input name="p5" type="number" placeholder="공사 기준" className="input" /></div>
         </div>
         <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" name="perf" value="1" className="mt-1 h-4 w-4 accent-[#0FA37F]" />
+          <input type="checkbox" name="perf" value="1" className="mt-1 h-4 w-4 accent-[#1F64C2]" />
           <span>실적으로 만점 받을 수 있는 공고만 보기<span className="block text-xs text-ink-500">용역·물품은 3년, 공사는 5년 실적이 공고 금액의 1배 이상인 공고. 공고별 정확한 기준은 입찰점수 예측에서 계산합니다.</span></span>
         </label>
         <button className="btn-mint w-full" disabled={lic.length === 0}>조건 적용</button>

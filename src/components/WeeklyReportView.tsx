@@ -99,7 +99,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
     <article className="overflow-hidden rounded-3xl border border-ink-100 bg-white shadow-card">
       <header className="bg-ink p-6 text-white sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-300">
-          <p className="font-semibold text-mint">비드매트릭스 주간 분석보고서 · {weekLabel}</p>
+          <p className="font-semibold text-gold">비드매트릭스 주간 분석보고서 · {weekLabel}</p>
           <p className="tabular-nums">보고서 번호 {reportNo}</p>
         </div>
         <h2 className="mt-3 text-2xl font-extrabold sm:text-3xl">{client.company}</h2>

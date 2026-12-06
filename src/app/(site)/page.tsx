@@ -276,7 +276,7 @@ export default async function Home() {
               <p className="mt-1 font-bold">{featured.title}</p>
               <p className="mt-1 text-sm text-ink-500">기초금액 {won(featured.baseAmount)} · {featured.contractMethod}</p>
             </div>
-            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full" style={{ background: `conic-gradient(#12B886 ${featuredEval.score * 3.6}deg, #E5E9F0 0)` }}>
+            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full" style={{ background: `conic-gradient(#2372D9 ${featuredEval.score * 3.6}deg, #E2E7F1 0)` }}>
               <div className="grid h-12 w-12 place-items-center rounded-full bg-white text-lg font-extrabold text-mint-600">{featuredEval.score}</div>
             </div>
           </div>
@@ -532,8 +532,8 @@ export default async function Home() {
         </div>
         {/* 데스크톱: 항목별 한 줄 비교 표, 비드매트릭스 열을 강조 */}
         <div className="relative mt-14 hidden lg:block">
-          <div className="pointer-events-none absolute -bottom-6 -top-6 right-0 w-[44%] rounded-[32px] bg-ink shadow-glow ring-2 ring-mint">
-            <div className="absolute -right-10 -top-10 h-56 w-56 rounded-full bg-mint/25 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-6 -top-6 right-0 w-[44%] rounded-[32px] bg-ink shadow-glow ring-2 ring-gold">
+            <div className="absolute -right-10 -top-10 h-56 w-56 rounded-full bg-gold/20 blur-3xl" />
           </div>
           <div className="relative grid grid-cols-[150px_1fr_44%]">
             <div />
@@ -542,7 +542,7 @@ export default async function Home() {
               <p className="mt-1 text-xs text-ink-300">사람이 직접 찾고 판단</p>
             </div>
             <div className="px-8 pb-5">
-              <p className="text-lg font-extrabold text-mint-300">비드매트릭스</p>
+              <p className="text-lg font-extrabold text-gold">비드매트릭스</p>
               <p className="mt-1 text-xs text-ink-300">세 개의 분석 엔진이 찾고·분석·예측</p>
             </div>
             {COMPARE.map(([k, a, b]) => (
@@ -553,7 +553,7 @@ export default async function Home() {
                   {a}
                 </div>
                 <div className="flex items-center gap-3 border-t border-white/10 px-8 py-5 text-lg font-bold text-white">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-mint text-white"><Check className="h-4 w-4" strokeWidth={3} /></span>
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gold text-ink"><Check className="h-4 w-4" strokeWidth={3} /></span>
                   {b}
                 </div>
               </div>
@@ -564,7 +564,7 @@ export default async function Home() {
               <p className="mt-1 text-xs text-ink-400">수집된 공고 전체를 직접 확인</p>
             </div>
             <div className="border-t border-white/15 px-8 py-6">
-              <p className="text-5xl font-extrabold tabular-nums text-mint">{eligible.length.toLocaleString()}<span className="ml-1 text-lg font-bold text-mint-300">건</span><span className="ml-3 rounded-lg bg-mint px-2 py-1 align-middle text-sm font-extrabold text-white">{cut}% 감소</span></p>
+              <p className="text-5xl font-extrabold tabular-nums text-gold">{eligible.length.toLocaleString()}<span className="ml-1 text-lg font-bold text-gold">건</span><span className="ml-3 rounded-lg bg-gold px-2 py-1 align-middle text-sm font-extrabold text-ink">{cut}% 감소</span></p>
               <p className="mt-1 text-xs text-ink-300">면허·지역·규모 판정을 통과한 공고만</p>
             </div>
           </div>
@@ -580,8 +580,8 @@ export default async function Home() {
                 <span><span className="mr-1.5 text-[11px] font-semibold">일반 포털</span>{a}</span>
               </p>
               <p className="flex items-center gap-2.5 bg-ink px-4 py-3.5 font-bold text-white">
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-mint"><Check className="h-3.5 w-3.5" strokeWidth={3} /></span>
-                <span><span className="mr-1.5 text-[11px] font-semibold text-mint-300">비드매트릭스</span>{b}</span>
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gold text-ink"><Check className="h-3.5 w-3.5" strokeWidth={3} /></span>
+                <span><span className="mr-1.5 text-[11px] font-semibold text-gold">비드매트릭스</span>{b}</span>
               </p>
             </div>
           ))}
@@ -591,8 +591,8 @@ export default async function Home() {
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-ink-300">{bids.length.toLocaleString()}<span className="text-sm">건</span></p>
             </div>
             <div className="bg-ink p-4">
-              <p className="text-[11px] font-semibold text-mint-300">비드매트릭스</p>
-              <p className="mt-1 text-3xl font-extrabold tabular-nums text-mint">{eligible.length.toLocaleString()}<span className="text-sm text-mint-300">건</span></p>
+              <p className="text-[11px] font-semibold text-gold">비드매트릭스</p>
+              <p className="mt-1 text-3xl font-extrabold tabular-nums text-gold">{eligible.length.toLocaleString()}<span className="text-sm text-gold">건</span></p>
               <p className="text-xs font-bold text-white">{cut}% 감소</p>
             </div>
           </div>
@@ -650,12 +650,12 @@ export default async function Home() {
               <h2 className="text-3xl font-extrabold tracking-[-0.03em] sm:text-5xl sm:leading-[1.15]">입찰 분석,<br />오늘부터 시작해 보세요.</h2>
               <p className="mt-5 max-w-lg text-ink-300">조건을 남겨 주시면 지금 참가 가능한 공고 목록을 바로 보여드리고, 그중 입찰공고 <TrialN />건은 <Brand tail="인사이트" dark />로 평가점수를 무료 예측해 보실 수 있습니다.</p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                <Link href="/apply" className="btn-mint px-7 text-base">무료 체험 시작하기</Link>
+                <Link href="/apply" className="btn-gold px-7 text-base">무료 체험 시작하기</Link>
                 <Link href="/pricing" className="btn-glass px-7 text-base">요금제 보기</Link>
               </div>
               <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink-300">
                 {["약정 없음", "카드 등록 없음", <>입찰공고 <TrialN />건 무료</>].map((t, i) => (
-                  <li key={i} className="flex items-center gap-1.5"><Check className="h-4 w-4 text-mint-400" />{t}</li>
+                  <li key={i} className="flex items-center gap-1.5"><Check className="h-4 w-4 text-gold" />{t}</li>
                 ))}
               </ul>
             </div>

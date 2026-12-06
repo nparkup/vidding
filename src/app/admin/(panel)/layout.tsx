@@ -15,7 +15,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       <aside className="bg-ink p-4 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
         <div className="flex items-center justify-between lg:block">
           <Logo href="/admin" light />
-          <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-mint lg:mt-2 lg:inline-block">ADMIN</span>
+          <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-gold lg:mt-2 lg:inline-block">ADMIN</span>
         </div>
         <div className="mt-4 lg:mt-8">
           <AdminNav badge={{ "/admin/inquiries": newInq }} />

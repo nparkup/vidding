@@ -4,7 +4,7 @@ import { ENGINES, type EngineId } from "@/lib/engines";
 export function EngineName({ id, dark = false, className = "" }: { id: EngineId; dark?: boolean; className?: string }) {
   return (
     <span className={`whitespace-nowrap ${className}`}>
-      비드<span className={dark ? "text-mint-400" : "text-mint-600"}>{ENGINES[id].tail}</span>
+      비드<span className={dark ? "text-gold" : "text-mint-600"}>{ENGINES[id].tail}</span>
     </span>
   );
 }

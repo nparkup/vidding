@@ -167,7 +167,7 @@ export function NetworkGraph({ nodes, edges, groups, centerId, height = 420, ari
               const on = !focus || near.has(n.id);
               if (!(labeled.has(n.id) || focus === n.id || (focus && near.has(n.id)))) return null;
               return (
-                <text key={n.id} x={sx(P[i].x)} y={sy(P[i].y) + radius(n) + 12} opacity={on ? 1 : 0.2} textAnchor="middle" fontSize={n.id === centerId ? 12 : 11} fontWeight={n.id === centerId || focus === n.id ? 700 : 500} fill={CHART.ink} stroke="#F5F7FA" strokeWidth="3" paintOrder="stroke">
+                <text key={n.id} x={sx(P[i].x)} y={sy(P[i].y) + radius(n) + 12} opacity={on ? 1 : 0.2} textAnchor="middle" fontSize={n.id === centerId ? 12 : 11} fontWeight={n.id === centerId || focus === n.id ? 700 : 500} fill={CHART.ink} stroke="#F0F3FA" strokeWidth="3" paintOrder="stroke">
                   {short(n.label)}
                 </text>
               );

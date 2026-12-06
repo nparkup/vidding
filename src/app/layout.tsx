@@ -4,7 +4,7 @@ import "./globals.css";
 import { resetOnReloadScript } from "@/lib/resetOnReload";
 import { PageBeacon } from "@/components/PageBeacon";
 
-export const viewport = { themeColor: "#0B1426" };
+export const viewport = { themeColor: "#012060" };
 
 export const metadata: Metadata = {
   title: { default: "비드매트릭스 | 입찰공고 낙찰정보 빅데이터 분석 정보", template: "%s | 비드매트릭스" },

@@ -6,7 +6,7 @@ import { date, dday, shortDate, won } from "../format";
 import type { Bid, ClientProfile } from "../types";
 
 /** 메일 클라이언트 호환을 위해 인라인 스타일 + 테이블 레이아웃 사용 */
-const C = { ink: "#0E1B2C", sub: "#4A5B73", line: "#E3E8EF", mint: "#0FA37F", mintBg: "#EEFAF5", coral: "#E0614A", paper: "#F6F5F1" };
+const C = { ink: "#0E1B2C", sub: "#4A5B73", line: "#E3E8EF", mint: "#1F64C2", mintBg: "#EEF4FC", coral: "#E0614A", paper: "#F6F5F1" };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -93,11 +93,11 @@ ${d.recommended.length ? d.recommended.map((r, i) => bidRow(r, i, qs)).join("") 
 </table>
 ${d.preSpecs.length ? `<h2 style="font-size:16px;margin:24px 0 4px">새로 공개된 사전규격 ${d.preSpecs.length}건</h2>
 <p style="margin:0 0 8px;font-size:12px;color:${C.sub}">본공고 전 단계입니다. 규격서를 미리 보고 준비를 시작하세요.</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${d.preSpecs.map((p) => `<tr><td style="padding:8px 0;border-top:1px solid #E5E9F0"><div style="font-weight:700;font-size:14px">${esc(p.title)}</div><div style="font-size:12px;color:${C.sub}">${esc(p.demand)}${p.budget ? ` · 배정예산 ${won(p.budget)}` : ""}${p.opinionBy ? ` · 의견 마감 ${esc(p.opinionBy.slice(0, 10))}` : ""}</div></td></tr>`).join("")}</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${d.preSpecs.map((p) => `<tr><td style="padding:8px 0;border-top:1px solid #E2E7F1"><div style="font-weight:700;font-size:14px">${esc(p.title)}</div><div style="font-size:12px;color:${C.sub}">${esc(p.demand)}${p.budget ? ` · 배정예산 ${won(p.budget)}` : ""}${p.opinionBy ? ` · 의견 마감 ${esc(p.opinionBy.slice(0, 10))}` : ""}</div></td></tr>`).join("")}</table>
 <p style="margin:8px 0 0;font-size:13px"><a href="${siteUrl()}/prespecs" style="color:${C.mint}">사전규격 전체 보기</a></p>` : ""}
 ${d.orderPlans.length ? `<h2 style="font-size:16px;margin:24px 0 4px">새로 올라온 발주계획 ${d.orderPlans.length}건</h2>
 <p style="margin:0 0 8px;font-size:12px;color:${C.sub}">공고 전 예정 단계입니다. 발주 시기와 금액은 바뀔 수 있습니다.</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${d.orderPlans.map((p) => `<tr><td style="padding:8px 0;border-top:1px solid #E5E9F0"><div style="font-weight:700;font-size:14px">${esc(p.title)}</div><div style="font-size:12px;color:${C.sub}">${esc(p.agency)} · ${p.month.slice(0, 4)}년 ${Number(p.month.slice(5))}월 발주 예정${p.amount ? ` · ${won(p.amount)}` : ""} · ${esc(p.method)}</div></td></tr>`).join("")}</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${d.orderPlans.map((p) => `<tr><td style="padding:8px 0;border-top:1px solid #E2E7F1"><div style="font-weight:700;font-size:14px">${esc(p.title)}</div><div style="font-size:12px;color:${C.sub}">${esc(p.agency)} · ${p.month.slice(0, 4)}년 ${Number(p.month.slice(5))}월 발주 예정${p.amount ? ` · ${won(p.amount)}` : ""} · ${esc(p.method)}</div></td></tr>`).join("")}</table>
 <p style="margin:8px 0 0;font-size:13px"><a href="${siteUrl()}/plans" style="color:${C.mint}">발주계획 전체 보기</a></p>` : ""}
 ${changeSection(d.changes, qs)}
 ${keywordSection(d.keywords, qs)}

@@ -115,10 +115,10 @@ export function AptBidsExplorer() {
         </select>
         <div className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-2 px-1 sm:col-span-3">
           <label className="flex items-center gap-2 whitespace-nowrap text-sm">
-            <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="h-4 w-4 accent-[#0FA37F]" /> 3일 내 마감
+            <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="h-4 w-4 accent-[#1F64C2]" /> 3일 내 마감
           </label>
           <label className="flex items-center gap-2 whitespace-nowrap text-sm">
-            <input type="checkbox" checked={hideClosed} onChange={(e) => { setHideClosed(e.target.checked); setLimit(PAGE); }} className="h-4 w-4 accent-[#0FA37F]" /> {EXCLUDE_CLOSED_LABEL}
+            <input type="checkbox" checked={hideClosed} onChange={(e) => { setHideClosed(e.target.checked); setLimit(PAGE); }} className="h-4 w-4 accent-[#1F64C2]" /> {EXCLUDE_CLOSED_LABEL}
           </label>
         </div>
       </div>

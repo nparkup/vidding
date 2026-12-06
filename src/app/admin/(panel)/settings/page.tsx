@@ -52,7 +52,7 @@ export default async function Settings() {
                 {[6, 7, 8, 9].map((h) => <option key={h} value={h}>오전 {h}시</option>)}
               </select>
             </div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="weekdays" defaultChecked={s.sendOnWeekdaysOnly} className="h-4 w-4 accent-[#0FA37F]" /> 영업일(월~금, 공휴일 제외)만 발송</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="weekdays" defaultChecked={s.sendOnWeekdaysOnly} className="h-4 w-4 accent-[#1F64C2]" /> 영업일(월~금, 공휴일 제외)만 발송</label>
             <p className="text-xs text-ink-300">휴일 목록은 src/lib/holidays.ts 에서 관리합니다.</p>
             <button className="btn-primary btn-sm">저장</button>
           </form>

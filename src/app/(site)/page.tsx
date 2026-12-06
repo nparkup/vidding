@@ -56,17 +56,20 @@ const COMPARE = [
 ];
 
 const PERSONAS = [
-  { tags: ["아파트 청소·경비", "나라장터·공동주택 함께"], t: "대표가 현장과 입찰을 같이 보는 회사", d: "나라장터 공고는 아침 메일로 받고, 공동주택 입찰공고는 같은 단지의 직전 낙찰금액과 예상 낙찰금액을 보고 투찰가를 정하세요.", use: "아침 맞춤 공고 메일·공동주택 입찰 예측", hl: "현장과 입찰", point: "같은 단지 직전 낙찰금액으로 투찰가 결정" },
-  { tags: ["전기·통신공사", "주 단위 참가 결정"], t: "입찰 담당자가 따로 없는 회사", d: "가능성 점수와 주간 보고서로 회의 없이 참가 여부를 정하고, 제출 서류 목록으로 마감 전 서류를 한 번 더 봅니다.", use: "입찰 가능성 점수·주간 보고서", hl: "입찰 담당자", point: "회의 없이 점수로 참가 여부 결정" },
-  { tags: ["IT·엔지니어링", "여러 지역·면허"], t: "지사·면허가 여러 개인 회사", d: "사업장별 조건을 따로 등록해 지역별 공고를 나눠 받고, 협상계약 제안서 준비까지 함께합니다.", use: "사업장별 조건·입찰점수 예측", hl: "지사·면허", point: "사업장별 조건으로 지역 공고를 나눠 받기" },
-  { tags: ["사무용품·식자재 납품", "소액 다건 납품"], t: "여러 기관에 물품을 납품하는 회사", d: "마감이 짧은 소액 물품 공고를 업종·지역 조건으로 영업일 아침마다 받고, 정정·취소 공고와 발주처별 낙찰률을 보고 투찰가를 정합니다.", use: "정정·취소 공고·발주처 분석", hl: "물품을 납품", point: "마감 짧은 소액 공고를 매일 아침 선별" },
-  { tags: ["건축·토목공사", "공동도급 참여"], t: "적격심사 공사를 꾸준히 넣는 회사", d: "사정율 분포와 예상 최저 투찰률로 투찰금액을 정하고, 공동도급 지분 계산기로 실적과 지분을 미리 맞춰 봅니다.", use: "사정율·투찰금액 분석·공동도급 계산기", hl: "적격심사 공사", point: "사정율 분포로 투찰금액 결정" },
-  { tags: ["연구용역·컨설팅", "협상계약 위주"], t: "제안서로 경쟁하는 연구·컨설팅 회사", d: "사전규격과 발주계획으로 본공고 전에 준비를 시작하고, 같은 사업의 직전 낙찰과 경쟁사 투찰 성향으로 경쟁 구도를 봅니다.", use: "사전규격 미리보기·경쟁사 투찰 성향", hl: "제안서", point: "본공고 전부터 제안 준비 시작" },
-  { tags: ["소방·기계설비", "전문건설 면허"], t: "면허·실적 제한 공사를 골라 넣는 회사", d: "업종·지역 제한과 실적 기준을 공고마다 따로 확인하지 않아도 됩니다. 참가자격 판정으로 넣을 수 있는 공사만 남기고, 업종별 분석으로 주요 발주기관과 낙찰업체를 봅니다.", use: "참가자격 판정·업종별 분석", hl: "면허·실적 제한", point: "넣을 수 있는 공사만 남기기" },
-  { tags: ["조경·시설관리 용역", "다년 계약 위주"], t: "재계약 시기를 미리 준비하는 회사", d: "계약현황에서 다른 기관의 계약업체·금액·기간을 보고, 발주계획으로 다음 공고가 나올 시기를 미리 챙깁니다. 같은 사업의 직전 낙찰금액도 함께 확인합니다.", use: "계약현황·발주계획", hl: "재계약 시기", point: "계약 기간으로 다음 공고 시기 파악" },
-  { tags: ["인쇄·행사·홍보", "공공·민간 함께"], t: "공공과 민간 입찰을 함께 보는 회사", d: "나라장터 공고와 누리장터의 기업·조합·법인 입찰을 한곳에서 찾고, 관심 키워드를 등록해 행사명·품목이 들어간 공고를 아침 메일로 받습니다.", use: "누리장터 입찰 공고·관심 키워드 메일", hl: "공공과 민간", point: "나라장터·누리장터 공고를 한곳에서" },
+  { tags: ["아파트 청소·경비", "나라장터·공동주택 함께"], t: "대표가 현장과 입찰을 같이 보는 회사", d: "나라장터 공고는 아침 메일로 받고, 공동주택 입찰공고는 같은 단지의 직전 낙찰금액과 예상 낙찰금액을 보고 투찰가를 정하세요.", use: ["아침 맞춤 공고 메일", "공동주택 입찰 예측"], hl: "현장과 입찰", point: "같은 단지 직전 낙찰금액으로 투찰가 결정" },
+  { tags: ["전기·통신공사", "주 단위 참가 결정"], t: "입찰 담당자가 따로 없는 회사", d: "가능성 점수와 주간 보고서로 회의 없이 참가 여부를 정하고, 제출 서류 목록으로 마감 전 서류를 한 번 더 봅니다.", use: ["입찰 가능성 점수", "주간 보고서"], hl: "입찰 담당자", point: "회의 없이 점수로 참가 여부 결정" },
+  { tags: ["IT·엔지니어링", "여러 지역·면허"], t: "지사·면허가 여러 개인 회사", d: "사업장별 조건을 따로 등록해 지역별 공고를 나눠 받고, 협상계약 제안서 준비까지 함께합니다.", use: ["사업장별 조건", "입찰점수 예측"], hl: "지사·면허", point: "사업장별 조건으로 지역 공고를 나눠 받기" },
+  { tags: ["사무용품·식자재 납품", "소액 다건 납품"], t: "여러 기관에 물품을 납품하는 회사", d: "마감이 짧은 소액 물품 공고를 업종·지역 조건으로 영업일 아침마다 받고, 정정·취소 공고와 발주처별 낙찰률을 보고 투찰가를 정합니다.", use: ["정정·취소 공고", "발주처 분석"], hl: "물품을 납품", point: "마감 짧은 소액 공고를 매일 아침 선별" },
+  { tags: ["건축·토목공사", "공동도급 참여"], t: "적격심사 공사를 꾸준히 넣는 회사", d: "사정율 분포와 예상 최저 투찰률로 투찰금액을 정하고, 공동도급 지분 계산기로 실적과 지분을 미리 맞춰 봅니다.", use: ["사정율·투찰금액 분석", "공동도급 계산기"], hl: "적격심사 공사", point: "사정율 분포로 투찰금액 결정" },
+  { tags: ["연구용역·컨설팅", "협상계약 위주"], t: "제안서로 경쟁하는 연구·컨설팅 회사", d: "사전규격과 발주계획으로 본공고 전에 준비를 시작하고, 같은 사업의 직전 낙찰과 경쟁사 투찰 성향으로 경쟁 구도를 봅니다.", use: ["사전규격 미리보기", "경쟁사 투찰 성향"], hl: "제안서", point: "본공고 전부터 제안 준비 시작" },
+  { tags: ["소방·기계설비", "전문건설 면허"], t: "면허·실적 제한 공사를 골라 넣는 회사", d: "업종·지역 제한과 실적 기준을 공고마다 따로 확인하지 않아도 됩니다. 참가자격 판정으로 넣을 수 있는 공사만 남기고, 업종별 분석으로 주요 발주기관과 낙찰업체를 봅니다.", use: ["참가자격 판정", "업종별 분석"], hl: "면허·실적 제한", point: "넣을 수 있는 공사만 남기기" },
+  { tags: ["조경·시설관리 용역", "다년 계약 위주"], t: "재계약 시기를 미리 준비하는 회사", d: "계약현황에서 다른 기관의 계약업체·금액·기간을 보고, 발주계획으로 다음 공고가 나올 시기를 미리 챙깁니다. 같은 사업의 직전 낙찰금액도 함께 확인합니다.", use: ["계약현황", "발주계획"], hl: "재계약 시기", point: "계약 기간으로 다음 공고 시기 파악" },
+  { tags: ["인쇄·행사·홍보", "공공·민간 함께"], t: "공공과 민간 입찰을 함께 보는 회사", d: "나라장터 공고와 누리장터의 기업·조합·법인 입찰을 한곳에서 찾고, 관심 키워드를 등록해 행사명·품목이 들어간 공고를 아침 메일로 받습니다.", use: ["누리장터 입찰 공고", "관심 키워드 메일"], hl: "공공과 민간", point: "나라장터·누리장터 공고를 한곳에서" },
 ];
 
+
+/** 사례 카드 머리 색 (참고 팔레트의 남색·중간 파랑·밝은 파랑) */
+const PERSONA_HEAD = ["bg-ink", "bg-[#2E75B5]", "bg-[#4C95EC]"];
 
 /** 메인 예시 화면에 쓰지 않을 공고명 */
 const NO_SAMPLE = /(^|[^A-Za-z])AI([^A-Za-z]|$)|인공지능/i;
@@ -616,25 +619,31 @@ export default async function Home() {
         <div className="text-center">
           <h2 className="h-section">이런 기업에는 <Brand tail="매트릭스" />가 필요해요.</h2>
         </div>
-        <div className="mt-12 grid gap-4 md:grid-cols-3">
+        <div className="mt-12 grid gap-5 md:grid-cols-3">
           {PERSONAS.map((p, i) => (
-            <div key={p.t} className="card group relative flex flex-col overflow-hidden p-7 transition hover:-translate-y-0.5 hover:border-mint/40">
-              {/* 위쪽 민트 선: 사례마다 강조 */}
-              <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-mint-600 via-mint to-mint-100" />
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex flex-wrap gap-1.5">
-                  {p.tags.map((t, j) => <span key={t} className={j === 0 ? "rounded-full bg-mint-50 px-2.5 py-1 text-xs font-bold text-mint-700" : "rounded-full bg-paper px-2.5 py-1 text-xs font-semibold text-ink-500"}>{t}</span>)}
-                </div>
-                <span className="shrink-0 text-2xl font-extrabold leading-none tracking-tight text-mint-600/25 transition group-hover:text-mint-600/60">{String(i + 1).padStart(2, "0")}</span>
+            <div key={p.t} className="flex flex-col overflow-hidden rounded-3xl border border-ink-100 bg-white shadow-card transition hover:-translate-y-0.5 hover:shadow-lift">
+              {/* 카드 머리 색 띠: 남색·중간 파랑·밝은 파랑 차례 */}
+              <div className={`${PERSONA_HEAD[i % PERSONA_HEAD.length]} flex items-center justify-between gap-3 px-6 py-4 text-white`}>
+                <p className="min-w-0 text-[17px] font-extrabold tracking-[-0.02em]">{p.tags[0]}</p>
+                <span className="shrink-0 rounded-full border border-white/70 px-2.5 py-0.5 text-xs font-bold">{p.tags[1]}</span>
               </div>
-              <p className="mt-5 text-lg font-bold">
-                {p.t.split(p.hl).map((part, k, arr) => (
-                  <Fragment key={k}>{part}{k < arr.length - 1 && <span className="bg-[linear-gradient(transparent_58%,rgb(18_184_134/0.22)_58%)]">{p.hl}</span>}</Fragment>
-                ))}
-              </p>
-              <p className="mt-3 border-l-[3px] border-mint pl-3 text-[15px] font-bold leading-snug text-mint-700">{p.point}</p>
-              <p className="mt-3 flex-1 leading-relaxed text-ink-500">{p.d}</p>
-              <p className="mt-6 border-t border-ink-100 pt-4 text-sm text-ink-400">자주 쓰는 기능 <b className="text-ink">{p.use}</b></p>
+              <div className="flex flex-1 flex-col px-6 pb-6 pt-5">
+                <p className="text-center text-lg font-extrabold leading-snug">
+                  {p.t.split(p.hl).map((part, k, arr) => (
+                    <Fragment key={k}>{part}{k < arr.length - 1 && <span className="text-mint-600">{p.hl}</span>}</Fragment>
+                  ))}
+                </p>
+                <p className="mt-2 text-center text-sm font-semibold text-ink-500">{p.point}</p>
+                <p className="mt-4 flex-1 border-t border-ink-100 pt-4 text-[15px] leading-relaxed text-ink-500">{p.d}</p>
+                <div className="mt-5 rounded-xl bg-gold-50 px-4 py-3">
+                  <p className="text-xs font-bold text-ink-500">자주 쓰는 기능</p>
+                  <ul className="mt-1.5 space-y-1">
+                    {p.use.map((u) => (
+                      <li key={u} className="flex items-center gap-2 text-sm font-bold text-ink"><Check className="h-4 w-4 shrink-0 text-mint-600" strokeWidth={3} />{u}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
             </div>
           ))}
         </div>

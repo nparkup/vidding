@@ -13,7 +13,7 @@ import { fetchAttachmentsBulk } from "../src/lib/nara/corp";
 import { extractSheetsForBids, textCacheKey } from "../src/lib/nara/docExtract";
 import { fetchPreSpecFileIndex, preSpecAttachments } from "../src/lib/nara/preSpecFiles";
 import { fetchQualBulk } from "../src/lib/nara/qualification";
-import { applyIndustryLaws, fetchIndustryLaws, type IndustryLawTable } from "../src/lib/nara/industryLaw";
+import { applyIndustryLaws, fetchIndustryLaws, writeIndustryCodes, type IndustryLawTable } from "../src/lib/nara/industryLaw";
 import { fetchNuriBids } from "../src/lib/nara/nuri";
 import { extractNuriSheets } from "../src/lib/nara/nuriSheets";
 import { accumulateNuriResults } from "./awards/nuriStore";
@@ -124,6 +124,8 @@ async function main() {
   // 업종 및 근거법규: 제한 업종마다 근거법령을 붙이고, 그 업종을 포함하는 업종(예: 토목건축공사업 → 건축공사업)을 허용업종에 더한다. 실패해도 배포는 계속
   let laws: IndustryLawTable | undefined;
   try { laws = await fetchIndustryLaws(); } catch (e) { console.warn("업종 근거법규 받기 실패:", e instanceof Error ? e.message : e); }
+  // 화면의 업종코드 옆 업종명 표 (src/lib/industryCodes.json) 를 새 자료로 바꿔 이번 빌드에 넣는다
+  if (laws) { try { const n = writeIndustryCodes(laws); if (n) console.log(`업종코드 표: ${n.toLocaleString()}개`); } catch (e) { console.warn("업종코드 표 쓰기 실패:", e instanceof Error ? e.message : e); } }
   if (Object.keys(quals).length && laws) {
     try {
       const t = laws;

@@ -9,6 +9,7 @@
  */
 
 import { readNoticeReqs, readSmeExempt, type NoticeReq } from "./noticeReqs";
+import { nameReqCodes } from "./industryCodes";
 
 export interface NoticeFact<T> {
   value: T;
@@ -281,6 +282,7 @@ export function readNoticeCriteria(text: string): NoticeCriteria | undefined {
     smeExempt: readSmeExempt(all),
   };
   out.reqs = readNoticeReqs(out.qualify);
+  nameReqCodes(out.reqs);
   if (!out.reqs) delete out.reqs;
   (Object.keys(out) as (keyof NoticeCriteria)[]).forEach((k) => out[k] === undefined && delete out[k]);
   return Object.keys(out).length ? out : undefined;

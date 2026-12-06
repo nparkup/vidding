@@ -14,7 +14,7 @@ import type { EvalBasis } from "./criteria";
 import type { CorpLookup } from "./corpLookup";
 import type { NoticeInfo } from "./noticeInfo";
 import type { NoticeCriteria } from "./noticeCriteria";
-import { REQ_TITLE } from "./noticeReqs";
+import { REQ_TITLE, codesText, reqCodesText } from "./noticeReqs";
 
 /** 업종의 근거법령 (조달청 업종 및 근거법규서비스) */
 export interface IndustryLaw {
@@ -109,7 +109,7 @@ export function matchRegion(corpRegion: string, bidRegion: string): RegionMatch 
 
 /* ---------- 업종 ---------- */
 
-const fmtReq = (r: LicenseReq) => `${r.name}${r.code ? `(${r.code})` : ""}`;
+const fmtReq = (r: LicenseReq) => (r.name ? `${r.name}${r.code ? `(${r.code})` : ""}` : r.code ? `업종코드 ${r.code}` : "업종");
 
 /** "[토목공사업(0001)] 또는 [지반조성·포장공사업(4989)과 철근·콘크리트공사업(4994)]" */
 export function describeGroups(groups: LicenseReq[][]): string {
@@ -263,9 +263,9 @@ export function judgeEligibility(q: BidQual | undefined, corp: CorpLookup, bizTy
     if (r.kind === "permit") {
       if (r.codes?.length && nara?.industries.length) {
         const have = r.codes.filter((c) => held.has(c));
-        if (have.length === r.codes.length || (r.anyCode && have.length)) front.push({ label, verdict: "가능", detail: `공고서가 요구한 ${r.label}(업종코드 ${r.codes.join(", ")})${r.anyCode ? " 중 하나" : ""}이 나라장터 등록 업종에 있습니다.` });
-        else if (!have.length) front.push({ label, verdict: "불가", detail: `공고서는 ${r.label}(업종코드 ${r.codes.join(", ")})을 갖춘 업체만 참가할 수 있다고 적었는데, 나라장터 등록 업종에 없습니다.${who}` });
-        else front.push({ label, verdict: "확인 필요", detail: `공고서가 요구한 업종코드 ${r.codes.join(", ")} 중 ${have.join(", ")}만 등록되어 있습니다.${who}` });
+        if (have.length === r.codes.length || (r.anyCode && have.length)) front.push({ label, verdict: "가능", detail: `공고서가 요구한 ${r.label}(업종코드 ${reqCodesText(r)})${r.anyCode ? " 중 하나" : ""}이 나라장터 등록 업종에 있습니다.` });
+        else if (!have.length) front.push({ label, verdict: "불가", detail: `공고서는 ${r.label}(업종코드 ${reqCodesText(r)})을 갖춘 업체만 참가할 수 있다고 적었는데, 나라장터 등록 업종에 없습니다.${who}` });
+        else front.push({ label, verdict: "확인 필요", detail: `공고서가 요구한 업종코드 ${codesText(r.codes, r.names)} 중 ${codesText(have, r.names)}만 등록되어 있습니다.${who}` });
       } else {
         front.push({ label, verdict: "확인 필요", detail: `공고서는 ${r.label} 업체만 참가할 수 있다고 적었습니다.${who} 조회 자료로는 확인할 수 없어, 이 요건이 없으면 다른 조건을 갖춰도 참가할 수 없습니다.` });
       }

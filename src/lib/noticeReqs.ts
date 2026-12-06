@@ -32,6 +32,8 @@ export interface NoticeReq {
   label: string;
   /** 공고서가 적은 나라장터 업종코드 (4자리) */
   codes?: string[];
+  /** 업종코드 → 업종명 (조달청 업종 표로 빌드 때 붙인다, industryCodes.ts) */
+  names?: Record<string, string>;
   /** 업종코드 중 하나만 있으면 되는지 ("A업 또는 B업") */
   anyCode?: boolean;
   /** 직접생산확인 세부품명번호 (10자리) */
@@ -41,6 +43,16 @@ export interface NoticeReq {
   /** 이 요건을 갖출 수 있는 곳 (예: 병원·검진기관) */
   who?: string;
   quote: string;
+}
+
+/** 업종코드를 업종명과 함께: "6906 ○○업, 1234 △△업" (이름을 모르면 코드만) */
+export function codesText(codes: string[], names?: Record<string, string>): string {
+  return codes.map((c) => (names?.[c] ? `${c} ${names[c]}` : c)).join(", ");
+}
+
+/** 요건 이름 옆 괄호에 쓰는 업종코드: 이름에 이미 들어 있는 업종명은 다시 쓰지 않는다 */
+export function reqCodesText(r: Pick<NoticeReq, "codes" | "names" | "label">): string {
+  return codesText(r.codes ?? [], Object.fromEntries(Object.entries(r.names ?? {}).filter(([, n]) => !r.label.includes(n))));
 }
 
 /** 모든 공고에 같은 절차·결격 문구는 요건으로 보지 않는다 */

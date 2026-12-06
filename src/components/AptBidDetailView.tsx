@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { CloseDdayBadge } from "@/components/Badges";
 import { DocList } from "@/components/DocList";
-import { PlanCtaButton } from "@/components/PlanCtaButton";
+import { DetailCtaButtons } from "@/components/PlanCtaButton";
 import { aptDetailUrl, aptFileUrl, type AptBid } from "@/lib/apt";
 import { aptBidHref } from "@/lib/links";
 import { FavoriteButton, ShareButton } from "@/components/FavShare";
@@ -141,8 +141,7 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
           {b.link && <a href={b.link} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">{b.system ?? "입찰 시스템"}에서 보기</a>}
           {forecast && <a href="#forecast" className="btn-ghost btn-sm">예상 낙찰금액 <span className="font-extrabold tabular-nums text-mint">{wonFull(round(forecast.mid))}</span></a>}
           <Link href={`/premium/apt?apt=${encodeURIComponent(b.no)}`} className="btn-primary btn-sm">입찰가격 예측</Link>
-          <Link href="/apply" className="btn-mint btn-sm">이 공고 준비 도움받기</Link>
-          <PlanCtaButton />
+          <DetailCtaButtons />
         </div>
       </header>
 

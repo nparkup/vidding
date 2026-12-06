@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useAccount } from "@/lib/account";
 
 /** 공고 상세 위쪽 버튼 줄의 요금제 안내 (예전 오른쪽 '이 공고, 함께 준비할까요?' 카드) */
 export function PlanCtaButton() {
@@ -11,4 +14,25 @@ export function PlanCtaButton() {
       이 공고, 함께 준비할까요?<span className="font-medium opacity-80">요금제 보기</span>
     </Link>
   );
+}
+
+/**
+ * 공고 상세 버튼 줄의 '이 공고 준비 도움받기'·'이 공고, 함께 준비할까요?' 두 버튼 (마감 전 공고만).
+ * - 로그인 안 함: 두 버튼 모두 (도움받기는 무료 체험 신청으로)
+ * - 무료 체험 회원: '이 공고 준비 도움받기'만, 누르면 요금제 페이지로
+ * - 그 밖의 로그인 회원(이용권 등, 등급을 아직 못 받은 경우 포함): 둘 다 숨김
+ */
+export function DetailCtaButtons() {
+  const acc = useAccount();
+  if (acc.status === "loading") return null;
+  if (acc.status === "out") {
+    return (
+      <>
+        <Link href="/apply" className="btn-mint btn-sm">이 공고 준비 도움받기</Link>
+        <PlanCtaButton />
+      </>
+    );
+  }
+  if (acc.usage?.mode === "trial") return <Link href="/pricing" className="btn-mint btn-sm">이 공고 준비 도움받기</Link>;
+  return null;
 }

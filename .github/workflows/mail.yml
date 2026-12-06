@@ -1,0 +1,73 @@
+name: 맞춤 공고 메일
+
+# 영업일 아침, 회원이 등록한 관심 키워드·관심 업종에 맞는 새 공고(나라장터·공동주택·누리장터)를 메일로 보낸다 (scripts/mail/daily.ts).
+# 첨부파일은 읽지 않고 공고 API 값 규칙으로만 고른다.
+# 필요한 저장소 Secrets: ADMIN_PASSWORD (중계 서버 회원 목록 키를 만든다), CLOUDFLARE_API_TOKEN·CLOUDFLARE_ACCOUNT_ID (중계 서버 주소 찾기, 저장소 변수 CORP_API_URL 이 있으면 그것)
+# 메일 발송 Secrets: SMTP_HOST, SMTP_PORT(기본 587, 465면 SSL), SMTP_USER, SMTP_PASS, MAIL_FROM(예: 비드매트릭스 <hello@bidmatrix.kr>)
+#   SMTP_HOST 가 없으면 보내지 않고 대상 회원·건수만 기록한다
+# 지난 메일 때 본 공고 목록은 Actions 캐시(mail-seen-*)에 둔다. 캐시가 없으면 최근 하루 사이 공고만 보낸다
+on:
+  schedule:
+    - cron: "10 23 * * 0-4"   # 월~금 08:10 KST (06:40 정기 배포가 공고를 새로 받은 뒤)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "보내지 않고 대상·건수만 확인"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mail-daily
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: 지난 메일 때 본 공고 목록
+        uses: actions/cache@v4
+        with:
+          path: .cache/mail
+          key: mail-seen-${{ github.run_id }}
+          restore-keys: mail-seen-
+      - name: 중계 서버 주소와 키
+        id: api
+        env:
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          CORP_API_URL: ${{ vars.CORP_API_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$ADMIN_PASSWORD" ]; then echo "ADMIN_PASSWORD 없음"; exit 1; fi
+          url="$CORP_API_URL"
+          if [ -z "$url" ] && [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            sub=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty' || true)
+            [ -n "$sub" ] && url="https://bidmate-corp-lookup.$sub.workers.dev"
+          fi
+          [ -z "$url" ] && { echo "중계 서버 주소 없음"; exit 1; }
+          key=$(printf '%s' "bidmate-mail:$ADMIN_PASSWORD" | sha256sum | cut -d' ' -f1)
+          echo "::add-mask::$key"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: 메일 보내기
+        env:
+          SITE_URL: https://nparkup.github.io/vidding
+          CORP_API_URL: ${{ steps.api.outputs.url }}
+          MAIL_KEY: ${{ steps.api.outputs.key }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+        run: npx tsx scripts/mail/daily.ts

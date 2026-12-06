@@ -134,12 +134,12 @@ export function UsageCard({ usage, list = true, kind = "predict" }: { usage?: Us
 }
 
 function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
-  const [f, setF] = useState({ name: m.name, phone: m.phone, email: m.email, keywords: m.keywords ?? "", agreeMail: !!m.agreeMail });
+  const [f, setF] = useState({ name: m.name, phone: m.phone, email: m.email });
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [bizOpen, setBizOpen] = useState(false);
-  useEffect(() => { setF({ name: m.name, phone: m.phone, email: m.email, keywords: m.keywords ?? "", agreeMail: !!m.agreeMail }); }, [m]);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
+  useEffect(() => { setF({ name: m.name, phone: m.phone, email: m.email }); }, [m]);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -169,8 +169,7 @@ function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
         <div><label className="label" htmlFor="a-name">회원명</label><input id="a-name" className="input" required maxLength={40} value={f.name} onChange={set("name")} /></div>
         <div><label className="label" htmlFor="a-phone">연락처</label><input id="a-phone" className="input" required maxLength={30} value={f.phone} onChange={set("phone")} /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-email">이메일</label><input id="a-email" type="email" className="input" required maxLength={120} value={f.email} onChange={set("email")} /></div>
-        <div className="sm:col-span-2"><label className="label" htmlFor="a-kw">관심 키워드 <span className="font-normal text-ink-300">(쉼표로 구분)</span></label><input id="a-kw" className="input" maxLength={200} value={f.keywords} onChange={set("keywords")} /></div>
-        <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-1" checked={f.agreeMail} onChange={set("agreeMail")} />맞춤 공고와 서비스 소식을 이메일로 받겠습니다.</label>
+        <p className="text-sm text-ink-500 sm:col-span-2">관심 키워드·관심 업종과 메일 수신 여부는 <Link href="/account/mail" className="font-semibold text-mint-600 hover:underline">맞춤 공고 메일</Link>에서 정합니다.</p>
       </div>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
       <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "저장 중…" : "저장"}</button>

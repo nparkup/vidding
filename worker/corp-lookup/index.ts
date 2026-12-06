@@ -37,6 +37,7 @@
  * - GET /?relate=공고번호-차수 : 사이트의 /award-analysis/{공고}.json 에 있는 '같은 사업인지 애매한 후보'와 '핵심어로 찾은 다른 기관 낙찰'을 Claude로 확인한다
  *   (src/lib/awards/relate.ts). 결과는 R2 ai-relate/v{버전}/{공고}-{후보 해시}.json
  */
+import { handleMailing } from "./mailing";
 import { lookupCompany, normalizeBizno, validBizno } from "../../src/lib/corpLookup";
 import { lookupBid } from "../../src/lib/nara/bidLookup";
 import { MAX_QUOTA, readOverride } from "../../src/lib/usagePeriod";
@@ -230,6 +231,10 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         // 회원 로그인 (account.ts)
         if (origin && !cors["Access-Control-Allow-Origin"]) return json({ error: "허용되지 않은 사이트입니다." }, 403);
         return handleAccount(req, env, json);
+      }
+      if (sp0.has("mailing") || sp0.has("mailoff")) {
+        // 맞춤 공고 메일: 받을 회원 목록(메일 작업 키 필요)·수신 거부 링크 (mailing.ts). 메일 링크라 Origin 검사는 하지 않는다
+        return handleMailing(req, env, json);
       }
       if (sp0.has("pv")) {
         // 페이지 조회 (src/components/PageBeacon.tsx). 경로·유입 사이트만 받고, 순 방문은 그날만 쓰는 해시로 센다
@@ -495,7 +500,7 @@ function routeOf(req: Request): string {
   const sp = new URL(req.url).searchParams;
   if (sp.has("admin") || sp.has("adminlogin") || sp.has("members")) return `admin:${(sp.get("admin") ?? (sp.has("adminlogin") ? "login" : "members")).slice(0, 20)}`;
   if (sp.has("account")) return `account:${(sp.get("account") ?? "").slice(0, 20)}`;
-  for (const k of ["health", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "aisheet", "relate", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
+  for (const k of ["health", "mailing", "mailoff", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "aisheet", "relate", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
   return "other";
 }
 

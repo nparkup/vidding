@@ -19,6 +19,7 @@ export const MYPAGE_MENU = [
   { href: "/account/predictions", label: "입찰점수예측 이용내역" },
   { href: "/account/analysis", label: "입찰분석 이용내역" },
   { href: "/account/favorites", label: "즐겨찾기" },
+  { href: "/account/mail", label: "맞춤 공고 메일" },
   { href: "/account", label: "회원정보" },
 ];
 
@@ -58,7 +59,7 @@ export function MyPageNav() {
 }
 
 /** 로그인한 회원만 보는 화면. 로그인 전이면 로그인 안내 */
-function MemberOnly({ next, children }: { next: string; children: ReactNode }) {
+export function MemberOnly({ next, children }: { next: string; children: ReactNode }) {
   const acc = useAccount();
   if (acc.status === "loading") return <div className="h-64 animate-pulse rounded-2xl bg-ink-100/60" />;
   if (acc.status === "out") {

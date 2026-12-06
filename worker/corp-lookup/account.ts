@@ -51,6 +51,7 @@ import { TRIAL_LIMIT_ENABLED } from "../../src/lib/trialLimit";
 import { turnstileCheck } from "./security";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
 import { cleanBizProfile } from "../../src/lib/bizProfile";
+import { cleanIndustries, cleanRegions } from "../../src/lib/mailPrefs";
 import { BUY_PLANS, ORDER_ID, isBuyPlan, purchasePlan, type BuyPlanId } from "../../src/lib/purchase";
 import { createOrder, orderKey, orderView, payReady, settleOrder, settlePending, type PayEnv } from "./payments";
 import { planName } from "../../src/lib/plans";
@@ -190,6 +191,11 @@ async function signKey(env: AccountEnv, bucket: AdminBucket): Promise<CryptoKey>
   }
   keyCache = await crypto.subtle.importKey("raw", enc.encode(`bidmate-member:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return keyCache;
+}
+
+/** 맞춤 공고 메일 수신 거부 링크 서명 (mailing.ts). 로그인 없이 그 회원의 수신 동의만 끌 수 있다 */
+export async function mailOffSig(env: AccountEnv, bucket: AdminBucket, id: string): Promise<string> {
+  return hex(await crypto.subtle.sign("HMAC", await signKey(env, bucket), enc.encode(`mailoff.${id}`))).slice(0, 32);
 }
 
 async function sign(env: AccountEnv, bucket: AdminBucket, id: string, ver: number) {
@@ -574,6 +580,9 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
         const next: Rec = { ...rec };
         for (const [k, max] of [["name", 40], ["phone", 30], ["size", 40], ["keywords", 200]] as [string, number][]) if (k in body) next[k] = s(body[k], max);
         for (const [k, max] of [["licenses", 40], ["regions", 20]] as [string, number][]) if (k in body) next[k] = list(body[k], max);
+        // 맞춤 공고 메일의 관심 업종·관심 지역 (src/lib/mailPrefs.ts, 마이페이지 '맞춤 공고 메일')
+        if ("industries" in body) next.industries = cleanIndustries(body.industries);
+        if ("mailRegions" in body) next.mailRegions = cleanRegions(body.mailRegions);
         if ("agreeMail" in body && (body.agreeMail === true) !== (rec.agreeMail === true)) {
           next.agreeMail = body.agreeMail === true;
           // 메일 수신 동의를 바꾼 시각을 남긴다 (동의 철회 이력)

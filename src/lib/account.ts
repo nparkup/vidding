@@ -32,6 +32,10 @@ export interface AccountMember {
   regions?: string[];
   size?: string;
   keywords?: string;
+  /** 맞춤 공고 메일 관심 업종 (공고 검색 업종 분류) */
+  industries?: string[];
+  /** 맞춤 공고 메일 관심 지역 (비어 있으면 전국) */
+  mailRegions?: string[];
   agreeMail?: boolean;
   joinedAt?: string;
   status?: "active" | "suspended";

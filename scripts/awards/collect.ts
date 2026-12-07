@@ -55,6 +55,8 @@ const ROWS = 999; // 1000 이상이면 10건만 온다
 const WORK = process.env.AWARDS_WORK_DIR || ".cache/awards";
 const MAX_MS = Math.min(300, Number(process.env.MAX_MINUTES || 100)) * 60_000;
 const APPROVED = Number(process.env.R2_APPROVED_BYTES || 5e9);
+/** 이번 실행이 전체 실행인지. 2시간마다 도는 수집은 20시간에 한 번만 전체(기업명 색인까지), 나머지는 최근 주만 받아 샤드·색인을 다시 만든다. 색인 모드는 항상 전체 */
+let fullRun = true;
 const STOP_AT = APPROVED * 0.9;
 const CONCURRENCY = 3;
 const GAP_MS = 250;
@@ -86,6 +88,8 @@ interface Manifest {
   raw: Record<string, RawEntry>;
   files: Record<string, { bytes: number; hash: string }>;
   updatedAt?: string;
+  /** 마지막 전체 실행(기업명 색인·지난 주 다시 받기 포함) 시각. 2시간마다 실행 중 20시간에 한 번 */
+  fullAt?: string;
   blocked?: { at: string; usedBytes: number; projectedBytes: number; reason: string };
 }
 
@@ -262,16 +266,18 @@ function plan(today: Date): { jobs: Job[]; awardWeeks: string[]; leadWeeks: stri
   const awardWeeks = weeksBetween(awardStartWeek(today), cur).reverse();
   const leadWeeks = weeksBetween(addDays(awardStartWeek(today), -7 * NOTICE_LEAD_WEEKS), cur).reverse();
   const jobs: Job[] = [];
-  // 주가 끝나고 8일 넘게 지난 뒤 받았으면 더 바뀌지 않는다고 본다. 아직 안 끝난 주는 6시간에 한 번만 다시 받는다
+  // 주가 끝나고 8일 넘게 지난 뒤 받았으면 더 바뀌지 않는다고 본다. 아직 안 끝난 주는 2시간마다 실행에서 나눠 다시 받는다:
+  // 이번 주는 매번(100분 지났으면), 지난주는 6시간에 한 번, 그 앞 주는 하루 한 번
   const settled = (monday: string, at: string) => at.slice(0, 10).replace(/-/g, "") > addDays(monday, 14);
-  const fresh = (at: string) => Date.now() - Date.parse(at) < 6 * 3600e3;
+  const prevMonday = addDays(cur, -7);
+  const fresh = (monday: string, at: string) => Date.now() - Date.parse(at) < (monday >= cur ? 100 * 60e3 : monday >= prevMonday ? 6 * 3600e3 : 20 * 3600e3);
   for (const w of leadWeeks) {
     for (const k of KINDS) {
       if (!k.lead && !awardWeeks.includes(w)) continue;
       for (const op of k.ops) {
         const key = `raw/${k.kind}/${op}/${w}.json.gz`;
         const e = manifest.raw[key];
-        if (e && (e.v ?? 1) >= (RAW_V[k.kind] ?? 1) && (settled(w, e.at) || fresh(e.at))) continue;
+        if (e && (e.v ?? 1) >= (RAW_V[k.kind] ?? 1) && (settled(w, e.at) || fresh(w, e.at))) continue;
         jobs.push({ key, kind: k.kind, op, monday: w });
       }
     }
@@ -897,7 +903,9 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   }
   console.log(`분석 색인: 공고명 핵심어 ${kwCount.toLocaleString()}개 (공고 ${kwN.toLocaleString()}건, ${fmtGB(kwBytes)})`);
   const kw: KwLookup = { n: kwN, get: (k: string): KwPosting | undefined => kwFiles[Number(kwBucket(k))].kw[k] };
-  await buildCorpIndex(all, upload);
+  // 기업명 색인은 10년치 업체 27만 곳을 1,024개 파일로 다시 올려 10분 넘게 걸린다. 업체 이름이 시간 단위로 바뀔 일은 없어 하루 한 번만 만든다
+  if (fullRun) await buildCorpIndex(all, upload);
+  else console.log("기업명 색인: 2시간마다 실행은 건너뜀 (하루 한 번 전체 실행에서 만든다)");
   return { rows, buckets, similar: out, kw };
 }
 
@@ -1365,6 +1373,8 @@ async function main() {
   if (m) manifest = JSON.parse(m.toString()) as Manifest;
   const rs = await r2Get("rank-state.json");
   if (rs) rankState = JSON.parse(rs.toString()) as RankState;
+  fullRun = process.env.AWARDS_FULL === "1" || !manifest.fullAt || Date.now() - Date.parse(manifest.fullAt) >= 20 * 3600e3;
+  console.log(fullRun ? "전체 실행: 기업명 색인까지 다시 만든다 (하루 한 번)" : `가벼운 실행: 최근 주만 받고 기업명 색인은 건너뜀 (마지막 전체 실행 ${manifest.fullAt})`);
   r2Measured = (await r2BucketBytes()) ?? 0;
   // 관리자 화면 저장 용량: Cloudflare가 잰 버킷 사용량을 남겨 둔다 (Worker는 이 값을 직접 잴 수 없다)
   if (r2Measured) await r2Put("ops/r2-usage.json", Buffer.from(JSON.stringify({ bytes: r2Measured, approved: APPROVED, at: new Date().toISOString() })), "application/json").catch(() => undefined);
@@ -1437,6 +1447,7 @@ async function main() {
   if (quota) {
     manifest.blocked = { at: new Date().toISOString(), usedBytes: Math.max(usedBytes(), r2Measured), projectedBytes: projected, reason: quota };
   } else delete manifest.blocked;
+  if (fullRun && !quota && !stopped) manifest.fullAt = new Date().toISOString();
   await saveManifest();
   console.log(`완료 여부: ${complete ? `${AWARD_YEARS}년치 완료` : `낙찰 ${awardPerOp}/${awardWeeks.length}주`} · 끊김 없는 범위 ${from}~ · R2 ${fmtGB(usedBytes())}`);
   if (quota) {

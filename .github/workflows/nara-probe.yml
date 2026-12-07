@@ -1,0 +1,42 @@
+name: 증분 수집 점검 (임시)
+on:
+  push:
+    branches: [claude/project-thread-iy7c3r]
+    paths: [".github/workflows/nara-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      NODE_OPTIONS: --max-old-space-size=6144
+      NARA_DAY_CACHE: .cache/nara-days
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - uses: actions/cache/restore@v4
+        with: { path: .cache/award, key: award-stats-x, restore-keys: award-stats- }
+      - uses: actions/cache/restore@v4
+        with: { path: .cache/attach-text, key: attach-text-x, restore-keys: attach-text- }
+      - uses: actions/cache/restore@v4
+        with: { path: .cache/contracts, key: contracts-x, restore-keys: contracts- }
+      - uses: actions/cache/restore@v4
+        with: { path: .cache/apt, key: apt-x, restore-keys: apt- }
+      - uses: actions/cache/restore@v4
+        with: { path: .cache/nuri, key: nuri-x, restore-keys: nuri- }
+      - name: 1차 (전체 받기)
+        run: npx tsx --conditions=react-server scripts/fetch-bids.ts data/full.json 2>&1 | grep -vE "Warning|warning|TT: |font|undefined function"
+      - name: 정정 차수 게시일 점검
+        run: node scripts/probe/dayCacheCheck.mjs .cache/nara-days/std
+      - name: 2차 (증분 받기)
+        run: npx tsx --conditions=react-server scripts/fetch-bids.ts data/inc.json 2>&1 | grep -vE "Warning|warning|TT: |font|undefined function"
+      - name: 비교
+        run: |
+          node -e 'const a=require("./data/full.json"),b=require("./data/inc.json");const ia=new Set(a.items.map(x=>x.id)),ib=new Set(b.items.map(x=>x.id));console.log("공고",ia.size,ib.size,"1차에만",[...ia].filter(x=>!ib.has(x)).length,"2차에만",[...ib].filter(x=>!ia.has(x)).length,"첨부",Object.keys(a.attachments).length,Object.keys(b.attachments).length,"참가자격",Object.keys(a.quals).length,Object.keys(b.quals).length,"정정",a.changes.length,b.changes.length,"공동주택",a.aptBids?.items.length,b.aptBids?.items.length)'
+          du -sh .cache/nara-days/*

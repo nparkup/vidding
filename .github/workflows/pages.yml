@@ -1,18 +1,26 @@
 name: GitHub Pages 배포
 
-# 영업일 아침·점심·저녁(KST 06:40, 11:40, 16:40)에 나라장터 공고를 새로 받아 사이트를 다시 만든다.
+# 2시간마다(KST 00:40, 02:40, … 22:40) 나라장터·공동주택·누리장터 공고를 받아 사이트를 다시 만든다.
+# 공고 목록은 증분으로 받는다: 오늘·어제와 처음 보는 날만 새로 받고 지난 날은 날짜별 캐시(.cache/nara-days)를 쓴다.
+# 하루에 한 번(직전 전체 받기가 20시간 넘게 지났을 때)은 60일 전체를 다시 받는다 (src/lib/nara/dayCache.ts).
 # main 머지(push) 배포는 화면 코드만 바뀌었으면 공고를 다시 받지 않고 직전 배포 자료(data/bids.json)를 캐시에서 꺼내 쓴다.
 # 수집 코드(scripts/fetch-deps.mjs 가 찾는 파일)나 패키지가 바뀌었거나, 저장된 자료가 없거나 4일 넘게 묵었으면 새로 받는다.
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "40 21 * * 0-4"   # 월~금 06:40 KST
-    - cron: "40 2,7 * * 1-5"  # 월~금 11:40, 16:40 KST
+    - cron: "40 1-23/2 * * *"   # 매일 2시간마다 (UTC 홀수 시 = KST 짝수 시 40분. 낙찰 수집 10분 뒤)
   workflow_dispatch:
+    inputs:
+      full:
+        description: "공고 목록 60일 전체를 다시 받기 (보통은 하루 한 번 자동)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  # 지난 캐시 정리(2시간마다 수백 MB씩 쌓여 저장소 캐시 10GB를 넘기지 않게)
+  actions: write
   pages: write
   id-token: write
 
@@ -121,9 +129,19 @@ jobs:
           path: .cache/nuri
           key: nuri-${{ github.run_id }}
           restore-keys: nuri-
+      # 공고 목록 날짜별 캐시 (증분 수집). 굳은 날은 다시 받지 않는다
+      - name: 공고 목록 날짜별 캐시 복원
+        if: steps.mode.outputs.mode == 'fetch'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/nara-days
+          key: nara-days-${{ github.run_id }}
+          restore-keys: nara-days-
       - name: 나라장터 공고 수집
         if: steps.mode.outputs.mode == 'fetch'
         env:
+          NARA_DAY_CACHE: .cache/nara-days
+          NARA_FULL: ${{ inputs.full && '1' || '' }}
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           # 낙찰 저장소(R2)에서 낙찰률 통계와 공고 분류를 읽는다. 없으면 예전 방식으로 간다
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -131,6 +149,12 @@ jobs:
           # 첨부 PDF·HWP 본문과 낙찰 색인을 한 프로세스에서 읽어 기본 힙(약 2GB)을 넘길 때가 있다
           NODE_OPTIONS: --max-old-space-size=6144
         run: npx tsx --conditions=react-server scripts/fetch-bids.ts data/bids.json
+      - name: 공고 목록 날짜별 캐시 저장
+        if: always() && steps.mode.outputs.mode == 'fetch'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/nara-days
+          key: nara-days-${{ github.run_id }}
       - name: 전년도 낙찰률 캐시 저장
         if: always() && steps.mode.outputs.mode == 'fetch'
         uses: actions/cache/save@v4
@@ -174,6 +198,21 @@ jobs:
             data/recent-awards.json
             data/synced-at
           key: bids-data-${{ github.run_id }}
+      # 2시간마다 새 캐시를 저장하므로 같은 이름의 지난 캐시는 지운다 (최신 것만 남김, 머지 배포가 쓰는 공고 자료는 2개).
+      # 캐시가 10GB를 넘으면 GitHub이 오래 안 쓴 것부터 지워 낙찰 원자료 캐시까지 밀려나기 때문
+      - name: 지난 캐시 정리
+        if: always() && steps.mode.outputs.mode == 'fetch'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for spec in award-stats-:1 attach-text-:1 contracts-:1 apt-:1 nuri-:1 nara-days-:1 bids-data-:2; do
+            prefix=${spec%:*}; keep=${spec##*:}
+            gh cache list --key "$prefix" --ref "$GITHUB_REF" --sort created_at --order desc --limit 100 --json id,key \
+              | jq -r --arg p "$prefix" '.[] | select(.key | startswith($p)) | select(.key | test("^" + $p + "[0-9]+$")) | .id' \
+              | tail -n +$((keep + 1)) | while read -r id; do gh cache delete "$id" >/dev/null && echo "지움: $prefix ($id)"; done
+          done
       - name: 기업 정보 중계 서버 주소 확인
         id: corp
         env:

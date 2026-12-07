@@ -9,6 +9,9 @@ import { flushApiCounts } from "./apiCounter";
 import { dirname, join } from "path";
 import { buildMockBids } from "../src/lib/mock/bids";
 import { fetchAllBidsWithChanges, hasServiceKey } from "../src/lib/nara/client";
+import { dayCacheFull, dayCacheFullAt, dayCacheStats, markDayCacheFull } from "../src/lib/nara/dayCache";
+import { NARA_APIS } from "../src/lib/nara/endpoints";
+import type { NoticeChange } from "../src/lib/noticeChanges";
 import { fetchAttachmentsBulk } from "../src/lib/nara/corp";
 import { extractSheetsForBids, textCacheKey } from "../src/lib/nara/docExtract";
 import { fetchPreSpecFileIndex, preSpecAttachments } from "../src/lib/nara/preSpecFiles";
@@ -50,6 +53,61 @@ process.on("unhandledRejection", (reason) => {
   throw reason;
 });
 
+/**
+ * 공동주택(아파트) 입찰 (/apt-bids): 국토교통부 공동주택 입찰공고·입찰결과공지. 실패해도 배포는 계속.
+ * 나라장터 자료와 상관없고 대부분 K-apt 응답을 기다리는 시간이라, 나라장터 수집과 함께 돌린다 (빌드 시간 단축)
+ */
+async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: NoticeChange[] }> {
+  let aptBids: AptBidsFile | undefined;
+  const aptChangeItems: NoticeChange[] = [];
+  try {
+    const notices = await fetchAptNoticesAll();
+    const items = notices.open;
+    // 정정·취소 (공고명 수정 표시 + 같은 공고번호의 변경). 나라장터 정정·취소 목록에 출처 '공동주택'으로 더한다
+    try {
+      const ac = aptChanges(notices.all, items, notices.complete);
+      aptChangeItems.push(...ac.items);
+      console.log(ac.log);
+    } catch (e) {
+      console.warn("공동주택 정정·취소 건너뜀:", e instanceof Error ? e.message : e);
+    }
+    let awards = 0, privates = 0, priors = 0;
+    const prev: AptAward[] = [];
+    try {
+      const a = await fetchAptAwards();
+      awards = a.length;
+      prev.push(...a);
+    } catch (e) {
+      console.warn("공동주택 낙찰 결과 건너뜀:", e instanceof Error ? e.message : e);
+    }
+    try {
+      const pc = await fetchAptPrivateContracts(items.filter((b) => COMPARABLE.includes(b.category)).map((b) => b.aptCode));
+      privates = pc.items.length;
+      prev.push(...pc.items);
+      console.log(`공동주택 수의계약: 단지 ${pc.asked.toLocaleString()}곳 조회·${pc.cached.toLocaleString()}곳 캐시, 최근 3개 연도 ${privates.toLocaleString()}건`);
+    } catch (e) {
+      console.warn("공동주택 수의계약 건너뜀:", e instanceof Error ? e.message : e);
+    }
+    priors = attachPriors(items, prev);
+    // 낙찰 결과로 본 예측 (아파트 예측): 같은 단지 지난 계약·비슷한 낙찰·응찰 업체 수·참가 예상 기업
+    try {
+      const h = await attachAptHistory(items, prev);
+      console.log(`공동주택 낙찰 결과로 본 예측: 공고 ${h.attached.toLocaleString()}건, 응찰업체 조회 ${h.asked.toLocaleString()}건·캐시 ${h.cached.toLocaleString()}건${h.failed ? `·실패 ${h.failed}건 (${h.error})` : ""}`);
+    } catch (e) {
+      console.warn("공동주택 낙찰 결과로 본 예측 건너뜀:", e instanceof Error ? e.message : e);
+    }
+    // 입찰가격 예측: 지난해까지의 (직전 계약 → 다음 낙찰) 짝으로 비율을 만들고 올해 낙찰로 맞춰 본다
+    const pricing = prev.length ? buildAptPriceModel(prev, `${new Date(Date.now() + 9 * 3600e3).getUTCFullYear()}-01-01`) : undefined;
+    if (pricing) console.log(`공동주택 입찰가격 예측: 짝 ${pricing.pairs.toLocaleString()}개, 검증 ${pricing.check.all.n.toLocaleString()}건 구간 적중 ${(pricing.check.all.inRange * 100).toFixed(1)}%, 10% 안 ${(pricing.check.all.within10 * 100).toFixed(1)}% (직전 금액 그대로 ${(pricing.check.all.naive10 * 100).toFixed(1)}%)`);
+    aptBids = { builtAt: new Date().toISOString(), items, awards, privates, pricing };
+    const by = (k: string) => items.filter((b) => b.category === k).length;
+    console.log(`공동주택 입찰: 진행 중 ${items.length.toLocaleString()}건 (청소 ${by("청소")}, 경비 ${by("경비")}, 소독 ${by("소독")}, 위탁관리 ${by("주택관리(위탁)")}, 공사 ${by("공사")}), 낙찰 ${awards.toLocaleString()}건·수의계약 ${privates.toLocaleString()}건 중 직전 계약 붙인 공고 ${priors}건`);
+  } catch (e) {
+    console.warn("공동주택 입찰 건너뜀:", e instanceof Error ? e.message : e);
+  }
+  return { aptBids, aptChangeItems };
+}
+
 async function main() {
   const out = process.argv[2] ?? "data/bids.json";
   mkdirSync(dirname(out), { recursive: true });
@@ -59,8 +117,15 @@ async function main() {
     console.log("서비스키 없음: 목업 공고 저장");
     return;
   }
+  const full = dayCacheFull();
+  const fullAt = dayCacheFullAt();
+  console.log(full ? "공고 목록: 전체 받기 (60일 모두 새로 받음)" : `공고 목록: 증분 받기 (오늘·어제와 바뀔 수 있는 날만, 마지막 전체 받기 ${fullAt ? new Date(fullAt + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ") + " KST" : "?"})`);
+  // 공동주택은 나라장터와 상관없어 먼저 띄워 두고 함께 돌린다
+  const aptPromise = collectApt();
   const { bids: items, changes } = await fetchAllBidsWithChanges();
   if (items.length === 0) throw new Error("수집된 공고가 0건입니다");
+  const std = dayCacheStats("std");
+  console.log(`공고 목록: 새로 받은 날 ${std.fresh}일, 캐시 쓴 날 ${std.cached}일, 진행 중 공고 ${items.length.toLocaleString()}건`);
   console.log(`정정·취소: 최근 정정 ${changes.filter((c) => c.kind === "정정").length}건(바뀐 항목 비교 ${changes.filter((c) => c.fields.length).length}건), 취소 ${changes.filter((c) => c.kind === "취소").length}건`);
   // 첨부파일(평가점수 예측용)은 입찰공고정보서비스 승인이 필요하다. 실패해도 공고 배포는 계속한다
   let attachments = {};
@@ -71,7 +136,10 @@ async function main() {
       const prev = listItems.get(id);
       if (!prev || prev.day < day) listItems.set(id, { item, day });
     });
-    console.log(`첨부파일 목록 ${Object.keys(attachments).length}건`);
+    const ad = ["serviceList", "constructionList", "goodsList"].map((k) => dayCacheStats(`attach-${(NARA_APIS.find((x) => x.key === "bidPublic")!.operations as Record<string, string>)[k]}`));
+    console.log(`첨부파일 목록 ${Object.keys(attachments).length}건 (새로 받은 날·업무 ${ad.reduce((x, y) => x + y.fresh, 0)}개, 캐시 ${ad.reduce((x, y) => x + y.cached, 0)}개)`);
+    // 전체 받기가 끝까지 성공했으면 표시를 남겨 다음 20시간은 증분으로 받는다
+    if (full) markDayCacheFull();
   } catch (e) {
     console.warn("첨부파일 목록 수집 건너뜀:", e instanceof Error ? e.message : e);
   }
@@ -215,53 +283,9 @@ async function main() {
   } catch (e) {
     console.warn("사전규격 건너뜀:", e instanceof Error ? e.message : e);
   }
-  // 공동주택(아파트) 입찰 (/apt-bids): 국토교통부 공동주택 입찰공고·입찰결과공지. 실패해도 배포는 계속
-  let aptBids: AptBidsFile | undefined;
-  try {
-    const notices = await fetchAptNoticesAll();
-    const items = notices.open;
-    // 정정·취소 (공고명 수정 표시 + 같은 공고번호의 변경). 나라장터 정정·취소 목록에 출처 '공동주택'으로 더한다
-    try {
-      const ac = aptChanges(notices.all, items, notices.complete);
-      changes.push(...ac.items);
-      console.log(ac.log);
-    } catch (e) {
-      console.warn("공동주택 정정·취소 건너뜀:", e instanceof Error ? e.message : e);
-    }
-    let awards = 0, privates = 0, priors = 0;
-    const prev: AptAward[] = [];
-    try {
-      const a = await fetchAptAwards();
-      awards = a.length;
-      prev.push(...a);
-    } catch (e) {
-      console.warn("공동주택 낙찰 결과 건너뜀:", e instanceof Error ? e.message : e);
-    }
-    try {
-      const pc = await fetchAptPrivateContracts(items.filter((b) => COMPARABLE.includes(b.category)).map((b) => b.aptCode));
-      privates = pc.items.length;
-      prev.push(...pc.items);
-      console.log(`공동주택 수의계약: 단지 ${pc.asked.toLocaleString()}곳 조회·${pc.cached.toLocaleString()}곳 캐시, 최근 3개 연도 ${privates.toLocaleString()}건`);
-    } catch (e) {
-      console.warn("공동주택 수의계약 건너뜀:", e instanceof Error ? e.message : e);
-    }
-    priors = attachPriors(items, prev);
-    // 낙찰 결과로 본 예측 (아파트 예측): 같은 단지 지난 계약·비슷한 낙찰·응찰 업체 수·참가 예상 기업
-    try {
-      const h = await attachAptHistory(items, prev);
-      console.log(`공동주택 낙찰 결과로 본 예측: 공고 ${h.attached.toLocaleString()}건, 응찰업체 조회 ${h.asked.toLocaleString()}건·캐시 ${h.cached.toLocaleString()}건${h.failed ? `·실패 ${h.failed}건 (${h.error})` : ""}`);
-    } catch (e) {
-      console.warn("공동주택 낙찰 결과로 본 예측 건너뜀:", e instanceof Error ? e.message : e);
-    }
-    // 입찰가격 예측: 지난해까지의 (직전 계약 → 다음 낙찰) 짝으로 비율을 만들고 올해 낙찰로 맞춰 본다
-    const pricing = prev.length ? buildAptPriceModel(prev, `${new Date(Date.now() + 9 * 3600e3).getUTCFullYear()}-01-01`) : undefined;
-    if (pricing) console.log(`공동주택 입찰가격 예측: 짝 ${pricing.pairs.toLocaleString()}개, 검증 ${pricing.check.all.n.toLocaleString()}건 구간 적중 ${(pricing.check.all.inRange * 100).toFixed(1)}%, 10% 안 ${(pricing.check.all.within10 * 100).toFixed(1)}% (직전 금액 그대로 ${(pricing.check.all.naive10 * 100).toFixed(1)}%)`);
-    aptBids = { builtAt: new Date().toISOString(), items, awards, privates, pricing };
-    const by = (k: string) => items.filter((b) => b.category === k).length;
-    console.log(`공동주택 입찰: 진행 중 ${items.length.toLocaleString()}건 (청소 ${by("청소")}, 경비 ${by("경비")}, 소독 ${by("소독")}, 위탁관리 ${by("주택관리(위탁)")}, 공사 ${by("공사")}), 낙찰 ${awards.toLocaleString()}건·수의계약 ${privates.toLocaleString()}건 중 직전 계약 붙인 공고 ${priors}건`);
-  } catch (e) {
-    console.warn("공동주택 입찰 건너뜀:", e instanceof Error ? e.message : e);
-  }
+  // 공동주택 입찰: 나라장터 수집과 따로 돌려 둔 것을 여기서 받는다 (정정·취소는 나라장터 목록 뒤에 붙인다)
+  const { aptBids, aptChangeItems } = await aptPromise;
+  changes.push(...aptChangeItems);
   // 누리장터 민간 입찰 (/nuri-bids): 민간입찰공고·개찰 결과·계약. 실패해도 배포는 계속
   let nuriBids: NuriBidsFile | undefined;
   let nuriDocs: Record<string, NuriDocs> = {};

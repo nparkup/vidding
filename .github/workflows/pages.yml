@@ -212,6 +212,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx tsx scripts/awards/industryFiles.ts public/industry-period
+      # 예측 성적표 (지난 8주 예측과 실제 개찰 비교, 매주 낙찰 수집이 R2에 만든다). 실패해도 저장소 파일로 계속
+      - name: 예측 성적표 받기
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx tsx scripts/awards/scorecardFile.ts public/scorecard.json
       - name: 정적 사이트 빌드
         env:
           BIDS_FILE: data/bids.json

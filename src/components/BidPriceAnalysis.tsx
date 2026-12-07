@@ -55,6 +55,7 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
       <p className="mt-1 text-sm text-ink-500">
         사정율은 예정가격 ÷ 기초금액입니다.<br />같은 수요기관의 최근 4년 낙찰에서 사정율이 어디에 많이 모였는지 보고, 그 값으로 투찰금액을 계산합니다.
       </p>
+      <AssessExplain />
 
       {st ? (
         <>
@@ -156,6 +157,22 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
         예정가격은 개찰 때 복수예비가격 15개 중 4개를 추첨해 정해지므로 미리 알 수 없습니다.<br />과거 분포는 참고 자료이며, 하한율에 못 미치면 탈락하므로 금액은 원 단위로 올렸습니다.<br />기초금액·예정가격·투찰금액은 부가세 포함이고, 공고의 추정가격은 부가세 별도입니다.<br />최종 금액은 공고문과 나라장터 기초금액 공개 내용을 확인하세요.
       </p>
     </section>
+  );
+}
+
+/** 사정율이 무엇이고 어떻게 정해지는지 짧게 */
+export function AssessExplain({ className = "mt-3 bg-paper" }: { className?: string }) {
+  return (
+    <details className={`${className} rounded-xl px-4 py-3 text-sm text-ink-600`}>
+      <summary className="cursor-pointer font-semibold text-ink">사정율이란?</summary>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink-500">
+        <li>사정율 = 예정가격 ÷ 기초금액. 예정가격이 기초금액보다 몇 % 높거나 낮게 정해졌는지 나타냅니다.</li>
+        <li>발주기관은 기초금액의 ±2%(공고에 따라 ±3%) 안에서 복수예비가격 15개를 만들고, 입찰 참가 업체들이 고른 번호 중 많이 뽑힌 4개의 평균이 예정가격이 됩니다. 그래서 사정율은 개찰 전까지 아무도 모릅니다.</li>
+        <li>투찰금액 하한선 = 예정가격 × 낙찰하한율(공사는 A값 반영)입니다. 사정율이 높게 뽑히면 하한선도 올라가 그보다 낮게 쓴 금액은 하한 미달로 빠집니다.</li>
+        <li>과거 사정율은 낙찰 결과에 공개된 예정가격 ÷ 기초금액으로 계산합니다. 추정가격(부가세 별도)이 아니라 기초금액(부가세 포함)이 기준입니다.</li>
+        <li>4개 평균이라 대부분 100% 근처에 모이고, 특정 구간이 해마다 반복된다는 근거는 약합니다. 범위 끝까지 하한 이상인 금액을 함께 보세요.</li>
+      </ul>
+    </details>
   );
 }
 

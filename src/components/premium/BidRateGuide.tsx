@@ -1,5 +1,6 @@
 "use client";
 
+import { AssessExplain } from "@/components/BidPriceAnalysis";
 import { aValueOf } from "@/lib/awards/assess";
 import { wonFull } from "@/lib/format";
 import type { NoticeInfo } from "@/lib/noticeInfo";
@@ -118,6 +119,7 @@ export function BidRateGuide({
       {/* 기준 금액 */}
       {!hideGuide && <div className="rounded-2xl bg-ink-50 p-4">
         <p className="text-sm font-bold">낙찰 기준 금액</p>
+        <AssessExplain className="mt-2 bg-white" />
         {plan > 0 && (
           <p className="mt-1 text-xs text-ink-500 [overflow-wrap:anywhere]">
             예상 예정가격(부가세 포함) <b className="tabular-nums text-ink">{wonFull(Math.round(plan))}</b> = {baseLabel} {wonFull(b)} × {preRatio.toFixed(3)}%{pre ? ` (${pre.basis})` : " (과거 사정율 자료가 없어 기초금액 그대로)"}{aVal > 0 ? ` · A값 ${wonFull(aVal)}은 그대로 더함` : ""}

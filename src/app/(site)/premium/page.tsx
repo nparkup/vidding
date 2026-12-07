@@ -29,6 +29,7 @@ export default function PremiumPage() {
       <section id="predict" className="container-x scroll-mt-20 pt-12">
         <h2 className="h-section"><EngineName id="insight" />가 정밀하게 입찰 점수를 예측합니다</h2>
         <p className="lead mt-3 max-w-3xl">회원가입 때 등록한 기업으로 입찰 기업을 조회하고, 그 기업이 참가할 수 있는 공고 중 하나를 고르면 참가자격, 예상 평가점수, 통과 가능한 투찰률을 계산합니다.{TRIAL_LIMIT_ENABLED && " 무료 체험으로 입찰공고 3건까지 분석할 수 있습니다."}</p>
+        <p className="mt-2 text-sm text-ink-500">지난 공고로 예측해 실제 개찰 결과와 비교한 숫자는 <Link href="/accuracy" className="font-semibold text-mint-600 underline-offset-4 hover:underline">예측 성적표</Link>에 매주 공개합니다.</p>
         <div className="mt-8">
           <Suspense fallback={<p className="card p-6 text-sm text-ink-300">불러오는 중…</p>}>
             <NaraPredictFlow />

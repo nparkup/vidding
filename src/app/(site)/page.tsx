@@ -8,7 +8,7 @@ import { ConstructionArt, SupplyArt } from "@/components/art/Sectors";
 import { AllIndustries, type Biz, type BizSummary, type SourceKey } from "@/components/home/AllIndustries";
 import { DeskArt } from "@/components/art/Desk";
 import { BidRow } from "@/components/BidRow";
-import { GradeBadge, ScoreBar } from "@/components/Badges";
+import { ScoreBar } from "@/components/Badges";
 import { FeatureTabs } from "@/components/home/FeatureTabs";
 import { EngineTrio } from "@/components/home/EngineTrio";
 import type { EngineId } from "@/lib/engines";
@@ -233,7 +233,6 @@ export default async function Home() {
                   <span className="block font-medium">{r.bid.title}</span>
                   <span className="text-xs text-ink-400">{won(r.bid.baseAmount)} · 마감 {dday(r.daysLeft)}</span>
                 </span>
-                <GradeBadge grade={r.grade} />
               </li>
             ))}
           </ul>

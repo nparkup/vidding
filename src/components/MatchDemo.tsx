@@ -6,7 +6,6 @@ import { rank } from "@/lib/analysis";
 import { dday, won } from "@/lib/format";
 import type { License, Region } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
-import { GradeBadge } from "./Badges";
 
 /** 업종별로 많이 쓰는 면허 (전체 목록은 공고 검색·무료 체험 신청에서 선택) */
 const DEMO_LICENSES: License[] = [
@@ -97,10 +96,7 @@ export function MatchDemo() {
           <ul className="mt-4 space-y-2">
             {eligible.slice(0, 3).map((r) => (
               <li key={r.bid.id} className="rounded-xl border border-ink-100 bg-white p-3">
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                  <p className="min-w-0 text-sm font-semibold">{r.bid.title}</p>
-                  <GradeBadge grade={r.grade} />
-                </div>
+                <p className="min-w-0 text-sm font-semibold">{r.bid.title}</p>
                 <p className="mt-1 text-xs text-ink-500">
                   {r.bid.demandAgency} · {won(r.bid.baseAmount)} · 마감 {dday(r.daysLeft)}
                 </p>

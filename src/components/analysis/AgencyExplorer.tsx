@@ -22,10 +22,10 @@ import { CHART } from "@/components/charts/useWidth";
 import { METHOD_NAME } from "@/lib/awards/analysis";
 import { DrawCard, FailCard, RegionCard } from "@/components/analysis/ExtraCards";
 import { TOP_WINNERS, agencyId, type AgencySummary } from "@/lib/awards/agency";
-import { cutCats, cutFirst, cutStats, periodRange, rangeKey, type AgencyCutFile } from "@/lib/awards/agencyCut";
+import { agencyCut, cutCats, cutFirst, cutStats, periodRange, rangeKey, type AgencyCutFile } from "@/lib/awards/agencyCut";
 import { RECENT, periodLabel } from "@/lib/awards/industry";
 import { assessStats } from "@/lib/awards/assess";
-import type { AgencyRecentFile } from "@/lib/awards/agencyRecent";
+import { RECENT_AWARD_YEARS, type AgencyRecentFile } from "@/lib/awards/agencyRecent";
 import { won } from "@/lib/format";
 import { bidHref } from "@/lib/links";
 import { useBids } from "@/lib/useBids";
@@ -232,7 +232,7 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
   // 상세에서 '발주처 분석으로'로 돌아왔으면(back=1) 보던 스크롤 위치·펼친 업체를 되살린다
   const [ret] = useState(() => (typeof window !== "undefined" && sp.get("back") === "1" ? readAgencyReturn(agencyId(s.name)) : null));
   const firmRef = useRef(ret?.firm ?? "");
-  const [cut, setCut] = useState<AgencyCutFile | null | undefined>();
+  const [cutFile, setCut] = useState<AgencyCutFile | null | undefined>();
   // 낙찰 목록 (/agency-recent/{id}.json): 낙찰 목록·업체별 낙찰 사업이 함께 쓴다
   const [rec, setRec] = useState<AgencyRecentFile | null | undefined>();
   useEffect(() => {
@@ -249,6 +249,13 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
     loadJson<AgencyCutFile>(`/agency-cut/${agencyId(s.name)}.json`).then((f) => alive && setCut(f)).catch(() => alive && setCut(null));
     return () => { alive = false; };
   }, [s]);
+  // 업종·기간 자료는 사이트 용량 한도로 일부 기관만 있다. 없으면 낙찰 목록(최근 3년)으로 대신 만들어 조회 기간·업종 선택을 계속 보여 준다
+  // (v1로 두어 소재지·추첨·비고·사정율은 발주처 요약 값을 쓴다)
+  const fallback = cutFile === null && !!rec?.rows.length;
+  const cut = useMemo<AgencyCutFile | null | undefined>(
+    () => (cutFile !== null ? cutFile : rec === undefined ? undefined : rec?.rows.length ? { ...agencyCut(rec.rows), v: 1 } : null),
+    [cutFile, rec],
+  );
   const cats = useMemo(() => (cut ? cutCats(cut) : []), [cut]);
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   // 고른 기간·업종으로 다시 센 값 (cut 자료가 있으면 기본 기간도 이것으로 그린다)
@@ -263,7 +270,7 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
   const isDefault = period === RECENT && cat < 0;
   const view = full ? { groups: full.groups, winners: full.winners.map(([n, c, a]) => [n, c, a] as [string, number, number]), ranked: isDefault ? s.ranked : ([] as [string, number][]) } : s;
   const y1 = Number(from.slice(0, 4)), y2 = Number(to.slice(0, 4));
-  const yearRows = (full ? full.years : s.years).filter(([y]) => y >= y1 && y <= y2);
+  const yearRows = (full && !(fallback && cat < 0) ? full.years : s.years).filter(([y]) => y >= y1 && y <= y2);
   // v2 자료면 사정율·소재지·추첨·비고도 기간·업종으로, 아니면 발주처 요약(최근 3년)
   const v2 = !!full?.extra;
   const extra = v2 ? full!.extra! : s;
@@ -279,9 +286,9 @@ function AgencyDetail({ s, bids }: { s: AgencySummary; bids: Bid[] }) {
       {cut && cut.rows.length > 0 && (
         <section className="card p-4 sm:p-5" aria-label="조회 기간 선택">
           <p className="label">조회 기간</p>
-          <PeriodChips opts={[RECENT, "all", ...cutYears]} value={period} onChange={setPeriod} />
+          <PeriodChips opts={fallback ? [RECENT, ...cutYears] : [RECENT, "all", ...cutYears]} value={period} onChange={setPeriod} />
           <DateRange value={[from, to]} min={first} max={today} onChange={(a, b) => setPeriod(rangeKey(a, b))} className="mt-3" />
-          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다. 아래 모든 내용이 이 기간으로 바뀝니다(지금 공고 제외).</p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일(나라장터 최종낙찰일, 없으면 개찰일) 기준이며 시작일과 종료일을 모두 포함합니다. 아래 모든 내용이 이 기간으로 바뀝니다(지금 공고 제외).{fallback && <> 이 기관은 최근 {RECENT_AWARD_YEARS}년 낙찰 안에서 고를 수 있습니다.</>}</p>
         </section>
       )}
 

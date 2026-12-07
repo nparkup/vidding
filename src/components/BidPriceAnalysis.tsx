@@ -19,63 +19,30 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export function BidPriceAnalysis(props: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined }) {
   const acc = useAccount();
   if (acc.status === "in") return <PriceAnalysisBody {...props} />;
-  return <PriceAnalysisLocked loading={acc.status === "loading"} />;
+  return <PriceAnalysisLocked loading={acc.status === "loading"}><PriceAnalysisBody {...props} /></PriceAnalysisLocked>;
 }
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 /**
- * 로그인 전: 사정율 분석·투찰금액 영역 전체를 흐리게 보여 주고 가운데에 로그인 버튼.
- * 흐린 부분은 실제 값이 아닌 고정 예시라 화면 소스에도 이 공고의 값이 드러나지 않는다
+ * 로그인 전: 이 공고의 실제 사정율 분석·투찰금액 화면을 흐리게 보여 주고 가운데에 '비드아틀라스로 분석 확인' 버튼.
+ * 누르면 로그인 화면으로 가고, 로그인 뒤 이 공고로 돌아온다. 흐린 화면은 누르거나 입력할 수 없다
  */
-function PriceAnalysisLocked({ loading }: { loading: boolean }) {
+function PriceAnalysisLocked({ loading, children }: { loading: boolean; children: React.ReactNode }) {
   const router = useRouter();
   const go = () => {
     const here = `${window.location.pathname.slice(BASE.length) || "/"}${window.location.search}`;
     router.push(`/login?next=${encodeURIComponent(here)}`);
   };
-  const bars = [3, 5, 8, 12, 18, 26, 34, 30, 22, 15, 10, 7, 4, 2];
   return (
-    <section className="card relative overflow-hidden p-5" aria-label="사정율 분석 · 투찰금액 (로그인 후 확인)">
-      <div aria-hidden className="pointer-events-none select-none blur-[3px]">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-bold">사정율 분석 · 투찰금액</h2>
-          <span className="chip">수요기관 용역 48건</span>
-        </div>
-        <p className="mt-1 text-sm text-ink-500">사정율은 예정가격 ÷ 기초금액입니다.<br />같은 수요기관의 최근 4년 낙찰에서 사정율이 어디에 많이 모였는지 보고, 그 값으로 투찰금액을 계산합니다.</p>
-        <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Stat k="사정율 가운데 값" v="100.000%" sub="99.00% ~ 101.00%" />
-          <Stat k="최근 10건 평균" v="100.000%" sub="0000-00-00 까지" />
-          <Stat k="낙찰자 사정율" v="100.000%" sub="00건 가운데 값" />
-          <Stat k="개찰 1위 사정율" v="100.000%" sub="00건 가운데 값" />
-        </dl>
-        <div className="mt-5 grid gap-4 lg:grid-cols-2">
-          <div className="flex h-40 items-end gap-1 rounded-xl border border-ink-100 p-3">
-            {bars.map((h, i) => <span key={i} className="flex-1 rounded-sm bg-ink-200" style={{ height: `${(h % 9) * 10 + 15}%` }} />)}
-          </div>
-          <div className="flex h-40 items-end gap-1 rounded-xl border border-ink-100 p-3">
-            {bars.map((h, i) => <span key={i} className={`flex-1 rounded-sm ${h > 25 ? "bg-mint-500" : "bg-ink-200"}`} style={{ height: `${h * 2.6}%` }} />)}
-          </div>
-        </div>
-        <ol className="mt-5 divide-y divide-ink-100 rounded-xl border border-ink-100">
-          {[0, 1, 2].map((i) => (
-            <li key={i} className="flex justify-between px-3 py-2 text-sm"><span className="font-bold">{i + 1}. 100.00% ~ 100.20%</span><span className="font-semibold">000,000,000원</span></li>
-          ))}
-        </ol>
-        <div className="mt-5 rounded-2xl bg-ink p-4 text-white sm:p-5">
-          <p className="text-sm font-semibold">투찰금액 계산</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {[0, 1, 2, 3].map((i) => <div key={i} className="h-14 rounded-xl bg-white/10" />)}
-          </div>
-          <p className="mt-4 text-2xl font-bold">000,000,000원</p>
-        </div>
-      </div>
+    <div className="relative overflow-hidden rounded-3xl" aria-label="사정율 분석 · 투찰금액 (로그인 후 확인)">
+      <div aria-hidden inert className="pointer-events-none select-none blur-[1.5px]">{children}</div>
       <div className="absolute inset-0 flex items-center justify-center bg-white/30 p-4">
         {!loading && (
           <button type="button" onClick={go} className="btn-primary px-6 py-3 text-base shadow-lg">비드아틀라스로 분석 확인</button>
         )}
       </div>
-    </section>
+    </div>
   );
 }
 

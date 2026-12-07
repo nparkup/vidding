@@ -376,7 +376,7 @@ function LeadAnalysis({ r }: { r: MatchResult }) {
             <dl className="mt-2 divide-y divide-ink-100 text-sm">
               <div className="flex justify-between py-2"><dt className="text-ink-500">기초금액</dt><dd className="tabular-nums font-semibold">{wonFull(b.baseAmount)}</dd></div>
               <div className="flex justify-between py-2"><dt className="text-ink-500">계약방법</dt><dd>{b.contractMethod}</dd></div>
-              {priceBased ? (
+              {priceBased && guide.center > 0 ? (
                 <>
                   <div className="flex justify-between py-2"><dt className="text-ink-500">낙찰하한율</dt><dd className="tabular-nums">{guide.rate.toFixed(3)}%{b.lowerLimitRate ? "" : " (기준값)"}</dd></div>
                   <div className="flex justify-between gap-3 py-2"><dt className="shrink-0 text-ink-500">투찰 참고 범위</dt><dd className="text-right tabular-nums font-semibold">{wonFull(guide.low)} ~ {wonFull(guide.high)}</dd></div>

@@ -3,6 +3,7 @@ import { call, COLLECT_DAYS, mapLimit, recentDays } from "./client";
 import type { BidAttachment } from "../types";
 import { attachmentsOf } from "./bidLookup";
 import { NARA_APIS } from "./endpoints";
+import { cachedDay, pruneDayCache } from "./dayCache";
 
 /**
  * 입찰점수 예측용 나라장터 조회.
@@ -37,20 +38,28 @@ export async function fetchAttachmentsBulk(
 ): Promise<Record<string, Attachment[]>> {
   const ops = BID.operations as Record<string, string>;
   const out: Record<string, Attachment[]> = {};
-  const jobs = recentDays(days).flatMap((day) => [ops.serviceList, ops.constructionList, ops.goodsList].map((op) => ({ day, op })));
+  const dayList = recentDays(days);
+  const opList = [ops.serviceList, ops.constructionList, ops.goodsList];
+  const jobs = dayList.flatMap((day) => opList.map((op) => ({ day, op })));
+  const idOf = (it: Item) => `${it.bidNtceNo}-${it.bidNtceOrd ?? "000"}`;
   await mapLimit(jobs, 4, async ({ day, op }) => {
-    const params = { inqryDiv: "1", inqryBgnDt: `${day}0000`, inqryEndDt: `${day}2359`, numOfRows: "999" };
-    const first = await call(BID.path, op, { ...params, pageNo: "1" });
-    const pages = Math.ceil(first.total / 999);
-    const items = [...first.items];
-    for (let p = 2; p <= pages; p++) items.push(...(await call(BID.path, op, { ...params, pageNo: String(p) })).items);
+    // 굳은 날은 캐시(진행 중 공고 줄만 저장)를 쓰고 오늘·어제·처음 보는 날만 받는다 (dayCache.ts, 하루 한 번은 전체)
+    const items = await cachedDay(`attach-${op}`, day, async () => {
+      const params = { inqryDiv: "1", inqryBgnDt: `${day}0000`, inqryEndDt: `${day}2359`, numOfRows: "999" };
+      const first = await call(BID.path, op, { ...params, pageNo: "1" });
+      const pages = Math.ceil(first.total / 999);
+      const all = [...first.items];
+      for (let p = 2; p <= pages; p++) all.push(...(await call(BID.path, op, { ...params, pageNo: String(p) })).items);
+      return all;
+    }, (it) => ids.has(idOf(it)));
     for (const it of items) {
-      const id = `${it.bidNtceNo}-${it.bidNtceOrd ?? "000"}`;
+      const id = idOf(it);
       if (!ids.has(id)) continue;
       onItem?.(id, it, day);
       const files = attachmentsOf(it);
       if (files.length) out[id] = files;
     }
   });
+  for (const op of opList) pruneDayCache(`attach-${op}`, dayList);
   return out;
 }

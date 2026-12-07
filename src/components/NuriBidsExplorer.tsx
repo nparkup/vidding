@@ -7,8 +7,6 @@ import { NURI_BIZ, type NuriBid, type NuriBidsFile } from "@/lib/nuri";
 import { shortDate, won } from "@/lib/format";
 import { nuriBidHref } from "@/lib/links";
 import { PredictHelpButton } from "./PredictHelpButton";
-import { CardActions } from "./FavShare";
-import { favOfNuri } from "@/lib/favorites";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { CloseDdayBadge } from "./Badges";
 import { CloseDay } from "./CloseDay";
@@ -165,7 +163,6 @@ function NuriRow({ bid: b }: { bid: NuriBid }) {
             {b.sheet && <span className="chip border-mint/40 bg-mint-100 text-mint-600">배점표 있음</span>}
             {closed && <span className="chip border-coral/30 bg-coral-100/60 text-coral" title={closed}>참가 불가 · {closed.split(" · ")[1]}</span>}
             {b.state !== "등록공고" && <span className="chip border-amber/40 bg-amber-100/60 text-ink">{b.state}</span>}
-            <CardActions item={favOfNuri(b)} />
           </div>
           <p className="mt-2 text-[16px] font-semibold leading-snug group-hover:text-mint-600 [overflow-wrap:anywhere]">
             <CloseDay iso={b.closeAt} />

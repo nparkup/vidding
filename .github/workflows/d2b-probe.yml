@@ -1,0 +1,17 @@
+name: d2b-probe (임시)
+on:
+  push:
+    branches: [claude/project-thread-xetogj]
+    paths: [scripts/probe/d2b.mjs, .github/workflows/d2b-probe.yml]
+concurrency: { group: d2b-probe, cancel-in-progress: false }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/probe/d2b.mjs
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}

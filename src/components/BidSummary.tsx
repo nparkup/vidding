@@ -51,11 +51,10 @@ function jointCell(bid: Bid, info?: NoticeInfo): Cell {
 }
 
 /** 공고 상세 '핵심 요약' 칸들. info(입찰공고정보서비스 항목)가 아직 없거나 없는 공고는 공고 목록 값만 보여 준다 */
-export function BidSummary({ bid, qual, showOfficer = false }: { bid: Bid; qual?: BidQual; showOfficer?: boolean }) {
+export function BidSummary({ bid, qual }: { bid: Bid; qual?: BidQual }) {
   const info = qual?.info;
   // 제한경쟁인데 나라장터에 지역·업종 제한이 입력되지 않은 공고는 원문도 '공고서참조'라서, '제한 없음' 대신 공고서를 보라고 쓴다
   const limitedByNotice = /제한/.test(bid.contractType ?? "");
-  const officer = info?.officer;
   const biz = bid.bizType ?? "용역";
   const head = headline(bid, info);
   const cells: (Cell | undefined | false | 0 | "")[] = [
@@ -88,11 +87,6 @@ export function BidSummary({ bid, qual, showOfficer = false }: { bid: Bid; qual?
     info?.product && { k: "세부품명", v: info.product, sub: info.quantity },
     (info?.deliverDays || info?.deliverTerms) && { k: "납품", v: info?.deliverDays ? `계약 후 ${info.deliverDays}일` : info!.deliverTerms!, sub: info?.deliverDays ? info.deliverTerms : undefined },
     info?.fee && { k: "입찰참가수수료", v: won(info.fee) },
-    officer && {
-      k: "공고 담당자",
-      v: showOfficer ? officer.name ?? "-" : `${officer.name?.slice(0, 1) ?? ""}**`,
-      sub: showOfficer ? [officer.tel, officer.email].filter(Boolean).join(" · ") || undefined : "연락처는 로그인 후 확인",
-    },
     bid.stats && { k: "유사공고 평균 참여", v: `${bid.stats.avgBidders}개사` },
   ];
   const shown = cells.filter((c): c is Cell => !!c);

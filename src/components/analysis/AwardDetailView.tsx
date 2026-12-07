@@ -13,6 +13,8 @@ import { readFail, type FailLink } from "@/lib/awards/failLink";
 import { agencyBackHref } from "@/lib/agencyReturn";
 import type { OpeningDetail, OpeningRow } from "@/lib/awards/opening";
 import { won } from "@/lib/format";
+import { FIND_RETURN, asNoticeNo, type FindRow } from "@/lib/awards/find";
+import { findByNo } from "@/lib/awards/findClient";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -25,6 +27,7 @@ const PAGE = 50;
 interface Base {
   no: string; title: string; date: string; biz: string; method: MethodCode; amount: number; rate: number; bidders: number; winner: string;
   price?: number; base?: number; plnprc?: number; lwlt?: number; wr?: number; top?: AgencyRow[14]; wrg?: string; basis?: string; drawn?: number[];
+  /** 차수 (낙찰 공고 찾기 자료에만) */ ord?: string;
 }
 
 function fromRow(r: AgencyRow): Base {
@@ -35,7 +38,46 @@ function fromRow(r: AgencyRow): Base {
 export function AwardDetailView() {
   const sp = useSearchParams();
   const fail = readFail(sp);
-  return fail ? <FailDetail key={`${fail.no}-${fail.ord}`} f={fail} /> : <AwardDetail sp={sp} />;
+  if (fail) return <FailDetail key={`${fail.no}-${fail.ord}`} f={fail} />;
+  // 기관 없이 공고번호만: 낙찰 공고 찾기(/awards/find)에서 온 것
+  if (!sp.get("agency")) return <FindDetail key={sp.get("no") ?? ""} no={(sp.get("no") ?? "").replace(/[^0-9A-Za-z-]/g, "")} />;
+  return <AwardDetail sp={sp} />;
+}
+
+/** 낙찰 공고 찾기로 돌아갈 주소: 마지막 검색 조건 (브라우저에서만 읽는다) */
+function useFindBack() {
+  const [href, setHref] = useState("/awards/find");
+  useEffect(() => { try { const v = sessionStorage.getItem(FIND_RETURN); if (v?.startsWith("/awards/find")) setHref(v); } catch { /* 없으면 첫 화면 */ } }, []);
+  return { href, label: "낙찰 공고 찾기로" };
+}
+
+/** 낙찰 공고 찾기의 상세: 공고번호로 찾기 색인에서 줄을 받아 낙찰 상세(또는 유찰 상세)로 */
+function FindDetail({ no }: { no: string }) {
+  const back = useFindBack();
+  const [r, setR] = useState<FindRow | null | undefined>();
+  useEffect(() => {
+    const n = asNoticeNo(no);
+    if (!n) { setR(null); return; }
+    let alive = true;
+    findByNo(n).then((x) => alive && setR(x)).catch(() => alive && setR(null));
+    return () => { alive = false; };
+  }, [no]);
+  if (r === undefined) return <div className="container-x py-10"><div className="card h-60 animate-pulse" /></div>;
+  if (r === null) {
+    return (
+      <div className="container-x py-10">
+        <p className="card p-6 text-sm text-ink-500">이 공고의 낙찰 정보를 찾지 못했습니다. 낙찰 공고 찾기에서 다시 골라 주세요.</p>
+        <Link href={back.href} className="btn-ghost mt-4">{back.label}</Link>
+      </div>
+    );
+  }
+  if (r[19] !== 0) {
+    const [reason, text, rbid] = r[19];
+    return <FailDetail f={{ no: r[0], ord: r[1], biz: r[5], title: r[2], date: r[4], reason, text, bidders: r[9], agency: r[3], rbid }} back={back} />;
+  }
+  const b: Base = { no: r[0], title: r[2], date: r[4], biz: r[5], method: (r[6] || "O") as MethodCode, amount: r[7], rate: r[8], bidders: r[9], winner: r[10],
+    price: r[12], base: r[13], plnprc: r[14], lwlt: r[15], wr: r[16], wrg: r[17], basis: r[18], ord: r[1] };
+  return <AwardBody b={b} agencyName={r[3]} back={back} gateKey={bidUseKey(b.no)} />;
 }
 
 function useOpening(no: string | undefined, biz: string | undefined) {
@@ -62,7 +104,7 @@ function useBackHref(id: string) {
   return href;
 }
 
-function FailDetail({ f }: { f: FailLink }) {
+function FailDetail({ f, back: backOver }: { f: FailLink; back?: { href: string; label: string } }) {
   const backHref = useBackHref(f.agencyId ?? "");
   const open = useOpening(f.no, f.biz);
   const base = open?.base || 0;
@@ -78,7 +120,7 @@ function FailDetail({ f }: { f: FailLink }) {
     ["기초금액", base ? won(base) : "-"],
     ["예정가격", plnprc ? won(plnprc) : "-", assess ? `사정율 ${pct(assess, 4)}` : undefined],
   ];
-  const back = f.agencyId ? { href: backHref, label: "발주처 분석으로" } : { href: "/awards", label: "최근 낙찰 결과로" };
+  const back = backOver ?? (f.agencyId ? { href: backHref, label: "발주처 분석으로" } : { href: "/awards", label: "최근 낙찰 결과로" });
   const stub: Base = { no: f.no, title: f.title, date: f.date, biz: f.biz, method: "" as unknown as MethodCode, amount: 0, rate: 0, bidders, winner: "" };
   return (
     <div className="container-x space-y-6 py-8 sm:py-10">
@@ -151,8 +193,6 @@ function AwardDetail({ sp }: { sp: ReturnType<typeof useSearchParams> }) {
     return () => { alive = false; };
   }, [agency, no]);
 
-  const open = useOpening(b?.no, b?.biz);
-
   if (b === undefined) return <div className="container-x py-10"><div className="card h-60 animate-pulse" /></div>;
   if (b === null) {
     return (
@@ -163,11 +203,16 @@ function AwardDetail({ sp }: { sp: ReturnType<typeof useSearchParams> }) {
     );
   }
 
+  return <AwardBody b={b} agencyName={agencyName} back={{ href: backHref, label: "발주처 분석으로" }} gateKey={bidUseKey(b.no, agency)} />;
+}
+
+function AwardBody({ b, agencyName, back, gateKey }: { b: Base; agencyName: string; back: { href: string; label: string }; gateKey: string }) {
+  const open = useOpening(b.no, b.biz);
   const base = open?.base || b.base || 0;
   const plnprc = open?.plnprc || b.plnprc || 0;
   const assess = base && plnprc ? (plnprc / base) * 100 : 0;
   const basis = open?.basis || b.basis || "";
-  const ord = open?.ord ?? "000";
+  const ord = open?.ord ?? b.ord ?? "000";
   const cells: [string, string, string?][] = [
     ["낙찰금액", b.amount > 100 ? won(b.amount) : "-", b.rate ? `낙찰률 ${pct(b.rate)}` : undefined],
     ["기초금액", base ? won(base) : "-"],
@@ -179,9 +224,9 @@ function AwardDetail({ sp }: { sp: ReturnType<typeof useSearchParams> }) {
 
   return (
     <div className="container-x space-y-6 py-8 sm:py-10">
-      <AnalysisGate k={bidUseKey(b.no, agency)} title={b.title} noteClass="">
+      <AnalysisGate k={gateKey} title={b.title} noteClass="">
       <div className="flex flex-wrap gap-2">
-        <Link href={backHref} className="btn-ghost btn-sm">발주처 분석으로</Link>
+        <Link href={back.href} className="btn-ghost btn-sm">{back.label}</Link>
       </div>
 
       <section className="card p-5 sm:p-6">

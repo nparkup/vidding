@@ -390,12 +390,15 @@ function RecentAwards({ s, rec, range }: { s: AgencySummary; rec: AgencyRecentFi
 }
 
 /** 낙찰 카드: '이 기관의 지금 공고'(BidRow)와 같은 모양. 낙찰일·업무·계약방법 칩, 사업명, 기관·낙찰 업체, 오른쪽 낙찰금액 */
-function AwardRow({ href, agency, title, date, biz, method, amount, rate, bidders, winner }: { href: string; agency: string; title: string; date: string; biz: string; method: string; amount: number; rate: number; bidders: number; winner: string }) {
+/** fail 이 있으면 유찰 카드 (개찰일·유찰 사유, 오른쪽 '유찰') — 낙찰 공고 찾기(AwardFinder)가 쓴다 */
+export function AwardRow({ href, agency, title, date, biz, method, amount, rate, bidders, winner, fail, no }: { href: string; agency: string; title: string; date: string; biz: string; method: string; amount: number; rate: number; bidders: number; winner: string; fail?: string; no?: string }) {
   return (
     <Link href={href} className="group grid w-full min-w-0 grid-cols-1 gap-3 rounded-2xl border border-ink-100 bg-white p-4 text-left transition hover:border-mint hover:shadow-card sm:grid-cols-[1fr_auto] sm:items-center sm:p-5">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="chip border-mint/30 bg-mint-100/60 text-mint-700">낙찰 {dotDate(date)}</span>
+          {fail !== undefined
+            ? <span className="chip border-coral/30 bg-coral-100/60 text-coral">유찰{fail ? ` · ${fail}` : ""} {dotDate(date)}</span>
+            : <span className="chip border-mint/30 bg-mint-100/60 text-mint-700">낙찰 {dotDate(date)}</span>}
           {biz && <span className="chip">{biz}</span>}
           {method && <span className="chip">{method}</span>}
           {bidders > 0 && <span className="chip">{bidders.toLocaleString()}곳 참가</span>}
@@ -405,9 +408,10 @@ function AwardRow({ href, agency, title, date, biz, method, amount, rate, bidder
           <AgencyLogo name={agency} size={16} maxW={72} className="mr-1.5 -mt-0.5" />
           {agency}{winner ? ` · 낙찰 ${winner}` : ""}
         </p>
+        {no && <p className="mt-0.5 text-xs text-ink-400">공고번호 {no}</p>}
       </div>
       <div className="sm:text-right">
-        {amount > 100 ? <p className="text-lg font-bold tabular-nums">{won(amount)}</p> : <p className="text-sm text-ink-400">낙찰금액 없음</p>}
+        {fail !== undefined ? <p className="text-sm font-semibold text-coral">유찰</p> : amount > 100 ? <p className="text-lg font-bold tabular-nums">{won(amount)}</p> : <p className="text-sm text-ink-400">낙찰금액 없음</p>}
         <p className="text-xs text-ink-300">{rate ? `낙찰률 ${pct(rate)}` : ""}</p>
       </div>
     </Link>

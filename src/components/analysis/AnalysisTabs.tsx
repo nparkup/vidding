@@ -3,6 +3,7 @@ import { ScrollRow } from "@/components/ScrollRow";
 
 const TABS = [
   { href: "/awards", key: "awards", label: "최근 낙찰 결과" },
+  { href: "/awards/find", key: "find", label: "낙찰 공고 찾기" },
   { href: "/analysis/agency", key: "agency", label: "발주처 분석" },
   { href: "/analysis/industry", key: "industry", label: "업종별 분석" },
   { href: "/analysis/rival", key: "rival", label: "경쟁사 투찰 성향" },

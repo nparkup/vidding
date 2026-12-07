@@ -3,23 +3,24 @@ import Link from "next/link";
 import { ConstructionArt, ITArt, SupplyArt } from "@/components/art/Sectors";
 
 export type Biz = "용역" | "공사" | "물품";
-export type SourceKey = "g2b" | "apt" | "nuri";
+export type SourceKey = "g2b" | "apt" | "nuri" | "d2b";
 
 export interface BizSummary {
   biz: Biz;
-  /** 세 출처를 합친 진행 중 공고 수 */
+  /** 모든 출처를 합친 진행 중 공고 수 */
   n: number;
   /** 출처별 진행 중 공고 수 */
   by: Record<SourceKey, number>;
-  /** 세 출처를 합친 업종별 공고 수 (많은 순) */
+  /** 모든 출처를 합친 업종별 공고 수 (많은 순) */
   cats: { c: string; n: number }[];
 }
 
-/** 출처 표기·색 (나라장터 진한 남색, 공동주택 민트, 누리장터 하늘색) */
+/** 출처 표기·색 (나라장터 진한 남색, 공동주택 민트, 누리장터 하늘색, 국방전자조달 노랑) */
 export const SOURCES: { key: SourceKey; label: string; desc: string; href: string; dot: string }[] = [
   { key: "g2b", label: "나라장터 공고", desc: "관공서·공공기관", href: "/bids", dot: "bg-ink-700" },
   { key: "apt", label: "공동주택 입찰 공고 K-apt", desc: "아파트 관리주체·입주자대표회의", href: "/apt-bids", dot: "bg-mint" },
   { key: "nuri", label: "누리장터 공고", desc: "민간 기업·조합·법인", href: "/nuri-bids", dot: "bg-sky-400" },
+  { key: "d2b", label: "국방전자조달 공고", desc: "방위사업청·각 군", href: "/d2b-bids", dot: "bg-gold" },
 ];
 
 const BIZ_INFO: Record<Biz, { d: string; tone: string; Art: typeof ITArt }> = {
@@ -40,7 +41,7 @@ function SplitBar({ by, total, className = "" }: { by: Record<SourceKey, number>
 }
 
 /**
- * 메인 업종 섹션: 나라장터·공동주택 입찰 공고 K-apt·누리장터 공고를 한 덩어리로 묶어
+ * 메인 업종 섹션: 나라장터·공동주택 입찰 공고 K-apt·누리장터·국방전자조달 공고를 한 덩어리로 묶어
  * 용역·공사·물품별 진행 중 공고 수와 업종을 보여 준다. 출처는 막대와 숫자로만 나눠 보인다.
  */
 export function AllIndustries({ total, by, groups, aptWithPrior }: { total: number; by: Record<SourceKey, number>; groups: BizSummary[]; aptWithPrior: number }) {
@@ -48,7 +49,7 @@ export function AllIndustries({ total, by, groups, aptWithPrior }: { total: numb
     <section className="container-x pt-28">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <h2 className="h-section">용역·공사·물품,<br /> 모든 업종을 한 화면에서 봅니다.</h2>
-        <p className="max-w-md text-ink-500"><Brand tail="파인더" />가 나라장터, 공동주택 입찰 공고 K-apt, 누리장터 공고를 함께 받아 같은 업종 기준으로 나누고, 귀사가 참가할 수 있는 공고만 골라 드립니다.</p>
+        <p className="max-w-md text-ink-500"><Brand tail="파인더" />가 나라장터, 공동주택 입찰 공고 K-apt, 누리장터 공고, 국방전자조달 공고를 함께 받아 같은 업종 기준으로 나누고, 귀사가 참가할 수 있는 공고만 골라 드립니다.</p>
       </div>
 
       {/* 합계와 출처 구성 */}
@@ -59,7 +60,7 @@ export function AllIndustries({ total, by, groups, aptWithPrior }: { total: numb
         </div>
         <div className="min-w-0">
           <SplitBar by={by} total={total} className="h-3" />
-          <ul className="mt-4 grid gap-3 sm:grid-cols-3">
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {SOURCES.map((s) => (
               <li key={s.key} className="min-w-0">
                 <Link href={s.href} className="group block">

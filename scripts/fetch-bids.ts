@@ -18,6 +18,8 @@ import { fetchNuriBids } from "../src/lib/nara/nuri";
 import { extractNuriSheets } from "../src/lib/nara/nuriSheets";
 import { accumulateNuriResults } from "./awards/nuriStore";
 import type { NuriBidsFile, NuriDocs } from "../src/lib/nuri";
+import { fetchD2bBids } from "../src/lib/nara/d2b";
+import type { D2bBidsFile } from "../src/lib/d2b";
 import { usableLwlt } from "../src/lib/criteria";
 import { jointAllowed } from "../src/lib/noticeInfo";
 import { buildAwardStats } from "../src/lib/nara/awardStats";
@@ -281,6 +283,15 @@ async function main() {
   } catch (e) {
     console.warn("누리장터 건너뜀:", e instanceof Error ? e.message : e);
   }
+  // 국방전자조달(D2B, /d2b-bids): 방위사업청 공고·개찰 결과·계약. bids.json 이 512MB 근처라 따로 d2b-bids.json 에 쓴다. 실패해도 배포는 계속
+  let d2bBids: D2bBidsFile | null = null;
+  try {
+    const r = await fetchD2bBids(new Set(items.map((b) => b.bidNtceNo.toUpperCase())));
+    d2bBids = r.file;
+    console.log(r.log);
+  } catch (e) {
+    console.warn("국방전자조달 건너뜀:", e instanceof Error ? e.message : e);
+  }
   // 첨부 본문 캐시 정리: 이번 빌드의 나라장터·누리장터 공고에 없는 첨부를 지운다 (나라장터 추출이 실패한 빌드는 정리하지 않는다)
   if (textPruneReady) {
     const keep = [...(Object.values(attachments) as BidAttachment[][]).flat(), ...(nuriBids?.items ?? []).flatMap((b) => b.files.map((f) => ({ name: f.name, url: f.url, kind: "규격서·기타" as const })))].map(textCacheKey);
@@ -341,6 +352,7 @@ async function main() {
   }
   // 최근 낙찰 결과는 /awards 화면만 쓰므로 따로 둔다 (페이지 생성 워커마다 bids.json 전체를 읽기 때문)
   writeJsonStream(join(dirname(out), "recent-awards.json"), recentAwards ?? null);
+  writeJsonStream(join(dirname(out), "d2b-bids.json"), d2bBids);
   writeJsonStream(out, { items, attachments, sheets, quals, awardStats, analyses, agencies, industries, preSpecs, orderPlans, contracts, aptBids, nuriBids, nuriDocs, awardCount, changes, rateTable, syncedAt, source: "g2b" });
   console.log(`나라장터 공고 ${items.length}건 저장 → ${out}`);
 }

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { BidSourceTabs } from "@/components/BidSourceTabs";
 import { NuriBidsExplorer } from "@/components/NuriBidsExplorer";
 import { dateTime } from "@/lib/format";
-import { getAptBids, getBids, getNuriBids } from "@/lib/store";
+import { getAptBids, getBids, getNuriBids, getD2bBids } from "@/lib/store";
 
 export const metadata: Metadata = {
   title: "누리장터 공고",
@@ -17,6 +17,7 @@ export default async function NuriBidsPage() {
   const open = data.items.filter((b) => new Date(b.closeAt).getTime() > now).length;
   const g2b = (await getBids()).filter((b) => new Date(b.closeAt).getTime() > now).length;
   const apt = (await getAptBids()).items.length;
+  const d2b = (await getD2bBids()).items.filter((b) => new Date(b.closeAt).getTime() > Date.now()).length;
   return (
     <div className="container-x py-10 sm:py-14">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -28,7 +29,7 @@ export default async function NuriBidsPage() {
           {data.items.length ? "조달청 누리장터 연동" : "자료 준비 중"} · 갱신 {dateTime(data.builtAt)}
         </p>
       </div>
-      <BidSourceTabs active="nuri" counts={{ g2b, apt, nuri: open }} />
+      <BidSourceTabs active="nuri" counts={{ g2b, apt, nuri: open, d2b }} />
       <NuriBidsExplorer />
     </div>
   );

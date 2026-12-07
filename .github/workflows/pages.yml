@@ -57,6 +57,7 @@ jobs:
           path: |
             data/bids.json
             data/recent-awards.json
+            data/d2b-bids.json
             data/synced-at
           key: bids-data-${{ github.run_id }}
           restore-keys: bids-data-
@@ -79,7 +80,7 @@ jobs:
               echo "저장된 자료가 없어 새로 받음"
             fi
           fi
-          [ "$mode" = fetch ] && rm -f data/bids.json data/recent-awards.json data/synced-at
+          [ "$mode" = fetch ] && rm -f data/bids.json data/recent-awards.json data/d2b-bids.json data/synced-at
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
       # 전년도 낙찰률 자료는 바뀌지 않으므로 받은 만큼 캐시에 두고 다음 빌드가 이어 받는다
       - name: 전년도 낙찰률 캐시 복원
@@ -121,6 +122,14 @@ jobs:
           path: .cache/nuri
           key: nuri-${{ github.run_id }}
           restore-keys: nuri-
+      # 국방전자조달: 지난 달 개찰 결과·계약과 공고별 참가업체 순위는 바뀌지 않아 캐시에 두고 다음 빌드가 이어 받는다 (src/lib/nara/d2b.ts)
+      - name: 국방전자조달 캐시 복원
+        if: steps.mode.outputs.mode == 'fetch'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/d2b
+          key: d2b-${{ github.run_id }}
+          restore-keys: d2b-
       - name: 나라장터 공고 수집
         if: steps.mode.outputs.mode == 'fetch'
         env:
@@ -161,6 +170,13 @@ jobs:
         with:
           path: .cache/nuri
           key: nuri-${{ github.run_id }}
+      - name: 국방전자조달 캐시 저장
+        if: always() && steps.mode.outputs.mode == 'fetch'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/d2b
+          key: d2b-${{ github.run_id }}
       # 다음 머지 배포가 다시 쓸 수 있게 새로 받은 공고 자료를 캐시에 둔다 (오래된 항목은 GitHub이 7일 뒤·10GB 넘으면 지운다)
       - name: 배포 자료 저장
         if: steps.mode.outputs.mode == 'fetch'
@@ -172,6 +188,7 @@ jobs:
           path: |
             data/bids.json
             data/recent-awards.json
+            data/d2b-bids.json
             data/synced-at
           key: bids-data-${{ github.run_id }}
       - name: 기업 정보 중계 서버 주소 확인

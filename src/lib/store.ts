@@ -11,6 +11,7 @@ import type { PreSpec } from "./preSpecs";
 import type { AptBidsFile, AptHistory } from "./apt";
 import type { NuriBidsFile, NuriDocs } from "./nuri";
 import type { RecentAwardsFile } from "./recentAwards";
+import { emptyD2b, type D2bBidsFile } from "./d2b";
 import type { OrderPlan } from "./orderPlans";
 import type { Contract } from "./contracts";
 import { buildMockBids } from "./mock/bids";
@@ -178,6 +179,18 @@ export async function getNuriDocs(): Promise<Record<string, NuriDocs>> {
 export async function getAptHistory(): Promise<Record<string, AptHistory>> {
   const f = process.env.BIDS_FILE ? fileBids()?.aptBids : undefined;
   return Object.fromEntries((f?.items ?? []).filter((b) => b.history).map((b) => [b.no, b.history!]));
+}
+
+/** 빌드 때 받은 국방전자조달(D2B) 공고·개찰 결과·계약 (data/d2b-bids.json, bids.json 과 따로). 없으면 빈 자료 */
+export async function getD2bBids(): Promise<D2bBidsFile> {
+  const f = process.env.BIDS_FILE;
+  if (!f) return emptyD2b();
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require("fs") as typeof import("fs");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const path = require("path") as typeof import("path");
+  const sep = path.join(path.dirname(f), "d2b-bids.json");
+  try { return (fs.existsSync(sep) ? (JSON.parse(fs.readFileSync(sep, "utf8")) as D2bBidsFile | null) : null) ?? emptyD2b(); } catch { return emptyD2b(); }
 }
 
 /** 빌드 때 만든 최근 낙찰 결과 목록 (/awards). 없으면 null */

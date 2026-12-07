@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useAccount } from "@/lib/account";
 import { addFavorite, inMyBox, MYBOX_EVENT, removeFromMyBox, type FavInput } from "@/lib/mybox";
@@ -87,9 +88,57 @@ async function copyText(text: string) {
   } catch { return false; }
 }
 
-/** 공고 상세 링크 공유: 휴대폰은 기기 공유 창(Web Share), 컴퓨터는 링크 복사 */
+const SNS: { key: "kakao" | "facebook" | "x" | "url"; label: string; bg: string; icon: React.ReactNode }[] = [
+  { key: "kakao", label: "카카오톡", bg: "#fee500", icon: <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="#191919" d="M12 4.5C7.3 4.5 3.5 7.4 3.5 11c0 2.3 1.6 4.4 4 5.5l-.9 3.3c-.1.3.3.6.6.4l3.9-2.6c.3 0 .6.1.9.1 4.7 0 8.5-2.9 8.5-6.6S16.7 4.5 12 4.5z" /></svg> },
+  { key: "facebook", label: "페이스북", bg: "#1877f2", icon: <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="#fff" d="M13.4 21v-7.6H16l.4-3h-3V8.5c0-.9.3-1.5 1.5-1.5h1.6V4.3c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.7v3h2.6V21z" /></svg> },
+  { key: "x", label: "X", bg: "#000", icon: <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#fff" d="M17.2 4h2.8l-6.1 7 7.2 9h-5.6l-4.4-5.7L6 20H3.2l6.5-7.5L2.8 4h5.7l4 5.2zm-1 14.4h1.5L7.9 5.5H6.2z" /></svg> },
+  { key: "url", label: "URL 복사", bg: "#ececec", icon: <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#8b8f96" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M16.5 7.5 8.6 15.4a1.9 1.9 0 0 0 2.7 2.7l8.1-8.1a3.6 3.6 0 0 0-5.1-5.1l-8.2 8.2a5.3 5.3 0 0 0 7.5 7.5l6.4-6.4" /></svg> },
+];
+
+/** 컴퓨터에서 여는 공유하기 창: 카카오톡·페이스북·X·URL 복사. 카카오톡은 카카오 앱 키 없이 바로 보낼 수 없어 링크를 복사한 뒤 붙여넣도록 안내 */
+function ShareModal({ url, title, onClose, onDone }: { url: string; title: string; onClose: () => void; onDone: (m: string) => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose]);
+  async function pick(k: (typeof SNS)[number]["key"]) {
+    const pop = (u: string) => window.open(u, "share", "width=600,height=560,noopener");
+    if (k === "facebook") pop(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`);
+    else if (k === "x") pop(`https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}`);
+    else {
+      const ok = await copyText(url);
+      onDone(!ok ? "복사하지 못했습니다" : k === "kakao" ? "링크 복사됨 · 카카오톡에 붙여넣어 주세요" : "링크 복사됨");
+    }
+    onClose();
+  }
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] grid place-items-center bg-black/45 p-4" onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="share-title" className="w-full max-w-[384px] rounded-2xl bg-white px-4 pb-[26px] pt-[22px] text-left shadow-2xl">
+        <div className="flex items-center justify-between pb-[22px]">
+          <b id="share-title" className="text-[17px] font-bold text-[#111]">공유하기</b>
+          <button type="button" aria-label="닫기" onClick={onClose} className="grid h-7 w-7 place-items-center">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#222" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" /></svg>
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-y-[22px]">
+          {SNS.map((s) => (
+            <button key={s.key} type="button" onClick={() => pick(s.key)} className="group flex flex-col items-center gap-[9px] text-sm font-medium text-[#222]">
+              <span className="grid h-[50px] w-[50px] place-items-center rounded-full transition group-hover:scale-105" style={{ background: s.bg }}>{s.icon}</span>
+              <span>{s.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** 공고 상세 링크 공유: 휴대폰은 기기 공유 창(Web Share), 컴퓨터는 공유하기 창(카카오톡·페이스북·X·URL 복사) */
 export function ShareButton({ href, title, variant = "full" }: { href: string; title: string; variant?: "icon" | "full" }) {
   const [msg, setMsg] = useState("");
+  const [open, setOpen] = useState("");
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(""), 2000); return () => clearTimeout(t); }, [msg]);
   async function click(e: MouseEvent) {
     e.preventDefault();
@@ -100,8 +149,10 @@ export function ShareButton({ href, title, variant = "full" }: { href: string; t
       try { await navigator.share({ title, text: title, url }); return; }
       catch (err) { if ((err as Error)?.name === "AbortError") return; }
     }
-    setMsg((await copyText(url)) ? "링크 복사됨" : "복사하지 못했습니다");
+    setOpen(url);
   }
+  const close = () => setOpen("");
+  const modal = open ? <ShareModal url={open} title={title} onClose={close} onDone={setMsg} /> : null;
   if (variant === "icon") {
     return (
       <span className="relative inline-flex">
@@ -110,14 +161,18 @@ export function ShareButton({ href, title, variant = "full" }: { href: string; t
           <ShareIcon />
         </button>
         {msg && <span role="status" className="pointer-events-none absolute right-0 top-full z-10 mt-1 whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-xs font-semibold text-white">{msg}</span>}
+        {modal}
       </span>
     );
   }
   return (
-    <button type="button" onClick={click} className="btn-ghost btn-sm gap-1.5">
-      <ShareIcon />
-      <span role="status">{msg || "공유하기"}</span>
-    </button>
+    <>
+      <button type="button" onClick={click} className="btn-ghost btn-sm gap-1.5">
+        <ShareIcon />
+        <span role="status">{msg || "공유하기"}</span>
+      </button>
+      {modal}
+    </>
   );
 }
 

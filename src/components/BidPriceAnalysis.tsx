@@ -25,7 +25,7 @@ export function BidPriceAnalysis(props: { bid: Bid; info?: NoticeInfo; analysis:
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 /**
- * 로그인 전: 이 공고의 실제 사정율 분석·투찰금액 화면을 흐리게 보여 주고 가운데에 '비드아틀라스로 분석 확인' 버튼.
+ * 로그인 전: 이 공고의 실제 사정율 분석·투찰금액 화면을 흐리게 보여 주고 가운데에 '비드매트릭스로 분석 확인' 버튼.
  * 누르면 로그인 화면으로 가고, 로그인 뒤 이 공고로 돌아온다. 흐린 화면은 누르거나 입력할 수 없다
  */
 function PriceAnalysisLocked({ loading, children }: { loading: boolean; children: React.ReactNode }) {
@@ -39,7 +39,7 @@ function PriceAnalysisLocked({ loading, children }: { loading: boolean; children
       <div aria-hidden inert className="lock-nums pointer-events-none select-none blur-[1.5px]">{children}</div>
       <div className="absolute inset-0 flex items-center justify-center bg-white/30 p-4">
         {!loading && (
-          <button type="button" onClick={go} className="btn-primary px-6 py-3 text-base shadow-lg">비드아틀라스로 분석 확인</button>
+          <button type="button" onClick={go} className="btn-gold max-w-full px-8 py-5 text-2xl sm:px-[72px] sm:py-9 sm:text-5xl">비드매트릭스로 분석 확인</button>
         )}
       </div>
     </div>

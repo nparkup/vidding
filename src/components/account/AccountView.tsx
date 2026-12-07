@@ -12,7 +12,7 @@ const bizFmt = (n: string) => `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`;
 const day = (d: string) => `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
 const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86400_000).toISOString().slice(0, 10);
 const when = (t: number) => new Date(t).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" });
-const bidHref = (k: string) => (k.startsWith("apt:") ? `/premium/apt?apt=${encodeURIComponent(k.slice(4))}` : `/premium?bid=${encodeURIComponent(k.slice(5))}#predict`);
+const bidHref = (k: string) => (k.startsWith("apt:") ? `/premium/apt?apt=${encodeURIComponent(k.slice(4))}` : `/premium?bid=${encodeURIComponent(k.slice(5))}&from=history#predict`);
 
 /** 마이페이지 회원정보: 가입 정보 고치기, 비밀번호 바꾸기, 회원 탈퇴 (로그아웃은 상단 헤더 회원명 옆) (이용권 사용 건수는 이용권 이용내역 화면 UsageCard) */
 export function AccountView({ email }: { email: string }) {

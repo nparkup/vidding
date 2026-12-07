@@ -168,7 +168,7 @@ export function AdminConsole({ api }: { api: string }) {
             <input id="admin-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6자리" className="input" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
             {msg && <p className="mt-3 rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg}</p>}
             <button className="btn-primary mt-5 w-full" disabled={busy || !id || !pw}>{busy ? "확인 중…" : "로그인"}</button>
-            <p className="mt-3 text-xs text-ink-400">로그인은 최대 12시간, 30분 동안 사용하지 않으면 자동으로 끝납니다. 같은 곳에서 5번 틀리면 15분 동안 로그인할 수 없습니다.</p>
+            <p className="mt-3 text-xs text-ink-400">로그인은 최대 12시간, 30분 동안 사용하지 않으면 자동으로 끝납니다.</p>
           </form>
         </main>
       ) : (

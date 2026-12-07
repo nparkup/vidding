@@ -31,10 +31,18 @@ export function LineChart({ xs, series, tips, fmt, height: h0 = 190, ariaLabel, 
   const room = vertical ? Math.ceil(labelW) + 10 : 16;
   const PT = 10 + room, PB = 22 + (labeled.length > 1 ? room : 0);
   const height = h0 + room + (labeled.length > 1 ? room : 0);
-  const lo = Math.min(...all) - pad, hi = Math.max(...all) + pad;
+  // 세로축: 값 범위가 아주 좁아도(예: 88.0~88.1%) 눈금이 겹치지 않게, 적어도 pad×4 폭을 잡고 보기 좋은 간격(1·2·2.5·5×10ⁿ)으로 나눈다
+  const dLo = Math.min(...all), dHi = Math.max(...all);
+  const span = Math.max(dHi - dLo, pad * 4, 1e-9);
+  const step = niceStep(span / 3);
+  const lo = Math.floor((dLo - pad) / step) * step, hi = Math.ceil((dHi + pad) / step) * step;
   const x = (i: number) => PL + (n <= 1 ? (W - PL - PR) / 2 : (i / (n - 1)) * (W - PL - PR));
   const y = (v: number) => PT + ((hi - v) / (hi - lo)) * (height - PT - PB);
-  const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
+  const ticks: number[] = [];
+  for (let t = lo; t <= hi + step / 2; t += step) {
+    const v = Math.round(t / step) * step;
+    if (!ticks.length || fmt(ticks[ticks.length - 1]) !== fmt(v)) ticks.push(v);
+  }
   const every = Math.max(1, Math.ceil(56 / ((W - PL - PR) / Math.max(1, n - 1))));
   const onMove = (e: React.MouseEvent<SVGRectElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -92,4 +100,11 @@ export function LineChart({ xs, series, tips, fmt, height: h0 = 190, ariaLabel, 
       </div>
     </div>
   );
+}
+
+/** 대략 raw 크기의 보기 좋은 눈금 간격 (1, 2, 2.5, 5 × 10ⁿ) */
+function niceStep(raw: number): number {
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
 }

@@ -194,6 +194,8 @@ export function IndustryDetail({ s, bids, agencyIds, embedded }: { s: IndustrySu
 function TrendCard({ s }: { s: IndustrySummary }) {
   const t = s.trend.slice(-10);
   const rated = t.filter((x) => x[1] > 0);
+  // 낙찰률 선은 값이 처음 있는 해부터 그린다 (앞쪽 빈 해로 그래프 대부분이 비지 않게)
+  const tr = t.slice(Math.max(0, t.findIndex((x) => x[1] > 0)));
   if (!t.length) return null;
   const thisYear = new Date().getFullYear();
   return (
@@ -204,9 +206,9 @@ function TrendCard({ s }: { s: IndustrySummary }) {
           <p className="text-sm font-semibold">적격심사 낙찰률</p>
           <LineChart
             ariaLabel="연도별 적격심사 낙찰률"
-            xs={t.map(([y]) => `${String(y).slice(2)}년`)}
-            series={[{ name: "적격심사 낙찰률", color: CHART.cat[0], values: t.map((x) => (x[1] > 0 ? x[1] : null)) }]}
-            tips={t.map(([y, r, , n]) => [`${y}년${y === thisYear ? " (올해, 진행 중)" : ""}`, r > 0 ? `낙찰률 가운데 ${pct(r)}` : "표본 부족", `적격심사 낙찰 ${n.toLocaleString()}건`])}
+            xs={tr.map(([y]) => `${String(y).slice(2)}년`)}
+            series={[{ name: "적격심사 낙찰률", color: CHART.cat[0], values: tr.map((x) => (x[1] > 0 ? x[1] : null)) }]}
+            tips={tr.map(([y, r, , n]) => [`${y}년${y === thisYear ? " (올해, 진행 중)" : ""}`, r > 0 ? `낙찰률 가운데 ${pct(r)}` : "표본 부족", `적격심사 낙찰 ${n.toLocaleString()}건`])}
             fmt={(v) => `${v.toFixed(1)}%`}
           />
         </div>

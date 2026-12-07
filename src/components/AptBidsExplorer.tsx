@@ -6,8 +6,6 @@ import { APT_CATEGORIES, APT_REGIONS, type AptBid, type AptBidsFile } from "@/li
 import { shortDate, won } from "@/lib/format";
 import { aptBidHref } from "@/lib/links";
 import { PredictHelpButton } from "./PredictHelpButton";
-import { CardActions } from "./FavShare";
-import { favOfApt } from "@/lib/favorites";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { CloseDdayBadge } from "./Badges";
 import { CloseDay } from "./CloseDay";
@@ -168,7 +166,6 @@ function AptRow({ bid: b }: { bid: AptBid }) {
             {b.kind && b.kind !== "일반경쟁" && <span className="chip">{b.kind}</span>}
             {b.state !== "신규공고" && <span className="chip border-amber/40 bg-amber-100/60 text-ink">{b.state}</span>}
             {b.urgent && <span className="chip border-coral/30 bg-coral-100/60 text-coral">긴급</span>}
-            <CardActions item={favOfApt(b)} />
           </div>
           <p className="mt-2 text-[16px] font-semibold leading-snug group-hover:text-mint-600 [overflow-wrap:anywhere]">
             <CloseDay iso={b.closeAt} />

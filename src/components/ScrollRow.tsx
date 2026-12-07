@@ -26,7 +26,7 @@ export function ScrollRow({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const sel = el.querySelector<HTMLElement>("[aria-current=page],[aria-selected=true]");
+    const sel = el.querySelector<HTMLElement>("[aria-current=page],[aria-selected=true],[aria-pressed=true]");
     if (sel && el.scrollWidth > el.clientWidth + 1) {
       const left = sel.offsetLeft - el.offsetLeft;
       if (left < el.scrollLeft || left + sel.offsetWidth > el.scrollLeft + el.clientWidth) {

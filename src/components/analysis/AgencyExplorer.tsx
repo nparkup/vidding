@@ -7,6 +7,8 @@ import { AnalysisGate, AnalysisUsageIntro } from "./AnalysisGate";
 import { agencyUseKey } from "@/lib/analysisUsage";
 import { readAgencyReturn, saveAgencyReturn } from "@/lib/agencyReturn";
 import { BookOpen, Building, Building2, Ellipsis, Factory, Handshake, HeartHandshake, Landmark, LayoutGrid, School, Shield, type LucideIcon } from "lucide-react";
+import { ScrollRow } from "@/components/ScrollRow";
+import { INITIAL_ETC, INITIAL_KEYS, initialOf, sortName } from "@/lib/initial";
 import { AgencyLogo } from "@/components/AgencyLogo";
 import { BidRow } from "@/components/BidRow";
 import { Tile as KindTile } from "@/components/CategoryTiles";
@@ -40,7 +42,7 @@ async function loadJson<T>(path: string): Promise<T | null> {
   return r.ok ? ((await r.json()) as T) : null;
 }
 
-type Row = { name: string; id: string; n: number; open: number; kind: AgencyKind; region?: string };
+type Row = { name: string; id: string; n: number; open: number; kind: AgencyKind; region?: string; cho: string };
 
 const KIND_ICON: Record<AgencyKind, LucideIcon> = {
   gov: Landmark, local1: Building2, local2: Building, edu: BookOpen, school: School, corp: Factory,
@@ -54,6 +56,25 @@ const SORTS = [
 ];
 const PAGE = 100;
 
+/** 가나다 색인 버튼. 해당 기관이 없으면 흐리게 하고 누를 수 없다 */
+function ChoButton({ label, title, count, on, onClick }: { label: string; title?: string; count?: number; on: boolean; onClick: () => void }) {
+  const empty = count === 0 && !on;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={empty}
+      aria-pressed={on}
+      title={count !== undefined ? `${title ?? label} ${count.toLocaleString()}곳` : title}
+      className={`flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border px-2.5 text-sm font-semibold tabular-nums transition ${
+        on ? "border-mint bg-mint-50 text-mint-700" : empty ? "border-ink-100 bg-white text-ink-200" : "border-ink-100 bg-white text-ink-700 hover:border-ink-300"
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
 /** 발주처 분석: 전체·구분·지역으로 수요기관 고르기 → 그 기관의 10년치 낙찰 요약 */
 export function AgencyExplorer() {
   const sp = useSearchParams();
@@ -62,6 +83,7 @@ export function AgencyExplorer() {
   const kind = (sp.get("kind") ?? "") as AgencyKind | "";
   const region = sp.get("region") ?? "";
   const sort = sp.get("sort") ?? "";
+  const cho = INITIAL_KEYS.includes(sp.get("cho") ?? "") ? sp.get("cho")! : "";
   const { bids: allBids } = useBids();
   // 정적 빌드 자료라 화면에서 지금 시각 기준으로 마감 지난 공고를 뺀다 (1분마다 다시 셈)
   const [now, setNow] = useState(() => Date.now());
@@ -80,7 +102,7 @@ export function AgencyExplorer() {
     loadJson<AgencySummary>(`/agency-data/${id}.json`).then((s) => alive && setSum(s)).catch(() => alive && setSum(null));
     return () => { alive = false; };
   }, [id]);
-  useEffect(() => { setShown(PAGE); }, [kind, region, sort, q]);
+  useEffect(() => { setShown(PAGE); }, [kind, region, sort, q, cho]);
 
   const openCount = useMemo(() => {
     const m = new Map<string, number>();
@@ -88,11 +110,18 @@ export function AgencyExplorer() {
     return m;
   }, [bids]);
   const rows = useMemo<Row[]>(
-    () => (list ?? []).map(([name, aid, n]) => ({ name, id: aid, n, open: openCount.get(name) ?? 0, kind: agencyKind(name), region: agencyRegion(name) })),
+    () => (list ?? []).map(([name, aid, n]) => ({ name, id: aid, n, open: openCount.get(name) ?? 0, kind: agencyKind(name), region: agencyRegion(name), cho: initialOf(name) })),
     [list, openCount],
   );
   const t = q.replace(/\s+/g, "");
-  const byText = useMemo(() => rows.filter((r) => !t || r.name.replace(/\s+/g, "").includes(t)), [rows, t]);
+  const byName = useMemo(() => rows.filter((r) => !t || r.name.replace(/\s+/g, "").includes(t)), [rows, t]);
+  /** 초성 버튼 숫자: 검색어·구분·지역은 적용하고 초성은 빼고 센다 */
+  const choCounts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const r of byName) if ((!kind || r.kind === kind) && (!region || r.region === region)) c[r.cho] = (c[r.cho] ?? 0) + 1;
+    return c;
+  }, [byName, kind, region]);
+  const byText = useMemo(() => (cho ? byName.filter((r) => r.cho === cho) : byName), [byName, cho]);
   /** 구분 타일 숫자: 지역·검색어는 적용하고 구분은 빼고 센다 */
   const kindCounts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -109,7 +138,7 @@ export function AgencyExplorer() {
     const cmp: Record<string, (a: Row, b: Row) => number> = {
       "": (a, b) => b.open - a.open || b.n - a.n,
       awards: (a, b) => b.n - a.n || b.open - a.open,
-      name: (a, b) => a.name.localeCompare(b.name, "ko"),
+      name: (a, b) => sortName(a.name).localeCompare(sortName(b.name), "ko"),
     };
     return f.sort(cmp[sort] ?? cmp[""]);
   }, [byText, kind, region, sort]);
@@ -132,6 +161,22 @@ export function AgencyExplorer() {
           {AGENCY_KINDS.map((k) => (
             <KindTile key={k.key} icon={KIND_ICON[k.key]} label={k.label} title={k.title} count={kindCounts[k.key] ?? 0} on={kind === k.key} onClick={() => setParam({ kind: kind === k.key ? "" : k.key })} />
           ))}
+        </div>
+        <div className="mt-4">
+          <p className="label" id="agency-cho">가나다순으로 찾기</p>
+          <ScrollRow active={cho} aria-label="기관 이름 첫 글자" className="-mx-4 flex gap-1 px-4 sm:mx-0 sm:flex-wrap sm:px-0">
+            <ChoButton label="전체" on={!cho} onClick={() => setParam({ cho: "" })} />
+            {INITIAL_KEYS.map((k) => (
+              <ChoButton
+                key={k}
+                label={k === INITIAL_ETC ? "A-Z·0-9" : k}
+                title={k === INITIAL_ETC ? "영문·숫자로 시작하는 기관" : `${k}으로 시작하는 기관`}
+                count={choCounts[k] ?? 0}
+                on={cho === k}
+                onClick={() => setParam(cho === k ? { cho: "" } : { cho: k, sort: sort || "name" })}
+              />
+            ))}
+          </ScrollRow>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_10rem_11rem]">
           <div className="min-w-0">

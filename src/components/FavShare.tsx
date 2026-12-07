@@ -88,6 +88,34 @@ async function copyText(text: string) {
   } catch { return false; }
 }
 
+/* 카카오톡 공유: 카카오 JavaScript 키(GitHub 변수 KAKAO_JS_KEY → NEXT_PUBLIC_KAKAO_JS_KEY)가 있으면 카카오 SDK 공유 창(컴퓨터는 카카오 로그인 창)을 연다.
+   키가 없거나 SDK를 못 불러오면 링크를 복사하고 붙여넣도록 안내한다. 공유 링크의 도메인은 카카오 개발자 앱 [플랫폼 > Web]에 등록돼 있어야 한다 */
+const KAKAO_KEY = process.env.NEXT_PUBLIC_KAKAO_JS_KEY || "";
+const KAKAO_SDK = "https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js";
+type KakaoSdk = { init: (k: string) => void; isInitialized: () => boolean; Share: { sendDefault: (o: unknown) => void } };
+let kakaoLoading: Promise<KakaoSdk | null> | null = null;
+function loadKakao(): Promise<KakaoSdk | null> {
+  if (!KAKAO_KEY || typeof window === "undefined") return Promise.resolve(null);
+  if (kakaoLoading) return kakaoLoading;
+  kakaoLoading = new Promise((resolve) => {
+    const ready = () => {
+      const K = (window as unknown as { Kakao?: KakaoSdk }).Kakao;
+      if (!K) return resolve(null);
+      try { if (!K.isInitialized()) K.init(KAKAO_KEY); resolve(K); } catch { resolve(null); }
+    };
+    if ((window as unknown as { Kakao?: KakaoSdk }).Kakao) return ready();
+    const el = document.createElement("script");
+    el.src = KAKAO_SDK;
+    el.async = true;
+    el.crossOrigin = "anonymous";
+    el.onload = ready;
+    el.onerror = () => { kakaoLoading = null; resolve(null); };
+    document.head.appendChild(el);
+  });
+  return kakaoLoading;
+}
+let kakaoSdk: KakaoSdk | null = null;
+
 const SNS: { key: "kakao" | "facebook" | "x" | "url"; label: string; bg: string; icon: React.ReactNode }[] = [
   { key: "url", label: "URL 복사", bg: "#ececec", icon: <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#8b8f96" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M16.5 7.5 8.6 15.4a1.9 1.9 0 0 0 2.7 2.7l8.1-8.1a3.6 3.6 0 0 0-5.1-5.1l-8.2 8.2a5.3 5.3 0 0 0 7.5 7.5l6.4-6.4" /></svg> },
   { key: "kakao", label: "카카오톡", bg: "#fee500", icon: <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="#191919" d="M12 4.5C7.3 4.5 3.5 7.4 3.5 11c0 2.3 1.6 4.4 4 5.5l-.9 3.3c-.1.3.3.6.6.4l3.9-2.6c.3 0 .6.1.9.1 4.7 0 8.5-2.9 8.5-6.6S16.7 4.5 12 4.5z" /></svg> },
@@ -95,8 +123,22 @@ const SNS: { key: "kakao" | "facebook" | "x" | "url"; label: string; bg: string;
   { key: "x", label: "X", bg: "#000", icon: <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#fff" d="M17.2 4h2.8l-6.1 7 7.2 9h-5.6l-4.4-5.7L6 20H3.2l6.5-7.5L2.8 4h5.7l4 5.2zm-1 14.4h1.5L7.9 5.5H6.2z" /></svg> },
 ];
 
-/** 컴퓨터에서 여는 공유하기 창: URL 복사·카카오톡·페이스북·X 한 줄. 카카오톡은 카카오 앱 키 없이 바로 보낼 수 없어 링크를 복사한 뒤 붙여넣도록 안내 */
+function sendKakao(K: KakaoSdk, url: string, title: string): boolean {
+  try {
+    K.Share.sendDefault({
+      objectType: "text",
+      text: title.slice(0, 190),
+      link: { webUrl: url, mobileWebUrl: url },
+      buttonTitle: "공고 보기",
+    });
+    return true;
+  } catch { return false; }
+}
+
+/** 컴퓨터에서 여는 공유하기 창: URL 복사·카카오톡·페이스북·X 한 줄. 카카오톡은 카카오 SDK 공유 창(키 없으면 링크 복사 안내) */
 function ShareModal({ url, title, onClose, onDone }: { url: string; title: string; onClose: () => void; onDone: (m: string) => void }) {
+  // 카카오 SDK는 창이 열릴 때 미리 불러 둔다(클릭 뒤 기다리면 브라우저가 로그인 창을 막음)
+  useEffect(() => { loadKakao().then((K) => { kakaoSdk = K; }); }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", key);
@@ -106,6 +148,7 @@ function ShareModal({ url, title, onClose, onDone }: { url: string; title: strin
     const pop = (u: string) => window.open(u, "_blank", "noopener");
     if (k === "facebook") pop(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`);
     else if (k === "x") pop(`https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}`);
+    else if (k === "kakao" && kakaoSdk && sendKakao(kakaoSdk, url, title)) { /* 카카오 공유 창 */ }
     else {
       const ok = await copyText(url);
       onDone(!ok ? "복사하지 못했습니다" : k === "kakao" ? "링크 복사됨 · 카카오톡에 붙여넣어 주세요" : "링크 복사됨");

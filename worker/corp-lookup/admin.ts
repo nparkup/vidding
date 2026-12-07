@@ -12,7 +12,7 @@
  * - POST member-create        : 회원 직접 등록 (가입과 같은 항목 + 비밀번호(비우면 임시 비밀번호 발급) + 이용권 + 이용 한도)
  * - POST member-delete&bizno= : 탈퇴 처리 (가입 정보·결제 기록 삭제, 무료 체험 사용 기록은 남긴다)
  * - POST withdraw-cancel&bizno= : 회원의 탈퇴 예약 취소
- * - POST trial-reset&bizno=   : 무료 체험 사용 기록 초기화
+ * - POST trial-reset&bizno=[&kind=predict|analysis] : 무료 체험 사용 기록 초기화 (kind 없으면 공고 예측·입찰 분석 둘 다)
  * - POST member-limit&bizno=  : 회원별 개별 이용 한도 { quota: 숫자 | null(무제한), analysis?: 숫자 | null, memo } 또는 { reset: true } (요금제 기본 한도로)
  * - POST usage-reset&bizno=   : 유료 이용권 이번 기간 공고 예측·입찰 분석 사용 기록 초기화
  * - POST password-temp&bizno= : 임시 비밀번호 발급 (회원 로그인, account.ts). 화면에 한 번만 보여 주고 저장하지 않는다
@@ -227,9 +227,11 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     }
     case "trial-reset": {
       if (!post || !needBizno()) break;
-      await bucket.delete(`trial/${bizno}.json`);
-      await bucket.delete(`trial-a/${bizno}.json`);
-      audit("trial-reset", bizno);
+      // kind=predict 면 입찰점수 예측 이용내역만, kind=analysis 면 입찰 분석 이용내역만 지운다
+      const kind = sp.get("kind");
+      if (kind !== "analysis") await bucket.delete(`trial/${bizno}.json`);
+      if (kind !== "predict") await bucket.delete(`trial-a/${bizno}.json`);
+      audit("trial-reset", kind === "predict" || kind === "analysis" ? `${bizno} ${kind}` : bizno);
       return json({ status: "ok" }, 200, noStore);
     }
     case "member-limit": {

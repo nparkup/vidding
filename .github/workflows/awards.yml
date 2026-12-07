@@ -61,7 +61,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GitHub 예약 실행은 Cloudflare 예약이 같은 시각에 수동 실행으로 이미 깨웠으면 건너뛴다 (worker/corp-lookup/dispatch.ts). 수동·머지 실행은 항상 돈다
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SCHED: ${{ github.event.schedule }}
+        run: |
+          run=true
+          # 개찰 순위 예약(00:40 KST)은 Cloudflare가 깨우지 않으므로 그대로 돈다
+          if [ "$EVENT" = schedule ] && [ "$SCHED" != "40 15 * * *" ]; then
+            since=$(date -u -d '-100 minutes' +%Y-%m-%dT%H:%M:%SZ)
+            n=$(gh api "repos/${{ github.repository }}/actions/workflows/awards.yml/runs?event=workflow_dispatch&created=>$since&per_page=5" --jq '.total_count' || echo 0)
+            if [ "${n:-0}" -gt 0 ]; then run=false; echo "최근 100분 안에 수동 실행 ${n}건이 있어 이번 GitHub 예약 실행은 건너뜀"; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   collect:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:

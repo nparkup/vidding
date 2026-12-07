@@ -16,6 +16,10 @@
  * - POST member-limit&bizno=  : 회원별 개별 이용 한도 { quota: 숫자 | null(무제한), analysis?: 숫자 | null, memo } 또는 { reset: true } (요금제 기본 한도로)
  * - POST usage-reset&bizno=   : 유료 이용권 이번 기간 공고 예측·입찰 분석 사용 기록 초기화
  * - POST password-temp&bizno= : 임시 비밀번호 발급 (회원 로그인, account.ts). 화면에 한 번만 보여 주고 저장하지 않는다
+ * - GET  member-usage&bizno=  : 이용내역 (공고 예측·입찰 분석 기간별·무료 체험 기록, 저장된 예측 결과 목록)
+ * - POST member-usage&bizno=  : 이용내역 한 줄 추가·고치기·지우기 { kind: predict|analysis, scope: trial|YYYY-MM-DD, op: add|edit|remove, k, title?, f?, t? }
+ * - POST pred-delete&bizno=   : 저장된 입찰점수 예측 결과 하나 지우기 { k }
+ * - GET/POST ipblock          : 접속 차단 IP 목록 (ipblock.ts) { rules: [{ ip, memo }] } 전체 저장
  * - GET  billing&bizno=       : 결제 기록 / POST billing&bizno= : 결제 기록 저장 (결제 대행사 연동 전이라 손으로 적는다)
  * - GET  hits&days=&kinds=    : 날짜별 집계 (요청·API·페이지 조회 등, metrics.ts)
  * - GET  logs[&errors=1]      : 최근 요청 기록
@@ -33,6 +37,9 @@ import { actions, apiUsage, storage } from "./ops";
 import { listBackups, runBackup, verifyBackup, type BBucket } from "./backup";
 import { readSealState, sealExisting, type Keyring } from "./sealed";
 import { adminFail, adminFailClear, adminLocked, newTotpSecret, readTotp, totpOk, writeTotp, type AdminTotp } from "./security";
+import { IPBLOCK_MAX, matchRule, readIpRules, writeIpRules } from "./ipblock";
+import { USAGE_DIR, USE_KEY, uniqUse, type UseEntry } from "./account";
+import type { UsageKind } from "../../src/lib/usagePeriod";
 import { adminMember, cancelWithdraw, createMemberByAdmin, finishWithdraw, issueTempPassword, processDueWithdrawals, moveEmail, normEmail, memberLimit, memberId, MEMBER_ID, type MemberAuth } from "./account";
 import { limitOf, MAX_QUOTA } from "../../src/lib/usagePeriod";
 import { DEFAULT_CONFIG, normalizeConfig, type SiteConfig } from "../../src/lib/siteConfigCore";
@@ -213,7 +220,9 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     case "member-delete": {
       if (!post || !needBizno()) break;
       const cur = await readJson(bucket, `members/${bizno}.json`);
-      const done = cur ? await finishWithdraw(bucket, cur, "admin") : null;
+      let b: Record<string, unknown> = {};
+      try { b = (await req.json()) as Record<string, unknown>; } catch { /* 사유 없음 */ }
+      const done = cur ? await finishWithdraw(bucket, cur, "admin", s(b.reason, 200) || undefined) : null;
       audit("member-delete", bizno);
       return json({ status: "deleted", withdrawn: done }, 200, noStore);
     }
@@ -270,6 +279,104 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       await bucket.delete(`usage-a/${bizno}/${lim.period.from}.json`);
       audit("usage-reset", `${bizno} ${lim.period.from}`);
       return json({ status: "ok" }, 200, noStore);
+    }
+    case "member-usage": {
+      // 관리자 이용내역 관리: 공고 예측(usage/·trial/)과 입찰 분석(usage-a/·trial-a/) 사용 기록, 저장된 예측 결과(pred/m/)
+      if (!needBizno()) break;
+      const cur = await readJson(bucket, `members/${bizno}.json`);
+      if (!cur) return json({ error: "가입 정보가 없습니다." }, 404);
+      if (!post) {
+        const cfg = await readSiteConfig(bucket);
+        const bill = await readJson(bucket, `billing/${bizno}.json`);
+        const lim = limitOf(bill as Parameters<typeof limitOf>[0], cfg.pricing, cfg.trialLimit, null);
+        const read = async (kind: UsageKind) => {
+          const dir = USAGE_DIR[kind];
+          const keys: string[] = [];
+          let cursor: string | undefined;
+          do {
+            const r = await bucket.list({ prefix: `${dir.paid}/${bizno}/`, cursor, limit: 1000 });
+            for (const o of r.objects) if (/\/\d{4}-\d{2}-\d{2}\.json$/.test(o.key)) keys.push(o.key);
+            cursor = r.truncated ? r.cursor : undefined;
+          } while (cursor);
+          keys.sort().reverse();
+          const periods = await Promise.all(keys.slice(0, 36).map(async (k) => ({ from: k.slice(-15, -5), used: uniqUse(((await readJson(bucket, k))?.used as UseEntry[]) ?? []).map(viewUse) })));
+          const t = await readJson(bucket, `${dir.trial}/${bizno}.json`);
+          return { periods, trial: uniqUse((t?.used as UseEntry[]) ?? []).map(viewUse) };
+        };
+        const preds: { k: string; savedAt?: string; exp?: string }[] = [];
+        let cursor: string | undefined;
+        const pb = raw as unknown as { list(o: { prefix: string; cursor?: string; limit?: number; include?: string[] }): Promise<{ objects: { key: string; uploaded?: Date; customMetadata?: Record<string, string> }[]; truncated: boolean; cursor?: string }> };
+        do {
+          const r = await pb.list({ prefix: `pred/m/${bizno}/`, cursor, limit: 1000, include: ["customMetadata"] });
+          for (const o of r.objects) {
+            const m = o.key.match(/^pred\/m\/[^/]+\/(nara|apt|nuri)\/(.+)\.json\.gz$/);
+            if (m) preds.push({ k: `${m[1]}:${m[2]}`, savedAt: o.uploaded ? new Date(o.uploaded).toISOString() : undefined, exp: o.customMetadata?.exp });
+          }
+          cursor = r.truncated && preds.length < 3000 ? r.cursor : undefined;
+        } while (cursor);
+        preds.sort((a, z) => (z.savedAt ?? "").localeCompare(a.savedAt ?? ""));
+        const [predict, analysis] = await Promise.all([read("predict"), read("analysis")]);
+        return json({ predict, analysis, preds, current: lim.tier !== "trial" && lim.period ? lim.period.from : null }, 200, noStore);
+      }
+      let b: Record<string, unknown> = {};
+      try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
+      const kind: UsageKind = b.kind === "analysis" ? "analysis" : "predict";
+      const scope = s(b.scope, 10);
+      if (scope !== "trial" && !DATE.test(scope)) return json({ error: "기간을 확인해 주세요." }, 400);
+      const k = s(b.k, 80);
+      if (!USE_KEY[kind].test(k)) return json({ error: kind === "predict" ? "공고 키는 nara:공고번호, apt:입찰번호, nuri:공고번호 형식입니다." : "입찰 분석 키는 agency:기관코드, bid:공고번호.기관코드, corp:사업자번호 형식입니다." }, 400);
+      const dir = USAGE_DIR[kind];
+      const key = scope === "trial" ? `${dir.trial}/${bizno}.json` : `${dir.paid}/${bizno}/${scope}.json`;
+      const file = (await readJson(bucket, key)) ?? {};
+      const list = uniqUse(((file.used as UseEntry[]) ?? []).filter(Boolean));
+      const i = list.findIndex((e) => e.k === k);
+      const op = b.op === "remove" ? "remove" : b.op === "edit" ? "edit" : "add";
+      const t = b.t !== undefined && Number.isFinite(Date.parse(String(b.t))) ? Date.parse(String(b.t)) : undefined;
+      if (op === "add") {
+        if (i >= 0) return json({ error: "이미 들어 있는 항목입니다." }, 409);
+        list.push({ k, t: t ?? Date.now(), ...(s(b.title, 120) ? { title: s(b.title, 120) } : {}), ...(b.f === true ? { f: 1 as const } : {}) });
+      } else {
+        if (i < 0) return json({ error: "해당 기록을 찾지 못했습니다." }, 404);
+        if (op === "remove") list.splice(i, 1);
+        else {
+          const e = { ...list[i] };
+          if ("title" in b) { const tt = s(b.title, 120); if (tt) e.title = tt; else delete e.title; }
+          if ("f" in b) { if (b.f === true) e.f = 1; else delete e.f; }
+          if (t !== undefined) e.t = t;
+          list[i] = e;
+        }
+      }
+      list.sort((a, z) => a.t - z.t);
+      if (!list.length && Object.keys(file).every((x) => x === "used")) await bucket.delete(key);
+      else await putJson(bucket, key, { ...file, used: list });
+      audit("member-usage", `${bizno} ${kind === "predict" ? "공고 예측" : "입찰 분석"} ${scope === "trial" ? "무료 체험" : scope} ${op === "add" ? "추가" : op === "remove" ? "삭제" : "수정"} ${k}`);
+      return json({ status: "ok", used: list.map(viewUse) }, 200, noStore);
+    }
+    case "pred-delete": {
+      if (!post || !needBizno()) break;
+      let b: Record<string, unknown> = {};
+      try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
+      const m = s(b.k, 80).match(/^(nara|apt|nuri):([A-Za-z0-9._-]{1,60})$/);
+      if (!m) return json({ error: "잘못된 공고 키" }, 400);
+      await raw.delete(`pred/m/${bizno}/${m[1]}/${m[2]}.json.gz`);
+      audit("pred-delete", `${bizno} ${m[0]}`);
+      return json({ status: "ok" }, 200, noStore);
+    }
+    case "ipblock": {
+      const fullIp = req.headers.get("CF-Connecting-IP") ?? "";
+      if (!post) {
+        const rules = await readIpRules(bucket, true);
+        return json({ rules, myIp: fullIp, mine: matchRule(fullIp, rules)?.ip ?? null, max: IPBLOCK_MAX }, 200, noStore);
+      }
+      let b: Record<string, unknown> = {};
+      try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
+      const before = await readIpRules(bucket, true);
+      const r = await writeIpRules(bucket, b.rules);
+      if (r.bad.length) return json({ error: `IP 형식을 확인해 주세요: ${r.bad.slice(0, 5).join(", ")}` }, 400, noStore);
+      const added = r.rules.filter((x) => !before.some((y) => y.ip === x.ip)).map((x) => x.ip);
+      const removed = before.filter((x) => !r.rules.some((y) => y.ip === x.ip)).map((x) => x.ip);
+      audit("ipblock", `차단 ${r.rules.length}개${added.length ? ` · 추가 ${added.slice(0, 5).join(" ")}` : ""}${removed.length ? ` · 해제 ${removed.slice(0, 5).join(" ")}` : ""}`);
+      return json({ status: "ok", rules: r.rules, myIp: fullIp, mine: matchRule(fullIp, r.rules)?.ip ?? null, max: IPBLOCK_MAX }, 200, noStore);
     }
     case "billing": {
       if (!needBizno()) break;
@@ -404,6 +511,8 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
 }
 
 const s = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+/** 관리자 화면에 보내는 사용 기록 한 줄 (다른 회원 표시 m 은 뺀다) */
+const viewUse = (e: UseEntry) => ({ k: e.k, t: e.t, ...(e.title ? { title: e.title } : {}), ...(e.f ? { f: 1 } : {}) });
 const list = (v: unknown, max: number) => (Array.isArray(v) ? v.map((x) => s(x, 60)).filter(Boolean).slice(0, max) : undefined);
 
 /** 관리자가 고칠 수 있는 가입 정보만 골라 다듬는다 (사업자번호·가입일은 못 바꾼다) */

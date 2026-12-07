@@ -389,9 +389,9 @@ export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, id
  * 유료 이용권·무료 체험 모두 회원 ID마다 따로 센다.
  */
 /** 사용 기록 위치: 공고 예측은 usage/·trial/, 입찰 분석은 usage-a/·trial-a/ */
-const USAGE_DIR: Record<UsageKind, { paid: string; trial: string }> = { predict: { paid: "usage", trial: "trial" }, analysis: { paid: "usage-a", trial: "trial-a" } };
+export const USAGE_DIR: Record<UsageKind, { paid: string; trial: string }> = { predict: { paid: "usage", trial: "trial" }, analysis: { paid: "usage-a", trial: "trial-a" } };
 /** 세는 항목 키: 공고 예측은 공고, 입찰 분석은 기관(agency:)·공고(bid:)·낙찰 업체(corp:) */
-const USE_KEY: Record<UsageKind, RegExp> = { predict: /^(nara|apt|nuri):[A-Za-z0-9._-]{1,60}$/, analysis: /^(agency|bid|corp):[A-Za-z0-9._-]{1,60}$/ };
+export const USE_KEY: Record<UsageKind, RegExp> = { predict: /^(nara|apt|nuri):[A-Za-z0-9._-]{1,60}$/, analysis: /^(agency|bid|corp):[A-Za-z0-9._-]{1,60}$/ };
 
 async function usageOf(bucket: AdminBucket, rec: Rec, kind: UsageKind = "predict") {
   const id = memberId(rec);
@@ -412,11 +412,11 @@ async function usageOf(bucket: AdminBucket, rec: Rec, kind: UsageKind = "predict
   return { mode: "trial" as const, kind, quota: lim.quota, base: lim.base, custom: lim.custom, admin: !!lim.admin, used, count: charged(used), all, key: `${dir.trial}/${id}.json`, rest };
 }
 /** f = 건수에서 빼지 않고 기록만 남긴 사용 (무료 체험 제한을 꺼 둔 기간, 관리자 계정·관리자 로그인 브라우저) */
-interface UseEntry { k: string; t: number; title?: string; m?: string; f?: 1 }
+export interface UseEntry { k: string; t: number; title?: string; m?: string; f?: 1 }
 /** 한도에 세는 건수 (기록만 남긴 f 는 빼고) */
 const charged = (list: UseEntry[]) => list.filter((e) => !e.f).length;
 /** 같은 항목은 처음 기록 하나만 (예전 저장 오류로 1건이 두 번 들어간 파일 정리) */
-function uniqUse<T extends { k: string }>(list: T[]): T[] {
+export function uniqUse<T extends { k: string }>(list: T[]): T[] {
   const seen = new Set<string>();
   return list.filter((e) => (e && typeof e.k === "string" && !seen.has(e.k) ? (seen.add(e.k), true) : false));
 }

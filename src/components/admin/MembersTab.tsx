@@ -5,6 +5,7 @@ import type { TabProps } from "./AdminConsole";
 import { bizFmt, downloadCsv, maskEmail, maskPhone, dt, SIZE_LABEL, type Member, type Withdrawn, memberKey } from "./adminApi";
 import { planName } from "@/lib/plans";
 import { MemberCreate } from "./MemberCreate";
+import { MemberUsage } from "./MemberUsage";
 import { fullOf, LimitEditor, QuotaBadge, tierName, useMemberQuota } from "./limits";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -91,7 +92,7 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold">회원정보</h1>
-          <p className="mt-1 text-sm text-ink-500">회원가입한 업체입니다. 최근 가입 순. 상세에서 정보를 고치거나 이용을 정지할 수 있고, 회원 등록으로 관리자가 직접 회원을 만들 수 있습니다.</p>
+          <p className="mt-1 text-sm text-ink-500">회원가입한 업체입니다. 최근 가입 순. 상세에서 회원정보·이용 한도·이용내역을 고치거나 이용 정지·탈퇴 처리를 할 수 있고, 회원 등록으로 관리자가 직접 회원을 만들 수 있습니다.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={() => setAdding((x) => !x)} className="btn-primary btn-sm">{adding ? "등록 닫기" : "회원 등록"}</button>
@@ -156,6 +157,7 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
             {open === memberKey(m) && (
               <div className="mt-4 border-t border-ink-100 pt-4">
                 <MemberEditor m={m} limit={limit} call={call} guard={guard} onSaved={(x, msg) => { updateMember(x); setNote(msg); }} onDeleted={(w) => { removeMember(memberKey(m)); if (w) addWithdrawn(w); setOpen(null); setNote(`${m.company} 탈퇴 처리했습니다.`); }} />
+                <MemberUsage m={m} call={call} guard={guard} onSaved={(x, msg) => { updateMember(x); setNote(msg); }} />
               </div>
             )}
           </li>
@@ -227,6 +229,7 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<"" | "delete" | "trial" | "temp" | "unwithdraw">("");
   const [temp, setTemp] = useState("");
+  const [why, setWhy] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value }));
   const split = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
@@ -241,7 +244,7 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
   }
   async function del() {
     setSaving(true);
-    try { const r = await guard(call<{ withdrawn?: Withdrawn | null }>("member-delete", { params: { bizno: memberKey(m) }, body: {} })); if (r) onDeleted(r.withdrawn ?? null); } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
+    try { const r = await guard(call<{ withdrawn?: Withdrawn | null }>("member-delete", { params: { bizno: memberKey(m) }, body: { reason: why.trim() } })); if (r) onDeleted(r.withdrawn ?? null); } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
   }
   async function resetTrial() {
     setSaving(true);
@@ -336,7 +339,10 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
           ) : confirm === "unwithdraw" ? (
             <Confirm text={`${m.company} 탈퇴 예약을 취소할까요? 회원으로 계속 남습니다.`} label="예약 취소" onYes={unWithdraw} onNo={() => setConfirm("")} busy={saving} />
           ) : confirm === "delete" ? (
-            <Confirm text={`${m.company} 가입 정보와 결제 기록을 지울까요? 되돌릴 수 없습니다.`} label="삭제" onYes={del} onNo={() => setConfirm("")} busy={saving} />
+            <div className="space-y-2">
+            <input className="input" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="탈퇴 사유 (선택, 탈퇴한 회원 목록에 남음)" aria-label="탈퇴 사유" maxLength={200} />
+            <Confirm text={`${m.company} 회원을 탈퇴 처리할까요? 가입 정보·로그인 계정·즐겨찾기·저장된 예측 결과를 지우고, 결제 기록은 법정 보존(5년)용으로만 따로 둡니다. 되돌릴 수 없습니다.`} label="탈퇴 처리" onYes={del} onNo={() => setConfirm("")} busy={saving} />
+            </div>
           ) : (
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => setConfirm("temp")} className="btn-ghost btn-sm">임시 비밀번호 발급</button>

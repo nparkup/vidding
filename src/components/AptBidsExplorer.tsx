@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { APT_CATEGORIES, APT_REGIONS, type AptBid, type AptBidsFile } from "@/lib/apt";
 import { shortDate, won } from "@/lib/format";
 import { aptBidHref } from "@/lib/links";
+import { PredictHelpButton } from "./PredictHelpButton";
 import { CardActions } from "./FavShare";
 import { favOfApt } from "@/lib/favorites";
 import { loadSiteJson } from "@/lib/useSiteJson";
@@ -153,7 +153,6 @@ export function AptBidsExplorer() {
 }
 
 function AptRow({ bid: b }: { bid: AptBid }) {
-  const router = useRouter();
   return (
     <li className="min-w-0">
       <Link
@@ -177,25 +176,19 @@ function AptRow({ bid: b }: { bid: AptBid }) {
           </p>
           <p className="mt-1 text-sm text-ink-500 [overflow-wrap:anywhere]">{b.apt}{b.system ? ` · ${b.system}` : ""}{b.way ? ` ${b.way}` : ""}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:block sm:text-right">
-          {b.prior ? (
-            <div>
-              <p className="text-xs text-ink-500">{b.prior.via === "수의계약" ? "직전 수의계약" : "직전 낙찰"}</p>
-              <p className="text-lg font-bold tabular-nums">{won(b.prior.amount)}</p>
-            </div>
-          ) : COMPARABLE.has(b.category) ? (
-            <p className="whitespace-nowrap text-sm text-ink-300">직전 계약 자료 없음</p>
-          ) : <span />}
-          <p className="whitespace-nowrap text-xs text-ink-300">마감 {shortDate(b.closeAt)}</p>
-          {COMPARABLE.has(b.category) && (
-            <button
-              type="button"
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); router.push(`/premium/apt?apt=${encodeURIComponent(b.no)}`); }}
-              className="btn-mint btn-sm ml-auto shrink-0 sm:ml-0 sm:mt-2"
-            >
-              입찰가격 예측
-            </button>
-          )}
+<div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:flex-nowrap sm:justify-end sm:gap-5">
+          <div className="sm:text-right">
+            {b.prior ? (
+              <>
+                <p className="text-xs text-ink-500">{b.prior.via === "수의계약" ? "직전 수의계약" : "직전 낙찰"}</p>
+                <p className="text-lg font-bold tabular-nums">{won(b.prior.amount)}</p>
+              </>
+            ) : COMPARABLE.has(b.category) ? (
+              <p className="whitespace-nowrap text-sm text-ink-300">직전 계약 자료 없음</p>
+            ) : null}
+            <p className="whitespace-nowrap text-xs text-ink-300">마감 {shortDate(b.closeAt)}</p>
+          </div>
+          <PredictHelpButton />
         </div>
       </Link>
     </li>

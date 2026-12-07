@@ -6,6 +6,7 @@ import { Ellipsis, HardHat, LayoutGrid, Package, Wrench, type LucideIcon } from 
 import { NURI_BIZ, type NuriBid, type NuriBidsFile } from "@/lib/nuri";
 import { shortDate, won } from "@/lib/format";
 import { nuriBidHref } from "@/lib/links";
+import { PredictHelpButton } from "./PredictHelpButton";
 import { CardActions } from "./FavShare";
 import { favOfNuri } from "@/lib/favorites";
 import { loadSiteJson } from "@/lib/useSiteJson";
@@ -172,14 +173,17 @@ function NuriRow({ bid: b }: { bid: NuriBid }) {
           </p>
           <p className="mt-1 text-sm text-ink-500 [overflow-wrap:anywhere]">{b.agency}{b.licenseGroups.length ? ` · ${b.licenseGroups.map((g) => g.map((r) => r.name).join("+")).join(" 또는 ")}` : ""}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:block sm:text-right">
-          {amount ? (
-            <div>
-              <p className="text-xs text-ink-500">{b.refAmount ? "기준금액" : "배정예산"}</p>
-              <p className="text-lg font-bold tabular-nums">{won(amount)}</p>
-            </div>
-          ) : <p className="whitespace-nowrap text-sm text-ink-300">금액 비공개</p>}
-          <p className="whitespace-nowrap text-xs text-ink-300">마감 {shortDate(b.closeAt)}</p>
+<div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:flex-nowrap sm:justify-end sm:gap-5">
+          <div className="sm:text-right">
+            {amount ? (
+              <>
+                <p className="text-xs text-ink-500">{b.refAmount ? "기준금액" : "배정예산"}</p>
+                <p className="text-lg font-bold tabular-nums">{won(amount)}</p>
+              </>
+            ) : <p className="whitespace-nowrap text-sm text-ink-300">금액 비공개</p>}
+            <p className="whitespace-nowrap text-xs text-ink-300">마감 {shortDate(b.closeAt)}</p>
+          </div>
+          {!closed && <PredictHelpButton />}
         </div>
       </Link>
     </li>

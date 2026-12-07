@@ -1,8 +1,9 @@
-// 임시: 방위사업청 D2B API 실측 (PR 전 삭제) r3
+// 임시: 방위사업청 D2B API 실측 (PR 전 삭제) r4
 const KEY = process.env.DATA_GO_KR_SERVICE_KEY;
 const B = "https://apis.data.go.kr/1690000/";
 const DROP = /^(rptrKore|chargerNm|chargerCttpc)$/;
 let calls = 0;
+console.log("키 형식: 길이", KEY.length, "16진수", /^[0-9a-f]+$/.test(KEY), "%포함", KEY.includes("%"), "+/=포함", /[+\/=]/.test(KEY));
 async function call(path, params) {
   const u = new URL(B + path);
   u.searchParams.set("serviceKey", KEY);

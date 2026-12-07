@@ -29,6 +29,7 @@ export const NAV: Entry[] = [
     label: "입찰 분석",
     items: [
       { href: "/awards", label: "최근 낙찰 결과", desc: "최근 한 달 최종낙찰·개찰 순위" },
+      { href: "/awards/find", label: "낙찰 공고 찾기", desc: "공고번호·공고명·발주기관으로 지난 낙찰 찾기" },
       { href: "/analysis/agency", label: "발주처 분석", desc: "수요기관별 낙찰률·사정율·주요 낙찰업체" },
       { href: "/analysis/industry", label: "업종별 분석", desc: "업종별 낙찰률 추이·주요 발주기관·낙찰업체" },
       { href: "/analysis/rival", label: "경쟁사 투찰 성향", desc: "경쟁사 사정율·주요 발주처" },
@@ -52,7 +53,8 @@ export const NAV: Entry[] = [
 
 const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 // 나라장터 예측(/premium)은 아래에 아파트 예측(/premium/apt)이 있어 같은 주소일 때만 켠다
-const isOn = (path: string, href: string) => (href === "/premium" ? path === href : href === "/bids" ? path === "/bids" || path.startsWith("/bids/") : path === href || path.startsWith(`${href}/`));
+// 최근 낙찰 결과(/awards)는 아래에 낙찰 공고 찾기(/awards/find)가 있어 그 주소에서는 끈다
+const isOn = (path: string, href: string) => (href === "/premium" ? path === href : href === "/awards" ? path === href || (path.startsWith("/awards/") && !path.startsWith("/awards/find")) : href === "/bids" ? path === "/bids" || path.startsWith("/bids/") : path === href || path.startsWith(`${href}/`));
 
 export function SiteHeader() {
   const myboxOn = useMyboxOn();

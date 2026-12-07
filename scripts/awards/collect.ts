@@ -49,6 +49,7 @@ import { CATEGORIES, type ServiceCategory } from "../../src/lib/types";
 import { CORP_BUCKETS, corpBucket, corpNameKeys, type CorpEntry, type CorpIndexFile } from "../../src/lib/awards/corps";
 import { failStat, type FailIndexFile, type FailStat } from "../../src/lib/awards/fail";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
+import { buildFindIndex } from "./findIndex";
 
 const NARA = "https://apis.data.go.kr/1230000";
 const ROWS = 999; // 1000 이상이면 10건만 온다
@@ -898,6 +899,13 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   console.log(`분석 색인: 공고명 핵심어 ${kwCount.toLocaleString()}개 (공고 ${kwN.toLocaleString()}건, ${fmtGB(kwBytes)})`);
   const kw: KwLookup = { n: kwN, get: (k: string): KwPosting | undefined => kwFiles[Number(kwBucket(k))].kw[k] };
   await buildCorpIndex(all, upload);
+  // 낙찰 공고 찾기 (공고번호·공고명·발주기관): 올린 파일 해시를 따로 두고 바뀐 것만 올린다. 실패해도 다른 색인은 그대로 쓴다
+  try {
+    await buildFindIndex(rows, ctx.opens, iso(ymd(kstNow())));
+  } catch (e) {
+    if (e instanceof QuotaStop) throw e;
+    console.error(`::warning::낙찰 공고 찾기 색인 실패: ${(e as Error).message}`);
+  }
   return { rows, buckets, similar: out, kw };
 }
 

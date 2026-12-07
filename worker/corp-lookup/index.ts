@@ -8,6 +8,7 @@
  * - GET /?ntce=공고번호,공고번호&biz=용역 : 공고번호별 세부품명·중분류 (30일 캐시)
  *
  * 낙찰 저장소 (R2 버킷 bidmate-awards, scripts/awards/collect.ts 가 매일 채운다):
+ * - GET /?find=경로 : 낙찰 공고 찾기 색인 파일 (R2 idx/find/, src/lib/awards/find.ts). 찾기 계산은 브라우저가 한다
  * - GET /?corps=기업명 : 기업명 앞부분(법인 형태 글자 빼고)으로 낙찰·개찰 상위 업체 후보를 찾는다 (src/lib/awards/corps.ts, 1시간 캐시)
  * - GET /?awards=사업자번호&biz=용역 : 그 업체의 최근 3년 낙찰을 공고 분류와 함께. 조달청 API를 부르지 않는다 (6시간 캐시)
  * - GET /?awardmeta=1 : 저장소 수집 범위·완료 여부
@@ -213,7 +214,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const ai = q.has("aisheet") || q.has("relate");
       const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence");
       const rl = auth ? env.RL_AUTH : ai ? env.RL_AI : api ? env.RL_API : undefined;
-      if (ip && rl && (await overLimit(rl, `${auth ? "auth" : ai ? "ai" : "api"}:${ip}`))) {
+      // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
+      if (ip && rl && (await overLimit(rl, `${auth ? "auth" : ai ? "ai" : q.has("find") ? "find" : "api"}:${ip}`))) {
         return json({ error: "요청이 너무 많습니다. 1분 뒤에 다시 시도해 주세요.", code: "rate-limit" }, 429, { "Retry-After": "60", "Cache-Control": "no-store" });
       }
     }
@@ -328,6 +330,14 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         return { k: `x:${Array.from(new Uint8Array(h).slice(0, 8), (x) => x.toString(16).padStart(2, "0")).join("")}`, t: e.t, title: "다른 기기에서 분석한 공고" };
       }));
       return json({ used: shown, limit: TRIAL_LIMIT, ...(suspended ? { suspended: true } : {}), ...(adminAcc ? { admin: true } : {}), ...(member ? { member: true } : {}) }, 200, { "Cache-Control": "no-store" });
+    }
+    if (sp.has("find")) {
+      // 낙찰 공고 찾기 (src/lib/awards/find.ts): R2 idx/find/ 파일을 그대로 넘긴다. 찾기 계산은 브라우저가 한다
+      const p = sp.get("find") ?? "";
+      if (!/^(meta\.json|d\/20\d{2}-\d{2}\/\d{1,3}\.json\.gz|p\/[on]\/\d{4}\.bin\.gz|n\/(\d{2}|xx)\/\d{2}\.json\.gz)$/.test(p)) return json({ error: "올바른 요청이 아닙니다." }, 400);
+      const obj = env.AWARDS ? await env.AWARDS.get(`idx/find/${p}`) : null;
+      if (!obj) return json({ error: "자료가 없습니다.", ready: false }, 404, { "Cache-Control": "public, max-age=300" });
+      return new Response(obj.body, { headers: { "Content-Type": p === "meta.json" ? "application/json; charset=utf-8" : "application/octet-stream", "Cache-Control": `public, max-age=${p === "meta.json" ? 600 : 3600}`, ...cors } });
     }
     if (sp.has("corps")) {
       try {
@@ -500,7 +510,7 @@ function routeOf(req: Request): string {
   const sp = new URL(req.url).searchParams;
   if (sp.has("admin") || sp.has("adminlogin") || sp.has("members")) return `admin:${(sp.get("admin") ?? (sp.has("adminlogin") ? "login" : "members")).slice(0, 20)}`;
   if (sp.has("account")) return `account:${(sp.get("account") ?? "").slice(0, 20)}`;
-  for (const k of ["health", "mailing", "mailoff", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "aisheet", "relate", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
+  for (const k of ["health", "mailing", "mailoff", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "find", "aisheet", "relate", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
   return "other";
 }
 

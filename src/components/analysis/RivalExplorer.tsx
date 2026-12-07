@@ -35,8 +35,9 @@ function save(mode: Mode, list: Saved[]) {
 }
 
 /** 경쟁사 투찰 성향: 사업자번호로 그 업체의 10년치 나라장터 낙찰을 모아 투찰 습관을 본다 */
-/** mode "rival": 경쟁사 투찰 성향 (관심 업체 여러 곳), "mine": 우리 회사 투찰 진단 (진단 문장을 더 보여 준다) */
-export function RivalExplorer({ mode = "rival" }: { mode?: Mode }) {
+/** mode "rival": 경쟁사 투찰 성향 (관심 업체 여러 곳), "mine": 우리 회사 투찰 진단 (진단 문장을 더 보여 준다)
+ *  fixed: 마이페이지 우리 회사 진단처럼 회원 사업자번호 하나로 고정해 바로 조회 (검색칸·저장 목록 없음) */
+export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: Saved }) {
   const [saved, setSaved] = useState<Saved[]>([]);
   const [input, setInput] = useState("");
   const [bizno, setBizno] = useState("");
@@ -44,6 +45,7 @@ export function RivalExplorer({ mode = "rival" }: { mode?: Mode }) {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => {
+    if (fixed) { setInput(fixed.bizno); look(fixed.bizno, fixed.name); return; }
     const l = loadSaved(mode);
     setSaved(l);
     // 우리 회사는 지난번 번호로 바로 조회한다
@@ -52,7 +54,7 @@ export function RivalExplorer({ mode = "rival" }: { mode?: Mode }) {
     const q = mode === "rival" ? new URLSearchParams(window.location.search).get("bizno") : null;
     if (q) { setInput(q); look(q); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, [mode, fixed?.bizno]);
 
   async function look(no: string, hint?: string) {
     const n = normalizeBizno(no);
@@ -65,6 +67,7 @@ export function RivalExplorer({ mode = "rival" }: { mode?: Mode }) {
       if (!r.ok || j.error) throw new Error(j.error ?? "조회 실패");
       if (!j.ready) throw new Error("낙찰 저장소를 다시 만드는 중입니다. 잠시 뒤 다시 시도해 주세요.");
       setData(j);
+      if (fixed) return;
       // 낙찰 기록이 없으면 고른 이름이나 전에 저장한 이름을 그대로 둔다
       const name = (j.wins[0] ? winnerName(j.wins) : "") || hint || loadSaved(mode).find((s) => s.bizno === n)?.name || "";
       const next = [{ bizno: n, name }, ...loadSaved(mode).filter((s) => s.bizno !== n)];
@@ -85,6 +88,25 @@ export function RivalExplorer({ mode = "rival" }: { mode?: Mode }) {
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 88, behavior: "smooth" });
   }
   const remove = (n: string) => { const next = saved.filter((s) => s.bizno !== n); save(mode, next); setSaved(next); };
+
+  if (fixed) {
+    return (
+      <div className="min-w-0">
+        <div className="card mb-4 flex flex-wrap items-center justify-between gap-2 p-4">
+          <p className="min-w-0 font-bold">{fixed.name || (data ? winnerName(data.wins) : "") || "우리 회사"} <span className="text-sm font-normal text-ink-500">{fixed.bizno.replace(/(\d{3})(\d{2})(\d{5})/, "$1-$2-$3")}</span></p>
+          <Link href="/account/business" className="text-sm font-semibold text-mint-600 hover:underline">사업자정보설정</Link>
+        </div>
+        <AnalysisUsageIntro className="mb-4" />
+        {err && <p className="card p-6 text-sm text-coral">{err}</p>}
+        {loading && <p className="card p-6 text-sm text-ink-400">10년치 낙찰을 찾는 중…</p>}
+        {data && (
+          <AnalysisGate k={corpUseKey(bizno)} title={fixed.name || winnerName(data.wins) || undefined}>
+            <RivalDetail wins={data.wins} bizno={bizno} from={data.meta?.from} mine onPick={pick} />
+          </AnalysisGate>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="container-x grid gap-6 py-8 lg:grid-cols-[320px_1fr]">

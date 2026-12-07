@@ -23,7 +23,7 @@ const MENUS: Record<EngineId, { t: string; href: string }[]> = {
     { t: "발주처 분석", href: "/analysis/agency" },
     { t: "업종별 분석", href: "/analysis/industry" },
     { t: "경쟁사 투찰 성향", href: "/analysis/rival" },
-    { t: "우리 회사 진단", href: "/analysis/mine" },
+    { t: "우리 회사 진단", href: "/account/diagnosis" },
   ],
   insight: [
     { t: "나라장터 입찰 예측", href: "/premium" },

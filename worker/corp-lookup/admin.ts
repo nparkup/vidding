@@ -1,7 +1,7 @@
 /**
  * 관리자 화면(/admin) API. 모든 요청은 ?admin=동작 이고, 로그인(login)만 빼고 Authorization: Bearer 토큰이 있어야 한다.
  *
- * - POST login                : 아이디·비밀번호(+ 2단계 인증 코드) → 12시간 서명 토큰. IP마다 15분에 5번 틀리면 15분 잠금
+ * - POST login                : 아이디·비밀번호(+ 2단계 인증 코드) → 12시간 서명 토큰. 관리자 아이디가 아닌 아이디로 IP마다 15분에 5번 틀리면 15분 잠금(관리자 아이디 시도는 잠금 없음)
  * - POST download            : CSV 내려받기 기록 (감사 기록만)
  * - GET/POST backup           : 회원·결제 자료 백업 목록·지금 백업·복구 시험 (backup.ts)
  * - GET/POST totp             : 관리자 2단계 인증 상태·설정·켜기·끄기 (security.ts)
@@ -119,19 +119,20 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
   if (action === "login") {
     if (req.method !== "POST") return json({ error: "POST만 지원합니다." }, 405);
     const fullIp = req.headers.get("CF-Connecting-IP") ?? "";
-    if (await adminLocked(bucket, fullIp)) {
-      audit("login-locked", "잠금 중 시도");
-      return json({ error: "로그인을 여러 번 실패해 15분 동안 이 곳에서 로그인할 수 없습니다." }, 429, noStore);
-    }
     let b: { id?: unknown; password?: unknown; code?: unknown } = {};
     try { b = (await req.json()) as typeof b; } catch { /* 빈 입력 */ }
     const idOk = await sameSecret(String(b.id ?? ""), env.ADMIN_ID);
+    // 관리자 아이디로 시도할 때는 실패 잠금을 쓰지 않는다(사용자 요청 2026-12-07). 다른 아이디로 틀리면 IP마다 15분에 5번 잠금
+    if (!idOk && (await adminLocked(bucket, fullIp))) {
+      audit("login-locked", "잠금 중 시도");
+      return json({ error: "로그인을 여러 번 실패해 15분 동안 이 곳에서 로그인할 수 없습니다." }, 429, noStore);
+    }
     const pwOk = await sameSecret(String(b.password ?? ""), env.ADMIN_PASSWORD);
     // 2단계 인증을 켰으면 인증 앱 6자리도 맞아야 한다. 어느 것이 틀렸는지는 알려 주지 않는다
     const totp = await readTotp(bucket, true);
     const codeOk = !totp?.on || (await totpOk(totp.secret, String(b.code ?? "")));
     if (!idOk || !pwOk || !codeOk) {
-      await adminFail(bucket, fullIp);
+      if (!idOk) await adminFail(bucket, fullIp);
       audit("login-fail", !idOk ? "아이디 틀림" : !pwOk ? "비밀번호 틀림" : "인증 코드 틀림");
       await new Promise((r) => setTimeout(r, 1000)); // 비밀번호 대입을 느리게
       return json({ error: totp?.on ? "아이디, 비밀번호 또는 인증 코드가 맞지 않습니다." : "아이디 또는 비밀번호가 맞지 않습니다." }, 401, noStore);

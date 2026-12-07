@@ -7,6 +7,7 @@ import { AwardsCharts } from "@/components/analysis/AwardsCharts";
 import { won } from "@/lib/format";
 import { failHref } from "@/lib/awards/failLink";
 import { assessRate, methodGroup, priceRatio, type RecentAwardRow, type RecentAwardsFile, type RecentFailRow } from "@/lib/recentAwards";
+import { useListState, hasListState, useRestored } from "@/lib/useListState";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -24,27 +25,28 @@ const g2bUrl = (no: string, ord: string) => `https://www.g2b.go.kr/link/PNPE027_
 /** 최근 낙찰 결과 목록: 최근 한 달 나라장터 최종낙찰을 업무·기간·금액·계약방법으로 찾는다 */
 export function RecentAwardsExplorer() {
   const [data, setData] = useState<RecentAwardsFile | null | undefined>();
-  const [q, setQ] = useState("");
-  const [biz, setBiz] = useState("");
-  const [period, setPeriod] = useState<Period>("7");
-  const [method, setMethod] = useState("");
-  const [min, setMin] = useState("");
-  const [max, setMax] = useState("");
-  const [sort, setSort] = useState<Sort>("new");
-  const [limit, setLimit] = useState(50);
-  const [view, setView] = useState<View>("award");
+  const [q, setQ] = useListState("awards.q", "");
+  const [biz, setBiz] = useListState("awards.biz", "");
+  const [period, setPeriod] = useListState<Period>("awards.period", "7");
+  const [method, setMethod] = useListState("awards.method", "");
+  const [min, setMin] = useListState("awards.min", "");
+  const [max, setMax] = useListState("awards.max", "");
+  const [sort, setSort] = useListState<Sort>("awards.sort", "new");
+  const [limit, setLimit] = useListState("awards.limit", 50);
+  const [view, setView] = useListState<View>("awards.view", "award");
+  const restored = useRestored();
 
   useEffect(() => {
     fetch(`${BASE}/recent-awards.json`).then((r) => (r.ok ? r.json() : null)).then((d: RecentAwardsFile | null) => setData(d?.rows?.length ? d : null)).catch(() => setData(null));
     try {
       const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
-      if (s) { setBiz(s.biz); setPeriod(s.period); setMethod(s.method); setSort(s.sort); if (s.view) setView(s.view); }
+      if (s && !hasListState("awards")) { setBiz(s.biz); setPeriod(s.period); setMethod(s.method); setSort(s.sort); if (s.view) setView(s.view); }
     } catch { /* 저장된 조건이 없어도 화면은 그대로 */ }
   }, []);
   useEffect(() => {
     try { localStorage.setItem(KEY, JSON.stringify({ biz, period, method, sort, view } satisfies Saved)); } catch { /* 무시 */ }
   }, [biz, period, method, sort, view]);
-  useEffect(() => setLimit(50), [q, biz, period, method, min, max, sort, view]);
+  useEffect(() => { if (restored.current) setLimit(50); }, [q, biz, period, method, min, max, sort, view, restored, setLimit]);
 
   const failShown = useMemo(() => {
     const since = daysAgo(Number(period));

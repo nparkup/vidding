@@ -14,6 +14,7 @@ import { CloseDay } from "./CloseDay";
 import { Tile } from "./CategoryTiles";
 import { aptClosedLabel, EXCLUDE_CLOSED_LABEL } from "@/lib/openBid";
 import { ArrowUpDown, BrushCleaning, Building, Droplets, Ellipsis, HardHat, LayoutGrid, Package, PlugZap, Shield, SprayCan, type LucideIcon } from "lucide-react";
+import { useListState, hasListState, useRestored } from "@/lib/useListState";
 
 /** 공동주택 입찰공고 업종별 선 아이콘 (공고 검색 업종 타일과 같은 모양) */
 const APT_ICONS: Record<string, LucideIcon> = {
@@ -43,26 +44,27 @@ const hoursLeft = (iso: string) => (new Date(iso).getTime() - Date.now()) / 3600
 export function AptBidsExplorer() {
   const [data, setData] = useState<AptBidsFile | null>(null);
   const [error, setError] = useState(false);
-  const [q, setQ] = useState("");
-  const [cats, setCats] = useState<string[]>([]);
-  const [region, setRegion] = useState("");
-  const [urgent, setUrgent] = useState(false);
+  const [q, setQ] = useListState("apt.q", "");
+  const [cats, setCats] = useListState<string[]>("apt.cats", []);
+  const [region, setRegion] = useListState("apt.region", "");
+  const [urgent, setUrgent] = useListState("apt.urgent", false);
   /** 지명경쟁(지명 업체만 참가) 공고 빼기, 기본 선택 */
-  const [hideClosed, setHideClosed] = useState(true);
-  const [sort, setSort] = useState<Sort>("close");
-  const [limit, setLimit] = useState(PAGE);
+  const [hideClosed, setHideClosed] = useListState("apt.hideClosed", true);
+  const [sort, setSort] = useListState<Sort>("apt.sort", "close");
+  const [limit, setLimit] = useListState("apt.limit", PAGE);
+  const restored = useRestored();
 
   useEffect(() => {
     loadSiteJson<AptBidsFile>("apt-bids-data.json").then(setData).catch(() => setError(true));
     try {
       const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
-      if (s) { setCats(s.cats ?? []); setRegion(s.region ?? ""); }
+      if (s && !hasListState("apt")) { setCats(s.cats ?? []); setRegion(s.region ?? ""); }
     } catch { /* 저장값이 없으면 기본 조건 */ }
   }, []);
   useEffect(() => {
     try { localStorage.setItem(KEY, JSON.stringify({ cats, region } satisfies Saved)); } catch { /* 저장 못 해도 화면은 그대로 */ }
-    setLimit(PAGE);
-  }, [cats, region]);
+    if (restored.current) setLimit(PAGE);
+  }, [cats, region, restored, setLimit]);
 
   const counts = useMemo(() => {
     const m = new Map<string, number>();

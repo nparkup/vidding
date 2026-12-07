@@ -6,6 +6,7 @@ import { ColumnChart, MetricToggle } from "@/components/charts/ColumnChart";
 import { won, wonAxis } from "@/lib/format";
 import { bidHref } from "@/lib/links";
 import { orderPlanUrl, type OrderPlan } from "@/lib/orderPlans";
+import { hasListState, useListState } from "@/lib/useListState";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -22,20 +23,21 @@ const monthLabel = (m: string) => `${m.slice(0, 4)}년 ${Number(m.slice(5))}월`
 /** 발주계획 모아보기: 이번 달부터 몇 달 동안 발주 예정인 사업을 찾고, 관심 조건을 저장해 새로 올라온 계획을 표시한다 */
 export function OrderPlanExplorer() {
   const [list, setList] = useState<OrderPlan[] | null>(null);
-  const [q, setQ] = useState("");
-  const [biz, setBiz] = useState("");
-  const [cat, setCat] = useState("");
-  const [month, setMonth] = useState("");
-  const [min, setMin] = useState("");
-  const [max, setMax] = useState("");
-  const [sort, setSort] = useState<Sort>("new");
+  const [q, setQ] = useListState("plans.q", "");
+  const [biz, setBiz] = useListState("plans.biz", "");
+  const [cat, setCat] = useListState("plans.cat", "");
+  const [month, setMonth] = useListState("plans.month", "");
+  const [min, setMin] = useListState("plans.min", "");
+  const [max, setMax] = useListState("plans.max", "");
+  const [sort, setSort] = useListState<Sort>("plans.sort", "new");
   const [saved, setSaved] = useState<Saved | null>(null);
-  const [limit, setLimit] = useState(50);
+  const [limit, setLimit] = useListState("plans.limit", 50);
 
   useEffect(() => {
     fetch(`${BASE}/order-plans-data.json`).then((r) => (r.ok ? r.json() : [])).then((l: OrderPlan[]) => setList(l)).catch(() => setList([]));
     const s = loadSaved();
-    if (s) { setSaved(s); setQ(s.q); setBiz(s.biz); setCat(s.cat); setMonth(s.month); setMin(s.min); setMax(s.max); }
+    if (s) setSaved(s);
+    if (s && !hasListState("plans")) { setQ(s.q); setBiz(s.biz); setCat(s.cat); setMonth(s.month); setMin(s.min); setMax(s.max); }
   }, []);
 
   const cats = useMemo(() => [...new Set((list ?? []).filter((p) => !biz || p.biz === biz).map((p) => p.category))].sort(), [list, biz]);

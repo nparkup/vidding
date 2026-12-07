@@ -5,19 +5,20 @@ import { useEffect, useMemo, useState } from "react";
 import { won } from "@/lib/format";
 import { contractHref, contractUrl, type Contract } from "@/lib/contracts";
 import { loadSiteJson } from "@/lib/useSiteJson";
+import { useListState } from "@/lib/useListState";
 
 type Sort = "new" | "amount" | "end";
 
 /** 계약현황: 최근 2주 나라장터 경쟁 계약을 기관·업체·사업자번호로 찾는다 */
 export function ContractExplorer() {
   const [list, setList] = useState<Contract[] | null>(null);
-  const [q, setQ] = useState("");
-  const [corp, setCorp] = useState("");
-  const [biz, setBiz] = useState("");
-  const [cat, setCat] = useState("");
-  const [min, setMin] = useState("");
-  const [sort, setSort] = useState<Sort>("new");
-  const [limit, setLimit] = useState(50);
+  const [q, setQ] = useListState("contracts.q", "");
+  const [corp, setCorp] = useListState("contracts.corp", "");
+  const [biz, setBiz] = useListState("contracts.biz", "");
+  const [cat, setCat] = useListState("contracts.cat", "");
+  const [min, setMin] = useListState("contracts.min", "");
+  const [sort, setSort] = useListState<Sort>("contracts.sort", "new");
+  const [limit, setLimit] = useListState("contracts.limit", 50);
 
   useEffect(() => {
     loadSiteJson<Contract[]>("contracts-data.json").then(setList).catch(() => setList([]));

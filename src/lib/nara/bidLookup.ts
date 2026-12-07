@@ -117,6 +117,10 @@ export async function lookupBid(key: string, no: string, ord?: string): Promise<
   ]);
   const bid = toBid(it, hit.biz, same(lic), same(rgn));
   if (!bid) return null;
+  // 낙찰하한율: mapStdItem 은 낙찰방법으로 임시값(87.745)만 넣는다. 공고에 적힌 값이 있으면 그 값으로 (목록 수집 fetch-bids.ts 와 같게)
+  // criteria.ts usableLwlt 와 같은 범위(70~95%). Worker 번들이 커지지 않게 여기서 바로 본다
+  const lw = Number(it.sucsfbidLwltRate);
+  if (lw >= 70 && lw <= 95) bid.lowerLimitRate = lw;
   const kind = latest.ntceKindNm?.trim() || undefined;
   return {
     bid,

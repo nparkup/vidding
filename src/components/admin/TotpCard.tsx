@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { makeCall } from "./adminApi";
+import { QrCode } from "./QrCode";
 
 /**
  * 관리자 2단계 인증 (worker/corp-lookup/security.ts). 켜면 로그인할 때 인증 앱(Google Authenticator, 네이버 등)의 6자리를 함께 넣는다.
@@ -49,7 +50,9 @@ export function TotpCard({ call, onToken }: { call: ReturnType<typeof makeCall>;
 
       {setup && (
         <div className="mt-4 space-y-3 text-sm">
-          <p>1. 휴대폰 인증 앱(Google Authenticator, Microsoft Authenticator, 네이버 앱 등)에서 <b>설정 키 입력</b>을 고르고 아래 키를 넣어 주세요. 휴대폰에서 이 화면을 보고 있으면 링크를 눌러도 됩니다.</p>
+          <p>1. 휴대폰 인증 앱(Google Authenticator, Microsoft Authenticator, 네이버 앱 등)에서 <b>QR 코드 스캔</b>을 고르고 아래 QR 코드를 비춰 주세요.</p>
+          <QrCode value={setup.uri} label="2단계 인증 등록 QR 코드" />
+          <p>QR 코드를 쓸 수 없으면 앱에서 <b>설정 키 입력</b>을 고르고 아래 키를 넣어 주세요. 휴대폰에서 이 화면을 보고 있으면 링크를 눌러도 됩니다.</p>
           <p className="break-all rounded-xl bg-paper px-3 py-2 font-mono text-base font-bold tracking-wider">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</p>
           <a href={setup.uri} className="inline-block font-semibold text-mint-600 underline">인증 앱에 바로 추가</a>
           <p>2. 앱에 나온 6자리 숫자를 넣고 켜기를 눌러 주세요.</p>

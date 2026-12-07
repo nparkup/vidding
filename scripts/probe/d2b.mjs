@@ -1,4 +1,4 @@
-// probe r7
+// probe r8
 const KEY = process.env.DATA_GO_KR_SERVICE_KEY;
 const B = "https://apis.data.go.kr/1690000/";
 const DROP = /^(rptrKore|chargerNm|chargerCttpc)$/;

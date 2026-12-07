@@ -58,6 +58,24 @@ const PERF_API = STATIC ? CORP_API : "/api/premium/perf";
 
 interface BidDocs { files: BidAttachment[]; sheet?: EvalSheet; sheetFile?: string; /** AI 판독 입력이 있으면 그 본문 해시 */ ai?: string; /** 빌드가 첨부를 모두 읽었으면 읽은 파일 이름 */ read?: string[]; notice?: NoticeCriteria; quant?: { items: EvalItem[]; total: number; quote: string }; qual?: BidQual }
 
+/** 기업 특허 조회 (worker ?patents=). 실패해도 예외 없이 status error 로 돌려준다 */
+export async function fetchPatentLookup(no: string): Promise<PatentLookup> {
+  const fail = (reason?: string): PatentLookup => ({ bizno: no, status: STATIC && CORP_API ? "error" : "off", applicants: [], items: [], total: 0, checkedAt: new Date().toISOString(), reason });
+  if (!STATIC || !CORP_API) return fail();
+  try {
+    const r = await fetch(`${CORP_API}?${new URLSearchParams({ patents: no })}`);
+    return (await r.json()) as PatentLookup;
+  } catch { return fail(); }
+}
+
+/** 사업자정보설정에 저장한 특허 목록을 조회 결과 모양으로 (자동 조회가 안 될 때 쓴다) */
+export function savedPatentLookup(bizno: string, p: BizProfile | null | undefined): PatentLookup | null {
+  if (!p?.patents?.length) return null;
+  const at = p.patentCheckedAt ?? p.savedAt ?? "";
+  const day = at ? new Date(at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" }) : "";
+  return { bizno, status: "ok", applicants: [], items: p.patents, total: p.patents.length, checkedAt: at, reason: `${day ? `${day} 조회해 ` : ""}사업자정보설정에 저장한 목록` };
+}
+
 /** 사업자등록번호로 국세청·나라장터·금융위원회 기업 정보를 한 번에 조회한다 (입찰점수 예측 1단계와 공용) */
 export async function fetchCorp(no: string): Promise<CorpLookup> {
   if (!CORP_API) throw new Error("기업 조회 서버에 연결할 수 없습니다.");
@@ -633,15 +651,19 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const needPatent = needs.patent.length > 0;
   const patentNo = corp?.bizno;
   useEffect(() => {
-    if (!needPatent || !patentNo || !STATIC || !CORP_API) return;
+    if (!needPatent || !patentNo) return;
     if (patentRes?.bizno === patentNo) return;
     let alive = true;
     setPatentLoading(true);
-    setPatentOff(new Set());
-    fetch(`${CORP_API}?${new URLSearchParams({ patents: patentNo })}`)
-      .then((r) => r.json() as Promise<PatentLookup>)
-      .then((j) => { if (alive) setPatentRes(j); })
-      .catch(() => { if (alive) setPatentRes({ bizno: patentNo, status: "error", applicants: [], items: [], total: 0, checkedAt: new Date().toISOString() }); })
+    // 자기 회사면 사업자정보설정에 저장한 특허 선택(뺀 건)을 쓰고, 자동 조회가 안 되면 저장한 목록으로 계산한다
+    const mine = savedBiz?.bizno === patentNo ? savedBiz.biz : undefined;
+    setPatentOff(new Set(mine?.patentOff ?? []));
+    fetchPatentLookup(patentNo)
+      .then((j) => {
+        if (!alive) return;
+        const fallback = j.status === "ok" || j.status === "none" ? null : savedPatentLookup(patentNo, mine);
+        setPatentRes(fallback ?? j);
+      })
       .finally(() => { if (alive) setPatentLoading(false); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -708,6 +730,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     const refill = !(flow?.store && store.filledFor === c.bizno);
     const facts = refill ? store.fill(c) : corpFacts(c);
     if (refill && savedBiz?.bizno === c.bizno) applyBizProfile(store, savedBiz.biz);
+    if (savedBiz?.bizno === c.bizno && savedBiz.biz?.patentExtra) setPatentExtra(savedBiz.biz.patentExtra);
     const ta = trustFromCorp(c);
     setTrustAuto(ta);
     setCo((prev) => ({ ...prev, trustItems: applyTrustAuto(prev.trustItems ?? [], ta) }));

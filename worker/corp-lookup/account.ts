@@ -11,7 +11,7 @@
  *                   이미 쓴 공고는 다시 빼지 않는다
  * - GET  mybox / POST mybox : 내 서류함 (담은 공고 목록)
  * - GET  pred&k= / POST pred : 입찰점수 예측 결과 저장·불러오기 (predsave.ts)
- * - POST biz      : 마이페이지 사업자정보설정. 점수 계산에 쓰는 값(src/lib/bizProfile.ts)을 회원 기록 biz 에 저장 (GET me 의 member.biz 로 돌려준다)
+ * - POST biz      : 마이페이지 사업자정보설정. 점수 계산에 쓰는 값(src/lib/bizProfile.ts, 특허 목록 포함)을 회원 기록 biz 에 저장 (GET me 의 member.biz 로 돌려준다)
  * - GET  history  : 마이페이지 내역. 이용권(구매) 기록과 결제·환불 내역, 지난 기간별 공고 예측 사용 공고, 무료 체험 사용 공고
  * - POST withdraw : 회원 탈퇴 { password, mode: "now" | "scheduled", reason }. 남은 이용권이 있으면 scheduled 로
  *                   이용권 마지막 날까지 쓰고 다음 날 지울 수 있다(다음 결제 없음). now 는 바로 지우고 남은 기간은 환불하지 않는다
@@ -452,8 +452,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
   if (post) {
     const raw = await req.text();
     rawSize = raw.length;
-    // 입찰점수 예측 결과 저장(pred)만 공고 자료를 함께 받아 한도가 크다
-    if (raw.length > (action === "pred" ? PRED_MAX_BYTES : 64_000)) return json({ error: "입력이 너무 깁니다." }, 413);
+    // 입찰점수 예측 결과 저장(pred)은 공고 자료를, 사업자정보설정(biz)은 특허 목록(200건까지)을 함께 받아 한도가 크다
+    if (raw.length > (action === "pred" ? PRED_MAX_BYTES : action === "biz" ? 256_000 : 64_000)) return json({ error: "입력이 너무 깁니다." }, 413);
     try { body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}; } catch { return json({ error: "잘못된 요청" }, 400); }
   }
   const nowIso = () => new Date().toISOString();

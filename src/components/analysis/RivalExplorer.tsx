@@ -5,7 +5,7 @@ import { AnalysisGate, AnalysisUsageIntro } from "./AnalysisGate";
 import { corpUseKey } from "@/lib/analysisUsage";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { DistChart } from "@/components/BidPriceAnalysis";
+import { DistChart, TrendChart } from "@/components/BidPriceAnalysis";
 import { YearChart } from "@/components/charts/YearChart";
 import { HBarList } from "@/components/charts/HBarList";
 import { MoreBars, MoreButton, NameCountLine } from "@/components/analysis/MoreList";
@@ -269,22 +269,47 @@ function RivalDetail({ wins, bizno, from, mine, onPick }: { wins: AwardWin[]; bi
         </div>
         {p.groups.length > 6 && !groupsAll && <MoreButton left={p.groups.length - 6} step={p.groups.length - 6} unit="개" onClick={() => setGroupsAll(true)} />}
       </section>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="card p-6">
-          <h3 className="font-bold">이 업체가 쓴 사정율 <span className="text-sm font-normal text-ink-400">낙찰금액 ÷ (기초금액 × 하한율)</span></h3>
-          {st ? (
-            <>
-              <DistChart st={st} />
-              <p className="mt-2 text-xs text-ink-500">{st.n}건 · 가운데 값 {pct(st.q[2])} · 가장 많이 쓴 구간 {st.windows[0] ? `${pct(st.windows[0].lo, 2)}~${pct(st.windows[0].hi, 2)}` : "-"}</p>
-            </>
-          ) : <p className="mt-3 text-sm text-ink-500">기초금액·하한율이 공개된 가격 경쟁 낙찰이 적어 분포를 만들지 못했습니다.</p>}
-        </section>
-        <section className="card p-6">
-          <h3 className="font-bold">주요 발주처</h3>
-          <MoreBars rows={p.agencies.map(([n, c, a]) => ({ label: n, value: c, text: `${c}건 · ${won(a)}` }))} numbered findId="rv-ag-q" findPlaceholder="발주처 이름으로 찾기" />
-          <NameCountLine label="이 업체가 낙찰받을 때 개찰 1~5위에 함께 든 업체" items={p.rivals} show={8} />
-        </section>
-      </div>
+      <section className="card p-6">
+        <h3 className="font-bold">이 업체가 쓴 사정율 <span className="text-sm font-normal text-ink-400">낙찰금액 ÷ (기초금액 × 하한율)</span></h3>
+        {st && p.assess ? (
+          <>
+            <p className="mt-1 text-sm text-ink-500">이 업체가 낙찰받은 가격 경쟁 공고에서 예정가격을 얼마로 보고 넣었는지입니다.<br />떨어진 입찰은 공개 자료에 없어 낙찰 {st.n}건만으로 봅니다.</p>
+            <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <AssessStat k="사정율 가운데 값" v={pct(st.q[2])} sub={`${pct(st.q[1], 2)} ~ ${pct(st.q[3], 2)}`} />
+              <AssessStat k="최근 10건 평균" v={pct(st.recent)} sub={`${st.to} 까지`} />
+              <AssessStat k="전체 평균" v={pct(st.mean)} sub={`10~90%: ${pct(st.q[0], 2)} ~ ${pct(st.q[4], 2)}`} />
+              <AssessStat k="분석한 낙찰" v={`${st.n}건`} sub={`${st.from} ~ ${st.to}`} />
+            </dl>
+            <div className="mt-5 grid gap-4 lg:grid-cols-2">
+              <figure className="min-w-0">
+                <figcaption className="text-sm font-semibold">사정율 흐름 <span className="font-normal text-ink-400">낙찰일 순</span></figcaption>
+                <TrendChart st={st} samples={p.assess.samples} />
+              </figure>
+              <figure className="min-w-0">
+                <figcaption className="text-sm font-semibold">구간별 분포 <span className="font-normal text-ink-400">0.2%p 구간 · 진한 막대가 많이 쓴 구간</span></figcaption>
+                <DistChart st={st} />
+              </figure>
+            </div>
+            <div className="mt-5">
+              <h4 className="text-sm font-semibold">{mine ? "우리 회사가" : "이 업체가"} 많이 쓴 사정율 구간</h4>
+              <ol className="mt-2 divide-y divide-ink-100 rounded-xl border border-ink-100">
+                {st.windows.map((w, i) => (
+                  <li key={w.lo} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                    <span className="font-bold tabular-nums">{i + 1}. {pct(w.lo, 2)} ~ {pct(w.hi, 2)}</span>
+                    <span className="text-xs text-ink-500">낙찰 {w.n}건 · 최근 가중 {Math.round(w.share * 100)}% (고르게 나뉘면 {Math.round(st.baseline * 100)}%)</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-1 text-xs text-ink-400">최근 낙찰일수록 무겁게(2년마다 절반) 셉니다.<br />공고 상세의 사정율(발주처 예정가격 ÷ 기초금액)과 달리, 이 업체가 투찰할 때 고른 값입니다.</p>
+            </div>
+          </>
+        ) : <p className="mt-3 text-sm text-ink-500">기초금액·하한율이 공개된 가격 경쟁 낙찰이 적어 분포를 만들지 못했습니다.</p>}
+      </section>
+      <section className="card p-6">
+        <h3 className="font-bold">주요 발주처</h3>
+        <MoreBars rows={p.agencies.map(([n, c, a]) => ({ label: n, value: c, text: `${c}건 · ${won(a)}` }))} numbered findId="rv-ag-q" findPlaceholder="발주처 이름으로 찾기" />
+        <NameCountLine label="이 업체가 낙찰받을 때 개찰 1~5위에 함께 든 업체" items={p.rivals} show={8} />
+      </section>
       <RivalNetwork p={p} name={name || "이 업체"} onPick={onPick} mine={mine} />
       {mine && <Diagnosis p={p} st={st} />}
       <div className="grid gap-6 lg:grid-cols-2">
@@ -416,5 +441,15 @@ function RivalNetwork({ p, name, onPick, mine }: { p: RivalProfile; name: string
       />
       <p className="mt-2 text-xs leading-relaxed text-ink-500">업체와 기관을 잇는 선은 그 기관 공고에서 이 업체가 낙찰받을 때 그 업체가 개찰 1~5위에 함께 든 경우입니다.<br />개찰 순위는 받아 둔 공고만 셉니다.<br />업체 원에 마우스를 올리면 그 업체의 낙찰 정보가 보이고, 누르면 그 업체를 기준으로 관계도를 다시 그립니다.<br />휴대폰에서는 한 번 눌러 정보를 보고 아래 버튼으로 넘어갑니다.</p>
     </section>
+  );
+}
+
+function AssessStat({ k, v, sub }: { k: string; v: string; sub?: string }) {
+  return (
+    <div className="min-w-0 rounded-xl bg-paper px-3 py-2">
+      <dt className="text-xs text-ink-500">{k}</dt>
+      <dd className="mt-0.5 font-bold tabular-nums [overflow-wrap:anywhere]">{v}</dd>
+      {sub && <dd className="text-xs text-ink-400">{sub}</dd>}
+    </div>
   );
 }

@@ -56,7 +56,8 @@ export function MyBox({ embedded = false }: { embedded?: boolean } = {}) {
         </div>
         <button type="button" onClick={() => setLabel("")} className={`chip ${!label ? "border-ink text-ink" : ""}`}>전체 {items.length}</button>
         {labels.map((l) => <button key={l} type="button" onClick={() => setLabel(l)} className={`chip ${label === l ? "border-ink text-ink" : ""}`}>{l} {items.filter((x) => x.label === l).length}</button>)}
-        {items.length > 0 && <button type="button" onClick={() => downloadIcs(open)} className="btn-ghost btn-sm ml-auto">캘린더 파일(.ics) 받기</button>}
+        {items.length > 0 && <Link href="/calendar?fav=1" className="btn-ghost btn-sm ml-auto">입찰 달력에서 보기</Link>}
+        {items.length > 0 && <button type="button" onClick={() => downloadIcs(open)} className="btn-ghost btn-sm">캘린더 파일(.ics) 받기</button>}
       </div>
 
       {!items.length && (

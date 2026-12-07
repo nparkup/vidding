@@ -21,3 +21,6 @@ export function isBusinessDay(d = new Date()): boolean {
   const { ymd, dow } = kstDay(d);
   return dow !== 0 && dow !== 6 && !HOLIDAYS.has(ymd);
 }
+
+/** 공휴일(대체공휴일 포함)인지. ymd 는 YYYY-MM-DD */
+export const isHoliday = (ymd: string) => HOLIDAYS.has(ymd);

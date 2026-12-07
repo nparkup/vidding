@@ -20,7 +20,7 @@ export function PredictHelpButton({ bidId }: { bidId: string }) {
     <span
       role="button"
       tabIndex={0}
-      className="btn-primary btn-sm shrink-0 whitespace-nowrap"
+      className="btn-primary btn-sm w-full justify-center whitespace-nowrap sm:w-auto sm:shrink-0"
       onClick={go}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") go(e); }}
     >

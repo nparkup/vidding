@@ -67,6 +67,8 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
 
   // 기초금액이 공개됐으면 투찰 가이드도 그 금액으로 계산한다 (공고 목록 금액은 배정예산·추정가격)
   const guide = bidPriceGuide(info?.base ? { ...bid, baseAmount: info.base } : bid);
+  // 협상계약(낙찰하한율 없음)이나 금액을 공개하지 않은 공고는 하한율 기준 가이드를 보여 주지 않는다
+  const showGuide = !priceBid && !/협상/.test(bid.contractMethod) && (info?.base ?? bid.baseAmount) > 0 && guide.center > 0;
   const points = keyPoints(bid);
   const docs = documentChecklist(bid);
 
@@ -168,7 +170,7 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           </section>
 
           {/* 투찰 가이드: 가격 경쟁 공고는 왼쪽 사정율 분석·투찰금액이 대신한다 */}
-          {!priceBid && <section className="card p-5">
+          {showGuide && <section className="card p-5">
             <h2 className="text-lg font-bold">투찰 금액 가이드</h2>
             <p className="mt-1 text-sm text-ink-500">기초금액 × 예정가격 범위(±2%) × 낙찰하한율 {guide.rate.toFixed(3)}%</p>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink p-4 text-white">

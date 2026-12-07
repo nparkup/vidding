@@ -1,4 +1,4 @@
-// 임시: 방위사업청 D2B API 실측 (PR 전 삭제) r2
+// 임시: 방위사업청 D2B API 실측 (PR 전 삭제) r3
 const KEY = process.env.DATA_GO_KR_SERVICE_KEY;
 const B = "https://apis.data.go.kr/1690000/";
 const DROP = /^(rptrKore|chargerNm|chargerCttpc)$/;

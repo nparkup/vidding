@@ -24,7 +24,7 @@ import { agencyId, isVagueAgency } from "@/lib/awards/agency";
 import { FavoriteButton, ShareButton } from "@/components/FavShare";
 import { favOfBid } from "@/lib/favorites";
 import { bidHref } from "@/lib/links";
-import { PlanCtaButton } from "@/components/PlanCtaButton";
+import { DetailCtaButtons } from "@/components/PlanCtaButton";
 
 /** 마감·취소되어 공고 목록에 없어 나라장터에서 바로 받아 온 공고 (중계 서버 ?bidinfo=) */
 export interface EndedBid {
@@ -112,12 +112,8 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           {closed ? (
             <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
           ) : (
-            <>
-              <Link href={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} className="btn-primary btn-sm">입찰점수 예측</Link>
-              <Link href="/apply" className="btn-mint btn-sm">이 공고 준비 도움받기</Link>
-            </>
+            <DetailCtaButtons predictHref={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} />
           )}
-          {!closed && <PlanCtaButton />}
         </div>
         {scoreOpen && (
           <section className="card mt-3 p-5">

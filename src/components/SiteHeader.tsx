@@ -34,7 +34,6 @@ export const NAV: Entry[] = [
       { href: "/analysis/agency", label: "발주처 분석", desc: "수요기관별 낙찰률·사정율·주요 낙찰업체" },
       { href: "/analysis/industry", label: "업종별 분석", desc: "업종별 낙찰률 추이·주요 발주기관·낙찰업체" },
       { href: "/analysis/rival", label: "경쟁사 투찰 성향", desc: "경쟁사 사정율·주요 발주처" },
-      { href: "/analysis/mine", label: "우리 회사 진단", desc: "우리 회사 낙찰 기록으로 투찰 습관 점검" },
       { href: "/prespecs", label: "사전규격 미리보기", desc: "본공고 전에 공개된 규격" },
       { href: "/contracts", label: "계약현황", desc: "최근 2주 계약업체·금액·기간" },
       { href: "/mybox", label: "내 서류함", desc: "담아 둔 관심공고와 제출서류", mybox: true },

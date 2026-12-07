@@ -302,15 +302,11 @@ export function CorpCard({ corp, blocker }: { corp: CorpLookup; blocker: string 
 
 function ConfirmPick({ bid, onCancel, onOk }: { bid: Bid; onCancel: () => void; onOk: () => void }) {
   const ok = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    ok.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
+  // 바깥 영역 클릭·Esc 로는 닫히지 않음: 확인·취소로만 닫는다 (사용자 요청)
+  useEffect(() => { ok.current?.focus(); }, []);
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-ink-900/40 px-4" onClick={onCancel}>
-      <div role="dialog" aria-modal="true" aria-labelledby="pick-q" className="card w-full max-w-md p-6 shadow-lift" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink-900/40 px-4">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="pick-q" className="card w-full max-w-md p-6 shadow-lift">
         <p id="pick-q" className="text-lg font-bold leading-snug">해당 입찰 공고로 입찰 점수를 예측 하시겠습니까?</p>
         <div className="mt-4 rounded-2xl bg-paper p-4">
           <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>

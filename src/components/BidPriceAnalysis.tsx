@@ -37,7 +37,7 @@ function PriceAnalysisLocked({ loading }: { loading: boolean }) {
   const bars = [3, 5, 8, 12, 18, 26, 34, 30, 22, 15, 10, 7, 4, 2];
   return (
     <section className="card relative overflow-hidden p-5" aria-label="사정율 분석 · 투찰금액 (로그인 후 확인)">
-      <div aria-hidden className="pointer-events-none select-none blur-[6px]">
+      <div aria-hidden className="pointer-events-none select-none blur-[3px]">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-bold">사정율 분석 · 투찰금액</h2>
           <span className="chip">수요기관 용역 48건</span>

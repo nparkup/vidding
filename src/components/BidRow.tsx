@@ -41,7 +41,7 @@ export function BidRow({ bid, match, href, onPick, note }: { bid: Bid; match?: M
         {match && !match.eligible && <p className="mt-1 text-xs font-medium text-coral">{match.blockers.join(" · ")}</p>}
         {note && <p className="mt-1 text-xs font-medium text-ink-500">{note}</p>}
       </div>
-      <div className="flex items-center justify-between gap-4 sm:justify-end sm:gap-5">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:flex-nowrap sm:justify-end sm:gap-5">
         <div className="sm:text-right">
           <p className="text-lg font-bold tabular-nums">{won(bid.baseAmount)}</p>
           <p className="text-xs text-ink-300">마감 {shortDate(bid.closeAt)}{(bid.bizType ?? "용역") === "용역" && ` · ${bid.periodMonths}개월`}</p>

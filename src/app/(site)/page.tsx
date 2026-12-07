@@ -328,7 +328,7 @@ export default async function Home() {
       engine: "finder" as EngineId,
       label: "공고 검색",
       title: "용역·공사·물품 전 업종 공고를 업종별로 나눠 검색합니다",
-      desc: "업무 구분·업종·지역·마감 임박으로 거르고, 내 조건을 넣으면 공고마다 참가 가능 여부와 점수가 바로 붙습니다.",
+      desc: "업무 구분·업종·지역·마감 임박으로 거르고, 내 조건을 넣으면 공고마다 참가 가능 여부가 바로 붙습니다.",
       href: "/bids",
       cta: "공고 검색 열기",
       preview: <div className="space-y-2">{clientEligible.slice(0, 1).map((m) => <BidRow key={m.bid.id} bid={m.bid} match={m} />)}</div>,

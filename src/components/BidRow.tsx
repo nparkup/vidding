@@ -46,7 +46,7 @@ export function BidRow({ bid, match, href, onPick, note }: { bid: Bid; match?: M
           <p className="text-lg font-bold tabular-nums">{won(bid.baseAmount)}</p>
           <p className="text-xs text-ink-300">마감 {shortDate(bid.closeAt)}{(bid.bizType ?? "용역") === "용역" && ` · ${bid.periodMonths}개월`}</p>
         </div>
-        {match && !onPick && !closed && <PredictHelpButton bidId={bid.id} />}
+        {!onPick && !closed && <PredictHelpButton />}
       </div>
     </>
   );

@@ -128,6 +128,8 @@ export default function PrivacyPage() {
             rows={[
               ["상호", v(OPERATOR.company)],
               ["대표자", v(OPERATOR.ceo)],
+              ["사업자등록번호", v(OPERATOR.bizNo)],
+              ["주소", v(OPERATOR.address)],
               ["개인정보 보호책임자", v(OPERATOR.officer)],
               ["문의", <a key="m" href={`mailto:${OPERATOR.email}`} className="font-semibold text-mint-600 underline">{OPERATOR.email}</a>],
             ]}

@@ -2,14 +2,18 @@
  * 개인정보처리방침 판 정보 (src/app/(site)/privacy/page.tsx).
  * 문구를 바꾸면 PRIVACY_VERSION 을 그날 날짜로 올린다. 회원가입 때 동의한 판이 members/{사업자번호}.json consent 에 남는다 (worker account.ts).
  */
-export const PRIVACY_VERSION = "2026-11-26";
+export const PRIVACY_VERSION = "2026-12-07";
 
-/** 운영자 정보. 비어 있는 값은 화면에 "기재 예정"으로 나온다 (사업자 등록 정보가 정해지면 채운다) */
+/** 운영자 정보(사업자 등록 정보). 푸터와 개인정보처리방침이 같이 쓴다. 비어 있는 값은 개인정보처리방침에 "기재 예정"으로 나온다 */
 export const OPERATOR = {
   /** 상호 */
-  company: "",
+  company: "비비디그라운드(Vivi:D ground)",
   /** 대표자 */
-  ceo: "",
+  ceo: "김지선",
+  /** 사업자등록번호 */
+  bizNo: "349-39-01700",
+  /** 사업장 주소 */
+  address: "서울특별시 성동구 아차산로 107, 4층 402호 (성수동2가)",
   /** 개인정보 보호책임자 성명·직책 */
   officer: "",
   /** 개인정보 문의 메일 */

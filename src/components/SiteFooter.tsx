@@ -1,6 +1,7 @@
 import { Brand } from "@/components/BrandText";
 import Link from "next/link";
 import { Logo } from "./Logo";
+import { OPERATOR } from "@/lib/privacy";
 
 export function SiteFooter() {
   return (
@@ -36,7 +37,15 @@ export function SiteFooter() {
         </div>
       </div>
       <div className="border-t border-ink-100">
-        <div className="container-x flex flex-col gap-2 py-6 text-xs text-ink-400 sm:flex-row sm:justify-between">
+        <div className="container-x space-y-1 pt-6 text-xs leading-relaxed text-ink-400">
+          <p className="flex flex-col sm:flex-row sm:flex-wrap">
+            <span>{OPERATOR.company}</span>
+            <span><span className="mx-2 hidden text-ink-200 sm:inline" aria-hidden>|</span>대표: {OPERATOR.ceo}</span>
+            <span><span className="mx-2 hidden text-ink-200 sm:inline" aria-hidden>|</span>사업자등록번호: {OPERATOR.bizNo}</span>
+          </p>
+          <p>주소: {OPERATOR.address}</p>
+        </div>
+        <div className="container-x flex flex-col gap-2 pb-6 pt-3 text-xs text-ink-400 sm:flex-row sm:justify-between">
           <p>© {new Date().getFullYear()} <Brand tail="매트릭스" />.</p>
           <p>본 서비스의 분석은 참고용이며 최종 입찰 판단과 책임은 이용자에게 있습니다. <Link href="/privacy" className="ml-2 font-bold text-ink-500 underline-offset-2 hover:underline">개인정보처리방침</Link> <Link href="/admin" className="ml-2 underline-offset-2 hover:underline">관리자</Link></p>
         </div>

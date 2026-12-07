@@ -50,6 +50,7 @@ import { CORP_BUCKETS, corpBucket, corpNameKeys, type CorpEntry, type CorpIndexF
 import { failStat, type FailIndexFile, type FailStat } from "../../src/lib/awards/fail";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 import { buildFindIndex } from "./findIndex";
+import { CUTOFF_DAYS, computeScorecard, scorecardWindow, shiftDay } from "./scorecard";
 
 const NARA = "https://apis.data.go.kr/1230000";
 const ROWS = 999; // 1000 이상이면 10건만 온다
@@ -611,7 +612,11 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
   const keys = [...shards.keys()].sort();
   if (opts.indexOnly) {
     // 색인만: 샤드·통계·수집 상태는 건드리지 않는다 (동시에 도는 수집 실행의 manifest.json 을 덮지 않게 바로 올린다)
-    const ix = await buildIndexes([...shards.values()].flat(), async (key, body) => { await r2Put(key, body, "application/gzip"); writeLocal(key, body); return true; }, ctx);
+    // SCORECARD_ONLY: 색인은 메모리에만 만들고(올리지 않음) 예측 성적표만 계산한다. SCORECARD_DRY 면 성적표도 R2에 쓰지 않는다
+    const light = !!process.env.SCORECARD_ONLY;
+    const ix = await buildIndexes([...shards.values()].flat(), light ? async () => true : async (key, body) => { await r2Put(key, body, "application/gzip"); writeLocal(key, body); return true; }, { ...ctx, light });
+    if (light) { await scorecardStep(ix, { force: true, dry: !!process.env.SCORECARD_DRY, direct: true }); return { rows, shards: keys.length, ...counts }; }
+    await scorecardStep(ix, { force: true, direct: true }).catch((e) => console.error(`::warning::예측 성적표 실패: ${(e as Error).message}`));
     printSamples(ix);
     assessBacktest(ix);
     // 화면 확인용: 이 수요기관들의 발주처 분석을 로그에 찍는다 (AGENCY_SUMMARY {...})
@@ -704,7 +709,9 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
   await put("stats/prearng.json.gz", gz({ builtAt: new Date().toISOString(), agencies: prearngStats }));
   console.log(`예정가격 경향: 수요기관 ${Object.keys(prearngStats).length.toLocaleString()}곳`);
 
-  await buildIndexes(all, (key, body) => put(key, body), ctx);
+  const ix = await buildIndexes(all, (key, body) => put(key, body), ctx);
+  // 예측 성적표: 되짚어 보는 기간이 바뀌는 주에 한 번 (실패해도 수집은 끝까지 간다)
+  await scorecardStep(ix).catch((e) => { if (e instanceof QuotaStop) throw e; console.error(`::warning::예측 성적표 실패: ${(e as Error).message}`); });
 
   return { rows, shards: keys.length, ...counts };
 }
@@ -736,7 +743,7 @@ async function buildIndustries(byCat: Map<ServiceCategory, { rows: AgencyRow[]; 
 /** 비슷한 공고 묶음마다 저장하는 최근 낙찰 예 수 (화면은 지금 공고명과 겹치는 5건만 고른다) */
 const SIMILAR_EX = 15;
 
-interface IndexCtx { extras: Map<string, NoticeExtra>; opens: { row: OpenRawRow; biz: AwardBiz; lic: string }[] }
+interface IndexCtx { extras: Map<string, NoticeExtra>; opens: { row: OpenRawRow; biz: AwardBiz; lic: string }[]; /** 예측 성적표만: 유찰·업종·업체·낙찰 공고 찾기 색인은 건너뛴다 */ light?: boolean }
 
 /** 개찰결과로 수요기관별 유찰 자료(idx/fail)를 올리고, 업종별 유찰 자료를 돌려준다 */
 async function buildFails(opens: IndexCtx["opens"], upload: (key: string, body: Buffer) => Promise<boolean>): Promise<Map<ServiceCategory, FailStat>> {
@@ -804,66 +811,17 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   console.log(`분석 색인: 수요기관 ${buckets.reduce((s, b) => s + Object.keys(b.agencies).length, 0).toLocaleString()}곳, 공고 ${rows.length.toLocaleString()}건, 파일 ${buckets.length}개 중 ${up}개 올림 (${fmtGB(bytes)})`);
 
   // 1-1. 유찰·재입찰 (개찰결과): 수요기관별 idx/fail, 업종별은 업종별 분석에 싣는다
-  const catFails = await buildFails(ctx.opens, upload);
-  // 1-2. 업종별 분석 (공고 검색과 같은 업종 분류, 저장 기간 전체): 수요기관 색인 줄을 그대로 다시 쓴다
-  await buildIndustries(byCat, upload, catFails);
+  if (!ctx.light) {
+    const catFails = await buildFails(ctx.opens, upload);
+    // 1-2. 업종별 분석 (공고 검색과 같은 업종 분류, 저장 기간 전체): 수요기관 색인 줄을 그대로 다시 쓴다
+    await buildIndustries(byCat, upload, catFails);
+  }
   byCat.clear();
 
   // 2. 비슷한 공고 통계 (최근 SIMILAR_YEARS 년)
   const today = mondayOf(kstNow());
   const since = iso(addDays(today, -365 * SIMILAR_YEARS));
-  interface Acc { n: number; rates: number[]; gaps: number[]; bidders: number[]; winners: Map<string, number>; ranked: Map<string, number>; rk: number[][]; rkn: number; first: number; firstN: number; pre: number[]; ex: SimilarStat["ex"] }
-  const groups = new Map<string, Acc>();
-  const acc = (k: string) => groups.get(k) ?? groups.set(k, { n: 0, rates: [], gaps: [], bidders: [], winners: new Map(), ranked: new Map(), rk: [[], [], [], [], []], rkn: 0, first: 0, firstN: 0, pre: [], ex: [] }).get(k)!;
-  for (const r of rows) {
-    if (r[9] < since) break;
-    const m = methodCode(r[11]);
-    const band = bandOf(r[12] || r[20] || r[7]);
-    const dims = ["*"];
-    if (r[13]) dims.push(`c:${r[13]}`);
-    if (r[17]) dims.push(`w:${r[17]}`);
-    const l = firstLicense(r[19]);
-    if (l) dims.push(`l:${l}`);
-    const keys = new Set<string>();
-    for (const d of dims) { keys.add(similarKey(r[4], m, band, d)); if (d !== "*") keys.add(similarKey(r[4], m, "*", d)); }
-    // 공사: 참가 지역(시·도)·업종 묶음 (참가업체 수 예측용, 예시는 두지 않는다)
-    if (r[4] === "공사") for (const k of regionalKeys({ title: "", id: "", bidNtceNo: "", demandAgency: "", bizType: "공사", contractMethod: METHOD_NAME[m], baseAmount: r[12] || r[20] || r[7], postedAt: "", licenseRaw: r[19], regionRaw: r[18] })) keys.add(k);
-    const rate = r[8] > 50 && r[8] <= 110 ? r[8] : 0;
-    const wr = winnerRank(r);
-    for (const k of keys) {
-      const a = acc(k);
-      a.n++;
-      if (rate) a.rates.push(rate);
-      if (rate && r[22] > 0 && rate >= r[22] && rate - r[22] < 10) a.gaps.push(rate - r[22]);
-      if (r[10] > 0) a.bidders.push(r[10]);
-      a.winners.set(r[1], (a.winners.get(r[1]) ?? 0) + 1);
-      if (r[25].length) {
-        a.rkn++;
-        r[25].slice(0, 5).forEach((x, i) => { if (x[4] > 50 && x[4] <= 110) a.rk[i].push(x[4]); if (x[2]) a.ranked.set(x[2], (a.ranked.get(x[2]) ?? 0) + 1); });
-      }
-      if (wr) { a.firstN++; if (wr === 1) a.first++; }
-      if (r[21] > 0 && r[20] > 0) { const p = (r[21] / r[20]) * 100; if (p > 90 && p < 110) a.pre.push(p); }
-      if (!k.endsWith("|*") && !k.includes("|r:") && a.ex!.length < SIMILAR_EX) a.ex!.push([r[2], r[5], r[6], r[9], r[7], r[8], r[10], r[1], wr, r[25].map((x) => [x[2], x[4], x[3]] as [string, number, number])]);
-    }
-  }
-  const out: SimilarIndexFile = { v: 1, builtAt: new Date().toISOString(), from: since, to: iso(addDays(today, 6)), groups: {} };
-  const qs = <N extends number>(v: number[], ps: number[]) => { const s = v.sort((a, b) => a - b); return ps.map((p) => r3(quantile(s, p))) as number[] & { length: N }; };
-  for (const [k, a] of groups) {
-    if (a.n < SIMILAR_MIN) continue;
-    const st: SimilarStat = {
-      n: a.n,
-      bidders: { q: qs<3>(a.bidders, [0.25, 0.5, 0.75]) as [number, number, number], mean: r3(a.bidders.reduce((s, x) => s + x, 0) / Math.max(1, a.bidders.length)) },
-      winners: [...a.winners].sort((x, y) => y[1] - x[1]).slice(0, 5).filter(([, c]) => c >= 2),
-    };
-    const ranked = [...a.ranked].sort((x, y) => y[1] - x[1]).slice(0, 8).filter(([, c]) => c >= 2);
-    if (ranked.length) st.ranked = ranked;
-    if (a.rates.length >= SIMILAR_MIN) st.rate = { q: qs<5>(a.rates, [0.1, 0.25, 0.5, 0.75, 0.9]) as [number, number, number, number, number], mean: r3(a.rates.reduce((s, x) => s + x, 0) / a.rates.length), n: a.rates.length };
-    if (a.gaps.length >= SIMILAR_MIN) st.gap = { q: qs<3>(a.gaps, [0.25, 0.5, 0.75]) as [number, number, number], n: a.gaps.length };
-    if (a.rkn >= SIMILAR_MIN) st.ranks = { mean: a.rk.map((v) => (v.length ? r3(v.reduce((s, x) => s + x, 0) / v.length) : 0)), n: a.rkn, winnerFirst: a.firstN ? r3(a.first / a.firstN) : 0 };
-    if (a.pre.length >= SIMILAR_MIN) st.pre = { q: qs<3>(a.pre, [0.25, 0.5, 0.75]) as [number, number, number], n: a.pre.length };
-    if (a.ex?.length) st.ex = a.ex;
-    out.groups[k] = st;
-  }
+  const out: SimilarIndexFile = { v: 1, builtAt: new Date().toISOString(), from: since, to: iso(addDays(today, 6)), groups: similarGroups(rows, since) };
   const body = gz(out);
   await upload("idx/similar.json.gz", body);
   console.log(`분석 색인: 비슷한 공고 묶음 ${Object.keys(out.groups).length.toLocaleString()}개 (${since}~, ${fmtGB(body.length)})`);
@@ -898,6 +856,7 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   }
   console.log(`분석 색인: 공고명 핵심어 ${kwCount.toLocaleString()}개 (공고 ${kwN.toLocaleString()}건, ${fmtGB(kwBytes)})`);
   const kw: KwLookup = { n: kwN, get: (k: string): KwPosting | undefined => kwFiles[Number(kwBucket(k))].kw[k] };
+  if (ctx.light) return { rows, buckets, similar: out, kw };
   await buildCorpIndex(all, upload);
   // 낙찰 공고 찾기 (공고번호·공고명·발주기관): 올린 파일 해시를 따로 두고 바뀐 것만 올린다. 실패해도 다른 색인은 그대로 쓴다
   try {
@@ -907,6 +866,68 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
     console.error(`::warning::낙찰 공고 찾기 색인 실패: ${(e as Error).message}`);
   }
   return { rows, buckets, similar: out, kw };
+}
+
+/**
+ * 비슷한 공고 통계: rows(최근 날짜 먼저)에서 낙찰일 since 이상 until 미만만 쓴다.
+ * 예측 성적표(scripts/awards/scorecard.ts)는 되짚어 보는 기간 앞의 자료만으로 만든 통계를 쓴다 (실제 결과가 섞이지 않게)
+ */
+function similarGroups(rows: ShardRow[], since: string, until = "9999-99-99"): Record<string, SimilarStat> {
+  const winnerRank = (r: ShardRow) => r[25].find((x) => x[1] === r[0])?.[0] ?? 0;
+  interface Acc { n: number; rates: number[]; gaps: number[]; bidders: number[]; winners: Map<string, number>; ranked: Map<string, number>; rk: number[][]; rkn: number; first: number; firstN: number; pre: number[]; ex: SimilarStat["ex"] }
+  const groups = new Map<string, Acc>();
+  const acc = (k: string) => groups.get(k) ?? groups.set(k, { n: 0, rates: [], gaps: [], bidders: [], winners: new Map(), ranked: new Map(), rk: [[], [], [], [], []], rkn: 0, first: 0, firstN: 0, pre: [], ex: [] }).get(k)!;
+  for (const r of rows) {
+    if (r[9] >= until) continue;
+    if (r[9] < since) break;
+    const m = methodCode(r[11]);
+    const band = bandOf(r[12] || r[20] || r[7]);
+    const dims = ["*"];
+    if (r[13]) dims.push(`c:${r[13]}`);
+    if (r[17]) dims.push(`w:${r[17]}`);
+    const l = firstLicense(r[19]);
+    if (l) dims.push(`l:${l}`);
+    const keys = new Set<string>();
+    for (const d of dims) { keys.add(similarKey(r[4], m, band, d)); if (d !== "*") keys.add(similarKey(r[4], m, "*", d)); }
+    // 공사: 참가 지역(시·도)·업종 묶음 (참가업체 수 예측용, 예시는 두지 않는다)
+    if (r[4] === "공사") for (const k of regionalKeys({ title: "", id: "", bidNtceNo: "", demandAgency: "", bizType: "공사", contractMethod: METHOD_NAME[m], baseAmount: r[12] || r[20] || r[7], postedAt: "", licenseRaw: r[19], regionRaw: r[18] })) keys.add(k);
+    const rate = r[8] > 50 && r[8] <= 110 ? r[8] : 0;
+    const wr = winnerRank(r);
+    for (const k of keys) {
+      const a = acc(k);
+      a.n++;
+      if (rate) a.rates.push(rate);
+      if (rate && r[22] > 0 && rate >= r[22] && rate - r[22] < 10) a.gaps.push(rate - r[22]);
+      if (r[10] > 0) a.bidders.push(r[10]);
+      a.winners.set(r[1], (a.winners.get(r[1]) ?? 0) + 1);
+      if (r[25].length) {
+        a.rkn++;
+        r[25].slice(0, 5).forEach((x, i) => { if (x[4] > 50 && x[4] <= 110) a.rk[i].push(x[4]); if (x[2]) a.ranked.set(x[2], (a.ranked.get(x[2]) ?? 0) + 1); });
+      }
+      if (wr) { a.firstN++; if (wr === 1) a.first++; }
+      if (r[21] > 0 && r[20] > 0) { const p = (r[21] / r[20]) * 100; if (p > 90 && p < 110) a.pre.push(p); }
+      if (!k.endsWith("|*") && !k.includes("|r:") && a.ex!.length < SIMILAR_EX) a.ex!.push([r[2], r[5], r[6], r[9], r[7], r[8], r[10], r[1], wr, r[25].map((x) => [x[2], x[4], x[3]] as [string, number, number])]);
+    }
+  }
+  const out: Record<string, SimilarStat> = {};
+  const qs = <N extends number>(v: number[], ps: number[]) => { const s = v.sort((a, b) => a - b); return ps.map((p) => r3(quantile(s, p))) as number[] & { length: N }; };
+  for (const [k, a] of groups) {
+    if (a.n < SIMILAR_MIN) continue;
+    const st: SimilarStat = {
+      n: a.n,
+      bidders: { q: qs<3>(a.bidders, [0.25, 0.5, 0.75]) as [number, number, number], mean: r3(a.bidders.reduce((s, x) => s + x, 0) / Math.max(1, a.bidders.length)) },
+      winners: [...a.winners].sort((x, y) => y[1] - x[1]).slice(0, 5).filter(([, c]) => c >= 2),
+    };
+    const ranked = [...a.ranked].sort((x, y) => y[1] - x[1]).slice(0, 8).filter(([, c]) => c >= 2);
+    if (ranked.length) st.ranked = ranked;
+    if (a.rates.length >= SIMILAR_MIN) st.rate = { q: qs<5>(a.rates, [0.1, 0.25, 0.5, 0.75, 0.9]) as [number, number, number, number, number], mean: r3(a.rates.reduce((s, x) => s + x, 0) / a.rates.length), n: a.rates.length };
+    if (a.gaps.length >= SIMILAR_MIN) st.gap = { q: qs<3>(a.gaps, [0.25, 0.5, 0.75]) as [number, number, number], n: a.gaps.length };
+    if (a.rkn >= SIMILAR_MIN) st.ranks = { mean: a.rk.map((v) => (v.length ? r3(v.reduce((s, x) => s + x, 0) / v.length) : 0)), n: a.rkn, winnerFirst: a.firstN ? r3(a.first / a.firstN) : 0 };
+    if (a.pre.length >= SIMILAR_MIN) st.pre = { q: qs<3>(a.pre, [0.25, 0.5, 0.75]) as [number, number, number], n: a.pre.length };
+    if (a.ex?.length) st.ex = a.ex;
+    out[k] = st;
+  }
+  return out;
 }
 
 /** 기업명으로 업체 찾기 색인 (src/lib/awards/corps.ts): 낙찰업체와 개찰 1~5위 업체 */
@@ -983,6 +1004,33 @@ function printSamples(ix: Awaited<ReturnType<typeof buildIndexes>>) {
       break;
     }
   }
+}
+
+/**
+ * 예측 성적표 (scripts/awards/scorecard.ts) → R2 stats/scorecard.json.gz. 배포가 public/scorecard.json 으로 받는다 (scorecardFile.ts).
+ * 비슷한 공고 통계는 기간 시작 CUTOFF_DAYS 앞까지의 낙찰로 다시 만든다 (사이트용 통계에는 기간 안 결과가 들어 있어서)
+ */
+async function scorecardStep(ix: Awaited<ReturnType<typeof buildIndexes>>, opts: { force?: boolean; dry?: boolean; direct?: boolean } = {}) {
+  const t0 = Date.now();
+  const win = scorecardWindow(iso(mondayOf(kstNow())));
+  if (!opts.force) {
+    const prev = await r2Get("stats/scorecard.json.gz").catch(() => null);
+    if (prev && (JSON.parse(gunzipSync(prev).toString("utf8")) as { window?: { to?: string } }).window?.to === win.to) {
+      console.log(`예측 성적표: 이번 기간(${win.from}~${win.to}) 것이 있어 건너뜀`);
+      return;
+    }
+  }
+  const until = shiftDay(win.from, -CUTOFF_DAYS);
+  const groups = similarGroups(ix.rows, shiftDay(until, -365 * SIMILAR_YEARS), until);
+  const sc = computeScorecard(ix, groups, win);
+  const all = sc.kinds.find((k) => k.key === "전체");
+  const p = (x: number, n: number) => `${n ? Math.round((x / n) * 1000) / 10 : 0}%`;
+  console.log(`예측 성적표 ${win.from}~${win.to}: 공고 ${all?.n.toLocaleString() ?? 0}건 · 낙찰금액 ${all?.amount.n.toLocaleString() ?? 0}건 오차 중앙값 ${all?.amount.med ?? 0}% (±3% 안 ${all ? p(all.amount.in[1], all.amount.n) : "-"}) · 기준표 하한율 일치 ${p(sc.table.matched, sc.table.compared)} · ${Math.round((Date.now() - t0) / 1000)}초`);
+  for (const k of sc.kinds) console.log(`SCORECARD ${JSON.stringify(k)}`);
+  console.log(`SCORECARD_TABLE ${JSON.stringify(sc.table)} SCORECARD_PRE ${JSON.stringify(sc.pre)} SCORECARD_ASSESS ${JSON.stringify(sc.assess)}`);
+  if (process.env.SCORECARD_OUT) writeFileSync(process.env.SCORECARD_OUT, JSON.stringify(sc));
+  // 색인만 다시 만드는 실행은 수집 상태(manifest)를 건드리지 않게 바로 올린다
+  if (!opts.dry) { if (opts.direct) await r2Put("stats/scorecard.json.gz", gz(sc), "application/gzip"); else await put("stats/scorecard.json.gz", gz(sc)); }
 }
 
 /**

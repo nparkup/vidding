@@ -39,6 +39,7 @@
  *   (src/lib/awards/relate.ts). 결과는 R2 ai-relate/v{버전}/{공고}-{후보 해시}.json
  */
 import { handleMailing } from "./mailing";
+import { AWARDS_CRON, PAGES_CRON, dispatchCollect } from "./dispatch";
 import { lookupCompany, normalizeBizno, validBizno } from "../../src/lib/corpLookup";
 import { lookupBid } from "../../src/lib/nara/bidLookup";
 import { MAX_QUOTA, readOverride } from "../../src/lib/usagePeriod";
@@ -66,6 +67,8 @@ import { industryName } from "../../src/lib/industryCodes";
 
 interface Env {
   DATA_GO_KR_SERVICE_KEY: string;
+  /** 수집 워크플로를 제시간에 깨우는 GitHub 토큰 (Actions 읽기·쓰기, dispatch.ts) */
+  ACTIONS_DISPATCH_TOKEN?: string;
   /** 낙찰 저장소 (wrangler.toml r2_buckets). 없으면 ?awards 는 ready:false */
   AWARDS?: R2BucketLike & {
     put(key: string, value: string, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
@@ -169,6 +172,11 @@ export default {
    * 매시 25분: 암호화가 덜 끝났을 때만(키를 새로 넣었거나 바꾼 직후) 이어서 암호화한다.
    */
   async scheduled(ev: { cron?: string }, env0: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
+    // 2시간마다 공고·낙찰 수집을 GitHub Actions 수동 실행으로 깨운다 (dispatch.ts)
+    if (ev.cron === AWARDS_CRON || ev.cron === PAGES_CRON) {
+      ctx.waitUntil(dispatchCollect(ev.cron, env0.ACTIONS_DISPATCH_TOKEN).then((m) => console.log(m), () => undefined));
+      return;
+    }
     if (!env0.AWARDS) return;
     const raw = env0.AWARDS;
     const env = await sealedEnv(env0);

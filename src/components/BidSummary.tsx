@@ -23,8 +23,8 @@ const pct = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}%`;
 
 /** 대표 금액: 기초금액이 공개됐으면 기초금액, 아니면 배정예산, 그것도 없으면 추정가격 */
 function headline(bid: Bid, info?: NoticeInfo): Cell {
-  if (info?.base) return { k: "기초금액", ...amount(info.base) };
-  if (info?.budget) return { k: "배정예산", ...amount(info.budget), sub: "기초금액 미공개" };
+  if (info?.base) return { k: "기초금액", ...amount(info.base), sub: "부가세 포함" };
+  if (info?.budget) return { k: "배정예산", ...amount(info.budget), sub: "부가세 포함 · 기초금액 미공개" };
   if (info?.presmpt) return { k: "추정가격", ...amount(info.presmpt), sub: "부가세 별도 · 기초금액 미공개" };
   if (bid.source === "g2b") return bid.baseAmount ? { k: "배정예산·추정가격", ...amount(bid.baseAmount) } : { k: "금액", v: "공개 안 함", sub: "공고서·제안요청서 확인" };
   return { k: "기초금액", ...amount(bid.baseAmount) };
@@ -36,7 +36,7 @@ function priceCell(info: NoticeInfo): Cell | undefined {
   if (m === "비예가") return { k: "예정가격", v: "비예가", sub: "예정가격 없이 평가" };
   const draw = info.priceDraw ? `${info.priceDraw[0]}개 중 ${info.priceDraw[1]}개 추첨` : undefined;
   const range = info.baseRange ? `기초금액 ${pct(info.baseRange[0])} ~ ${pct(info.baseRange[1])}` : undefined;
-  return { k: "예정가격", v: m ?? "복수예가", sub: [draw, range].filter(Boolean).join(" · ") || undefined };
+  return { k: "예정가격", v: m ?? "복수예가", sub: [draw, range, "부가세 포함"].filter(Boolean).join(" · ") };
 }
 
 function jointCell(bid: Bid, info?: NoticeInfo): Cell {
@@ -60,7 +60,7 @@ export function BidSummary({ bid, qual }: { bid: Bid; qual?: BidQual }) {
   const cells: (Cell | undefined | false | 0 | "")[] = [
     head,
     info?.presmpt && head.k !== "추정가격" ? { k: "추정가격", v: won(info.presmpt), sub: "부가세 별도" } : undefined,
-    info?.base && info.budget ? { k: "배정예산", v: won(info.budget) } : undefined,
+    info?.base && info.budget ? { k: "배정예산", v: won(info.budget), sub: "부가세 포함" } : undefined,
     info && priceCell(info),
     { k: "업무 구분", v: info?.serviceDiv && biz === "용역" ? `${biz} · ${info.serviceDiv}` : biz },
     biz === "용역" && { k: "용역 기간", v: `${bid.periodMonths}개월` },

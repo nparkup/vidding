@@ -1,5 +1,6 @@
 "use client";
 
+import { AssessExplain } from "@/components/BidPriceAnalysis";
 import { aValueOf } from "@/lib/awards/assess";
 import { wonFull } from "@/lib/format";
 import type { NoticeInfo } from "@/lib/noticeInfo";
@@ -67,7 +68,14 @@ export function BidRateGuide({
   if (!hideGuide && kind === "qual" && floor !== undefined) {
     if (bidRate < floor) status = { tone: "coral", text: `낙찰하한선보다 ${plan > 0 ? wonFull(amt(floor) - amt(bidRate)) : `${r3(floor - bidRate)}%p`} 낮아 낙찰 대상에서 빠집니다.` };
     else if (window && bidRate > window.high) status = { tone: "coral", text: `통과 가능한 금액보다 높아 평가 기준 점수에 못 미칩니다.` };
-    else status = { tone: "mint", text: `낙찰하한선보다 ${plan > 0 ? wonFull(amt(bidRate) - amt(floor)) : `${r3(bidRate - floor)}%p`} 높습니다.${window && bidRate <= window.high ? " 평가 기준 점수도 통과합니다." : ""}` };
+    else {
+      // 예정가격은 추첨이라 예상값보다 높게 뽑히면 하한선도 올라간다. 이 금액이 하한 이상으로 남는 사정율 상한
+      const cut = plan > 0 && b > 0 ? ((aVal + (amt(bidRate) - aVal) / (floor / 100)) / b) * 100 : 0;
+      const risk = planHi > 0 && amt(bidRate) < amtAt(planHi, floor) && cut > 0
+        ? ` 단, 예정가격이 ${baseLabel}의 ${cut.toFixed(3)}%보다 높게 뽑히면 하한 미달입니다. 어떤 예정가격이 뽑혀도 안전하려면 ${wonFull(amtAt(planHi, floor))} 이상으로 쓰세요.`
+        : "";
+      status = { tone: risk ? "ink" : "mint", text: `예상 하한선보다 ${plan > 0 ? wonFull(amt(bidRate) - amt(floor)) : `${r3(bidRate - floor)}%p`} 높습니다.${window && bidRate <= window.high ? " 평가 기준 점수도 통과합니다." : ""}${risk}` };
+    }
   } else if (nego) {
     if (bidRate <= rivalRate) status = { tone: "mint", text: "예상 최저 경쟁 금액 이하라 가격 점수 만점입니다." };
     else status = { tone: "ink", text: `예상 최저 경쟁 금액보다 ${plan > 0 ? wonFull(amt(bidRate) - amt(rivalRate)) : `${r3(bidRate - rivalRate)}%p`} 높아 가격 점수는 배점의 ${Math.round((rivalRate / bidRate) * 1000) / 10}%입니다.` };
@@ -111,16 +119,17 @@ export function BidRateGuide({
       {/* 기준 금액 */}
       {!hideGuide && <div className="rounded-2xl bg-ink-50 p-4">
         <p className="text-sm font-bold">낙찰 기준 금액</p>
+        <AssessExplain className="mt-2 bg-white" />
         {plan > 0 && (
           <p className="mt-1 text-xs text-ink-500 [overflow-wrap:anywhere]">
-            예상 예정가격 <b className="tabular-nums text-ink">{wonFull(Math.round(plan))}</b> = {baseLabel} {wonFull(b)} × {preRatio.toFixed(3)}%{pre ? ` (${pre.basis})` : " (과거 사정율 자료가 없어 기초금액 그대로)"}{aVal > 0 ? ` · A값 ${wonFull(aVal)}은 그대로 더함` : ""}
+            예상 예정가격(부가세 포함) <b className="tabular-nums text-ink">{wonFull(Math.round(plan))}</b> = {baseLabel} {wonFull(b)} × {preRatio.toFixed(3)}%{pre ? ` (${pre.basis})` : " (과거 사정율 자료가 없어 기초금액 그대로)"}{aVal > 0 ? ` · A값 ${wonFull(aVal)}은 그대로 더함` : ""}
           </p>
         )}
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">
           {kind === "qual" && floor !== undefined && (
             <Fact tone="coral" label="낙찰하한선 (이 금액 이상 투찰)" value={money(floor)} rate={`낙찰하한율 ${pct(floor)}`}
               note={planLo > 0 && planHi > 0
-                ? `예정가격이 ${baseLabel}의 ${100 + range![0]}~${100 + range![1]}% 안에서 정해지므로 실제 하한선은 ${wonFull(amtAt(planLo, floor))} ~ ${wonFull(amtAt(planHi, floor))} 사이입니다. 이보다 낮으면 낙찰 대상에서 빠집니다.`
+                ? `예정가격이 ${baseLabel}의 ${100 + range![0]}~${100 + range![1]}% 안에서 정해지므로 실제 하한선은 ${wonFull(amtAt(planLo, floor))} ~ ${wonFull(amtAt(planHi, floor))} 사이입니다. 이보다 낮으면 낙찰 대상에서 빠지고, ${wonFull(amtAt(planHi, floor))} 이상이면 어떤 예정가격이 뽑혀도 하한 미달이 되지 않습니다.`
                 : "이보다 낮게 투찰하면 낙찰 대상에서 빠집니다."} />
           )}
           {kind === "qual" && window && (

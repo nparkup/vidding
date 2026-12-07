@@ -13,6 +13,7 @@ import { CloseDdayBadge } from "./Badges";
 import { CloseDay } from "./CloseDay";
 import { Tile } from "./CategoryTiles";
 import { EXCLUDE_CLOSED_LABEL, nuriClosedLabel } from "@/lib/openBid";
+import { useListState, hasListState, useRestored } from "@/lib/useListState";
 
 const BIZ_ICONS: Record<string, LucideIcon> = { 용역: Wrench, 공사: HardHat, 물품: Package, 기타: Ellipsis };
 const PAGE = 50;
@@ -29,27 +30,28 @@ const sidoOf = (r: string) => r.split(/\s+/)[0];
 export function NuriBidsExplorer() {
   const [data, setData] = useState<NuriBidsFile | null>(null);
   const [error, setError] = useState(false);
-  const [q, setQ] = useState("");
-  const [biz, setBiz] = useState<string[]>([]);
-  const [region, setRegion] = useState("");
-  const [urgent, setUrgent] = useState(false);
-  const [sheetOnly, setSheetOnly] = useState(false);
+  const [q, setQ] = useListState("nuri.q", "");
+  const [biz, setBiz] = useListState<string[]>("nuri.biz", []);
+  const [region, setRegion] = useListState("nuri.region", "");
+  const [urgent, setUrgent] = useListState("nuri.urgent", false);
+  const [sheetOnly, setSheetOnly] = useListState("nuri.sheetOnly", false);
   /** 참가 불가(수의시담·지명경쟁) 공고 빼기, 기본 선택 */
-  const [hideClosed, setHideClosed] = useState(true);
-  const [sort, setSort] = useState<Sort>("close");
-  const [limit, setLimit] = useState(PAGE);
+  const [hideClosed, setHideClosed] = useListState("nuri.hideClosed", true);
+  const [sort, setSort] = useListState<Sort>("nuri.sort", "close");
+  const [limit, setLimit] = useListState("nuri.limit", PAGE);
+  const restored = useRestored();
 
   useEffect(() => {
     loadSiteJson<NuriBidsFile>("nuri-bids-data.json").then(setData).catch(() => setError(true));
     try {
       const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
-      if (s) { setBiz(s.biz ?? []); setRegion(s.region ?? ""); }
+      if (s && !hasListState("nuri")) { setBiz(s.biz ?? []); setRegion(s.region ?? ""); }
     } catch { /* 저장값이 없으면 기본 조건 */ }
   }, []);
   useEffect(() => {
     try { localStorage.setItem(KEY, JSON.stringify({ biz, region } satisfies Saved)); } catch { /* 저장 못 해도 화면은 그대로 */ }
-    setLimit(PAGE);
-  }, [biz, region]);
+    if (restored.current) setLimit(PAGE);
+  }, [biz, region, restored, setLimit]);
 
   const live = useMemo(() => (data?.items ?? []).filter((b) => hoursLeft(b.closeAt) > 0 && (!hideClosed || !nuriClosedLabel(b))), [data, hideClosed]);
   const regions = useMemo(() => [...new Set(live.flatMap((b) => b.regions.map(sidoOf)))].sort(), [live]);

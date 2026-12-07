@@ -7,6 +7,7 @@ import { dateTime, won } from "@/lib/format";
 import { CHANGE_SOURCES, KEY_FIELDS, changeLabel, changeNo, changeSource, changeSummary, type ChangeSource, type NoticeChange } from "@/lib/noticeChanges";
 import { useMyBoxNos, useNoticeChanges } from "@/lib/useSiteJson";
 import { useMyboxOn } from "@/lib/useMyboxOn";
+import { useListState } from "@/lib/useListState";
 
 type Kind = "" | "정정" | "취소";
 type Scope = "all" | "key" | "mine";
@@ -26,12 +27,12 @@ export function NoticeChangesList() {
   const { data, error } = useNoticeChanges();
   const mine = useMyBoxNos();
   const myboxOn = useMyboxOn();
-  const [kind, setKind] = useState<Kind>("");
-  const [scope, setScope] = useState<Scope>("all");
-  const [biz, setBiz] = useState("");
-  const [src, setSrc] = useState<"" | ChangeSource>("");
-  const [q, setQ] = useState("");
-  const [shown, setShown] = useState(30);
+  const [kind, setKind] = useListState<Kind>("changes.kind", "");
+  const [scope, setScope] = useListState<Scope>("changes.scope", "all");
+  const [biz, setBiz] = useListState("changes.biz", "");
+  const [src, setSrc] = useListState<"" | ChangeSource>("changes.src", "");
+  const [q, setQ] = useListState("changes.q", "");
+  const [shown, setShown] = useListState("changes.shown", 30);
 
   const list = useMemo(() => {
     const words = q.split(/\s+/).map(norm).filter(Boolean);

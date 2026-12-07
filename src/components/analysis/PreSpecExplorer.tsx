@@ -6,6 +6,7 @@ import { won } from "@/lib/format";
 import { bidHref } from "@/lib/links";
 import { preSpecFileUrl, type PreSpec } from "@/lib/preSpecs";
 import { useBids } from "@/lib/useBids";
+import { useListState, hasListState } from "@/lib/useListState";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -23,20 +24,21 @@ const ddays = (iso?: string) => (iso ? Math.ceil((new Date(iso).getTime() - Date
 export function PreSpecExplorer() {
   const [list, setList] = useState<PreSpec[] | null>(null);
   const { bids } = useBids();
-  const [q, setQ] = useState("");
-  const [biz, setBiz] = useState("");
-  const [cat, setCat] = useState("");
-  const [min, setMin] = useState("");
-  const [max, setMax] = useState("");
-  const [sort, setSort] = useState<Sort>("new");
-  const [openOnly, setOpenOnly] = useState(true);
+  const [q, setQ] = useListState("prespec.q", "");
+  const [biz, setBiz] = useListState("prespec.biz", "");
+  const [cat, setCat] = useListState("prespec.cat", "");
+  const [min, setMin] = useListState("prespec.min", "");
+  const [max, setMax] = useListState("prespec.max", "");
+  const [sort, setSort] = useListState<Sort>("prespec.sort", "new");
+  const [openOnly, setOpenOnly] = useListState("prespec.openOnly", true);
   const [saved, setSaved] = useState<Saved | null>(null);
-  const [limit, setLimit] = useState(50);
+  const [limit, setLimit] = useListState("prespec.limit", 50);
 
   useEffect(() => {
     fetch(`${BASE}/prespecs-data.json`).then((r) => (r.ok ? r.json() : [])).then((l: PreSpec[]) => setList(l)).catch(() => setList([]));
     const s = loadSaved();
-    if (s) { setSaved(s); setQ(s.q); setBiz(s.biz); setCat(s.cat); setMin(s.min); setMax(s.max); }
+    if (s) setSaved(s);
+    if (s && !hasListState("prespec")) { setQ(s.q); setBiz(s.biz); setCat(s.cat); setMin(s.min); setMax(s.max); }
   }, []);
 
   const bidIds = useMemo(() => new Map((bids ?? []).map((b) => [b.bidNtceNo, b.id])), [bids]);

@@ -6,6 +6,15 @@ export function won(n: number): string {
   return `${Math.round(n || 0).toLocaleString("ko-KR")}원`;
 }
 
+/** 로그인 전 화면용 금액: 첫 자리와 끝 자리만 남기고 가운데 숫자는 * (예: 1,***,***,**6원) */
+export function wonMasked(n: number): string {
+  const digits = won(n).replace(/원$/, "");
+  const idx = [...digits].map((c, i) => (/\d/.test(c) ? i : -1)).filter((i) => i >= 0);
+  if (idx.length < 3) return `${digits}원`;
+  const keep = new Set([idx[0], idx[idx.length - 1]]);
+  return `${[...digits].map((c, i) => (/\d/.test(c) && !keep.has(i) ? "*" : c)).join("")}원`;
+}
+
 /** won 과 같다 (예전 이름) */
 export const wonFull = won;
 

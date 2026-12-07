@@ -75,10 +75,6 @@ export interface NoticeInfo {
   quantity?: string;
   deliverDays?: number;
   deliverTerms?: string;
-  /** 공고기관 담당자 */
-  officer?: { name?: string; tel?: string; email?: string };
-  /** 집행관 (공고 담당과 다를 때만) */
-  executor?: string;
 }
 
 type Item = Record<string, string | undefined>;
@@ -98,7 +94,7 @@ const dt = (v?: string) => s(v)?.match(/^\d{4}-\d\d-\d\d \d\d:\d\d/)?.[0] ?? s(v
 
 /** 입찰공고정보서비스 목록 원본 한 줄 → NoticeInfo */
 export function noticeInfoOf(it: Item): NoticeInfo | undefined {
-  const ofcl = { name: s(it.ntceInsttOfclNm), tel: s(it.ntceInsttOfclTelNo), email: s(it.ntceInsttOfclEmailAdrs) };
+  // 공고 담당자·집행관 이름·전화·이메일(ntceInsttOfcl*, exctvNm)은 저장하지도 보여 주지도 않는다 (2026-12-07 사용자 요청)
   const total = num(it.totPrdprcNum);
   const drawn = num(it.drwtPrdprcNum);
   const tech = Number(it.techAbltEvlRt);
@@ -139,8 +135,6 @@ export function noticeInfoOf(it: Item): NoticeInfo | undefined {
     quantity: qty || undefined,
     deliverDays: num(it.dlvrDaynum),
     deliverTerms: s(it.dlvryCndtnNm),
-    officer: ofcl.name || ofcl.tel || ofcl.email ? ofcl : undefined,
-    executor: s(it.exctvNm) && s(it.exctvNm) !== ofcl.name ? s(it.exctvNm) : undefined,
   };
   const kept = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) as NoticeInfo;
   return Object.keys(kept).length ? kept : undefined;

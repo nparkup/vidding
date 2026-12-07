@@ -62,7 +62,7 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
   const closed = !!ended && (ended.cancelled || new Date(bid.closeAt).getTime() < Date.now());
   const info = qual?.info;
   const [scoreOpen, setScoreOpen] = useState(false);
-  // 로그인 전에는 투찰 금액을 가리고(첫·끝 자리만), 담당자 연락처는 나라장터처럼 보여 주지 않는다
+  // 로그인 전에는 투찰 금액을 가리고(첫·끝 자리만). 공고 담당자 이름·연락처는 상세에 싣지 않는다(2026-12-07 사용자 요청)
   const acc = useAccount();
   const loggedIn = acc.status === "in";
   const money = (n: number) => (loggedIn ? wonFull(n) : wonMasked(n));
@@ -145,7 +145,7 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           {/* 요약 */}
           <section className="card p-5">
             <h2 className="text-lg font-bold">핵심 요약</h2>
-            <BidSummary bid={bid} qual={qual} showOfficer={loggedIn} />
+            <BidSummary bid={bid} qual={qual} />
             {/* 입찰·낙찰 방식: 누가 참가하고 낙찰자를 어떻게 정하는지 */}
             <div className={`mt-4 rounded-xl p-4 text-sm ${profile.open ? "bg-paper" : "bg-coral-100/60"}`}>
               <p className="text-xs text-ink-500">계약방법 {bid.contractType ?? "-"} · 낙찰방법 {bid.awardRaw ?? bid.contractMethod}</p>

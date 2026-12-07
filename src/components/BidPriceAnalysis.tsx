@@ -36,7 +36,7 @@ function PriceAnalysisLocked({ loading, children }: { loading: boolean; children
   };
   return (
     <div className="relative overflow-hidden rounded-3xl" aria-label="사정율 분석 · 투찰금액 (로그인 후 확인)">
-      <div aria-hidden inert className="pointer-events-none select-none blur-[1.5px]">{children}</div>
+      <div aria-hidden inert className="lock-nums pointer-events-none select-none blur-[1.5px]">{children}</div>
       <div className="absolute inset-0 flex items-center justify-center bg-white/30 p-4">
         {!loading && (
           <button type="button" onClick={go} className="btn-primary px-6 py-3 text-base shadow-lg">비드아틀라스로 분석 확인</button>

@@ -73,7 +73,7 @@ export function BidSummary({ bid, qual }: { bid: Bid; qual?: BidQual }) {
     bid.licenseRaw || bid.licenses.length
       ? { k: "필요 면허", v: bid.licenseRaw || bid.licenses.join(", ") }
       : { k: "필요 면허", v: limitedByNotice ? "공고서 확인" : "제한 없음", sub: limitedByNotice ? "나라장터에 따로 입력 안 됨" : undefined },
-    { k: "낙찰하한율", v: bid.lowerLimitRate ? `${bid.lowerLimitRate}%` : "해당 없음" },
+    { k: "낙찰하한율", v: bid.lowerLimitRate ? `${bid.lowerLimitRate}%` : "해당 없음", sub: bid.lowerLimitRate ? undefined : bid.contractMethod === "최저가" ? "최저가낙찰제" : "나라장터 값 없음 · 공고문 확인" },
     info?.evalStd && { k: "적격심사 기준", v: info.evalStd === "행자부" ? "행정안전부" : info.evalStd, sub: info.evalStd === "행자부" ? "지자체 적격심사 기준" : undefined },
     info?.evalRatio && { k: "평가 배점", v: `${info.evalRatio[0]} : ${info.evalRatio[1]}`, sub: "기술 : 가격" },
     jointCell(bid, info),

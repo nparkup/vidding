@@ -125,6 +125,15 @@ async function readFile(key: string): Promise<unknown[][]> {
 }
 
 async function main() {
+  // 낙찰 수집은 2시간마다 돌지만 아파트 누적(지난 공고·낙찰 쌓기)은 하루 한 번이면 된다. 직전 갱신이 20시간 안이면 건너뛴다
+  if (process.env.AWARDS_FULL !== "1") {
+    const meta = await r2Get(APT_META).catch(() => undefined);
+    const at = meta ? Date.parse((JSON.parse(meta.toString()) as Partial<AptMeta>).builtAt ?? "") : NaN;
+    if (Date.now() - at < 20 * 3600e3) {
+      console.log(`아파트 누적: ${new Date(at + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ")} KST에 갱신해 이번(2시간마다 실행)은 건너뜀. 하루 한 번 갱신`);
+      return;
+    }
+  }
   const now = kst();
   const y = now.getUTCFullYear(), m = now.getUTCMonth() + 1;
   const st = await r2Get(STATE);

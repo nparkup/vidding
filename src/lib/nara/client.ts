@@ -3,6 +3,7 @@ import type { Bid, Region, ServiceCategory } from "../types";
 export { mapRegions } from "../regions";
 import { CHANGE_DAYS, diffBids, type NoticeChange } from "../noticeChanges";
 import { NARA_BASE, STD_BID_API } from "./endpoints";
+import { cachedDay, pruneDayCache } from "./dayCache";
 export { classify, classifyFacility } from "../classify";
 
 /**
@@ -123,7 +124,10 @@ export async function fetchAllBids(days = COLLECT_DAYS): Promise<Bid[]> {
 /** 공고 목록과 함께 최근 정정·취소 내역(차수 사이 바뀐 항목)을 돌려준다 (lib/noticeChanges) */
 export async function fetchAllBidsWithChanges(days = COLLECT_DAYS): Promise<{ bids: Bid[]; changes: NoticeChange[] }> {
   const now = new Date();
-  const perDay = await mapLimit(recentDays(days, now), 4, fetchStdDay);
+  // 굳은 날(게시일 이틀 뒤 이후에 받은 날)은 캐시를 쓰고 오늘·어제·처음 보는 날만 받는다 (dayCache.ts, 하루 한 번은 전체)
+  const list = recentDays(days, now);
+  const perDay = await mapLimit(list, 4, (day) => cachedDay("std", day, () => fetchStdDay(day)));
+  pruneDayCache("std", list);
   return splitOrders(perDay.flat(), now);
 }
 

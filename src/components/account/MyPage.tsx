@@ -276,7 +276,7 @@ const SRC = (k: string) => (k.startsWith("apt:") ? "공동주택" : k.startsWith
 const predictHref = (k: string) =>
   k.startsWith("apt:") ? `/premium/apt?apt=${encodeURIComponent(k.slice(4))}`
     : k.startsWith("nuri:") ? `/premium/nuri?bid=${encodeURIComponent(k.slice(5))}#predict`
-      : `/premium?bid=${encodeURIComponent(k.slice(5))}#predict`;
+      : `/premium?bid=${encodeURIComponent(k.slice(5))}&from=history#predict`;
 
 export function PredictHistory() {
   return <MemberOnly next="/account/predictions"><PredictInner /></MemberOnly>;

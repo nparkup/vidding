@@ -97,6 +97,7 @@ export function NaraPredictFlow() {
 
   // 공고 상세의 '이 공고 점수 예측하기'로 들어오면, 기업 조회가 끝난 뒤 그 공고로 확인 창을 띄운다
   const urlBid = sp.get("bid");
+  const fromHistory = sp.get("from") === "history";
   const [urlNote, setUrlNote] = useState("");
   const urlDone = useRef(false);
   // 마감·취소되어 지금 공고 목록에 없는 공고(이용내역에서 예전에 분석한 공고 등)는 공고 상세로 보낸다.
@@ -122,14 +123,17 @@ export function NaraPredictFlow() {
     // 정정공고로 차수가 바뀌었으면 같은 공고번호의 최근 차수로 연다
     const b = findBidById(bids, urlBid) ?? (savedBid?.id === urlBid ? savedBid : undefined);
     if (!b) return;
-    // 이미 저장한 예측 결과가 있는 공고는 확인 창 없이 바로 결과를 연다 (다시 세지 않는다)
+    // 이미 예측한 공고(저장한 예측 결과가 있거나, 마이페이지 이용내역에서 열었거나, 이번 이용 기간에 쓴 공고)는
+    // 확인 창 없이 바로 결과를 연다 (다시 세지 않는다)
+    const usedNow = acc.status === "in" && !!acc.usage?.used.some((e) => e.k === `nara:${b.id}` || e.k === `nara:${urlBid}`);
+    if (fromHistory || usedNow) { setBidId(b.id); return; }
     loadPrediction(`nara:${b.id}`).then((sv) => {
       if (sv) { setBidId(b.id); return; }
       const v = judge(b);
       if (v.verdict === "불가") setUrlNote(`공고 상세에서 고른 '${b.title}'은 조회한 기업이 참가할 수 없어 고를 수 없습니다: ${v.reasons.join(" · ")}`);
       else setAsking(b);
     });
-  }, [urlBid, corpOk, judge, bids, gone, goneSaved, savedBid]);
+  }, [urlBid, corpOk, judge, bids, gone, goneSaved, savedBid, fromHistory, acc]);
 
   const toTop = () => setTimeout(() => top.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   const confirmPick = () => {

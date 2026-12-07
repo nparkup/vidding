@@ -5,6 +5,7 @@
  * 제안서 준비 수준은 공고마다 달라 저장하지 않는다. React를 쓰지 않는다.
  */
 import { CREDIT_GRADES } from "./evalscore";
+import type { PatentEntry } from "./patents";
 
 export interface BizProfile {
   years: number | null;
@@ -14,6 +15,16 @@ export interface BizProfile {
   perfEok: string;
   creditGrade: string | null;
   smallFirm: boolean | null;
+  /**
+   * 특허 (사용자 요청 2026-12-07): 저장할 때 특허청 등록원부로 조회한 목록(최근 등록 200건까지)과 조회 시각.
+   * 자동 조회가 안 될 때(한도·오류) 입찰점수 예측이 이 목록을 쓴다. 조회하지 못했으면 비어 있다
+   */
+  patents?: PatentEntry[];
+  patentCheckedAt?: string;
+  /** 고객이 뺀 특허 등록번호 (공고에 인정되지 않는 건) */
+  patentOff?: string[];
+  /** 조회에 없는 특허 (건, 직접 입력) */
+  patentExtra?: number;
   savedAt?: string;
 }
 
@@ -34,5 +45,36 @@ export function cleanBizProfile(b: Record<string, unknown>): BizProfile {
     perfEok: perf && Number.isFinite(Number(perf)) && Number(perf) >= 0 ? perf : "",
     creditGrade: g === "없음" || (CREDIT_GRADES as readonly string[]).includes(g) ? g : null,
     smallFirm: typeof b.smallFirm === "boolean" ? b.smallFirm : null,
+    ...cleanPatents(b),
+  };
+}
+
+const str = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+
+/** 특허 칸 정리: 목록 200건·뺀 번호 200개까지, 날짜는 YYYY-MM-DD 만 */
+function cleanPatents(b: Record<string, unknown>): Pick<BizProfile, "patents" | "patentCheckedAt" | "patentOff" | "patentExtra"> {
+  const seen = new Set<string>();
+  const patents: PatentEntry[] = (Array.isArray(b.patents) ? b.patents : []).flatMap((x: unknown) => {
+    const r = (x ?? {}) as Record<string, unknown>;
+    const no = str(r.no, 30);
+    if (!no || seen.has(no)) return [];
+    seen.add(no);
+    const regDate = str(r.regDate, 10);
+    const appNo = str(r.appNo, 30);
+    return [{
+      no, title: str(r.title, 160),
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(regDate) ? { regDate } : {}),
+      ...(appNo ? { appNo } : {}),
+      type: r.type === "실용신안" ? "실용신안" as const : "특허" as const,
+    }];
+  }).slice(0, 200);
+  const at = str(b.patentCheckedAt, 40);
+  const off = (Array.isArray(b.patentOff) ? b.patentOff : []).map((x: unknown) => str(x, 30)).filter((x) => x && seen.has(x)).slice(0, 200);
+  const extra = num(b.patentExtra, 10_000);
+  return {
+    ...(patents.length ? { patents } : {}),
+    ...(at && !Number.isNaN(Date.parse(at)) ? { patentCheckedAt: at } : {}),
+    ...(off.length ? { patentOff: [...new Set(off)] } : {}),
+    ...(extra ? { patentExtra: Math.round(extra) } : {}),
   };
 }

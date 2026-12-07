@@ -367,7 +367,7 @@ export default async function Home() {
       title: "적격심사·협상 공고의 예상 점수와 투찰률을 미리 계산합니다",
       desc: "공고 첨부의 배점표와 공고서 기준을 읽고 귀사 실적·경영상태·신뢰도 가감점을 넣어 항목별 예상 점수를 냅니다. 같은 사업의 과거 낙찰률과 참가 예상 기업까지 함께 봅니다.",
       href: "/premium",
-      cta: "비드인사이트 나라장터 입찰 예측 열기",
+      cta: "비드프리비전 나라장터 입찰 예측 열기",
       preview: (
         <div className="rounded-2xl bg-white p-5 shadow-lift">
           <p className="text-xs text-ink-400">{featured.demandAgency}</p>
@@ -437,7 +437,7 @@ export default async function Home() {
             <span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">결정은 대표님과 실무자가!</span>
           </h1>
           <p className="lead mx-auto mt-6 max-w-3xl">
-            <b className="font-bold text-ink"><Brand tail="파인더" /></b>가 나라장터·K-apt 공동주택 전 업종 입찰공고에서 참가할 수 있는 공고를 찾고,<br /><b className="font-bold text-ink"><Brand tail="아틀라스" /></b>가 면허·지역·규모부터 경쟁 강도·실적·준비 기간까지 분석하고,<br /><b className="font-bold text-ink"><Brand tail="인사이트" /></b>가 입찰 점수와 낙찰 가능성을 예측합니다.
+            <b className="font-bold text-ink"><Brand tail="파인더" /></b>가 나라장터·K-apt 공동주택 전 업종 입찰공고에서 참가할 수 있는 공고를 찾고,<br /><b className="font-bold text-ink"><Brand tail="아틀라스" /></b>가 면허·지역·규모부터 경쟁 강도·실적·준비 기간까지 분석하고,<br /><b className="font-bold text-ink"><Brand tail="프리비전" /></b>이 입찰 점수와 낙찰 가능성을 예측합니다.
           </p>
           <HeroStats builtAt={builtAt} notices={awardCount?.notices ?? null} aptNotices={aptNotices} awards={awardCount?.rows ?? null} aptAwards={aptAwards} />
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
@@ -657,7 +657,7 @@ export default async function Home() {
           <div className="container-x relative grid items-center gap-6 py-16 sm:py-20 lg:grid-cols-[1.1fr_1fr]">
             <div>
               <h2 className="text-3xl font-extrabold tracking-[-0.03em] sm:text-5xl sm:leading-[1.15]">입찰 분석,<br />오늘부터 시작해 보세요.</h2>
-              <p className="mt-5 max-w-lg text-ink-300">조건을 남겨 주시면 지금 참가 가능한 공고 목록을 바로 보여드리고, 그중 입찰공고 <TrialN />건은 <Brand tail="인사이트" dark />로 평가점수를 무료 예측해 보실 수 있습니다.</p>
+              <p className="mt-5 max-w-lg text-ink-300">조건을 남겨 주시면 지금 참가 가능한 공고 목록을 바로 보여드리고, 그중 입찰공고 <TrialN />건은 <Brand tail="프리비전" dark />으로 평가점수를 무료 예측해 보실 수 있습니다.</p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link href="/apply" className="btn-gold px-7 text-base">무료 체험 시작하기</Link>
                 <Link href="/pricing" className="btn-glass px-7 text-base">요금제 보기</Link>

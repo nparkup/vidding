@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import type { EngineId } from "@/lib/engines";
 
 export interface FeatureTab {
-  /** 이 화면을 맡는 엔진 (비드파인더·비드아틀라스·비드인사이트) */
+  /** 이 화면을 맡는 엔진 (비드파인더·비드아틀라스·비드프리비전) */
   engine?: EngineId;
   label: string;
   title: string;

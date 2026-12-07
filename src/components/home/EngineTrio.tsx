@@ -3,7 +3,7 @@ import Link from "next/link";
 import { EngineName } from "@/components/EngineName";
 import { ENGINE_LIST } from "@/lib/engines";
 
-/** 메인: 비드파인더·비드아틀라스·비드인사이트 세 엔진 소개 */
+/** 메인: 비드파인더·비드아틀라스·비드프리비전 세 엔진 소개 */
 export function EngineTrio() {
   return (
     <section className="container-x pt-24">

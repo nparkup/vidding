@@ -1119,6 +1119,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
             firstMean={!NURI && analysis?.similar?.stat?.ranks && analysis.similar.stat.ranks.mean[0] > 50 ? { value: analysis.similar.stat.ranks.mean[0], n: analysis.similar.stat.ranks.n } : undefined}
             winRate={fc.winRate}
             chanceAt={chanceAt}
+            hideGuide={isNego || /협상/.test(bid?.contractMethod ?? "")}
             bidHint={!isNego && fc.suggestRate
               ? `처음 값 = 과거 낙찰자 투찰률 가운데 값. ${fc.suggestRate.basis}.`
               : !isNego && rivalEst ? `참고: ${rivalBasis(rivalEst)}입니다.` : undefined}

@@ -17,7 +17,15 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined }) {
   const st = useMemo(() => assessStats(analysis?.assess, info?.baseRange, bid.postedAt.slice(0, 10)), [analysis, info?.baseRange, bid.postedAt]);
   const hasBase = !!info?.base;
-  const baseDefault = info?.base ?? bid.baseAmount;
+  // 기초금액·예정가격·투찰금액은 모두 부가세 포함. 기초금액이 없으면 배정예산(부가세 포함), 그것도 없으면 추정가격(부가세 별도)에 10%를 더해 채운다
+  const baseFrom: "base" | "budget" | "presmpt" | "list" = info?.base ? "base" : info?.budget ? "budget" : info?.presmpt ? "presmpt" : "list";
+  const baseDefault = info?.base ?? info?.budget ?? (info?.presmpt ? Math.round(info.presmpt * 1.1) : bid.baseAmount);
+  const baseLabel = {
+    base: "기초금액 (공개됨, 부가세 포함)",
+    budget: "기초금액 (미공개, 배정예산으로 채움 · 부가세 포함)",
+    presmpt: "기초금액 (미공개, 추정가격 + 부가세 10%로 채움)",
+    list: "기초금액 (미공개, 공고 금액으로 채움 · 부가세 포함으로 넣으세요)",
+  }[baseFrom];
   const aParts = info?.aParts;
   const aDefault = aValueOf(aParts);
   const range = st?.range ?? (info?.baseRange ? [100 + info.baseRange[0], 100 + info.baseRange[1]] as [number, number] : [98, 102] as [number, number]);
@@ -32,6 +40,11 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
 
   const calc = lwlt > 0 && base > 0 ? bidAmount(base, ratio, lwlt, aVal) : undefined;
   const amountAt = (r: number) => (lwlt > 0 && base > 0 ? bidAmount(base, r, lwlt, aVal).amount : 0);
+  // 예비가격 범위 끝(가장 높은 예정가격)에서도 하한 이상인 금액 = 어떤 예정가격이 뽑혀도 하한 미달이 안 되는 최소 금액
+  const safe = amountAt(range[1]);
+  // 지금 금액이 하한 이상이 되는 과거 사정율 비율 (사정율이 지금 값 이하로 뽑힌 경우)
+  const inRange = st ? analysis!.assess!.samples.filter((x) => x[1] >= range[0] - 0.005 && x[1] <= range[1] + 0.005) : [];
+  const passN = calc ? inRange.filter((x) => x[1] <= ratio + 1e-9).length : 0;
 
   return (
     <section className="card p-5">
@@ -93,7 +106,7 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
       <div className="mt-5 rounded-2xl bg-ink p-4 text-white sm:p-5">
         <p className="text-sm font-semibold">투찰금액 계산</p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <Field label={hasBase ? "기초금액 (공개됨)" : "기초금액 (미공개, 추정가격으로 채움)"} suffix="원">
+          <Field label={baseLabel} suffix="원">
             <input inputMode="numeric" value={base ? base.toLocaleString("ko-KR") : ""} onChange={(e) => setBase(Number(e.target.value.replace(/\D/g, "")) || 0)} className="calc-input" />
           </Field>
           <Field label="낙찰하한율" suffix="%">
@@ -109,14 +122,25 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
         <input type="range" min={range[0]} max={range[1]} step={0.01} value={ratio} onChange={(e) => setRatio(Number(e.target.value))} className="mt-4 w-full accent-mint" aria-label="사정율" />
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <div>
-            <p className="text-xs text-ink-300">예상 예정가격 (기초금액 × 사정율)</p>
+            <p className="text-xs text-ink-300">예상 예정가격 (기초금액 × 사정율, 부가세 포함)</p>
             <p className="text-lg font-bold tabular-nums">{calc ? wonFull(calc.plan) : "-"}</p>
           </div>
           <div>
-            <p className="text-xs text-ink-300">투찰금액 {aVal > 0 ? "((예정가격 − A값) × 하한율 + A값)" : "(예정가격 × 하한율)"}</p>
+            <p className="text-xs text-ink-300">투찰금액 {aVal > 0 ? "((예정가격 − A값) × 하한율 + A값" : "(예정가격 × 하한율"}, 부가세 포함)</p>
             <p className="text-2xl font-extrabold tabular-nums text-gold">{calc ? wonFull(calc.amount) : "하한율을 넣어 주세요"}</p>
           </div>
         </div>
+        {calc && safe > 0 && (
+          <div className="mt-3 grid gap-1 border-t border-white/15 pt-3 text-xs text-ink-300">
+            {inRange.length > 0 && (
+              <p>이 금액은 사정율이 {pct(ratio)} 이하로 뽑힐 때만 하한 이상입니다. 과거 {inRange.length}건 중 {passN}건({Math.round((passN / inRange.length) * 100)}%)이 그랬고, 나머지는 하한 미달입니다.</p>
+            )}
+            <p>
+              예비가격 범위 끝({pct(range[1], 0)})이 뽑혀도 하한 이상인 금액: <span className="font-semibold tabular-nums text-white">{wonFull(safe)}</span>
+              {hasBase || baseFrom === "budget" ? "" : " (기초금액이 추정값이라 공개 금액으로 다시 확인하세요)"}
+            </p>
+          </div>
+        )}
         {aParts && (
           <details className="mt-3 text-xs text-ink-300">
             <summary className="cursor-pointer">A값 항목 보기 ({won(aDefault)})</summary>
@@ -129,7 +153,7 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
         )}
       </div>
       <p className="mt-3 text-xs leading-relaxed text-ink-400">
-        예정가격은 개찰 때 복수예비가격 15개 중 4개를 추첨해 정해지므로 미리 알 수 없습니다.<br />과거 분포는 참고 자료이며, 하한율에 못 미치면 탈락하므로 금액은 원 단위로 올렸습니다.<br />최종 금액은 공고문과 나라장터 기초금액 공개 내용을 확인하세요.
+        예정가격은 개찰 때 복수예비가격 15개 중 4개를 추첨해 정해지므로 미리 알 수 없습니다.<br />과거 분포는 참고 자료이며, 하한율에 못 미치면 탈락하므로 금액은 원 단위로 올렸습니다.<br />기초금액·예정가격·투찰금액은 부가세 포함이고, 공고의 추정가격은 부가세 별도입니다.<br />최종 금액은 공고문과 나라장터 기초금액 공개 내용을 확인하세요.
       </p>
     </section>
   );

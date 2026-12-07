@@ -6,7 +6,6 @@ import type { Digest } from "@/lib/digest";
 import type { MatchResult } from "@/lib/analysis";
 import type { EngineId } from "@/lib/engines";
 import { dday, won } from "@/lib/format";
-import { GradeBadge } from "../Badges";
 import { ScrollRow } from "@/components/ScrollRow";
 
 /** 오른쪽 분석 패널에 쓰는 낙찰 결과 기반 값 (빌드 때 공고별 낙찰 결과 분석으로 계산, 없으면 비움) */
@@ -142,7 +141,6 @@ export function ProductMockup({ cases }: { cases: MockupCase[] }) {
                     {r.bid.lowerLimitRate ? <span className="rounded-md bg-ink-100/70 px-1.5 py-0.5 tabular-nums text-ink-500">하한율 {pct(r.bid.lowerLimitRate)}</span> : null}
                   </span>
                 </span>
-                <GradeBadge grade={r.grade} />
               </li>
             ))}
           </ul>
@@ -153,13 +151,6 @@ export function ProductMockup({ cases }: { cases: MockupCase[] }) {
           <div className="hidden border-l border-ink-100 bg-paper/60 p-5 lg:block">
             <p className="text-[11px] font-bold text-ink-400">1순위 공고 분석</p>
             <p className="mt-2 line-clamp-2 text-sm font-semibold leading-snug">{b.title}</p>
-            <div className="mt-3 flex items-end justify-between">
-              <p className="text-xs text-ink-400">입찰 가능성</p>
-              <p className="flex items-end gap-2">
-                <span className="text-3xl font-extrabold leading-none tracking-tight text-mint-600 tabular-nums">{top.score}</span>
-                <GradeBadge grade={top.grade} />
-              </p>
-            </div>
 
             <dl className="mt-4 divide-y divide-ink-100 rounded-xl border border-ink-100 bg-white text-xs">
               {kv.map(([t, v, sub]) => (
@@ -188,23 +179,6 @@ export function ProductMockup({ cases }: { cases: MockupCase[] }) {
               )}
             </dl>
 
-            <p className="mt-4 text-[11px] font-bold text-ink-400">가능성 점수 근거</p>
-            <ul className="mt-2 space-y-2">
-              {top.factors.slice(0, 5).map((f) => {
-                const p = Math.round((f.score / f.max) * 100);
-                return (
-                  <li key={f.label}>
-                    <div className="mb-1 flex justify-between text-[11px]">
-                      <span className="font-semibold text-ink-500">{f.label}</span>
-                      <span className="tabular-nums text-ink-400">{f.score} / {f.max}</span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink-100">
-                      <div className={`h-full rounded-full ${p >= 70 ? "bg-mint" : p >= 40 ? "bg-amber" : "bg-coral"}`} style={{ width: `${p}%` }} />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
           </div>
         )}
       </div>

@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { AgencyLogo } from "./AgencyLogo";
-import { Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CloseDdayBadge } from "@/components/Badges";
-import { ProfileScore, ProfileScoreButton } from "@/components/ProfileScore";
 import { DocList } from "@/components/DocList";
 import { bidPriceGuide, documentChecklist, keyPoints } from "@/lib/analysis";
 import { loadBidExtra } from "@/lib/attachments";
@@ -61,7 +60,6 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
   }, [bid, ended]);
   const closed = !!ended && (ended.cancelled || new Date(bid.closeAt).getTime() < Date.now());
   const info = qual?.info;
-  const [scoreOpen, setScoreOpen] = useState(false);
   // 로그인 전에는 투찰 금액을 가리고(첫·끝 자리만). 공고 담당자 이름·연락처는 상세에 싣지 않는다(2026-12-07 사용자 요청)
   const acc = useAccount();
   const loggedIn = acc.status === "in";
@@ -106,31 +104,17 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
             <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">업종별 분석</Link>
           </p>
         </div>
-        {/* 버튼 줄: 원문·입찰 가능성·입찰점수 예측·준비 도움·요금제 (예전 오른쪽 패널을 한 줄로) */}
+        {/* 버튼 줄: 원문·입찰점수 예측·준비 도움·요금제 (예전 오른쪽 패널을 한 줄로) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <FavoriteButton item={favOfBid(bid)} />
           <ShareButton href={bidHref(bid.id)} title={bid.title} />
           <a href={bid.detailUrl} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터 원문</a>
-          <Suspense fallback={null}>
-            <ProfileScoreButton bid={bid} open={scoreOpen} onToggle={() => setScoreOpen((v) => !v)} />
-          </Suspense>
           {closed ? (
             <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
           ) : (
             <DetailCtaButtons predictHref={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} />
           )}
         </div>
-        {scoreOpen && (
-          <section className="card mt-3 p-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-lg font-bold">입찰 가능성</h2>
-              <p className="text-xs text-ink-400">알고리즘 분석 · 항목별 가중 평가</p>
-            </div>
-            <Suspense fallback={<p className="mt-4 text-sm text-ink-300">계산 중…</p>}>
-              <ProfileScore bid={bid} />
-            </Suspense>
-          </section>
-        )}
       </header>
 
       {closed && (

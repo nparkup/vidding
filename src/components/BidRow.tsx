@@ -3,12 +3,13 @@ import type { MatchResult } from "@/lib/analysis";
 import type { Bid } from "@/lib/types";
 import { shortDate, won } from "@/lib/format";
 import { CloseDay } from "./CloseDay";
-import { CloseDdayBadge, ScoreMeter } from "./Badges";
+import { CloseDdayBadge } from "./Badges";
 import { bidHref } from "@/lib/links";
 import { closedLabel } from "@/lib/bidMethod";
 import { AgencyLogo } from "./AgencyLogo";
 import { CardActions } from "./FavShare";
 import { favOfBid } from "@/lib/favorites";
+import { PredictHelpButton } from "./PredictHelpButton";
 
 /**
  * 공고 카드. 기본은 공고 상세로 가는 링크, onPick 을 주면 고르기 버튼(입찰점수 예측 2단계)이 된다.
@@ -45,7 +46,7 @@ export function BidRow({ bid, match, href, onPick, note }: { bid: Bid; match?: M
           <p className="text-lg font-bold tabular-nums">{won(bid.baseAmount)}</p>
           <p className="text-xs text-ink-300">마감 {shortDate(bid.closeAt)}{(bid.bizType ?? "용역") === "용역" && ` · ${bid.periodMonths}개월`}</p>
         </div>
-        {match && <ScoreMeter grade={match.grade} score={match.score} />}
+        {match && !onPick && !closed && <PredictHelpButton bidId={bid.id} />}
       </div>
     </>
   );

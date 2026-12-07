@@ -13,7 +13,8 @@ const PAGE = 20;
 type Per = "all" | "1" | "3" | "5";
 type Res = "all" | "award" | "fail";
 const PERIODS: [Per, string][] = [["all", "전체 기간"], ["1", "최근 1년"], ["3", "최근 3년"], ["5", "최근 5년"]];
-const RESULTS: [Res, string][] = [["all", "낙찰·유찰"], ["award", "낙찰만"], ["fail", "유찰만"]];
+// 기본은 낙찰만 (사용자 요청 2026-12-07). 유찰은 고를 때만
+const RESULTS: [Res, string][] = [["award", "낙찰만"], ["all", "낙찰·유찰"], ["fail", "유찰만"]];
 const BIZ = ["", "용역", "공사", "물품", "외자"];
 
 const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -27,7 +28,7 @@ const readCond = (sp: { get(k: string): string | null }): Cond => ({
   ag: (sp.get("ag") ?? "").slice(0, 60),
   biz: BIZ.includes(sp.get("biz") ?? "") ? sp.get("biz") ?? "" : "",
   per: (["all", "1", "3", "5"].includes(sp.get("per") ?? "") ? sp.get("per") : "all") as Per,
-  res: (["all", "award", "fail"].includes(sp.get("res") ?? "") ? sp.get("res") : "all") as Res,
+  res: (["all", "award", "fail"].includes(sp.get("res") ?? "") ? sp.get("res") : "award") as Res,
 });
 const condQuery = (c: Cond) => {
   const p = new URLSearchParams();
@@ -35,7 +36,7 @@ const condQuery = (c: Cond) => {
   if (c.ag.trim()) p.set("ag", c.ag.trim());
   if (c.biz) p.set("biz", c.biz);
   if (c.per !== "all") p.set("per", c.per);
-  if (c.res !== "all") p.set("res", c.res);
+  if (c.res !== "award") p.set("res", c.res);
   return p.toString();
 };
 

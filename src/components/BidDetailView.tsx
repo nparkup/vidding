@@ -11,7 +11,8 @@ import { loadBidExtra } from "@/lib/attachments";
 import { BidSummary, kstIso } from "@/components/BidSummary";
 import { LicenseLaws } from "@/components/LicenseLaws";
 import type { BidQual } from "@/lib/eligibility";
-import { dateTime, won, wonFull } from "@/lib/format";
+import { dateTime, won, wonFull, wonMasked } from "@/lib/format";
+import { useAccount } from "@/lib/account";
 import type { Bid, BidAttachment } from "@/lib/types";
 import { methodProfile } from "@/lib/bidMethod";
 import { BidChangeBanner, BidCriteriaCard } from "@/components/BidNoticeExtras";
@@ -61,6 +62,10 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
   const closed = !!ended && (ended.cancelled || new Date(bid.closeAt).getTime() < Date.now());
   const info = qual?.info;
   const [scoreOpen, setScoreOpen] = useState(false);
+  // 로그인 전에는 투찰 금액을 가리고(첫·끝 자리만), 담당자 연락처는 나라장터처럼 보여 주지 않는다
+  const acc = useAccount();
+  const loggedIn = acc.status === "in";
+  const money = (n: number) => (loggedIn ? wonFull(n) : wonMasked(n));
 
   // 기초금액이 공개됐으면 투찰 가이드도 그 금액으로 계산한다 (공고 목록 금액은 배정예산·추정가격)
   const guide = bidPriceGuide(info?.base ? { ...bid, baseAmount: info.base } : bid);
@@ -140,7 +145,7 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           {/* 요약 */}
           <section className="card p-5">
             <h2 className="text-lg font-bold">핵심 요약</h2>
-            <BidSummary bid={bid} qual={qual} />
+            <BidSummary bid={bid} qual={qual} showOfficer={loggedIn} />
             {/* 입찰·낙찰 방식: 누가 참가하고 낙찰자를 어떻게 정하는지 */}
             <div className={`mt-4 rounded-xl p-4 text-sm ${profile.open ? "bg-paper" : "bg-coral-100/60"}`}>
               <p className="text-xs text-ink-500">계약방법 {bid.contractType ?? "-"} · 낙찰방법 {bid.awardRaw ?? bid.contractMethod}</p>
@@ -182,10 +187,13 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           {!priceBid && <section className="card p-5">
             <h2 className="text-lg font-bold">투찰 금액 가이드</h2>
             <p className="mt-1 text-sm text-ink-500">기초금액 × 예정가격 범위(±2%) × 낙찰하한율 {guide.rate.toFixed(3)}%</p>
-            <div className="mt-4 rounded-xl bg-ink p-4 text-white">
-              <p className="text-xs text-ink-300">권장 중심 금액</p>
-              <p className="mt-1 text-2xl font-extrabold tabular-nums">{wonFull(guide.center)}</p>
-              <p className="mt-2 text-xs text-ink-300">예상 범위 {won(guide.low)} ~ {won(guide.high)}</p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink p-4 text-white">
+              <div className="min-w-0">
+                <p className="text-xs text-ink-300">권장 중심 금액</p>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums">{money(guide.center)}</p>
+                <p className="mt-2 text-xs text-ink-300">예상 범위 {money(guide.low)} ~ {money(guide.high)}</p>
+              </div>
+              {!loggedIn && <Link href="/pricing" className="btn-gold btn-sm shrink-0">입찰점수 예측 확인하기</Link>}
             </div>
             <p className="mt-3 text-xs leading-relaxed text-ink-300">
               참고용 추정치입니다.<br />실제 예정가격은 복수예비가격 추첨으로 결정됩니다.

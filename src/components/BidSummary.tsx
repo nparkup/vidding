@@ -51,8 +51,11 @@ function jointCell(bid: Bid, info?: NoticeInfo): Cell {
 }
 
 /** 공고 상세 '핵심 요약' 칸들. info(입찰공고정보서비스 항목)가 아직 없거나 없는 공고는 공고 목록 값만 보여 준다 */
-export function BidSummary({ bid, qual }: { bid: Bid; qual?: BidQual }) {
+export function BidSummary({ bid, qual, showOfficer = false }: { bid: Bid; qual?: BidQual; showOfficer?: boolean }) {
   const info = qual?.info;
+  // 제한경쟁인데 나라장터에 지역·업종 제한이 입력되지 않은 공고는 원문도 '공고서참조'라서, '제한 없음' 대신 공고서를 보라고 쓴다
+  const limitedByNotice = /제한/.test(bid.contractType ?? "");
+  const officer = info?.officer;
   const biz = bid.bizType ?? "용역";
   const head = headline(bid, info);
   const cells: (Cell | undefined | false | 0 | "")[] = [
@@ -65,10 +68,12 @@ export function BidSummary({ bid, qual }: { bid: Bid; qual?: BidQual }) {
     info?.bidMethod && { k: "입찰방식", v: info.bidMethod, sub: info.international ? "국제입찰" : undefined },
     {
       k: "참가 지역",
-      v: bid.region === "전국" ? "제한 없음" : `${(qual?.regions?.length ? qual.regions : bid.regions ?? [bid.region]).join("·")} 제한`,
-      sub: bid.region !== "전국" && qual?.regionBasis ? `${qual.regionBasis.replace("본사또는참여지사소재지", "본사 또는 참여 지사 소재지").replace("본사소재지", "본사 소재지")} 기준` : undefined,
+      v: bid.region === "전국" ? (limitedByNotice ? "공고서 확인" : "제한 없음") : `${(qual?.regions?.length ? qual.regions : bid.regions ?? [bid.region]).join("·")} 제한`,
+      sub: bid.region === "전국" && limitedByNotice ? "나라장터에 따로 입력 안 됨" : bid.region !== "전국" && qual?.regionBasis ? `${qual.regionBasis.replace("본사또는참여지사소재지", "본사 또는 참여 지사 소재지").replace("본사소재지", "본사 소재지")} 기준` : undefined,
     },
-    { k: "필요 면허", v: bid.licenseRaw || bid.licenses.join(", ") || "제한 없음" },
+    bid.licenseRaw || bid.licenses.length
+      ? { k: "필요 면허", v: bid.licenseRaw || bid.licenses.join(", ") }
+      : { k: "필요 면허", v: limitedByNotice ? "공고서 확인" : "제한 없음", sub: limitedByNotice ? "나라장터에 따로 입력 안 됨" : undefined },
     { k: "낙찰하한율", v: bid.lowerLimitRate ? `${bid.lowerLimitRate}%` : "해당 없음" },
     info?.evalStd && { k: "적격심사 기준", v: info.evalStd === "행자부" ? "행정안전부" : info.evalStd, sub: info.evalStd === "행자부" ? "지자체 적격심사 기준" : undefined },
     info?.evalRatio && { k: "평가 배점", v: `${info.evalRatio[0]} : ${info.evalRatio[1]}`, sub: "기술 : 가격" },
@@ -83,6 +88,11 @@ export function BidSummary({ bid, qual }: { bid: Bid; qual?: BidQual }) {
     info?.product && { k: "세부품명", v: info.product, sub: info.quantity },
     (info?.deliverDays || info?.deliverTerms) && { k: "납품", v: info?.deliverDays ? `계약 후 ${info.deliverDays}일` : info!.deliverTerms!, sub: info?.deliverDays ? info.deliverTerms : undefined },
     info?.fee && { k: "입찰참가수수료", v: won(info.fee) },
+    officer && {
+      k: "공고 담당자",
+      v: showOfficer ? officer.name ?? "-" : `${officer.name?.slice(0, 1) ?? ""}**`,
+      sub: showOfficer ? [officer.tel, officer.email].filter(Boolean).join(" · ") || undefined : "연락처는 로그인 후 확인",
+    },
     bid.stats && { k: "유사공고 평균 참여", v: `${bid.stats.avgBidders}개사` },
   ];
   const shown = cells.filter((c): c is Cell => !!c);

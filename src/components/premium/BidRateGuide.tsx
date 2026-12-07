@@ -16,7 +16,7 @@ export type RateKind = "qual" | "nego" | "other";
  * 투찰률은 예정가격 대비. 금액 = A값 + (예상 예정가격 − A값) × 투찰률, 예상 예정가격 = 기초금액 × 예상 사정율
  */
 export function BidRateGuide({
-  kind, base, baseLabel, info, pre, floor, window, suggest, bidRate, onBidRate, rivalRate, onRivalRate, rivalHint, bidHint, firstMean, winRate, chanceAt,
+  kind, base, baseLabel, info, pre, floor, window, suggest, bidRate, onBidRate, rivalRate, onRivalRate, rivalHint, bidHint, firstMean, winRate, chanceAt, hideGuide,
 }: {
   kind: RateKind;
   base: number;
@@ -42,6 +42,8 @@ export function BidRateGuide({
   winRate?: { value: number; basis: string };
   /** 투찰률별 낙찰 가능성 (참가 예상 업체 수가 있어야 계산) */
   chanceAt?: (rate: number) => { low: number; high: number; level: string } | undefined;
+  /** 협상계약 공고: 낙찰하한율 기준 추천 금액·낙찰 기준 금액·하한선 표시를 숨긴다 (사용자 요청) */
+  hideGuide?: boolean;
 }) {
   const b = info?.base ?? base;
   const preRatio = pre?.value ?? 100;
@@ -62,7 +64,7 @@ export function BidRateGuide({
 
   // 내 투찰금액이 기준선과 어떤 관계인지 한 줄로
   let status: { tone: "mint" | "coral" | "ink"; text: string } | undefined;
-  if (kind === "qual" && floor !== undefined) {
+  if (!hideGuide && kind === "qual" && floor !== undefined) {
     if (bidRate < floor) status = { tone: "coral", text: `낙찰하한선보다 ${plan > 0 ? wonFull(amt(floor) - amt(bidRate)) : `${r3(floor - bidRate)}%p`} 낮아 낙찰 대상에서 빠집니다.` };
     else if (window && bidRate > window.high) status = { tone: "coral", text: `통과 가능한 금액보다 높아 평가 기준 점수에 못 미칩니다.` };
     else status = { tone: "mint", text: `낙찰하한선보다 ${plan > 0 ? wonFull(amt(bidRate) - amt(floor)) : `${r3(bidRate - floor)}%p`} 높습니다.${window && bidRate <= window.high ? " 평가 기준 점수도 통과합니다." : ""}` };
@@ -71,12 +73,12 @@ export function BidRateGuide({
     else status = { tone: "ink", text: `예상 최저 경쟁 금액보다 ${plan > 0 ? wonFull(amt(bidRate) - amt(rivalRate)) : `${r3(bidRate - rivalRate)}%p`} 높아 가격 점수는 배점의 ${Math.round((rivalRate / bidRate) * 1000) / 10}%입니다.` };
   }
 
-  const tiers = recommendTiers({ kind, floor, window, suggest, rivalRate, firstMean, winRate });
+  const tiers = hideGuide ? undefined : recommendTiers({ kind, floor, window, suggest, rivalRate, firstMean, winRate });
 
   const marks: { rate: number; label: string; tone: "coral" | "ink" }[] = [];
-  if (kind === "qual" && floor !== undefined) marks.push({ rate: floor, label: "하한선", tone: "coral" });
+  if (!hideGuide && kind === "qual" && floor !== undefined) marks.push({ rate: floor, label: "하한선", tone: "coral" });
   if (nego) marks.push({ rate: rivalRate, label: "최저 경쟁", tone: "ink" });
-  const band = kind === "qual" ? (window ? { lo: window.low, hi: window.high, label: "통과 구간" } : suggest ? { lo: suggest.low, hi: suggest.high, label: "과거 낙찰 구간" } : undefined) : undefined;
+  const band = !hideGuide && kind === "qual" ? (window ? { lo: window.low, hi: window.high, label: "통과 구간" } : suggest ? { lo: suggest.low, hi: suggest.high, label: "과거 낙찰 구간" } : undefined) : undefined;
 
   return (
     <div className="mt-4 space-y-4">
@@ -107,7 +109,7 @@ export function BidRateGuide({
       )}
 
       {/* 기준 금액 */}
-      <div className="rounded-2xl bg-ink-50 p-4">
+      {!hideGuide && <div className="rounded-2xl bg-ink-50 p-4">
         <p className="text-sm font-bold">낙찰 기준 금액</p>
         {plan > 0 && (
           <p className="mt-1 text-xs text-ink-500 [overflow-wrap:anywhere]">
@@ -143,7 +145,7 @@ export function BidRateGuide({
             <Fact tone="ink" label="가격 평가" value="최저가 순위" rate="" note={floor !== undefined ? `낙찰하한율 ${pct(floor)} = ${money(floor)} 이상에서 가장 낮은 금액이 낙찰됩니다.` : "가장 낮은 금액을 쓴 업체부터 낙찰 대상이 됩니다."} />
           )}
         </dl>
-      </div>
+      </div>}
 
       {/* 내 투찰금액 */}
       <Slider label="내 투찰금액" rate={bidRate} amount={plan > 0 ? amt(bidRate) : undefined} onChange={onBidRate} min={min} max={max} marks={marks} band={band}

@@ -31,12 +31,12 @@ jobs:
       - uses: actions/cache/restore@v4
         with: { path: .cache/nuri, key: nuri-x, restore-keys: nuri- }
       - name: 1차 (전체 받기)
-        run: npx tsx --conditions=react-server scripts/fetch-bids.ts data/full.json 2>&1 | grep -vE "Warning|warning|TT: |font|undefined function"
+        run: |
+          npx tsx --conditions=react-server scripts/fetch-bids.ts data/full.json 2>&1 | grep -vE "Warning|warning|TT: |font|undefined function" || true
       - name: 정정 차수 게시일 점검
         run: node scripts/probe/dayCacheCheck.mjs .cache/nara-days/std
       - name: 2차 (증분 받기)
-        run: npx tsx --conditions=react-server scripts/fetch-bids.ts data/inc.json 2>&1 | grep -vE "Warning|warning|TT: |font|undefined function"
-      - name: 비교
         run: |
-          node -e 'const a=require("./data/full.json"),b=require("./data/inc.json");const ia=new Set(a.items.map(x=>x.id)),ib=new Set(b.items.map(x=>x.id));console.log("공고",ia.size,ib.size,"1차에만",[...ia].filter(x=>!ib.has(x)).length,"2차에만",[...ib].filter(x=>!ia.has(x)).length,"첨부",Object.keys(a.attachments).length,Object.keys(b.attachments).length,"참가자격",Object.keys(a.quals).length,Object.keys(b.quals).length,"정정",a.changes.length,b.changes.length,"공동주택",a.aptBids?.items.length,b.aptBids?.items.length)'
-          du -sh .cache/nara-days/*
+          npx tsx --conditions=react-server scripts/fetch-bids.ts data/inc.json 2>&1 | grep -vE "Warning|warning|TT: |font|undefined function" || true
+      - name: 캐시 크기
+        run: du -sh .cache/nara-days/* data/*.json

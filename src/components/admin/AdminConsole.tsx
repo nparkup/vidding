@@ -9,6 +9,7 @@ import { UsageTab } from "./UsageTab";
 import { SettingsTab } from "./SettingsTab";
 import { ApiTab } from "./ApiTab";
 import { SystemTab } from "./SystemTab";
+import { IpBlockTab } from "./IpBlockTab";
 import { ScrollRow } from "@/components/ScrollRow";
 import { TotpCard } from "./TotpCard";
 import { BackupCard } from "./BackupCard";
@@ -26,6 +27,7 @@ const TABS = [
   { id: "settings", label: "페이지 설정" },
   { id: "api", label: "API 사용량" },
   { id: "system", label: "시스템 정보" },
+  { id: "ipblock", label: "접속 차단" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -193,6 +195,7 @@ export function AdminConsole({ api }: { api: string }) {
             {tab === "settings" && <SettingsTab {...shared} />}
             {tab === "api" && <ApiTab {...shared} />}
             {tab === "system" && <SystemTab {...shared} />}
+            {tab === "ipblock" && <IpBlockTab {...shared} />}
           </main>
         </div>
       )}

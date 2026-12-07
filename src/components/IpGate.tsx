@@ -1,0 +1,41 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+
+/** 통과 확인을 이 탭에서 10분 동안 다시 묻지 않는다 */
+const OK_KEY = "bm-ipok";
+const OK_MS = 10 * 60_000;
+
+/**
+ * 접속 차단 IP (관리자 화면 > 접속 차단, worker/corp-lookup/ipblock.ts). 사이트를 처음 열 때 중계 서버에 ?ipcheck=1 을 묻고,
+ * 차단된 곳이면 화면 전체를 안내로 덮는다. 서버 요청(로그인·조회·예측)은 중계 서버가 따로 거절한다. 관리자 화면은 막지 않는다.
+ */
+export function IpGate() {
+  const path = usePathname();
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    const api = process.env.NEXT_PUBLIC_CORP_API;
+    if (!api || path?.startsWith("/admin")) return;
+    try { if (Date.now() - Number(sessionStorage.getItem(OK_KEY) || 0) < OK_MS) return; } catch { /* 무시 */ }
+    let gone = false;
+    fetch(`${api}?ipcheck=1`, { cache: "no-store" })
+      .then(async (r) => {
+        const j = (await r.json().catch(() => ({}))) as { blocked?: boolean; code?: string };
+        if (gone) return;
+        if (j.blocked || j.code === "ip-blocked") setBlocked(true);
+        else if (r.ok) { try { sessionStorage.setItem(OK_KEY, String(Date.now())); } catch { /* 무시 */ } }
+      })
+      .catch(() => undefined);
+    return () => { gone = true; };
+  }, [path]);
+  if (!blocked || path?.startsWith("/admin")) return null;
+  return (
+    <div role="alertdialog" aria-modal="true" aria-labelledby="ipgate-title" className="fixed inset-0 z-[1000] flex items-center justify-center bg-paper p-6">
+      <div className="card max-w-md p-6 text-center">
+        <p id="ipgate-title" className="text-xl font-extrabold">접속이 제한되었습니다</p>
+        <p className="mt-2 text-sm text-ink-500">지금 접속하신 곳(IP)에서는 비드매트릭스를 이용할 수 없습니다. 잘못 제한되었다면 {process.env.NEXT_PUBLIC_APPLY_EMAIL || "hello@bidmatrix.kr"} 로 알려 주세요.</p>
+      </div>
+    </div>
+  );
+}

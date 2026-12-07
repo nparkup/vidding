@@ -3,6 +3,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import { resetOnReloadScript } from "@/lib/resetOnReload";
 import { PageBeacon } from "@/components/PageBeacon";
+import { IpGate } from "@/components/IpGate";
 
 export const viewport = { themeColor: "#012060" };
 
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         {children}
         <PageBeacon />
+        <IpGate />
       </body>
     </html>
   );

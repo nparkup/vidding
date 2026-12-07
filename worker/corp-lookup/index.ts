@@ -53,6 +53,7 @@ import { AI_SHEET_VERSION, readAiInput, type AiInput, type AiSheetResult } from 
 import { liveKey, readSheetLive, type LiveDocs } from "../../src/lib/nara/liveSheet";
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
 import { handleAdmin, readSiteConfig } from "./admin";
+import { matchRule, readIpRules } from "./ipblock";
 import { handleAccount, processDueWithdrawals } from "./account";
 import { handlePayWebhook } from "./payments";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
@@ -206,13 +207,23 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
 
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Max-Age": "86400" } });
     {
+      // 접속 차단 IP (ipblock.ts, 관리자 화면에서 정함). 관리자·결제 알림·메일 작업은 막지 않는다
+      const q = new URL(req.url).searchParams;
+      const exempt = q.has("admin") || q.has("adminlogin") || q.has("members") || q.has("pg-webhook") || q.has("mailing") || q.has("mailoff");
+      if (!exempt) {
+        const hit = matchRule(req.headers.get("CF-Connecting-IP") ?? "", await readIpRules(env.AWARDS).catch(() => []));
+        if (hit) return json({ error: "이 곳에서는 사이트에 접속할 수 없습니다.", code: "ip-blocked", blocked: true }, 403, { "Cache-Control": "no-store" });
+        if (q.has("ipcheck")) return json({ blocked: false }, 200, { "Cache-Control": "no-store" });
+      }
+    }
+    {
       // 요청 제한 (IP마다 1분): 로그인류 10번, 배점표 판독·같은 사업 판정 30번(캐시 포함), 그 밖의 조회 120번 (wrangler.toml [[ratelimits]])
       const ip = req.headers.get("CF-Connecting-IP") ?? "";
       const q = new URL(req.url).searchParams;
       const act = q.get("account") ?? q.get("admin") ?? "";
       const auth = (q.has("account") && ["login", "signup", "claim", "password", "withdraw"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
       const ai = q.has("aisheet") || q.has("relate");
-      const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence");
+      const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence") && !q.has("ipcheck");
       const rl = auth ? env.RL_AUTH : ai ? env.RL_AI : api ? env.RL_API : undefined;
       // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
       if (ip && rl && (await overLimit(rl, `${auth ? "auth" : ai ? "ai" : q.has("find") ? "find" : "api"}:${ip}`))) {
@@ -510,7 +521,7 @@ function routeOf(req: Request): string {
   const sp = new URL(req.url).searchParams;
   if (sp.has("admin") || sp.has("adminlogin") || sp.has("members")) return `admin:${(sp.get("admin") ?? (sp.has("adminlogin") ? "login" : "members")).slice(0, 20)}`;
   if (sp.has("account")) return `account:${(sp.get("account") ?? "").slice(0, 20)}`;
-  for (const k of ["health", "mailing", "mailoff", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "find", "aisheet", "relate", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
+  for (const k of ["ipcheck", "health", "mailing", "mailoff", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "find", "aisheet", "relate", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
   return "other";
 }
 

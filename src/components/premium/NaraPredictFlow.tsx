@@ -11,12 +11,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BidsExplorer, type BidPicker } from "@/components/BidsExplorer";
-import { CorpSearch } from "@/components/CorpSearch";
 import { CloseDay } from "@/components/CloseDay";
 import { CloseDdayBadge } from "@/components/Badges";
 import { useAccount, useAccountRefresh } from "@/lib/account";
-import { useIsAdmin } from "@/lib/adminSession";
-import { normalizeBizno, validBizno, type CorpLookup } from "@/lib/corpLookup";
+import { validBizno, type CorpLookup } from "@/lib/corpLookup";
 import { corpBlocker, makeListJudge, type ListVerdict } from "@/lib/listEligibility";
 import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
@@ -68,7 +66,6 @@ export interface PredictFlowSource {
 export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) {
   const acc = useAccount();
   useAccountRefresh();
-  const isAdmin = useIsAdmin();
   const sp = useSearchParams();
   const K = src.key ?? "nara";
   const own = useBids(src.bids === undefined);
@@ -76,7 +73,6 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
   const [lookup, setLookup] = useState<Lookup>({ status: "idle" });
   const [bidId, setBidId] = useState<string | null>(null);
   const [asking, setAsking] = useState<Bid | null>(null);
-  const [adminInput, setAdminInput] = useState("");
   /** 3단계 계산기의 '입찰 기업 정보' 입력 칸을 1단계 카드 안에 그릴 자리 */
   const [inputsSlot, setInputsSlot] = useState<HTMLDivElement | null>(null);
   /** 점수 계산에 쓰는 업체 값: 공고를 고르기 전 1단계에서 입력하고, 공고를 바꿔도 남는다 */
@@ -191,22 +187,19 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
           <p className="mt-3 text-sm text-ink-500">이 미리보기에서는 기업 조회 서버에 연결할 수 없습니다.</p>
         ) : acc.status === "loading" ? (
           <p className="mt-3 text-sm text-ink-300">회원 정보를 확인하는 중…</p>
-        ) : !memberNo && !(isAdmin && lookup.status !== "idle") ? (
+        ) : !memberNo ? (
           <div className="mt-3">
             <p className="text-sm leading-relaxed text-ink-700">
               입찰 기업은 회원가입 때 등록한 기업명과 사업자등록번호로 조회합니다.<br />
               {acc.status === "in"
                 ? "회원 정보에 사업자등록번호가 없습니다. 마이페이지 회원정보에서 기업명과 사업자등록번호를 등록해 주세요."
-                : "로그인해 주세요. 아직 회원이 아니면 회원가입에서 기업명과 사업자등록번호를 등록하면 바로 조회됩니다."}
+                : "로그인하면 등록한 기업으로 바로 조회됩니다."}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {acc.status === "in" ? (
                 <Link href="/account" className="btn-mint">마이페이지에서 기업 등록</Link>
               ) : (
-                <>
-                  <Link href="/apply" className="btn-mint">회원가입하고 기업 등록</Link>
-                  <Link href={`/login?next=${src.loginNext ?? "/premium"}`} className="btn-ghost">로그인</Link>
-                </>
+                <Link href={`/login?next=${src.loginNext ?? "/premium"}`} className="btn bg-ink-500 text-white hover:bg-ink-700">로그인</Link>
               )}
             </div>
             <p className="mt-3 text-xs text-ink-500">입찰 기업 조회가 끝나야 다음 단계인 입찰 공고 선택으로 넘어갑니다.</p>
@@ -245,14 +238,6 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
             )}
             {(lookup.status === "error" || blocker) && <p className="mt-3 text-xs text-ink-500">입찰 기업 조회가 끝나야 다음 단계인 입찰 공고 선택으로 넘어갑니다.</p>}
           </div>
-        )}
-        {isAdmin && CORP_LOOKUP_ON && (
-          <details className="mt-4 border-t border-ink-100 pt-3">
-            <summary className="cursor-pointer select-none text-xs font-semibold text-ink-500">관리자: 다른 기업으로 조회</summary>
-            <div className="mt-2">
-              <CorpSearch id="flow-admin-corp" label="사업자등록번호 또는 기업명" value={adminInput} onChange={setAdminInput} onBizno={(no) => { const n = normalizeBizno(no); if (validBizno(n)) run(n); }} busy={lookup.status === "loading"} />
-            </div>
-          </details>
         )}
       </section>
 

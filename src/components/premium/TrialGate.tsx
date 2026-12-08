@@ -112,7 +112,7 @@ export function TrialLocked({ used, onPick, state }: { used: TrialEntry[]; onPic
           <p className="text-xs font-semibold text-ink-500">{paid ? "이번 달 분석한 공고 (최근 10건, 다시 열 수 있습니다)" : "체험으로 분석한 공고 (다시 열 수 있습니다)"}</p>
           <ul className="mt-2 space-y-1">
             {shown.map((e) => {
-              const label = e.title || e.k.replace(/^(nara|apt|nuri):/, "공고 ");
+              const label = e.title || e.k.replace(/^(nara|apt|nuri|d2b):/, "공고 ");
               // 다른 기기에서 쓴 공고는 서버가 공고번호를 가려 보낸다 (x:해시): 건수만 보여 주고 열 수 없다
               if (e.k.startsWith("x:")) return <li key={e.k} className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">{label}</li>;
               return (

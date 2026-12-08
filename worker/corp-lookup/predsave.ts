@@ -11,7 +11,7 @@
  */
 
 export const PRED_KEEP_MONTHS = 3;
-const KEY = /^(nara|apt|nuri):([A-Za-z0-9._-]{1,60})$/;
+const KEY = /^(nara|apt|nuri|d2b):([A-Za-z0-9._-]{1,60})$/;
 const HASH = /^[0-9a-f]{16}$/;
 /** 한 번에 받는 결과 크기 한도 (원본 JSON). 실측 최대 약 42KB */
 export const PRED_MAX_BYTES = 300_000;

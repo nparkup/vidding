@@ -23,18 +23,21 @@ const INCLUDES: Record<string, string[]> = {
 };
 
 /** 기업 전체에 걸리는 사유 (모든 공고가 불가). 없으면 null */
-export function corpBlocker(corp: CorpLookup): string | null {
+/** requireNara: 나라장터 조달업체 등록을 요구한다 (나라장터 공고). 국방전자조달·누리장터·공동주택은 false */
+export interface JudgeOpts { requireNara?: boolean }
+
+export function corpBlocker(corp: CorpLookup, opts: JudgeOpts = {}): string | null {
   const { nts } = corp;
   if (nts && !nts.registered) return "국세청에 등록되지 않은 사업자등록번호입니다.";
   if (nts?.state === "폐업자") return "폐업한 사업자는 입찰에 참가할 수 없습니다.";
   const act = corp.sanctions?.filter((x) => x.active) ?? [];
   if (act.length) return `부정당제재(입찰참가자격 제한) 기간입니다${act[0].end ? ` (~${act[0].end})` : ""}. 제재 기간에는 입찰에 참가할 수 없습니다.`;
-  if (!corp.nara && !corp.errors.nara) return "나라장터 조달업체(경쟁입찰참가자격)로 등록되어 있지 않습니다. 나라장터에 등록해야 공고에 참가할 수 있습니다.";
+  if (opts.requireNara !== false && !corp.nara && !corp.errors.nara) return "나라장터 조달업체(경쟁입찰참가자격)로 등록되어 있지 않습니다. 나라장터에 등록해야 공고에 참가할 수 있습니다.";
   return null;
 }
 
-export function makeListJudge(corp: CorpLookup, now = new Date()): (bid: Bid) => ListVerdict {
-  const blocker = corpBlocker(corp);
+export function makeListJudge(corp: CorpLookup, now = new Date(), opts: JudgeOpts = {}): (bid: Bid) => ListVerdict {
+  const blocker = corpBlocker(corp, opts);
   const today = now.toISOString().slice(0, 10);
   const nara = corp.nara;
   const inds = (nara?.industries ?? []).filter((i) => !i.expiresAt || i.expiresAt >= today);

@@ -391,7 +391,7 @@ export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, id
 /** 사용 기록 위치: 공고 예측은 usage/·trial/, 입찰 분석은 usage-a/·trial-a/ */
 export const USAGE_DIR: Record<UsageKind, { paid: string; trial: string }> = { predict: { paid: "usage", trial: "trial" }, analysis: { paid: "usage-a", trial: "trial-a" } };
 /** 세는 항목 키: 공고 예측은 공고, 입찰 분석은 기관(agency:)·공고(bid:)·낙찰 업체(corp:) */
-export const USE_KEY: Record<UsageKind, RegExp> = { predict: /^(nara|apt|nuri):[A-Za-z0-9._-]{1,60}$/, analysis: /^(agency|bid|corp):[A-Za-z0-9._-]{1,60}$/ };
+export const USE_KEY: Record<UsageKind, RegExp> = { predict: /^(nara|apt|nuri|d2b):[A-Za-z0-9._-]{1,60}$/, analysis: /^(agency|bid|corp):[A-Za-z0-9._-]{1,60}$/ };
 
 async function usageOf(bucket: AdminBucket, rec: Rec, kind: UsageKind = "predict") {
   const id = memberId(rec);

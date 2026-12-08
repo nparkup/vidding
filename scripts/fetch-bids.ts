@@ -31,7 +31,7 @@ import type { AwardCount } from "../src/lib/awards/format";
 import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
 import { fetchPreSpecs } from "../src/lib/nara/preSpec";
-import { attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
+import { attachAptFileNames, attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
 import { loadEntrants, toEntrants } from "./awards/aptEntrantsStore";
 import { aptAnalysis, d2bAnalysis, nuriAnalysis, type SrcAnalysisData } from "../src/lib/nara/srcAnalysis";
 import { aptChanges } from "../src/lib/kapt/changes";
@@ -94,6 +94,12 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
       console.warn("공동주택 수의계약 건너뜀:", e instanceof Error ? e.message : e);
     }
     priors = attachPriors(items, prev);
+    try {
+      const fn = await attachAptFileNames(items);
+      console.log(`공동주택 첨부 파일명: 공고 ${fn.named.toLocaleString()}건, 이번 조회 ${fn.asked.toLocaleString()}개·실패 ${fn.failed}개`);
+    } catch (e) {
+      console.warn("공동주택 첨부 파일명 건너뜀:", e instanceof Error ? e.message : e);
+    }
     // 낙찰 결과로 본 예측 (아파트 예측): 같은 단지 지난 계약·비슷한 낙찰·응찰 업체 수·참가 예상 기업
     try {
       const h = await attachAptHistory(items, prev);

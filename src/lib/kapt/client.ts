@@ -181,6 +181,49 @@ export function toAptBid(it: Item): AptBid | null {
 
 const kstYmd = (d: Date) => new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, "");
 
+/**
+ * 첨부파일 이름: K-apt 공고 API에는 파일 번호(bidFileSeq)만 있어, 내려받기 주소의 응답 머리(Content-Disposition)에서 파일명을 읽는다.
+ * 머리만 읽고 본문은 받지 않는다(HEAD 는 403). 이름은 바뀌지 않으므로 .cache/apt/file-names.json 에 오래 둔다.
+ * 빌드마다 시간 한도 안에서 모르는 번호만 묻는다 (사용자 요청 2026-12-08: '공고 첨부' 대신 파일명)
+ */
+export async function attachAptFileNames(items: AptBid[], budgetMs = 60_000): Promise<{ named: number; asked: number; failed: number }> {
+  const cache = readCache<Record<string, string>>("file-names.json", 400 * DAY) ?? {};
+  const want = [...new Set(items.flatMap((b) => b.files ?? []))].filter((n) => !(n in cache));
+  const until = Date.now() + budgetMs;
+  let asked = 0, failed = 0;
+  await mapLimit(want, 6, async (n) => {
+    if (Date.now() > until) return;
+    asked++;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20_000);
+    try {
+      const r = await fetch(`https://www.k-apt.go.kr/bid/bidFileDownload.do?file_type=bid&file_num=${encodeURIComponent(n)}`, { signal: ctl.signal, headers: { "User-Agent": "Mozilla/5.0" } });
+      const name = fileNameOf(r.headers.get("content-disposition"));
+      await r.body?.cancel().catch(() => {});
+      if (r.ok && name) cache[n] = name; else failed++;
+    } catch { failed++; } finally { clearTimeout(timer); }
+  });
+  if (asked) writeCache("file-names.json", cache);
+  let named = 0;
+  for (const b of items) {
+    if (!b.files?.length) continue;
+    b.fileNames = b.files.map((n) => cache[n] ?? "");
+    if (b.fileNames.some(Boolean)) named++;
+  }
+  return { named, asked, failed };
+}
+
+/** Content-Disposition 의 파일명 (filename*=UTF-8''… 또는 퍼센트 인코딩된 filename=…) */
+export function fileNameOf(h: string | null): string | undefined {
+  if (!h) return undefined;
+  const star = h.match(/filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/);
+  const raw = star?.[1] ?? h.match(/filename\s*=\s*"?([^";]+)"?/)?.[1];
+  if (!raw) return undefined;
+  let v = raw.trim();
+  try { v = decodeURIComponent(v.replace(/\+/g, " ")); } catch { /* 그대로 */ }
+  return v.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200) || undefined;
+}
+
 /** 공고일이 최근 days일인 공고 중 아직 마감 전인 것 (마감 임박순) */
 export async function fetchAptNotices(days = APT_NOTICE_DAYS, now = new Date()): Promise<AptBid[]> {
   return (await fetchAptNoticesAll(days, now)).open;

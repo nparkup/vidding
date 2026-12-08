@@ -384,6 +384,7 @@ export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, id
     if (idOfIndex(cur) === id) await bucket.delete(k);
   }
   await bucket.delete(`mybox/${id}.json`);
+  await bucket.delete(`bizcorp/${id}.json`);
   await deleteMemberPredictions(bucket as unknown as PredBucket, id).catch(() => undefined);
 }
 
@@ -457,7 +458,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
     const raw = await req.text();
     rawSize = raw.length;
     // 입찰점수 예측 결과 저장(pred)은 공고 자료를, 사업자정보설정(biz)은 특허 목록(200건까지)을 함께 받아 한도가 크다
-    if (raw.length > (action === "pred" ? PRED_MAX_BYTES : action === "biz" ? 256_000 : 64_000)) return json({ error: "입력이 너무 깁니다." }, 413);
+    if (raw.length > (action === "pred" ? PRED_MAX_BYTES : action === "biz" || action === "bizcorp" ? 256_000 : 64_000)) return json({ error: "입력이 너무 깁니다." }, 413);
     try { body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}; } catch { return json({ error: "잘못된 요청" }, 400); }
   }
   const nowIso = () => new Date().toISOString();
@@ -789,6 +790,20 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       if (r.status === "refunded") return json({ error: `이 결제는 이용권에 적용할 수 없어 자동으로 취소(전액 환불)했습니다. 사유: ${String(r.order?.refundReason ?? r.error ?? "")}`, code: "refunded" }, 409, noStore);
       if (r.status === "refund-failed") return json({ error: "이 결제는 이용권에 적용할 수 없는데 자동 취소를 마치지 못했습니다. 고객센터로 알려 주시면 바로 환불해 드립니다.", code: "refund-failed" }, 409, noStore);
       return json({ error: "결제가 완료되지 않았습니다. 결제창에서 결제를 마치지 않았거나 취소한 경우 금액은 청구되지 않습니다.", code: "not-paid" }, 400, noStore);
+    }
+    case "bizcorp": {
+      // 사업자정보설정의 기업 조회 결과 (사용자 요청 2026-12-08): 입찰점수 예측이 다시 조회하지 않고 이 값을 불러 쓴다.
+      // 회원 기록과 따로 두어 ?account=me 응답을 가볍게 한다. 저장 시 회원의 지금 사업자번호 것만 받는다
+      const k = `bizcorp/${mid}.json`;
+      if (!post) {
+        const saved = await readJson<{ bizno?: string }>(bucket, k);
+        return json({ corp: saved && saved.bizno === String(rec.bizno) ? saved : null }, 200, noStore);
+      }
+      const corp = body.corp as Record<string, unknown> | undefined;
+      if (!corp || typeof corp !== "object" || String(corp.bizno ?? "") !== String(rec.bizno)) return json({ error: "회원 사업자등록번호의 조회 결과가 아닙니다." }, 400, noStore);
+      const out = { ...corp, savedAt: nowIso() };
+      await putJson(bucket, k, out);
+      return json({ status: "ok", corp: out }, 200, noStore);
     }
     case "pred": {
       // 입찰점수 예측 결과 저장·불러오기 (predsave.ts). 마감일 기준 3개월 보관

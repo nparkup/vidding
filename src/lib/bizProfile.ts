@@ -152,7 +152,8 @@ export function applyCorpEdit(c: CorpLookup, e: CorpEdit | null | undefined): Co
     const nara = { ...n, bizDivisions: [...n.bizDivisions], industries: [...n.industries] };
     if (e.corpName) nara.corpName = e.corpName;
     if (e.ceoName) nara.ceoName = e.ceoName;
-    if (e.region) nara.region = e.region;
+    // 소재지를 고치면 조회한 상세 주소는 맞지 않으므로 고친 소재지로 바꾼다
+    if (e.region) { nara.region = e.region; nara.address = e.region; }
     if (e.divisions) nara.bizDivisions = e.divisions;
     if (e.industries) {
       const old = n.industries;

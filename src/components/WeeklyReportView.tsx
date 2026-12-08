@@ -7,19 +7,7 @@ import { keyPoints, rank, type MatchResult } from "@/lib/analysis";
 import { date, dateTime, dday, rateText, shortDate, won } from "@/lib/format";
 import { bidHref } from "@/lib/links";
 import { TOP_N, kstDay, type LeadDeep, type WeeklyExtras } from "@/lib/weeklyReport";
-import { CloseDdayBadge, GradeBadge, ScoreMeter } from "./Badges";
-
-/** 입찰 가능성 점수 구성 (src/lib/analysis.ts evaluate 와 같은 배점) */
-const WEIGHTS: [string, number, string][] = [
-  ["면허 요건", 30, "투찰가능업종과 보유 면허 일치 여부 (업종 제한 없는 공고는 22점)"],
-  ["참가 지역", 20, "참가가능지역에 소재지 포함 여부"],
-  ["사업 규모", 15, "수행 가능 금액 범위 안인지 (넘으면 공동도급 허용 시 8점)"],
-  ["경쟁 강도", 15, "비슷한 공고 평균 참가업체 수 (통계가 없는 공고는 25개사 기준)"],
-  ["실적·신용", 10, "직전 3년 비슷한 실적의 공고 금액 대비 비율, 신용등급"],
-  ["준비 기간", 10, "입찰 마감까지 남은 일수"],
-];
-
-const GRADE_RULE = "S 85점 이상 · A 72점 이상 · B 58점 이상 · C 58점 미만";
+import { CloseDdayBadge } from "./Badges";
 
 /** ISO 주차 (보고서 번호용) */
 function isoWeek(d: Date): { year: number; week: number } {
@@ -190,7 +178,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
 
         <Section no={no()} title="1차 선별 결과" engine="finder" desc="나라장터 공고를 보유 면허·영업 지역·수행 규모로 차례로 거릅니다. 단계마다 앞 단계를 통과한 공고만 판정합니다.">
           <ul className="space-y-2">
-            {[...steps, { label: "참가 가능", note: "모든 조건 충족, 점수 산정 대상", n: ok.length }].map((s, i, all) => (
+            {[...steps, { label: "참가 가능", note: "면허·지역·규모 모두 충족", n: ok.length }].map((s, i, all) => (
               <li key={s.label} className="grid grid-cols-[72px_1fr_88px] items-center gap-3 text-sm sm:grid-cols-[96px_1fr_220px_110px]">
                 <span className={i === all.length - 1 ? "font-bold text-mint-700" : "font-semibold"}>{s.label}</span>
                 <span className="h-3 overflow-hidden bg-ink-50">
@@ -203,10 +191,10 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
           </ul>
         </Section>
 
-        <Section no={no()} title={`이번 주 꼭 볼 공고 ${top.length}건`} engine="atlas" desc="참가 가능 공고를 입찰 가능성 점수 순으로 골랐습니다. 공고명을 누르면 공고 상세로 갑니다.">
+        <Section no={no()} title={`이번 주 꼭 볼 공고 ${top.length}건`} engine="atlas" desc="참가 가능 공고 중 관심 업종·규모·준비 기간이 잘 맞는 순으로 골랐습니다. 공고명을 누르면 공고 상세로 갑니다.">
           <ol className="divide-y divide-ink-100 border-y border-ink-100">
             {top.map((r, i) => (
-              <li key={r.bid.id} className="grid grid-cols-[20px_1fr] gap-x-3 py-3 sm:grid-cols-[24px_1fr_auto] sm:items-center">
+              <li key={r.bid.id} className="grid grid-cols-[20px_1fr] gap-x-3 py-3 sm:grid-cols-[24px_1fr]">
                 <span className="font-bold tabular-nums">{i + 1}</span>
                 <div className="min-w-0">
                   <Link href={bidHref(r.bid.id)} className="font-semibold leading-snug hover:text-mint-700 hover:underline">{r.bid.title}</Link>
@@ -216,10 +204,8 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
                     <span className="text-xs text-ink-500">마감 {shortDate(r.bid.closeAt)}</span>
                     <CloseDdayBadge iso={r.bid.closeAt} />
                     {r.bid.amend && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-[#9A6412]">정정</span>}
-                    <span className="sm:hidden"><GradeBadge grade={r.grade} score={r.score} /></span>
                   </p>
                 </div>
-                <div className="hidden sm:block"><ScoreMeter grade={r.grade} score={r.score} /></div>
               </li>
             ))}
           </ol>
@@ -281,7 +267,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
         </Section>
 
         {(extras?.calendar.length ?? 0) > 0 && (
-          <Section no={no()} title="2주 입찰 달력" engine="finder" desc="점수가 높은 참가 가능 공고 15건과 다른 출처 같은 업종 공고의 오늘부터 14일 안 현장설명·입찰 마감·개찰 일정입니다.">
+          <Section no={no()} title="2주 입찰 달력" engine="finder" desc="꼭 볼 공고 순서로 앞선 참가 가능 공고 15건과 다른 출처 같은 업종 공고의 오늘부터 14일 안 현장설명·입찰 마감·개찰 일정입니다.">
             <ol className="space-y-4">
               {groupByDay(extras!.calendar).map(([day, rows]) => (
                 <li key={day} className="grid gap-2 sm:grid-cols-[120px_1fr]">
@@ -361,18 +347,8 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
 
         <section className="border-t border-ink-100 pt-6 text-xs leading-relaxed text-ink-500">
           <h3 className="text-sm font-bold text-ink">분석 기준 및 유의사항</h3>
-          <div className="mt-3">
-            <table className="w-full text-left">
-              <thead className="text-ink-300"><tr><th className="whitespace-nowrap py-1.5 pr-3 font-semibold sm:pr-4">평가 항목</th><th className="whitespace-nowrap py-1.5 pr-3 font-semibold sm:pr-4">배점</th><th className="py-1.5 font-semibold">판정 기준</th></tr></thead>
-              <tbody className="divide-y divide-ink-100">
-                {WEIGHTS.map(([k, w, d]) => (
-                  <tr key={k}><td className="whitespace-nowrap py-1.5 pr-3 align-top font-semibold text-ink-700 sm:pr-4">{k}</td><td className="whitespace-nowrap py-1.5 pr-3 align-top tabular-nums sm:pr-4">{w}점</td><td className="py-1.5">{d}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
           <ul className="mt-3 space-y-1">
-            <li>등급 구간: {GRADE_RULE}. 면허·지역·규모 중 하나라도 맞지 않으면 참가불가로 분류하고 점수를 매기지 않습니다.</li>
+            <li>1차 선별: 보유 면허(투찰가능업종), 영업 지역(참가가능지역), 수행 규모(공동도급 포함) 중 하나라도 맞지 않으면 참가 가능 공고에서 뺍니다.</li>
             <li>데이터 출처: 조달청 나라장터 입찰공고·낙찰정보, 국토교통부 공동주택(K-apt) 입찰공고, 누리장터 민간 입찰공고, 방위사업청 국방전자조달 공고 (공공데이터포털 Open API). 작성 기준 {dateTime(now.toISOString())}.</li>
             <li>직전 낙찰·사정율·예상 예정가격은 나라장터 낙찰 10년치에서 같은 수요기관의 같은 사업과 비슷한 공고를 찾아 계산한 참고값이며 낙찰을 보장하지 않습니다.</li>
             <li>공고 금액·예정가격·투찰금액은 부가세 포함입니다. 최종 참가 여부와 제출 서류는 공고문 원문을 기준으로 확인하시기 바랍니다.</li>
@@ -390,7 +366,7 @@ function groupByDay<T extends { day: string }>(rows: T[]): [string, T[]][] {
   return [...m];
 }
 
-/** 집중 공고 정밀 분석: 입찰 가능성 항목별 득점 + 낙찰 10년치에서 찾은 직전 낙찰·예상 예정가격·사정율 */
+/** 집중 공고 정밀 분석: 낙찰 10년치에서 찾은 직전 낙찰·예상 예정가격·사정율 */
 function LeadAnalysis({ no, r, deep }: { no: string; r: MatchResult; deep?: LeadDeep }) {
   const b = r.bid;
   const points = keyPoints(b);
@@ -402,7 +378,7 @@ function LeadAnalysis({ no, r, deep }: { no: string; r: MatchResult; deep?: Lead
   ];
   const rankNo = deep?.rankNo ?? 1;
   return (
-    <Section no={no} title="집중 공고 정밀 분석" engine="insight" desc={`꼭 볼 공고 ${rankNo}순위 공고를 항목별 득점, 직전 낙찰, 예상 예정가격, 사정율로 분석했습니다.`}>
+    <Section no={no} title="집중 공고 정밀 분석" engine="insight" desc={`꼭 볼 공고 ${rankNo}순위 공고를 직전 낙찰, 예상 예정가격, 사정율로 분석했습니다.`}>
       <div className="rounded-2xl border border-ink-100 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -410,7 +386,6 @@ function LeadAnalysis({ no, r, deep }: { no: string; r: MatchResult; deep?: Lead
             <Link href={bidHref(b.id)} className="mt-1 block font-bold leading-snug hover:text-mint-700 hover:underline">{b.title}</Link>
             <p className="mt-1 text-sm text-ink-500">{b.agency}{b.demandAgency !== b.agency ? ` / 수요기관 ${b.demandAgency}` : ""}</p>
           </div>
-          <ScoreMeter grade={r.grade} score={r.score} />
         </div>
 
         {/* 가격 핵심 값 */}
@@ -475,47 +450,6 @@ function LeadAnalysis({ no, r, deep }: { no: string; r: MatchResult; deep?: Lead
             )}
           </div>
         </div>
-
-        <div className="mt-5 hidden overflow-x-auto sm:block">
-          <table className="table-x min-w-[560px]">
-            <thead><tr><th>평가 항목</th><th className="w-[160px]">득점</th><th>판정 근거</th></tr></thead>
-            <tbody>
-              {r.factors.map((f) => (
-                <tr key={f.label}>
-                  <td className="whitespace-nowrap font-semibold">{f.label}</td>
-                  <td>
-                    <div className="flex items-center gap-2">
-                      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-ink-100"><span className={`block h-full rounded-full ${f.ok ? "bg-mint" : "bg-amber"}`} style={{ width: `${(f.score / f.max) * 100}%` }} /></span>
-                      <span className="tabular-nums"><b>{f.score}</b><span className="text-xs text-ink-300"> / {f.max}</span></span>
-                    </div>
-                  </td>
-                  <td className="text-ink-500">{f.label === "경쟁 강도" && !b.stats ? "비슷한 공고 낙찰 통계가 없어 평균 25개사 기준으로 매김" : f.note}</td>
-                </tr>
-              ))}
-              <tr className="bg-ink-50/60">
-                <td className="font-bold">합계</td>
-                <td className="tabular-nums"><b>{r.score}</b><span className="text-xs text-ink-300"> / 100</span></td>
-                <td className="text-ink-500">{r.grade}등급 ({GRADE_RULE})</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <ul className="mt-5 divide-y divide-ink-100 border-y border-ink-100 sm:hidden">
-          {r.factors.map((f) => (
-            <li key={f.label} className="py-3">
-              <div className="flex items-center gap-3">
-                <span className="w-16 shrink-0 text-sm font-semibold">{f.label}</span>
-                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink-100"><span className={`block h-full rounded-full ${f.ok ? "bg-mint" : "bg-amber"}`} style={{ width: `${(f.score / f.max) * 100}%` }} /></span>
-                <span className="w-14 shrink-0 text-right text-sm tabular-nums"><b>{f.score}</b><span className="text-xs text-ink-300"> / {f.max}</span></span>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-ink-500">{f.label === "경쟁 강도" && !b.stats ? "비슷한 공고 낙찰 통계가 없어 평균 25개사 기준으로 매김" : f.note}</p>
-            </li>
-          ))}
-          <li className="bg-ink-50/60 px-2 py-3">
-            <div className="flex items-center justify-between text-sm"><span className="font-bold">합계</span><span className="tabular-nums"><b>{r.score}</b><span className="text-xs text-ink-300"> / 100</span></span></div>
-            <p className="mt-1 text-xs leading-relaxed text-ink-500">{r.grade}등급 ({GRADE_RULE})</p>
-          </li>
-        </ul>
 
         <div className="mt-5 grid gap-5 md:grid-cols-2">
           <div>

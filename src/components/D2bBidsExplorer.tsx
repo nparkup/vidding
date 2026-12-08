@@ -28,7 +28,7 @@ export function D2bBidsExplorer() {
   const [kinds, setKinds] = useListState<string[]>("d2b.kinds", []);
   const [agency, setAgency] = useListState("d2b.agency", "");
   const [urgent, setUrgent] = useListState("d2b.urgent", false);
-  const [sort, setSort] = useListState<Sort>("d2b.sort", "close");
+  const [sort, setSort] = useListState<Sort>("d2b.sort", "new");
   const [limit, setLimit] = useListState("d2b.limit", PAGE);
 
   useEffect(() => {

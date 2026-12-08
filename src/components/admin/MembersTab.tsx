@@ -9,7 +9,7 @@ import { MemberUsage } from "./MemberUsage";
 import { fullOf, LimitEditor, QuotaBadge, tierName, useMemberQuota } from "./limits";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-const bidLink = (k: string) => (k.startsWith("apt:") ? `/apt-bids/view?no=${encodeURIComponent(k.slice(4))}` : k.startsWith("nuri:") ? `/nuri-bids/view?no=${encodeURIComponent(k.slice(5).replace(/-\d+$/, ""))}` : `/bids/view?id=${encodeURIComponent(k.slice(5))}`);
+const bidLink = (k: string) => (k.startsWith("d2b:") ? `/premium/d2b?bid=${encodeURIComponent(k.slice(4))}#predict` : k.startsWith("apt:") ? `/apt-bids/view?no=${encodeURIComponent(k.slice(4))}` : k.startsWith("nuri:") ? `/nuri-bids/view?no=${encodeURIComponent(k.slice(5).replace(/-\d+$/, ""))}` : `/bids/view?id=${encodeURIComponent(k.slice(5))}`);
 
 type Use = "all" | "none" | "some" | "full" | "custom";
 type St = "all" | "active" | "suspended" | "paid" | "login" | "nologin" | "withdraw";
@@ -311,7 +311,7 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
             <ul className="mt-1 space-y-1">
               {m.trial.map((t) => (
                 <li key={t.k} className="[overflow-wrap:anywhere]">
-                  <a href={`${base}${bidLink(t.k)}`} target="_blank" rel="noreferrer" className="text-mint-600 hover:underline">{t.k.startsWith("apt:") ? "공동주택" : t.k.startsWith("nuri:") ? "누리장터" : "나라장터"} {t.k.replace(/^(nara|apt|nuri):/, "")}</a>
+                  <a href={`${base}${bidLink(t.k)}`} target="_blank" rel="noreferrer" className="text-mint-600 hover:underline">{t.k.startsWith("apt:") ? "공동주택" : t.k.startsWith("nuri:") ? "누리장터" : t.k.startsWith("d2b:") ? "국방전자조달" : "나라장터"} {t.k.replace(/^(nara|apt|nuri|d2b):/, "")}</a>
                   <span className="ml-2 text-xs text-ink-400">{dt(t.t)}</span>
                 </li>
               ))}

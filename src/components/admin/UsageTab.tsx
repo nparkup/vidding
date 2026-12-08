@@ -154,7 +154,7 @@ export function UsageTab({ call, guard, members, limit, busy, reload }: TabProps
                       </>
                     ) : <span className="text-ink-300">-</span>}
                   </td>
-                  <td className="max-w-[16rem] text-xs text-ink-500">{m.trial.length ? m.trial.map((t) => t.k.replace(/^(nara|apt|nuri):/, (x) => (x === "apt:" ? "공동주택 " : x === "nuri:" ? "누리장터 " : ""))).join(", ") : "-"}</td>
+                  <td className="max-w-[16rem] text-xs text-ink-500">{m.trial.length ? m.trial.map((t) => t.k.replace(/^(nara|apt|nuri|d2b):/, (x) => (x === "apt:" ? "공동주택 " : x === "nuri:" ? "누리장터 " : x === "d2b:" ? "국방전자조달 " : ""))).join(", ") : "-"}</td>
                   <td className="text-right tabular-nums">{(m.seen?.n ?? 0).toLocaleString()}</td>
                   <td className="whitespace-nowrap text-sm tabular-nums">{la ? dt(la) : <span className="text-ink-300">-</span>}</td>
                 </tr>

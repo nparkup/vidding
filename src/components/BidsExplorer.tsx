@@ -67,14 +67,20 @@ export function matchesQuery(q: string): (b: Bid) => boolean {
 }
 
 /** 공고 검색 (필터·내 조건 점수 계산은 모두 브라우저에서 처리: 서버/정적 배포 공용) */
-export function BidsExplorer({ picker }: { picker?: BidPicker } = {}) {
-  const { bids, error } = useBids();
+/**
+ * bids: 나라장터 대신 보여 줄 공고 목록 (국방전자조달 등 다른 출처를 Bid 로 바꾼 것). 주면 나라장터 공고를 받지 않는다.
+ * hrefOf: 공고 카드가 여는 상세 주소 (기본 /bids/view?id=)
+ */
+export function BidsExplorer({ picker, bids: given, hrefOf }: { picker?: BidPicker; bids?: Bid[] | null; hrefOf?: (b: Bid) => string } = {}) {
+  const own = useBids(given === undefined);
+  const bids = given === undefined ? own.bids : given;
+  const error = given === undefined && own.error;
   if (error) return <div className="card mt-6 p-10 text-center text-ink-500">공고를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>;
   if (!bids) return <BidsExplorerFallback />;
-  return <Explorer bids={bids} picker={picker} />;
+  return <Explorer bids={bids} picker={picker} hrefOf={hrefOf} />;
 }
 
-function Explorer({ bids: allBids, picker }: { bids: Bid[]; picker?: BidPicker }) {
+function Explorer({ bids: allBids, picker, hrefOf }: { bids: Bid[]; picker?: BidPicker; hrefOf?: (b: Bid) => string }) {
   const urlSp = useSearchParams();
   const [localSp, setLocalSp] = useState(() => new URLSearchParams());
   const sp = picker ? localSp : urlSp;
@@ -203,9 +209,9 @@ function Explorer({ bids: allBids, picker }: { bids: Bid[]; picker?: BidPicker }
       </div>
       <div className="mt-3 space-y-3">
         {shown
-          ? shown.slice(0, limit).map((m) => <BidRow key={m.bid.id} bid={m.bid} match={m} href={bidHref(m.bid.id, profileQs)} />)
+          ? shown.slice(0, limit).map((m) => <BidRow key={m.bid.id} bid={m.bid} match={m} href={hrefOf ? hrefOf(m.bid) : bidHref(m.bid.id, profileQs)} />)
           : list.slice(0, limit).map((b) => {
-            if (!picker) return <BidRow key={b.id} bid={b} />;
+            if (!picker) return <BidRow key={b.id} bid={b} href={hrefOf?.(b)} />;
             const v = picker.judge(b);
             return <BidRow key={b.id} bid={b} onPick={picker.onPick} note={v.verdict === "확인 필요" ? `참가자격 확인 필요: ${v.reasons.join(" · ")}` : undefined} />;
           })}

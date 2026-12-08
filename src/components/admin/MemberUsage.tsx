@@ -18,14 +18,14 @@ interface Pred { k: string; savedAt?: string; exp?: string }
 interface Data { predict: Side; analysis: Side; preds: Pred[]; current: string | null }
 
 const KIND_NAME: Record<Kind, string> = { predict: "입찰점수 예측", analysis: "입찰 분석" };
-const SRC: Record<string, string> = { nara: "나라장터", apt: "공동주택", nuri: "누리장터", agency: "발주처", bid: "낙찰 공고", corp: "낙찰 업체" };
-const HINT: Record<Kind, string> = { predict: "nara:공고번호 · apt:입찰번호 · nuri:공고번호", analysis: "agency:기관코드 · bid:공고번호.기관코드 · corp:사업자번호" };
+const SRC: Record<string, string> = { nara: "나라장터", apt: "공동주택", nuri: "누리장터", d2b: "국방전자조달", agency: "발주처", bid: "낙찰 공고", corp: "낙찰 업체" };
+const HINT: Record<Kind, string> = { predict: "nara:공고번호 · apt:입찰번호 · nuri:공고번호 · d2b:공고번호", analysis: "agency:기관코드 · bid:공고번호.기관코드 · corp:사업자번호" };
 
 export const labelOf = (k: string) => {
   const [src, ...rest] = k.split(":");
   return { src: SRC[src] ?? src, id: rest.join(":") };
 };
-const bidLink = (k: string) => (k.startsWith("apt:") ? `/apt-bids/view?no=${encodeURIComponent(k.slice(4))}` : k.startsWith("nuri:") ? `/nuri-bids/view?no=${encodeURIComponent(k.slice(5).replace(/-\d+$/, ""))}` : k.startsWith("nara:") ? `/bids/view?id=${encodeURIComponent(k.slice(5))}` : "");
+const bidLink = (k: string) => (k.startsWith("d2b:") ? `/premium/d2b?bid=${encodeURIComponent(k.slice(4))}#predict` : k.startsWith("apt:") ? `/apt-bids/view?no=${encodeURIComponent(k.slice(4))}` : k.startsWith("nuri:") ? `/nuri-bids/view?no=${encodeURIComponent(k.slice(5).replace(/-\d+$/, ""))}` : k.startsWith("nara:") ? `/bids/view?id=${encodeURIComponent(k.slice(5))}` : "");
 const toLocalInput = (t: number) => new Date(t + 9 * 3600_000).toISOString().slice(0, 16);
 const fromLocalInput = (v: string) => (v ? new Date(`${v}:00+09:00`).toISOString() : undefined);
 

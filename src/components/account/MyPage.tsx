@@ -273,10 +273,11 @@ function UseTag({ e }: { e: HistEntry & { kind: "paid" | "trial" } }) {
 
 /* ---------- 입찰점수예측 이용내역 ---------- */
 
-const SRC = (k: string) => (k.startsWith("apt:") ? "공동주택" : k.startsWith("nuri:") ? "누리장터" : "나라장터");
+const SRC = (k: string) => (k.startsWith("apt:") ? "공동주택" : k.startsWith("nuri:") ? "누리장터" : k.startsWith("d2b:") ? "국방전자조달" : "나라장터");
 const predictHref = (k: string) =>
   k.startsWith("apt:") ? `/premium/apt?apt=${encodeURIComponent(k.slice(4))}`
     : k.startsWith("nuri:") ? `/premium/nuri?bid=${encodeURIComponent(k.slice(5))}#predict`
+      : k.startsWith("d2b:") ? `/premium/d2b?bid=${encodeURIComponent(k.slice(4))}#predict`
       : `/premium?bid=${encodeURIComponent(k.slice(5))}&from=history#predict`;
 
 export function PredictHistory() {
@@ -298,7 +299,7 @@ function PredictInner() {
   if (!h) return <Loading err={err} />;
   if (!rows.length) {
     return (
-      <Empty action={<><Link href="/premium#predict" className="btn-mint btn-sm">나라장터 입찰 예측</Link><Link href="/premium/apt" className="btn-ghost btn-sm">공동주택 입찰 예측</Link><Link href="/premium/nuri" className="btn-ghost btn-sm">누리장터 입찰 예측</Link></>}>
+      <Empty action={<><Link href="/premium#predict" className="btn-mint btn-sm">나라장터 입찰 예측</Link><Link href="/premium/apt" className="btn-ghost btn-sm">공동주택 입찰 예측</Link><Link href="/premium/nuri" className="btn-ghost btn-sm">누리장터 입찰 예측</Link><Link href="/premium/d2b" className="btn-ghost btn-sm">국방전자조달 입찰 예측</Link></>}>
         아직 입찰점수 예측으로 분석한 공고가 없습니다.
       </Empty>
     );
@@ -317,7 +318,7 @@ function PredictInner() {
           <li key={`${e.kind}${e.k}${e.t}`} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <Link href={predictHref(e.k)} className="min-w-0 font-semibold hover:text-mint-600 [overflow-wrap:anywhere]">
               <span className="mr-1.5 text-xs font-medium text-ink-400">{SRC(e.k)}</span>
-              {e.title || e.k.replace(/^(nara|apt|nuri):/, "공고 ")}
+              {e.title || e.k.replace(/^(nara|apt|nuri|d2b):/, "공고 ")}
             </Link>
             <span className="shrink-0 text-xs tabular-nums text-ink-400">
               <UseTag e={e} />

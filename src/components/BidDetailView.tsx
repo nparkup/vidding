@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { AgencyLogo } from "./AgencyLogo";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { CloseDdayBadge } from "@/components/Badges";
 import { DocList } from "@/components/DocList";
 import { bidPriceGuide, documentChecklist, keyPoints } from "@/lib/analysis";
@@ -34,15 +34,36 @@ export interface EndedBid {
   cancelled: boolean;
 }
 
+/**
+ * 다른 출처(국방전자조달 등) 공고를 나라장터 공고 상세와 같은 화면으로 보여 줄 때의 설정.
+ * 주면 나라장터 첨부·낙찰 분석을 받지 않고, 발주처·업종별 분석·즐겨찾기 버튼을 숨긴다.
+ */
+export interface DetailSource {
+  listHref: string;
+  listLabel: string;
+  /** 원문 사이트 이름·주소 (예: 국방전자조달) */
+  originLabel: string;
+  originHref: string;
+  /** 입찰점수 예측 주소 (null 이면 버튼 없음) */
+  predictHref: string | null;
+  shareHref: string;
+  /** 공고 상세에서 읽은 참가자격·평가 기준 값 */
+  qual?: BidQual;
+  /** 칩에 붙일 출처 이름 */
+  chip?: string;
+  /** 일정 아래에 붙일 출처 전용 카드 (지난 개찰 결과 등) */
+  extra?: ReactNode;
+}
+
 /** 공고 분석 화면 (서버 배포의 /bids/[id] 와 정적 배포의 /bids/view 공용) */
-export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
+export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid; src?: DetailSource }) {
   const profile = methodProfile(bid);
   const [files, setFiles] = useState<BidAttachment[]>([]);
   const [qual, setQual] = useState<BidQual>();
   const [notice, setNotice] = useState<NoticeCriteria>();
   // 낙찰 결과 분석 파일 (사정율 표본). undefined = 불러오는 중, null = 없음
   const [award, setAward] = useState<AwardAnalysis | null>();
-  const priceBid = usesAssess(bid.contractMethod) && profile.open;
+  const priceBid = !src && usesAssess(bid.contractMethod) && profile.open;
   useEffect(() => {
     let alive = true;
     setAward(undefined);
@@ -55,8 +76,10 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
     setQual(undefined);
     setNotice(undefined);
     if (ended) { setFiles(ended.files); setQual(ended.qual); return; }
+    if (src) { setQual(src.qual); return; }
     loadBidExtra(bid).then((x) => { if (alive) { setFiles(x.files); setQual(x.qual); setNotice(x.notice); } }).catch(() => {});
     return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bid, ended]);
   const closed = !!ended && (ended.cancelled || new Date(bid.closeAt).getTime() < Date.now());
   const info = qual?.info;
@@ -87,12 +110,13 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
 
   return (
     <div className="container-x py-6 sm:py-8">
-      <Link href="/bids" className="text-sm text-ink-500 hover:text-ink">공고 목록으로</Link>
+      <Link href={src?.listHref ?? "/bids"} className="text-sm text-ink-500 hover:text-ink">{src?.listLabel ?? "공고 목록으로"}</Link>
 
       <header className="mt-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <CloseDdayBadge iso={bid.closeAt} />
+            {src?.chip && <span className="chip">{src.chip}</span>}
             <span className="chip">{bid.bizType ?? "용역"} · {bid.category}</span>
             <span className="chip">{bid.contractMethod}</span>
             {!profile.open && <span className="chip border-coral/30 bg-coral-100/60 text-coral">참가 불가</span>}
@@ -102,21 +126,21 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           <p className="mt-2 text-ink-500">
             <AgencyLogo name={bid.demandAgency} size={24} maxW={140} className="mr-2 -mt-1" />
             {bid.agency}{bid.demandAgency !== bid.agency && ` · 수요기관 ${bid.demandAgency}`}
-            <a href={bid.detailUrl} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">나라장터 원문</a>
+            <a href={src?.originHref ?? bid.detailUrl} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">{src?.originLabel ?? "나라장터"} 원문</a>
           </p>
         </div>
         {/* 버튼 줄: 발주처·업종별 분석·입찰점수 예측·준비 도움 (왼쪽), 즐겨찾기·공유 (오른쪽 끝) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {!isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
-          <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>
-          {closed ? (
+          {!src && !isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
+          {!src && <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>}
+          {src && !src.predictHref ? null : closed ? (
             <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
           ) : (
-            <DetailCtaButtons predictHref={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} />
+            <DetailCtaButtons predictHref={src?.predictHref ?? `/premium?bid=${encodeURIComponent(bid.id)}#predict`} />
           )}
           <div className="ml-auto flex items-center gap-2">
-            <FavoriteButton item={favOfBid(bid)} />
-            <ShareButton href={bidHref(bid.id)} title={bid.title} />
+            {!src && <FavoriteButton item={favOfBid(bid)} />}
+            <ShareButton href={src?.shareHref ?? bidHref(bid.id)} title={bid.title} />
           </div>
         </div>
       </header>
@@ -189,6 +213,8 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           </section>}
 
           {priceBid && <BidPriceAnalysis bid={bid} info={info} analysis={award} />}
+
+          {src?.extra}
 
           {files.length > 0 && (
             <section className="card p-5">

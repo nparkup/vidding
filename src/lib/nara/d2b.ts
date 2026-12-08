@@ -26,6 +26,8 @@ const RANK_BUDGET = 1000;
 const ITEM_BUDGET = 1500;
 /** 파일에 남기는 발주기관(·구분)별 최근 개찰 결과·계약 수 */
 const PER_AGENCY = 40;
+/** 한 빌드에서 새로 묻는 경쟁입찰 공고 상세 수 (캐시로 이어 받음) */
+const DETAIL_BUDGET = 800;
 
 type Item = Record<string, string>;
 
@@ -206,6 +208,23 @@ function mapContract(x: Item, side: "국내" | "시설"): D2bContract | null {
   };
 }
 
+type Detail = Pick<D2bBid, "lowerLimit" | "estPrice" | "assess" | "licenses" | "regions" | "award" | "budget">;
+/** "[1190] 전기안전관리대행사업자, [1234] …" → 이름 목록 */
+const bracketList = (s?: string) => (clean(s) ?? "").split(/,(?=\s*\[)|\s*\/\s*(?=\[)/).map((t) => t.replace(/^\s*\[[^\]]*\]\s*/, "").trim()).filter((t) => t && t !== "~");
+function detailOf(x: Item): Detail {
+  const lo = Number(x.asessRtLwlt), hi = Number(x.asessRtUplmt);
+  const lw = Number(x.scsbidLwltRt);
+  return {
+    lowerLimit: Number.isFinite(lw) && lw > 0 ? lw : undefined,
+    estPrice: num(x.estmPrce),
+    assess: Number.isFinite(lo) && Number.isFinite(hi) && (lo || hi) ? [lo, hi] : undefined,
+    licenses: bracketList(pick(x, "lcnsLmttList")).slice(0, 12),
+    regions: bracketList(pick(x, "areaLmttList")).slice(0, 20),
+    award: clean(pick(x, "sucbidrDecsnMth", "scsbidrDcsnMth", "sucbidrDcsnMth")),
+    budget: num(x.budgetAmount),
+  };
+}
+
 type RankRow = D2bResult["ranks"][number];
 interface RankCache { n: number; ranks: RankRow[] }
 
@@ -281,6 +300,28 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
     if (itemMemo[k]?.length) b.items = itemMemo[k];
   });
   const liveKeys = new Set(items.map((b) => `${b.demandYear}-${b.agencyCode}-${b.dcsNo}`));
+  // 경쟁입찰 공고 상세: 낙찰하한율·추정가격·사정률·면허·지역 (입찰점수 예측용). 같은 공고·차수는 바뀌지 않아 캐시
+  const detFile = join(CACHE, "detail.json");
+  const detMemo = readJson<Record<string, Detail>>(detFile) ?? {};
+  const rawById = new Map<string, Item>();
+  for (const [x, side, plan] of raw) { if (plan) continue; const b = mapNotice(x, side, false); if (b) rawById.set(b.id, x); }
+  let detCalls = 0;
+  await mapLimit(items.filter((b) => b.kind !== "공개수의"), 6, async (b) => {
+    if (!(b.id in detMemo)) {
+      const x = rawById.get(b.id);
+      if (!x || detCalls >= DETAIL_BUDGET) return;
+      detCalls++;
+      try {
+        const r = b.side === "국내"
+          ? await call("BidPblancInfoService/getDmstcCmpetBidPblancDetail", { demandYear: x.demandYear, orntCode: x.orntCode, dcsNo: x.dcsNo, pblancNo: x.pblancNo, pblancOdr: x.pblancOdr })
+          : await call("BidPblancInfoService/getFcltyCmpetBidPblancDetail", { pblancYear: x.pblancYear || (x.pblancDate || "").slice(0, 4), pblancSeCode: x.pblancSeCode, pblancNo: x.pblancNo, pblancOdr: x.pblancOdr, cntrwkNo: x.cntrwkNo, orntCode: x.orntCode });
+        detMemo[b.id] = r.items[0] ? detailOf(r.items[0]) : {};
+      } catch { return; }
+    }
+    Object.assign(b, detMemo[b.id]);
+  });
+  const liveIds = new Set(items.map((b) => b.id));
+  writeJson(detFile, Object.fromEntries(Object.entries(detMemo).filter(([k]) => liveIds.has(k))));
   writeJson(itemCache, Object.fromEntries(Object.entries(itemMemo).filter(([k]) => liveKeys.has(k))));
 
   // 2. 개찰 결과 (최근 1년, 달별 캐시) + 공고별 참가업체 상위 5위 (한 번 받으면 바뀌지 않아 캐시)
@@ -333,7 +374,7 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const file: D2bBidsFile = { builtAt: new Date().toISOString(), items, results: resultsOut, contracts: contractsOut, from: `${from.slice(0, 4)}-${from.slice(4, 6)}-${from.slice(6, 8)}`, dupG2b };
   const by = (k: D2bKind) => items.filter((b) => b.kind === k).length;
   const log = `국방전자조달: 진행 중 ${items.length.toLocaleString()}건 (물품 ${by("물품")}, 용역 ${by("용역")}, 시설공사 ${by("시설공사")}, 공개수의 ${by("공개수의")}; 나라장터와 겹쳐 뺀 ${dupG2b}건, 취소 ${cancelled}건), `
-    + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${Math.max(0, todo.length - RANK_BUDGET)}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), 품목 호출 ${itemCalls}회, 전체 호출 ${calls}회`
+    + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${Math.max(0, todo.length - RANK_BUDGET)}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), 품목 호출 ${itemCalls}회, 상세 호출 ${detCalls}회(하한율 있는 공고 ${items.filter((b) => b.lowerLimit).length}), 전체 호출 ${calls}회`
     + (warn.length ? `\n  국방전자조달 경고: ${warn.join(" / ")}` : "");
   return { file, log };
 }

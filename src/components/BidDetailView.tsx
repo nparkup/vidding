@@ -53,8 +53,13 @@ export interface DetailSource {
   qual?: BidQual;
   /** 칩에 붙일 출처 이름 */
   chip?: string;
-  /** 일정 아래에 붙일 출처 전용 카드 (지난 개찰 결과 등) */
+  /** 제출 서류 아래에 붙일 출처 전용 참고 카드 (지난 개찰 결과·최근 계약 등). 나라장터와 같은 순서를 지키려고 맨 끝에 둔다 */
   extra?: ReactNode;
+  /** 발주처 분석·업종별 분석 버튼 주소 (입찰 분석 출처 선택 화면) */
+  agencyHref?: string;
+  industryHref?: string;
+  /** 참가 업종을 자료에서 못 읽었을 때 같은 자리에 둘 짧은 안내 */
+  licenseNote?: string;
   /** 아래는 나라장터 값으로 채울 수 없는 출처(누리장터·공동주택)가 같은 자리를 자기 값으로 채울 때 쓴다. 없으면 나라장터 기본 */
   /** 칩: 업무·업종, 낙찰방법, 공고번호 표기 */
   bizChip?: string;
@@ -72,7 +77,7 @@ export interface DetailSource {
   /** 핵심 요약 칸 (BidSummary 대신) */
   summary?: ReactNode;
   /** 핵심 요약 아래 입찰·낙찰 방식 상자 */
-  method?: { line: string; who?: string; decide: string };
+  method?: { line: string; who?: string; decide?: string };
   /** 확인할 점 */
   points?: string[];
   /** 평가 기준 자리 (하한율·실적 기준 카드 대신) */
@@ -165,8 +170,8 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
         </div>
         {/* 버튼 줄: 발주처·업종별 분석·입찰점수 예측·준비 도움 (왼쪽), 즐겨찾기·공유 (오른쪽 끝) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {!src && !isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
-          {!src && <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>}
+          {src ? src.agencyHref && <Link href={src.agencyHref} className="btn-ghost btn-sm">발주처 분석</Link> : !isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
+          {src ? src.industryHref && <Link href={src.industryHref} className="btn-ghost btn-sm">업종별 분석</Link> : <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>}
           {src?.actions}
           {src && !src.predictHref ? null : closed ? (
             <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
@@ -213,6 +218,12 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
           </section>
 
           <LicenseLaws groups={qual?.licenseGroups} />
+          {src?.licenseNote && !qual?.licenseGroups?.length && (
+            <section className="card p-5">
+              <h2 className="text-lg font-bold">참가 업종과 근거 법령</h2>
+              <p className="mt-1 text-sm text-ink-500">{src.licenseNote}</p>
+            </section>
+          )}
 
           {src?.criteria !== undefined ? src.criteria : <BidCriteriaCard bid={bid} qual={qual} notice={notice} />}
 
@@ -249,8 +260,6 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
 
           {priceBid && <BidPriceAnalysis bid={bid} info={info} analysis={award} />}
 
-          {src?.extra}
-
           {shownFiles.length > 0 && (
             <section className="card p-5">
               <div className="flex items-center justify-between">
@@ -279,6 +288,8 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
             <p className="mt-1 mb-3 text-sm text-ink-500">{src?.docs?.note ?? "최종 서류는 반드시 공고문 원문으로 확인하세요."}</p>
             <DocList groups={docs} />
           </section>
+
+          {src?.extra}
       </div>
     </div>
   );

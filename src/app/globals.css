@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 @layer base {
-  html { -webkit-font-smoothing: antialiased; scroll-behavior: smooth; }
+  /* scroll-behavior: smooth 는 넣지 않는다: 전체 화면 캡처 도구가 스크롤 중간에 찍어 푸터가 여러 번 이어 붙는다 (2026-12-08) */
+  html { -webkit-font-smoothing: antialiased; }
   body { @apply bg-white text-ink font-sans; word-break: keep-all; overflow-wrap: break-word; overflow-x: clip; }
   ::selection { @apply bg-mint-100; }
   @media (prefers-reduced-motion: reduce) {

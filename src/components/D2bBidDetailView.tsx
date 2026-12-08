@@ -5,7 +5,12 @@ import { BidDetailView } from "@/components/BidDetailView";
 import { d2bQual, d2bToBid } from "@/lib/d2bPredict";
 import { D2B_HOME, d2bAgencyKey, d2bPredId, type D2bBid, type D2bBidsFile, type D2bContract, type D2bResult } from "@/lib/d2b";
 import { d2bBidHref } from "@/lib/links";
-import { won, wonFull } from "@/lib/format";
+import { won } from "@/lib/format";
+import { SrcPriceAnalysis, type RateSample } from "@/components/SrcPriceAnalysis";
+import { favOfD2b } from "@/lib/favorites";
+import { shortId } from "@/lib/srcAnalysis";
+import { classify } from "@/lib/classify";
+import type { BizType } from "@/lib/types";
 
 interface Cell { k: string; v: ReactNode; sub?: string; wide?: boolean }
 
@@ -13,7 +18,6 @@ const amountCell = (k: string, n: number, sub?: string): Cell => ({ k, v: <span 
 const ymd = (iso: string) => iso.slice(0, 10).replace(/-/g, ".");
 const pct = (n: number) => `${n.toFixed(3).replace(/\.?0+$/, "")}%`;
 
-const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : undefined; };
 
 export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsFile }) {
   const key = d2bAgencyKey(b.agency);
@@ -21,7 +25,7 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
   const sameKind = data.results.filter((r) => r.kind === b.kind && r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120);
   const sameAgency = sameKind.filter((r) => d2bAgencyKey(r.agency) === key);
   const pool = sameAgency.length >= 5 ? sameAgency : sameKind;
-  const rate = pool.length >= 5 ? median(pool.map((r) => r.ranks[0].rate!)) : undefined;
+  const samples: RateSample[] = pool.slice().sort((x, y) => y.openedAt.localeCompare(x.openedAt)).map((r) => [r.openedAt.slice(0, 10), r.ranks[0].rate!] as RateSample);
   const deals = data.contracts.filter((c) => d2bAgencyKey(c.agency) === key).sort((x, y) => (y.date ?? "").localeCompare(x.date ?? ""));
   const amount = b.base ?? b.budget;
 
@@ -55,36 +59,13 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
   ].filter((x): x is string => !!x);
 
   const bid = d2bToBid(b);
+  const bizType: BizType = b.kind === "시설공사" ? "공사" : b.kind === "물품" ? "물품" : "용역";
+  const assess = !!(b.base && b.lowerLimit);
   const open = b.kind !== "공개수의" && new Date(b.closeAt).getTime() > Date.now();
 
   // 나라장터 공고 상세와 같은 화면(BidDetailView)에, 국방전자조달에만 있는 값·지난 개찰·계약을 붙인다 (사용자 요청 2026-12-08)
   const extra = (
     <>
-      <section className="card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold">국방전자조달 공고 정보</h2>
-          <span className="chip">방위사업청 입찰공고</span>
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
-          {shown.map((c) => (
-            <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
-              <dt className="text-xs text-ink-500">{c.k}</dt>
-              <dd className="mt-1 break-words font-bold">{c.v}</dd>
-              {c.sub && <dd className="mt-0.5 text-xs text-ink-500">{c.sub}</dd>}
-            </div>
-          ))}
-        </dl>
-        <ul className="mt-5 space-y-2">
-          {points.map((p) => (
-            <li key={p} className="flex gap-2 text-sm leading-relaxed">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-mint" />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{p}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3 text-xs text-ink-400">국방전자조달에서 공고번호 {b.no}{b.dcsNo ? ` 또는 판단번호 ${b.dcsNo}` : ""}로 찾을 수 있습니다.</p>
-      </section>
-
       {b.items && b.items.length > 0 && (
         <section className="card p-5">
           <h2 className="text-lg font-bold">품목</h2>
@@ -99,23 +80,6 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
           <p className="mt-2 text-xs text-ink-300">국방전자조달 품목명세서의 앞부분입니다. 전체 규격은 원문에서 확인하세요.</p>
         </section>
       )}
-
-      <section id="rate" className="card scroll-mt-24 p-5">
-        <h2 className="text-lg font-bold">지난 개찰로 본 낙찰율</h2>
-        <p className="mt-1 text-sm text-ink-500">국방전자조달 {b.kind} 공고의 개찰 1순위{sameAgency.length >= 5 ? ` · ${b.agency}` : ""}</p>
-        {rate ? (
-          <>
-            <div className="mt-4 rounded-xl bg-ink p-4 text-white">
-              <p className="text-xs text-ink-300">1순위 낙찰율 가운데값</p>
-              {amount ? <p className="mt-1 text-2xl font-extrabold tabular-nums">{wonFull(Math.round((amount * rate) / 100))}</p> : null}
-              <p className={amount ? "mt-1 text-sm tabular-nums text-ink-200" : "mt-1 text-2xl font-extrabold tabular-nums"}>{amount ? `${b.base ? "기초예비가격" : "예산금액"} 기준 ${pct(rate)}` : pct(rate)}</p>
-            </div>
-            <p className="mt-3 text-xs leading-relaxed text-ink-500">{data.from ? `${ymd(data.from)}부터` : "최근"} 국방전자조달 개찰 결과 {pool.length.toLocaleString()}건의 1순위 낙찰율 가운데값입니다. 금액은 이 공고 금액에 곱한 참고값입니다.</p>
-          </>
-        ) : (
-          <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">같은 구분의 지난 개찰 결과가 5건이 안 돼 낙찰율을 보여 주지 않습니다.</p>
-        )}
-      </section>
 
       <PastResults rows={past} agency={b.agency} from={data.from} />
       <PastContracts rows={deals} agency={b.agency} from={data.from} />
@@ -134,6 +98,50 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
         shareHref: d2bBidHref(d2bPredId(b)),
         qual: d2bQual(b),
         chip: `국방전자조달 · ${b.kind}`,
+        fav: favOfD2b(b),
+        agencyHref: `/analysis/agency?src=d2b&id=${encodeURIComponent(shortId(b.agency))}`,
+        industryHref: `/analysis/industry?src=d2b&cat=${encodeURIComponent(classify(b.title, "", bizType))}`,
+        licenseNote: "국방전자조달 공고 자료에 면허 제한이 적혀 있지 않습니다. 참가자격은 국방전자조달 원문 공고에서 확인하세요.",
+        summary: (
+          <>
+            <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
+              {shown.map((c) => (
+                <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
+                  <dt className="text-xs text-ink-500">{c.k}</dt>
+                  <dd className="mt-1 break-words font-bold">{c.v}</dd>
+                  {c.sub && <dd className="mt-0.5 text-xs text-ink-500">{c.sub}</dd>}
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3 text-xs text-ink-400">국방전자조달에서 공고번호 {b.no}{b.dcsNo ? ` 또는 판단번호 ${b.dcsNo}` : ""}로 찾을 수 있습니다.</p>
+          </>
+        ),
+        method: { line: `계약방법 ${b.contract ?? "-"} · 낙찰방법 ${b.award ?? "-"}` },
+        points,
+        guide: (
+          <SrcPriceAnalysis
+            seed={b.id}
+            title={assess ? "사정율 · 낙찰율 분석 · 투찰금액" : "낙찰율 분석 · 투찰금액"}
+            chip={`${sameAgency.length >= 5 ? b.agency : `국방전자조달 ${b.kind}`} ${samples.length}건`}
+            intro={<>낙찰율은 지난 개찰 1순위 투찰금액의 비율입니다.<br />{sameAgency.length >= 5 ? "같은 발주기관" : "국방전자조달 같은 구분"} 공고의 지난 개찰 1순위 낙찰율이 어디에 많이 모였는지 보고{assess ? ", 이 공고의 예비가격 범위·낙찰하한율로 투찰금액을 계산합니다." : ", 그 값으로 투찰금액을 계산합니다."}</>}
+            explain={{ title: "낙찰율·사정율이란?", items: [
+              "낙찰율 = 1순위 투찰금액 ÷ 예정가격(국방전자조달 개찰 결과에 공개된 값).",
+              "사정율 = 예정가격 ÷ 기초예비가격. 국방전자조달도 기초예비가격의 공고 범위 안에서 복수예비가격을 추첨해 예정가격을 정하므로 개찰 전까지 알 수 없습니다.",
+              "국방전자조달 개찰 결과에는 지난 공고의 기초예비가격이 없어 과거 사정율 분포는 보여 드리지 않습니다. 사정율은 예비가격 범위 가운데(100%)에서 시작합니다.",
+              "투찰금액 하한선 = 예정가격 × 낙찰하한율. 하한율에 못 미치면 탈락합니다.",
+            ] }}
+            metric="1순위 낙찰율"
+            samples={samples}
+            empty={!samples.length && !(amount && amount > 0) ? "같은 구분의 지난 개찰 결과와 공고 금액이 없어 낙찰율 분석과 투찰금액 계산을 하지 않습니다." : undefined}
+            calc={assess
+              ? { baseLabel: "기초예비가격", base: b.base!, resultLabel: "투찰금액", lower: b.lowerLimit, assessRange: b.assess }
+              : { baseLabel: `${b.base ? "기초예비가격" : "예산금액"} (공고 금액)`, base: amount ?? 0, resultLabel: "투찰금액" }}
+            notes={[
+              `${data.from ? `${ymd(data.from)}부터 쌓은` : "최근"} 국방전자조달 개찰 결과로 계산한 참고값입니다.`,
+              b.kind === "공개수의" ? "공개수의협상은 견적과 협상으로 계약상대자를 정하므로 금액은 참고로만 보세요." : "최종 금액은 국방전자조달 원문 공고의 기초예비가격·하한율을 확인하세요.",
+            ]}
+          />
+        ),
         extra,
       }}
     />

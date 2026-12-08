@@ -9,6 +9,7 @@ import { aptBidHref } from "@/lib/links";
 import { favOfApt } from "@/lib/favorites";
 import { contractMonths, forecastAptPrice, type AptPriceModel } from "@/lib/aptPrice";
 import { dateTime, won, wonFull } from "@/lib/format";
+import { SrcPriceAnalysis } from "@/components/SrcPriceAnalysis";
 
 /** 직전 계약과 비교해 예측하는 분야 (AptBidsExplorer·AptPricePredictor 와 같은 기준) */
 const COMPARABLE = new Set<string>(["청소", "경비", "소독", "승강기유지", "전기안전관리", "정화조·저수조", "주택관리(위탁)"]);
@@ -63,11 +64,9 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
   const forecast = pricing && b.prior && comparable ? forecastAptPrice(pricing, b.category, b.award, b.prior) : undefined;
   const priorMonths = b.prior ? contractMonths(b.prior.start, b.prior.end) : undefined;
   const priorLabel = b.prior?.via === "수의계약" ? "직전 수의계약" : "직전 낙찰";
-  const round = (x: number) => Math.round(x / 1000) * 1000;
 
   const cells: (Cell | undefined | false | "")[] = [
     b.prior ? amountCell(`${priorLabel} 금액`, b.prior.amount, `같은 단지 ${b.category}${priorMonths ? ` · ${priorMonths}개월 계약` : ""}`) : comparable && { k: "직전 계약금액", v: "자료 없음", sub: "최근 3개 연도 같은 단지·업종" },
-    forecast && amountCell("예상 낙찰금액", round(forecast.mid), `직전 계약과 규모가 같을 때 · 구간 ${won(round(forecast.low))} ~ ${won(round(forecast.high))}`),
     { k: "업종", v: b.category, sub: b.classLabel },
     { k: "지역", v: b.region || "-" },
     b.kind && { k: "입찰방법", v: b.kind },
@@ -136,7 +135,9 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
         methodChip: b.award,
         noLabel: `입찰번호 ${b.no}`,
         agencyLine: <>{b.apt}{b.region ? ` · ${b.region}` : ""}</>,
-        actions: forecast ? <a href="#forecast" className="btn-ghost btn-sm">예상 낙찰금액 <span className="font-extrabold tabular-nums text-mint">{wonFull(round(forecast.mid))}</span></a> : null,
+        agencyHref: `/analysis/agency?src=apt&id=${encodeURIComponent(b.aptCode)}`,
+        industryHref: `/analysis/industry?src=apt&cat=${encodeURIComponent(b.category)}`,
+        licenseNote: "K-apt 공고 자료에는 면허·업종 제한 항목이 없습니다. 참가자격(면허·실적·지역)은 공고서 원문에서 확인하세요.",
         summary: (
           <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
             {shown.map((c) => (
@@ -173,29 +174,28 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
         ),
         timeline,
         guide: (
-          <section id="forecast" className="card scroll-mt-24 p-5">
-            <h2 className="text-lg font-bold">입찰가격 예측</h2>
-            <p className="mt-1 text-sm text-ink-500">같은 단지 직전 계약 × 과거 낙찰 변화율</p>
-            {forecast ? (
-              <>
-                <div className="mt-4 rounded-xl bg-ink p-4 text-white">
-                  <p className="text-xs text-ink-300">예상 낙찰금액</p>
-                  <p className="mt-1 text-2xl font-extrabold tabular-nums">{wonFull(round(forecast.mid))}</p>
-                  <p className="mt-2 text-xs text-ink-300">예상 구간 {won(round(forecast.low))} ~ {won(round(forecast.high))}</p>
-                </div>
-                <p className="mt-3 text-xs leading-relaxed text-ink-500">
-                  {forecast.basis} 낙찰 {forecast.stat.n.toLocaleString()}건에서 직전 계약 대비 가운데값 {forecast.stat.median >= 1 ? "+" : ""}{((forecast.stat.median - 1) * 100).toFixed(1)}% 달라졌습니다.
-                  {forecast.check && forecast.check.n > 0 ? ` 올해 낙찰로 맞춰 보면 예상 금액과 10% 안이 ${(forecast.check.within10 * 100).toFixed(0)}%입니다.` : ""}
-                </p>
-              </>
-            ) : (
-              <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">
-                {comparable ? "같은 단지 직전 계약 자료가 없어 예측하지 않습니다. 직전 계약금액을 알면 예측 화면에 직접 넣어 계산할 수 있습니다." : "공사·물품·기타 용역은 단지마다 과업이 달라 직전 계약과 비교하지 않습니다."}
-              </p>
-            )}
-            <p className="mt-3 text-xs leading-relaxed text-ink-300">K-apt 입찰결과에는 예정가격·기초금액이 없어 투찰률 대신 직전 계약 대비 변화율로 계산합니다.<br />계약기간이 직전과 다르면 예측 화면에서 바꿔 보세요.</p>
-            {comparable && <Link href={predictHref} className="btn-primary mt-4 w-full">계약기간 바꿔 계산하기</Link>}
-          </section>
+          <SrcPriceAnalysis
+            seed={b.no}
+            title="낙찰금액 변화율 분석 · 입찰금액"
+            chip={forecast ? `${forecast.basis} 낙찰 ${forecast.stat.n.toLocaleString()}건` : undefined}
+            intro={<>변화율은 다음 낙찰금액 ÷ 같은 단지 직전 계약금액입니다.<br />같은 업종·낙찰방법에서 직전 계약 뒤 낙찰금액이 얼마나 달라졌는지 보고, 그 값으로 입찰금액을 계산합니다.</>}
+            explain={{ title: "변화율이란?", items: [
+              "변화율 = 이번 낙찰금액 ÷ 같은 단지·같은 업종의 직전 계약(낙찰 또는 수의계약)금액.",
+              "K-apt 입찰결과에는 예정가격·기초금액이 없어 나라장터처럼 사정율·투찰률을 계산할 수 없습니다. 그래서 직전 계약 대비 변화율로 봅니다.",
+              "계약기간·범위가 직전과 비슷한 짝(0.75 ~ 1.33배)만 모았습니다. 계약기간이 달라지면 입찰점수 예측 화면에서 바꿔 계산하세요.",
+            ] }}
+            metric="변화율"
+            samples={[]}
+            quant={forecast ? { low: forecast.stat.low * 100, mid: forecast.stat.median * 100, high: forecast.stat.high * 100, n: forecast.stat.n, lowLabel: "하위 10%", highLabel: "상위 10%" } : undefined}
+            extraStat={forecast?.check && forecast.check.n > 0 ? { k: "예상 금액 10% 안", v: `${(forecast.check.within10 * 100).toFixed(0)}%`, sub: `올해 낙찰 ${forecast.check.n.toLocaleString()}건으로 확인` } : undefined}
+            empty={forecast ? undefined : comparable ? "같은 단지 직전 계약 자료가 없어 변화율 분석과 입찰금액 계산을 하지 않습니다. 직전 계약금액을 알면 입찰점수 예측 화면에 직접 넣어 계산할 수 있습니다." : "공사·물품·기타 용역은 단지마다 과업이 달라 직전 계약과 비교하지 않습니다. 입찰금액은 공고서의 과업 내용으로 정하세요."}
+            calc={{ baseLabel: "직전 계약금액 (같은 단지)", base: b.prior?.amount ?? 0, resultLabel: "예상 낙찰금액" }}
+            notes={[
+              "K-apt 낙찰 결과로 계산한 참고값입니다.",
+              "계약기간·과업 범위가 직전과 다르면 금액도 그만큼 달라지므로 공고서 원문으로 확인하세요.",
+            ]}
+            footer={comparable && b.prior ? <Link href={predictHref} className="btn-primary mt-4 w-full">계약기간 바꿔 계산하기</Link> : undefined}
+          />
         ),
         extra: b.prior ? (
           <section className="card p-5">

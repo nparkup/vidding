@@ -98,7 +98,7 @@ function Row({ x, labels }: { x: RowT; labels: string[] }) {
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         <span className={`chip ${d === "오늘마감" || /^D-[0-3]$/.test(d) ? "border-coral/30 bg-coral-100/60 text-coral" : ""}`}>{d}</span>
         {x.label && <span className="chip border-ink-300 text-ink">{x.label}</span>}
-        {x.src && x.src !== "nara" && <span className="chip">{x.src === "apt" ? "공동주택" : "누리장터"}</span>}
+        {x.src && x.src !== "nara" && <span className="chip">{x.src === "apt" ? "공동주택" : x.src === "d2b" ? "국방전자조달" : "누리장터"}</span>}
         {x.changed && <span className="chip border-amber bg-amber-100 text-ink">차수 바뀜</span>}
         {(!x.src || x.src === "nara") && <NoticeChangeBadge no={x.no} />}
         {Date.parse(x.closeAt) < Date.now() && <span className="chip text-ink-400">{kday(favExpiresAt(x))} 삭제 예정</span>}

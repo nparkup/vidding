@@ -46,7 +46,7 @@ const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
  * 로그인 전: 제목·설명·'사정율이란?'은 그대로 두고, 그 아래 이 공고의 실제 분석(통계·그래프·구간·계산기)을 흐리게 보여 주고
  * 가운데에 '비드매트릭스로 분석 확인' 버튼. 누르면 로그인 화면으로 가고, 로그인 뒤 이 공고로 돌아온다. 흐린 부분은 누르거나 입력할 수 없다
  */
-function PriceAnalysisLocked({ loading, children }: { loading: boolean; children: React.ReactNode }) {
+export function PriceAnalysisLocked({ loading, children }: { loading: boolean; children: React.ReactNode }) {
   const router = useRouter();
   const go = () => {
     const here = `${window.location.pathname.slice(BASE.length) || "/"}${window.location.search}`;

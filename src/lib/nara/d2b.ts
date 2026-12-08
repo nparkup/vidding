@@ -1,0 +1,339 @@
+import "server-only";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { join } from "path";
+import { classify, mapLimit } from "./client";
+import type { BizType } from "../types";
+import type { D2bBid, D2bBidsFile, D2bContract, D2bKind, D2bResult } from "../d2b";
+
+/**
+ * 국방전자조달(D2B) 수집. 공공데이터포털 방위사업청 군수품조달정보 서비스 (방위사업청 승인은 다른 인증키에 묶여 있어 D2B_SERVICE_KEY 를 먼저 쓴다, 2026-12-08 실측):
+ * - 입찰공고 BidPblancInfoService: 국내 경쟁입찰공고(물품·용역)·시설 경쟁입찰공고(공사)·국내/시설 공개수의협상계획, 국내 품목명세서
+ * - 입찰결과 BidResultInfoService: 국내·시설 경쟁입찰결과 목록 + 공고별 참가업체(투찰금액·순위)
+ * - 계약정보 CntrctInfoService: 국내·시설 계약 목록
+ * 응답은 XML 이다. 날짜 조건은 YYYYMMDD.
+ * 업체 대표자 이름(rptrKore), 담당자 이름·연락처는 저장하지 않는다.
+ */
+const BASE = "https://apis.data.go.kr/1690000";
+const CACHE = ".cache/d2b";
+const ROWS = 500;
+/** 진행 중 공고: 개찰일이 오늘부터 이 날수 안인 공고 */
+const AHEAD_DAYS = 120;
+/** 개찰 결과·계약을 모으는 기간 (달) */
+const HISTORY_MONTHS = 12;
+/** 한 빌드에서 새로 묻는 공고별 참가업체(순위) 수. 나머지는 다음 빌드 (운영계정 하루 100,000회) */
+const RANK_BUDGET = 1000;
+/** 품목명세서를 묻는 진행 중 국내 공고 수 (한 빌드) */
+const ITEM_BUDGET = 1500;
+/** 파일에 남기는 발주기관(·구분)별 최근 개찰 결과·계약 수 */
+const PER_AGENCY = 40;
+
+type Item = Record<string, string>;
+
+const p2 = (n: number) => String(n).padStart(2, "0");
+const kst = (t: number) => new Date(t + 9 * 3600e3);
+const kstYmd = (t: number) => { const d = kst(t); return `${d.getUTCFullYear()}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}`; };
+const dec = (s: string) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+const clean = (s?: string) => (s ? dec(s).replace(/\s+/g, " ").trim() || undefined : undefined);
+const num = (s?: string) => { const n = Number(String(s ?? "").replace(/[,\s원]/g, "")); return Number.isFinite(n) && n > 0 ? n : undefined; };
+
+/**
+ * 여러 모양의 날짜·시각 → ISO (KST). "20261210", "2026-12-10", "2026.12.10 10:00", "202612101000", "2026-12-10 10:00:00"
+ */
+export function d2bIso(s?: string): string | undefined {
+  const t = (s ?? "").replace(/[^\d]/g, "");
+  if (t.length < 8) return undefined;
+  const y = t.slice(0, 4), m = t.slice(4, 6), d = t.slice(6, 8);
+  const hh = t.length >= 10 ? t.slice(8, 10) : "00", mm = t.length >= 12 ? t.slice(10, 12) : "00";
+  if (+m < 1 || +m > 12 || +d < 1 || +d > 31) return undefined;
+  return `${y}-${m}-${d}T${hh}:${mm}:00+09:00`;
+}
+
+/** XML 응답 → 항목 목록 (중첩 없는 <item> 안의 태그만) */
+export function parseD2bXml(xml: string): { items: Item[]; total: number; code?: string; msg?: string } {
+  const auth = xml.match(/<returnAuthMsg>([^<]*)/)?.[1] ?? xml.match(/<errMsg>([^<]*)/)?.[1];
+  const code = xml.match(/<resultCode>([^<]*)/)?.[1];
+  const msg = xml.match(/<resultMsg>([^<]*)/)?.[1] ?? auth;
+  const total = Number(xml.match(/<totalCount>(\d+)/)?.[1] ?? 0);
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => {
+    const o: Item = {};
+    for (const x of m[1].matchAll(/<(\w+)>([\s\S]*?)<\/\1>/g)) o[x[1]] = dec(x[2]).trim();
+    return o;
+  });
+  return { items, total, code: auth && !code ? "AUTH" : code, msg };
+}
+
+let calls = 0;
+let authFail = "";
+async function call(path: string, params: Record<string, string | number | undefined>): Promise<{ items: Item[]; total: number }> {
+  const key = process.env.D2B_SERVICE_KEY || process.env.DATA_GO_KR_SERVICE_KEY;
+  if (!key) throw new Error("DATA_GO_KR_SERVICE_KEY 가 없습니다");
+  if (authFail) throw new Error(authFail);
+  const qs = new URLSearchParams({ serviceKey: key });
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") qs.set(k, String(v));
+  let last: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      calls++;
+      const res = await fetch(`${BASE}/${path}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(60_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const r = parseD2bXml(await res.text());
+      if (r.code === "AUTH") { authFail = `국방전자조달 인증 오류: ${r.msg}`; throw Object.assign(new Error(authFail), { fatal: true }); }
+      // 00 정상, 03 자료 없음
+      if (r.code && r.code !== "00" && r.code !== "03" && r.code !== "0") throw Object.assign(new Error(`${path} 오류(${r.code}): ${r.msg}`), { fatal: true });
+      return { items: r.items, total: r.total };
+    } catch (e) {
+      last = e;
+      if ((e as { fatal?: boolean }).fatal) break;
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+    }
+  }
+  throw last instanceof Error ? last : new Error(String(last));
+}
+
+async function all(path: string, params: Record<string, string | number | undefined>, maxPages = 40): Promise<Item[]> {
+  const first = await call(path, { ...params, pageNo: 1, numOfRows: ROWS });
+  const pages = Math.min(maxPages, Math.ceil(first.total / ROWS));
+  const rest = await mapLimit(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => i + 2), 3, (p) => call(path, { ...params, pageNo: p, numOfRows: ROWS }).then((r) => r.items));
+  return [...first.items, ...rest.flat()];
+}
+
+function readJson<T>(file: string): T | undefined {
+  try { return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : undefined; } catch { return undefined; }
+}
+function writeJson(file: string, v: unknown) {
+  try { mkdirSync(join(file, ".."), { recursive: true }); writeFileSync(file, JSON.stringify(v)); } catch { /* 캐시는 없어도 된다 */ }
+}
+
+/** 지난 n개월 [YYYYMM01, 말일] (이번 달은 오늘까지), 최근 달부터 */
+function months(n: number, now = Date.now()): { key: string; from: string; to: string; current: boolean }[] {
+  const k = kst(now);
+  return Array.from({ length: n }, (_, i) => {
+    const first = new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth() - i, 1));
+    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+    const ym = `${first.getUTCFullYear()}${p2(first.getUTCMonth() + 1)}`;
+    return { key: ym, from: `${ym}01`, to: i === 0 ? kstYmd(now) : `${ym}${p2(last.getUTCDate())}`, current: i < 2 };
+  });
+}
+
+/** 지난 달 응답은 캐시에서, 최근 두 달은 새로 */
+async function monthly(name: string, path: string, b: string, e: string, n: number): Promise<Item[]> {
+  const out: Item[] = [];
+  for (const m of months(n)) {
+    const file = join(CACHE, "m", `${name}-${m.key}.json`);
+    const hit = !m.current ? readJson<Item[]>(file) : undefined;
+    if (hit) { out.push(...hit); continue; }
+    const rows = await all(path, { [b]: m.from, [e]: m.to });
+    writeJson(file, rows);
+    out.push(...rows);
+  }
+  return out;
+}
+
+const bizOf = (k: D2bKind): BizType => (k === "시설공사" ? "공사" : k === "물품" ? "물품" : "용역");
+const pick = (x: Item, ...ks: string[]) => { for (const k of ks) if (x[k]) return x[k]; return undefined; };
+/** G2B 공고번호 → 나라장터 입찰공고번호 (차수 떼기) */
+const g2bKey = (s?: string) => (s ? s.trim().split(/[-\s]/)[0].toUpperCase() : "");
+
+function mapNotice(x: Item, side: "국내" | "시설", plan: boolean): D2bBid | null {
+  const title = clean(pick(x, "bidNm", "cntrwkNm", "othbcNtatNm"));
+  const no = clean(pick(x, "pblancNo", "pblancNoOrDscNo", "pblancNoOrCntrwkNo"));
+  const closeAt = d2bIso(pick(x, "biddocPresentnClosDt", "prqudoPresentnClosDt", "prqudoPresentnClosDate", "bidPartcptRegistClosDt", "opengDt", "ntatPlanDate"));
+  if (!title || !no || !closeAt) return null;
+  const div = clean(x.busiDivs);
+  // 시설 쪽 busiDivs 는 공사·용역(감리·설계·폐기물 등), 국내 쪽은 물품·용역
+  const kind: D2bKind = plan ? "공개수의" : div === "용역" ? "용역" : side === "시설" ? "시설공사" : "물품";
+  const ord = clean(x.pblancOdr);
+  const dcsNo = clean(x.dcsNo);
+  const workNo = clean(x.cntrwkNo);
+  const id = [kind, no, ord ?? "", dcsNo ?? workNo ?? "", clean(x.iemNo) ?? ""].join("-").replace(/-+$/, "");
+  const g2b = clean(pick(x, "g2bPblancNo"));
+  return {
+    id, kind, side, no, ord,
+    g2bNo: g2b ? `${g2b}${x.g2bPblancOdr ? `-${x.g2bPblancOdr}` : ""}` : undefined,
+    dcsNo, workNo,
+    demandYear: clean(x.demandYear),
+    title,
+    agency: clean(pick(x, "ornt")) ?? "방위사업청",
+    agencyCode: clean(x.orntCode),
+    state: clean(pick(x, "pblancSe")),
+    postedAt: d2bIso(pick(x, "pblancDate", "anmtDate", "pblancDt")),
+    regCloseAt: d2bIso(x.bidPartcptRegistClosDt),
+    closeAt,
+    openAt: d2bIso(pick(x, "opengDt", "ntatPlanDate")),
+    contract: clean(x.cntrctMth),
+    bidForm: clean(pick(x, "bidStle", "bidMth")),
+    award: clean(x.sucbidrDecsnMth),
+    exec: clean(x.excutTy),
+    base: num(pick(x, "bsicExpt", "baseAmnt")),
+    budget: num(pick(x, "budgetAmount")),
+    category: classify(title, "", bizOf(kind)),
+  };
+}
+
+function mapResult(x: Item, side: "국내" | "시설"): D2bResult | null {
+  const title = clean(pick(x, "bidNm", "cntrwkNm"));
+  const no = clean(x.pblancNo);
+  const openedAt = d2bIso(pick(x, "opengDt", "opengDate"));
+  if (!title || !no || !openedAt) return null;
+  // 결과 목록에는 업무 구분이 없다. 공고명으로 용역만 가른다
+  const kind: D2bKind = /용역|대행|임차|리스|위탁/.test(title) ? "용역" : side === "시설" ? "시설공사" : "물품";
+  const ord = clean(x.pblancOdr);
+  return {
+    id: [kind, no, ord ?? "", clean(x.dcsNo) ?? clean(x.cntrwkNo) ?? "", clean(x.iemNo) ?? ""].join("-").replace(/-+$/, ""),
+    kind, no, ord, title,
+    agency: clean(x.ornt) ?? "방위사업청",
+    openedAt,
+    contract: clean(x.cntrctMth),
+    award: clean(x.sucbidrDecsnMth),
+    result: clean(x.bidResult),
+    ranks: [],
+  };
+}
+
+function mapContract(x: Item, side: "국내" | "시설"): D2bContract | null {
+  const no = clean(x.cntrctNo);
+  const name = clean(x.cntrctNm);
+  if (!no || !name) return null;
+  return {
+    no, name, side,
+    agency: clean(x.ornt) ?? "방위사업청",
+    date: d2bIso(x.cntrctDate)?.slice(0, 10),
+    method: clean(x.cntrctMth),
+    corp: clean(x.cntrctEntrpsNm),
+    amount: num(x.cntrctAmnt),
+    planned: num(x.cntrctPlanaAmnt),
+    rate: num(pick(x, "cntrctBidnRate")),
+  };
+}
+
+type RankRow = D2bResult["ranks"][number];
+interface RankCache { n: number; ranks: RankRow[] }
+
+/** 공고 한 건의 참가업체 → 상위 5위 (대표자 이름은 버린다) */
+async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Promise<RankCache> {
+  const params = side === "국내"
+    ? { dcsNo: raw.dcsNo, demandYear: raw.demandYear, iemNo: raw.iemNo, opengDate: (raw.opengDate || raw.opengDt || "").replace(/[^\d]/g, "").slice(0, 8), orntCode: raw.orntCode }
+    : { orntCode: raw.orntCode, cntrwkNo: raw.cntrwkNo, ntatPlanDate: (raw.opengDate || raw.opengDt || "").replace(/[^\d]/g, "").slice(0, 8) };
+  const op = side === "국내" ? "BidResultInfoService/getDmstcCmpetBidResultMnufList" : "BidResultInfoService/getFcltyCmpetBidResultMnufList";
+  const res = await call(op, { ...params, pageNo: 1, numOfRows: 999 });
+  const rows = res.items
+    // 순위는 1순위만 bidnRank 가 차 있는 경우가 많다. 국내는 bidnRslt Y, 비고 "낙찰"·"1순위"가 1위.
+    // 나머지는 정상 투찰(비고가 미만·무효·탈락 아님)을 금액 순으로, 그 뒤에 낙찰하한가 미만 등
+    .map((m) => ({ rank: Number(m.bidnRank) || Number((m.bidxNote ?? "").match(/^\s*(\d+)\s*순위/)?.[1] ?? 0) || (m.bidnRslt === "Y" || /^(낙찰|1순위)$/.test((m.bidxNote ?? "").trim()) ? 1 : 0), name: clean(m.mfkrName) ?? "", bizno: clean(m.bznsRgnb)?.replace(/[^\d]/g, "") || undefined, amount: num(m.tbidAmnt) ?? num(m.tbidUtpr), rate: num(m.bidnRate), note: clean(m.bidxNote ?? m.ubidCaus) }))
+    .filter((m) => m.name);
+  const bad = (m: { note?: string }) => /미만|무효|탈락|부적격|실격/.test(m.note ?? "");
+  const order = (m: { rank: number; note?: string }) => (m.rank > 0 ? m.rank : bad(m) ? 1e6 : 1e3);
+  const ranked = [...rows]
+    .sort((a, b) => order(a) - order(b) || (a.amount ?? Infinity) - (b.amount ?? Infinity))
+    .map((m, i) => ({ ...m, rank: i + 1 }));
+  return { n: res.total || rows.length, ranks: ranked.slice(0, 5) };
+}
+
+/**
+ * 진행 중 공고 + 최근 1년 개찰 결과(상위 5위) + 계약.
+ * g2bIds: 나라장터 진행 공고의 입찰공고번호. D2B 공고의 G2B 공고번호가 여기 있으면 나라장터 쪽에서 보이므로 뺀다.
+ */
+export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBidsFile; log: string }> {
+  calls = 0;
+  const now = Date.now();
+  const today = kstYmd(now);
+  const ahead = kstYmd(now + AHEAD_DAYS * 864e5);
+  const warn: string[] = [];
+  const safe = async <T,>(label: string, f: () => Promise<T>, empty: T): Promise<T> => {
+    try { return await f(); } catch (e) { warn.push(`${label}: ${e instanceof Error ? e.message : e}`); return empty; }
+  };
+
+  // 1. 진행 중 공고 (개찰일 오늘 ~ 넉 달)
+  const dom = await safe("국내 공고", () => all("BidPblancInfoService/getDmstcCmpetBidPblancList", { opengDateBegin: today, opengDateEnd: ahead }), [] as Item[]);
+  if (authFail) throw new Error(authFail);
+  const fac = await safe("시설 공고", () => all("BidPblancInfoService/getFcltyCmpetBidPblancList", { opengDateBegin: today, opengDateEnd: ahead }), [] as Item[]);
+  const plansD = await safe("국내 공개수의", () => all("BidPblancInfoService/getDmstcOthbcVltrnNtatPlanList", { prqudoPresentnClosDateBegin: today, prqudoPresentnClosDateEnd: ahead }), [] as Item[]);
+  const plansF = await safe("시설 공개수의", () => all("BidPblancInfoService/getFcltyOthbcVltrnNtatPlanList", { prqudoPresentnClosDateBegin: today, prqudoPresentnClosDateEnd: ahead }), [] as Item[]);
+  const raw: [Item, "국내" | "시설", boolean][] = [...dom.map((x) => [x, "국내", false] as const), ...fac.map((x) => [x, "시설", false] as const), ...plansD.map((x) => [x, "국내", true] as const), ...plansF.map((x) => [x, "시설", true] as const)].map((t) => [...t]) as [Item, "국내" | "시설", boolean][];
+  const byId = new Map<string, D2bBid>();
+  let dupG2b = 0, cancelled = 0;
+  for (const [x, side, plan] of raw) {
+    const b = mapNotice(x, side, plan);
+    if (!b) continue;
+    if (/취소/.test(b.state ?? "")) { cancelled++; continue; }
+    if (b.g2bNo && g2bIds.has(g2bKey(b.g2bNo))) { dupG2b++; continue; }
+    // 같은 공고의 여러 차수는 가장 큰 차수만
+    const key = `${b.kind}-${b.no}-${b.dcsNo ?? b.workNo ?? ""}`;
+    const prev = byId.get(key);
+    if (!prev || Number(b.ord ?? 0) >= Number(prev.ord ?? 0)) byId.set(key, b);
+  }
+  const items = [...byId.values()].filter((b) => new Date(b.closeAt).getTime() > now).sort((a, b) => a.closeAt.localeCompare(b.closeAt));
+
+  // 국내 공고 품목명세서 (앞 5줄). 공고별로 바뀌지 않으므로 캐시
+  const itemCache = join(CACHE, "items.json");
+  const itemMemo = readJson<Record<string, D2bBid["items"]>>(itemCache) ?? {};
+  let itemCalls = 0;
+  await mapLimit(items.filter((b) => b.side === "국내" && b.dcsNo && b.demandYear && b.agencyCode), 3, async (b) => {
+    const k = `${b.demandYear}-${b.agencyCode}-${b.dcsNo}`;
+    if (!(k in itemMemo)) {
+      if (itemCalls >= ITEM_BUDGET) return;
+      itemCalls++;
+      try {
+        const r = await call("BidPblancInfoService/getDmstcCmpetBidPblancItem", { demandYear: b.demandYear, orntCode: b.agencyCode, dcsNo: b.dcsNo, pageNo: 1, numOfRows: 20 });
+        itemMemo[k] = r.items.slice(0, 5).map((x) => ({ name: clean(x.itemName) ?? "", qty: clean(x.dlvrQnty), unit: clean(x.unit) })).filter((x) => x.name && !/미입력/.test(x.name));
+      } catch { /* 품목은 없어도 된다 */ }
+    }
+    if (itemMemo[k]?.length) b.items = itemMemo[k];
+  });
+  const liveKeys = new Set(items.map((b) => `${b.demandYear}-${b.agencyCode}-${b.dcsNo}`));
+  writeJson(itemCache, Object.fromEntries(Object.entries(itemMemo).filter(([k]) => liveKeys.has(k))));
+
+  // 2. 개찰 결과 (최근 1년, 달별 캐시) + 공고별 참가업체 상위 5위 (한 번 받으면 바뀌지 않아 캐시)
+  const resD = await safe("국내 결과", () => monthly("res-d", "BidResultInfoService/getDmstcCmpetBidResultList", "opengDateBegin", "opengDateEnd", HISTORY_MONTHS), [] as Item[]);
+  const resF = await safe("시설 결과", () => monthly("res-f", "BidResultInfoService/getFcltyCmpetBidResultList", "opengDateBegin", "opengDateEnd", HISTORY_MONTHS), [] as Item[]);
+  const rankFile = join(CACHE, "ranks.json");
+  const rankMemo = readJson<Record<string, RankCache>>(rankFile) ?? {};
+  const results: D2bResult[] = [];
+  const todo: [D2bResult, Item, "국내" | "시설"][] = [];
+  const seen = new Set<string>();
+  for (const [rows, side] of [[resD, "국내"], [resF, "시설"]] as const) {
+    for (const x of rows) {
+      const r = mapResult(x, side);
+      if (!r || seen.has(r.id)) continue;
+      seen.add(r.id);
+      const hit = rankMemo[r.id];
+      if (hit) { r.ranks = hit.ranks; r.bidders = hit.n; } else if (!/유찰|취소/.test(r.result ?? "")) todo.push([r, x, side]);
+      results.push(r);
+    }
+  }
+  todo.sort((a, b) => b[0].openedAt.localeCompare(a[0].openedAt));
+  let rankDone = 0, rankFail = 0;
+  await mapLimit(todo.slice(0, RANK_BUDGET), 8, async ([r, x, side]) => {
+    try {
+      const got = await ranksOf(r, x, side);
+      rankMemo[r.id] = got;
+      r.ranks = got.ranks;
+      r.bidders = got.n;
+      rankDone++;
+    } catch { rankFail++; }
+  });
+  writeJson(rankFile, Object.fromEntries(Object.entries(rankMemo).filter(([k]) => seen.has(k))));
+  results.sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+  // 화면이 내려받는 파일이라 발주기관별 최근 PER_AGENCY 건만 남긴다
+  const capBy = <T,>(rows: T[], key: (r: T) => string, n: number) => { const c = new Map<string, number>(); return rows.filter((r) => { const k = key(r); const v = (c.get(k) ?? 0) + 1; c.set(k, v); return v <= n; }); };
+  const resultsAll = results.length;
+  const resultsOut = capBy(results, (r) => `${r.agency}|${r.kind}`, PER_AGENCY);
+
+  // 3. 계약 (최근 1년, 달별 캐시)
+  const conD = await safe("국내 계약", () => monthly("con-d", "CntrctInfoService/getDmstcCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", HISTORY_MONTHS), [] as Item[]);
+  const conF = await safe("시설 계약", () => monthly("con-f", "CntrctInfoService/getFcltyCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", HISTORY_MONTHS), [] as Item[]);
+  const conSeen = new Set<string>();
+  const contracts = [...conD.map((x) => mapContract(x, "국내")), ...conF.map((x) => mapContract(x, "시설"))]
+    .filter((c): c is D2bContract => !!c && !conSeen.has(c.no) && !!conSeen.add(c.no))
+    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+  const contractsAll = contracts.length;
+  const contractsOut = capBy(contracts, (c) => c.agency, PER_AGENCY);
+
+  const from = months(HISTORY_MONTHS).at(-1)!.from;
+  const file: D2bBidsFile = { builtAt: new Date().toISOString(), items, results: resultsOut, contracts: contractsOut, from: `${from.slice(0, 4)}-${from.slice(4, 6)}-${from.slice(6, 8)}`, dupG2b };
+  const by = (k: D2bKind) => items.filter((b) => b.kind === k).length;
+  const log = `국방전자조달: 진행 중 ${items.length.toLocaleString()}건 (물품 ${by("물품")}, 용역 ${by("용역")}, 시설공사 ${by("시설공사")}, 공개수의 ${by("공개수의")}; 나라장터와 겹쳐 뺀 ${dupG2b}건, 취소 ${cancelled}건), `
+    + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${Math.max(0, todo.length - RANK_BUDGET)}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), 품목 호출 ${itemCalls}회, 전체 호출 ${calls}회`
+    + (warn.length ? `\n  국방전자조달 경고: ${warn.join(" / ")}` : "");
+  return { file, log };
+}

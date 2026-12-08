@@ -7,7 +7,7 @@ import { agencyBackHref, readAgencyReturn } from "@/lib/agencyReturn";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
-/** 공고·낙찰·계약·정정 상세 화면 (/bids/view, /apt-bids/view, /nuri-bids/view, /awards/view, /changes/view, /contracts/view) */
+/** 공고·낙찰·계약·정정 상세 화면 (/bids/view, /apt-bids/view, /nuri-bids/view, /d2b-bids/view, /awards/view, /changes/view, /contracts/view) */
 const isDetail = (p: string) => /\/view$/.test(p);
 
 const SCROLL_KEY = "bm-back-scroll";

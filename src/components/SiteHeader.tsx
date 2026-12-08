@@ -21,6 +21,7 @@ export const NAV: Entry[] = [
       { href: "/bids", label: "나라장터 입찰 공고", desc: "나라장터 용역·공사·물품 전 업종" },
       { href: "/apt-bids", label: "공동주택 입찰 공고 K-apt", desc: "아파트 청소·경비·위탁관리 입찰" },
       { href: "/nuri-bids", label: "누리장터 입찰 공고", desc: "누리장터 민간 기업·조합·법인 입찰" },
+      { href: "/d2b-bids", label: "국방전자조달 입찰 공고", desc: "방위사업청·각 군 물품·용역·시설공사" },
       { href: "/changes", label: "정정·취소 공고", desc: "바뀌거나 취소된 공고" },
       { href: "/plans", label: "발주계획", desc: "기관이 미리 올린 발주 예정 사업" },
       { href: "/calendar", label: "입찰 달력", desc: "마감·개찰·현장설명 일정을 날짜별로" },

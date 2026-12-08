@@ -22,7 +22,7 @@ import { bidPriceGuide, documentChecklist, evaluate, rank } from "@/lib/analysis
 import { buildDigest } from "@/lib/digest";
 import { dday, won } from "@/lib/format";
 import { SEED_CLIENTS } from "@/lib/mock/seed";
-import { getAptBids, getAwardAnalyses, getAwardCount, getBids, getNuriBids } from "@/lib/store";
+import { getAptBids, getAwardAnalyses, getAwardCount, getBids, getD2bBids, getNuriBids } from "@/lib/store";
 import { forecast, priorOf, type AwardAnalysis } from "@/lib/awards/analysis";
 import type { MockInsight } from "@/components/home/ProductMockup";
 import { CATEGORY_GROUPS, type Bid, type BizType } from "@/lib/types";
@@ -179,12 +179,13 @@ export default async function Home() {
     // 기관이 적으면 띠 한 바퀴가 화면보다 짧아 빈 곳이 보이므로 같은 목록을 이어 붙여 24칸 이상으로 만든다
     return list.length ? Array.from({ length: Math.ceil(24 / list.length) }, () => list).flat() : [];
   })();
-  // 업무 구분·업종별 진행 중 공고 수: 나라장터·공동주택·누리장터를 같은 업종 기준으로 합친다 (외자는 물품)
+  // 업무 구분·업종별 진행 중 공고 수: 나라장터·공동주택·누리장터·국방전자조달을 같은 업종 기준으로 합친다 (외자는 물품)
+  const d2bOpen = (await getD2bBids()).items.filter((b) => new Date(b.closeAt).getTime() > builtAt);
   const nuriOpen = (await getNuriBids()).items.filter((b) => new Date(b.closeAt).getTime() > builtAt);
   const naraOpen = bids.filter((b) => new Date(b.closeAt).getTime() > builtAt);
   const groupOf = (c: string): Biz | undefined => (Object.keys(CATEGORY_GROUPS) as Biz[]).find((g) => (CATEGORY_GROUPS[g] as readonly string[]).includes(c));
   const tally = new Map<Biz, { by: Record<SourceKey, number>; cats: Map<string, number> }>(
-    (["용역", "공사", "물품"] as Biz[]).map((g) => [g, { by: { g2b: 0, apt: 0, nuri: 0 }, cats: new Map() }]),
+    (["용역", "공사", "물품"] as Biz[]).map((g) => [g, { by: { g2b: 0, apt: 0, nuri: 0, d2b: 0 }, cats: new Map() }]),
   );
   const add = (g: Biz, src: SourceKey, c: string) => {
     const t = tally.get(g)!;
@@ -203,14 +204,18 @@ export default async function Home() {
     const g = groupOf(b.category) ?? (b.biz === "공사" ? "공사" : b.biz === "물품" ? "물품" : "용역");
     add(g, "nuri", groupOf(b.category) ? b.category : g === "공사" ? "기타 공사" : g === "물품" ? "기타 물품" : "기타 용역");
   }
+  for (const b of d2bOpen) {
+    const g: Biz = b.kind === "시설공사" ? "공사" : b.kind === "물품" ? "물품" : groupOf(b.category) ?? "용역";
+    add(g, "d2b", groupOf(b.category) === g ? b.category : g === "공사" ? "기타 공사" : g === "물품" ? "기타 물품" : "기타 용역");
+  }
   const byBiz: BizSummary[] = [...tally].map(([biz, t]) => ({
     biz,
     by: t.by,
-    n: t.by.g2b + t.by.apt + t.by.nuri,
+    n: t.by.g2b + t.by.apt + t.by.nuri + t.by.d2b,
     cats: [...t.cats].map(([c, n]) => ({ c, n })).sort((x, y) => y.n - x.n),
   }));
-  const allBy: Record<SourceKey, number> = { g2b: naraOpen.length, apt: aptOpen.length, nuri: nuriOpen.length };
-  const allTotal = allBy.g2b + allBy.apt + allBy.nuri;
+  const allBy: Record<SourceKey, number> = { g2b: naraOpen.length, apt: aptOpen.length, nuri: nuriOpen.length, d2b: d2bOpen.length };
+  const allTotal = allBy.g2b + allBy.apt + allBy.nuri + allBy.d2b;
 
   const FEATURES = [
     {

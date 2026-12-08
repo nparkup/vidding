@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { BidsExplorer, BidsExplorerFallback } from "@/components/BidsExplorer";
 import { BidSourceTabs } from "@/components/BidSourceTabs";
 import { dateTime } from "@/lib/format";
-import { getAptBids, getBids, getNuriBids, getSyncInfo } from "@/lib/store";
+import { getAptBids, getBids, getNuriBids, getSyncInfo, getD2bBids } from "@/lib/store";
 
 export const metadata: Metadata = { title: "나라장터 공고" };
 export const revalidate = 600;
@@ -15,6 +15,7 @@ export default async function BidsPage() {
   const apt = await getAptBids();
   const nuri = (await getNuriBids()).items.filter((b) => new Date(b.closeAt).getTime() > Date.now()).length;
   const open = bids.filter((b) => new Date(b.closeAt).getTime() > Date.now()).length;
+  const d2b = (await getD2bBids()).items.filter((b) => new Date(b.closeAt).getTime() > Date.now()).length;
   return (
     <div className="container-x py-10 sm:py-14">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -26,7 +27,7 @@ export default async function BidsPage() {
           {sync.source === "g2b" ? "" : "데모 데이터 · "}갱신 {dateTime(sync.syncedAt)}
         </p>
       </div>
-      <BidSourceTabs active="g2b" counts={{ g2b: open, apt: apt.items.length, nuri }} />
+      <BidSourceTabs active="g2b" counts={{ g2b: open, apt: apt.items.length, nuri, d2b }} />
       <Suspense fallback={<BidsExplorerFallback />}>
         <BidsExplorer />
       </Suspense>

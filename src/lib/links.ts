@@ -16,3 +16,8 @@ export function nuriBidHref(no: string): string {
 export function aptBidHref(no: string): string {
   return `/apt-bids/view?${new URLSearchParams({ no })}`;
 }
+
+/** 국방전자조달(D2B) 공고 상세: /d2b-bids/view?id=… 한 페이지가 /d2b-bids-data.json 에서 공고를 찾아 그린다 */
+export function d2bBidHref(id: string): string {
+  return `/d2b-bids/view?${new URLSearchParams({ id })}`;
+}

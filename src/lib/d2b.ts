@@ -1,0 +1,109 @@
+/**
+ * 국방전자조달(D2B, 방위사업청) 입찰. 공공데이터포털 방위사업청 군수품조달정보 서비스(_GW):
+ * 입찰공고(BidPblancInfoService)·입찰결과(BidResultInfoService)·계약정보(CntrctInfoService)·발주기관코드(CodeInqireService).
+ * 수집: src/lib/nara/d2b.ts, 화면: /d2b-bids. 브라우저에서도 쓰므로 서버 전용 모듈을 쓰지 않는다.
+ * 나라장터에도 올라온 공고(G2B 공고번호가 있고 나라장터 진행 공고에 있는 것)는 나라장터 쪽에서 보이므로 뺀다.
+ * 업체 대표자 이름, 담당자 이름·연락처는 받아도 저장하지 않는다.
+ */
+
+/** 국내 경쟁입찰(물품·용역) · 시설 경쟁입찰(공사) · 공개수의협상 */
+export const D2B_KINDS = ["물품", "용역", "시설공사", "공개수의"] as const;
+export type D2bKind = (typeof D2B_KINDS)[number];
+
+export interface D2bBid {
+  /** 화면 주소용 고유 키 (구분-공고번호-차수-판단번호 또는 공사번호) */
+  id: string;
+  kind: D2bKind;
+  /** 국내(물품·용역) 또는 시설 */
+  side: "국내" | "시설";
+  /** 공고번호 */
+  no: string;
+  ord?: string;
+  /** 나라장터(G2B) 공고번호 (함께 올라온 공고) */
+  g2bNo?: string;
+  /** 판단번호 (국내) */
+  dcsNo?: string;
+  /** 공사번호 (시설) */
+  workNo?: string;
+  demandYear?: string;
+  title: string;
+  agency: string;
+  agencyCode?: string;
+  /** 정상공고·긴급공고·정정공고·연기공고 등 */
+  state?: string;
+  postedAt?: string;
+  /** 입찰참가등록 마감 */
+  regCloseAt?: string;
+  /** 입찰서 제출 마감 (공개수의는 견적서 제출 마감) */
+  closeAt: string;
+  openAt?: string;
+  /** 계약방법 (일반경쟁·제한경쟁 등) */
+  contract?: string;
+  /** 입찰형태·입찰방법 */
+  bidForm?: string;
+  /** 낙찰자 결정 방법 */
+  award?: string;
+  /** 집행유형 */
+  exec?: string;
+  /** 기초예비가격 (공개한 공고만) */
+  base?: number;
+  /** 예산금액 (공개수의·시설) */
+  budget?: number;
+  /** 업종 분류 (공고명 기준, 나라장터 공고 검색과 같은 분류) */
+  category: string;
+  /** 품목 (국내 품목명세서 앞 몇 줄) */
+  items?: { name: string; qty?: string; unit?: string }[];
+}
+
+/** 개찰 결과 한 건 (상위 순위만, 업체는 이름·사업자번호만) */
+export interface D2bResult {
+  id: string;
+  kind: D2bKind;
+  no: string;
+  ord?: string;
+  title: string;
+  agency: string;
+  /** 개찰 ISO */
+  openedAt: string;
+  contract?: string;
+  award?: string;
+  /** 낙찰·유찰 등 입찰결과 원문 */
+  result?: string;
+  /** 참가 업체 수 (순위를 받은 공고만) */
+  bidders?: number;
+  ranks: { rank: number; name: string; bizno?: string; amount?: number; rate?: number; note?: string }[];
+}
+
+export interface D2bContract {
+  no: string;
+  name: string;
+  agency: string;
+  side: "국내" | "시설";
+  date?: string;
+  method?: string;
+  corp?: string;
+  amount?: number;
+  /** 예정가격 */
+  planned?: number;
+  /** 낙찰률 % */
+  rate?: number;
+}
+
+export interface D2bBidsFile {
+  builtAt: string;
+  items: D2bBid[];
+  results: D2bResult[];
+  contracts: D2bContract[];
+  /** 결과·계약 수집 시작일 (YYYY-MM-DD) */
+  from?: string;
+  /** 나라장터와 겹쳐 뺀 공고 수 */
+  dupG2b?: number;
+}
+
+export const emptyD2b = (): D2bBidsFile => ({ builtAt: new Date().toISOString(), items: [], results: [], contracts: [] });
+
+/** 기관명 비교용 (공백 제거) */
+export const d2bAgencyKey = (s: string) => s.replace(/\s+/g, "");
+
+/** 국방전자조달 사이트 */
+export const D2B_HOME = "https://www.d2b.go.kr";

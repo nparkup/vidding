@@ -6,7 +6,7 @@ import type { BizType } from "../types";
 import type { D2bBid, D2bBidsFile, D2bContract, D2bKind, D2bResult } from "../d2b";
 
 /**
- * 국방전자조달(D2B) 수집. 공공데이터포털 방위사업청 군수품조달정보 서비스 (키는 나라장터와 같은 DATA_GO_KR_SERVICE_KEY, 2026-12-07 운영계정 승인):
+ * 국방전자조달(D2B) 수집. 공공데이터포털 방위사업청 군수품조달정보 서비스 (방위사업청 승인은 다른 인증키에 묶여 있어 D2B_SERVICE_KEY 를 먼저 쓴다, 2026-12-08 실측):
  * - 입찰공고 BidPblancInfoService: 국내 경쟁입찰공고(물품·용역)·시설 경쟁입찰공고(공사)·국내/시설 공개수의협상계획, 국내 품목명세서
  * - 입찰결과 BidResultInfoService: 국내·시설 경쟁입찰결과 목록 + 공고별 참가업체(투찰금액·순위)
  * - 계약정보 CntrctInfoService: 국내·시설 계약 목록
@@ -24,6 +24,8 @@ const HISTORY_MONTHS = 12;
 const RANK_BUDGET = 3000;
 /** 품목명세서를 묻는 진행 중 국내 공고 수 (한 빌드) */
 const ITEM_BUDGET = 1500;
+/** 파일에 남기는 발주기관(·구분)별 최근 개찰 결과·계약 수 */
+const PER_AGENCY = 40;
 
 type Item = Record<string, string>;
 
@@ -138,7 +140,8 @@ function mapNotice(x: Item, side: "국내" | "시설", plan: boolean): D2bBid | 
   const closeAt = d2bIso(pick(x, "biddocPresentnClosDt", "prqudoPresentnClosDt", "prqudoPresentnClosDate", "bidPartcptRegistClosDt", "opengDt", "ntatPlanDate"));
   if (!title || !no || !closeAt) return null;
   const div = clean(x.busiDivs);
-  const kind: D2bKind = plan ? "공개수의" : side === "시설" ? "시설공사" : div === "용역" ? "용역" : "물품";
+  // 시설 쪽 busiDivs 는 공사·용역(감리·설계·폐기물 등), 국내 쪽은 물품·용역
+  const kind: D2bKind = plan ? "공개수의" : div === "용역" ? "용역" : side === "시설" ? "시설공사" : "물품";
   const ord = clean(x.pblancOdr);
   const dcsNo = clean(x.dcsNo);
   const workNo = clean(x.cntrwkNo);
@@ -161,8 +164,8 @@ function mapNotice(x: Item, side: "국내" | "시설", plan: boolean): D2bBid | 
     bidForm: clean(pick(x, "bidStle", "bidMth")),
     award: clean(x.sucbidrDecsnMth),
     exec: clean(x.excutTy),
-    base: num(pick(x, "bsicExpt", "bsisPrdprcAmount")),
-    budget: num(pick(x, "budgetAmount", "asignBdgtAmount")),
+    base: num(pick(x, "bsicExpt", "baseAmnt")),
+    budget: num(pick(x, "budgetAmount")),
     category: classify(title, "", bizOf(kind)),
   };
 }
@@ -172,7 +175,8 @@ function mapResult(x: Item, side: "국내" | "시설"): D2bResult | null {
   const no = clean(x.pblancNo);
   const openedAt = d2bIso(pick(x, "opengDt", "opengDate"));
   if (!title || !no || !openedAt) return null;
-  const kind: D2bKind = side === "시설" ? "시설공사" : "물품";
+  // 결과 목록에는 업무 구분이 없다. 공고명으로 용역만 가른다
+  const kind: D2bKind = /용역|대행|임차|리스|위탁/.test(title) ? "용역" : side === "시설" ? "시설공사" : "물품";
   const ord = clean(x.pblancOdr);
   return {
     id: [kind, no, ord ?? "", clean(x.dcsNo) ?? clean(x.cntrwkNo) ?? "", clean(x.iemNo) ?? ""].join("-").replace(/-+$/, ""),
@@ -213,10 +217,14 @@ async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Prom
   const op = side === "국내" ? "BidResultInfoService/getDmstcCmpetBidResultMnufList" : "BidResultInfoService/getFcltyCmpetBidResultMnufList";
   const res = await call(op, { ...params, pageNo: 1, numOfRows: 999 });
   const rows = res.items
-    .map((m) => ({ rank: Number(m.bidnRank) || 0, name: clean(m.mfkrName) ?? "", bizno: clean(m.bznsRgnb)?.replace(/[^\d]/g, "") || undefined, amount: num(m.tbidAmnt) ?? num(m.tbidUtpr), rate: num(m.bidnRate), note: clean(m.bidxNote ?? m.ubidCaus) }))
+    // 시설은 bidnRank "0001", 국내는 순위가 비어 있고 bidxNote(낙찰·탈락)·bidnRslt(Y)만 온다
+    .map((m) => ({ rank: Number(m.bidnRank) || (m.bidnRslt === "Y" || /낙찰|1순위/.test(m.bidxNote ?? "") ? 1 : 0), name: clean(m.mfkrName) ?? "", bizno: clean(m.bznsRgnb)?.replace(/[^\d]/g, "") || undefined, amount: num(m.tbidAmnt) ?? num(m.tbidUtpr), rate: num(m.bidnRate), note: clean(m.bidxNote ?? m.ubidCaus) }))
     .filter((m) => m.name);
-  const ranked = rows.filter((m) => m.rank > 0).sort((a, b) => a.rank - b.rank);
-  return { n: res.total || rows.length, ranks: (ranked.length ? ranked : rows).slice(0, 5) };
+  const multi = rows.filter((m) => m.rank > 1).length > 0;
+  const ranked = multi
+    ? rows.filter((m) => m.rank > 0).sort((a, b) => a.rank - b.rank)
+    : [...rows].sort((a, b) => b.rank - a.rank || (a.amount ?? Infinity) - (b.amount ?? Infinity)).map((m, i) => ({ ...m, rank: m.rank === 1 ? 1 : i + 1 }));
+  return { n: res.total || rows.length, ranks: ranked.slice(0, 5) };
 }
 
 /**
@@ -265,7 +273,7 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
       itemCalls++;
       try {
         const r = await call("BidPblancInfoService/getDmstcCmpetBidPblancItem", { demandYear: b.demandYear, orntCode: b.agencyCode, dcsNo: b.dcsNo, pageNo: 1, numOfRows: 20 });
-        itemMemo[k] = r.items.slice(0, 5).map((x) => ({ name: clean(pick(x, "prdlstNm", "iemNm", "prdctNm", "itemNm")) ?? "", qty: clean(pick(x, "qy", "qnty", "prqudoQy")), unit: clean(pick(x, "unit", "untNm")) })).filter((x) => x.name);
+        itemMemo[k] = r.items.slice(0, 5).map((x) => ({ name: clean(x.itemName) ?? "", qty: clean(x.dlvrQnty), unit: clean(x.unit) })).filter((x) => x.name);
       } catch { /* 품목은 없어도 된다 */ }
     }
     if (itemMemo[k]?.length) b.items = itemMemo[k];
@@ -286,7 +294,6 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
       const r = mapResult(x, side);
       if (!r || seen.has(r.id)) continue;
       seen.add(r.id);
-      if (side === "국내" && /용역/.test(x.busiDivs ?? "")) r.kind = "용역";
       const hit = rankMemo[r.id];
       if (hit) { r.ranks = hit.ranks; r.bidders = hit.n; } else if (!/유찰|취소/.test(r.result ?? "")) todo.push([r, x, side]);
       results.push(r);
@@ -305,6 +312,10 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   });
   writeJson(rankFile, Object.fromEntries(Object.entries(rankMemo).filter(([k]) => seen.has(k))));
   results.sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+  // 화면이 내려받는 파일이라 발주기관별 최근 PER_AGENCY 건만 남긴다
+  const capBy = <T,>(rows: T[], key: (r: T) => string, n: number) => { const c = new Map<string, number>(); return rows.filter((r) => { const k = key(r); const v = (c.get(k) ?? 0) + 1; c.set(k, v); return v <= n; }); };
+  const resultsAll = results.length;
+  const resultsOut = capBy(results, (r) => `${r.agency}|${r.kind}`, PER_AGENCY);
 
   // 3. 계약 (최근 1년, 달별 캐시)
   const conD = await safe("국내 계약", () => monthly("con-d", "CntrctInfoService/getDmstcCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", HISTORY_MONTHS), [] as Item[]);
@@ -313,12 +324,14 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const contracts = [...conD.map((x) => mapContract(x, "국내")), ...conF.map((x) => mapContract(x, "시설"))]
     .filter((c): c is D2bContract => !!c && !conSeen.has(c.no) && !!conSeen.add(c.no))
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+  const contractsAll = contracts.length;
+  const contractsOut = capBy(contracts, (c) => c.agency, PER_AGENCY);
 
   const from = months(HISTORY_MONTHS).at(-1)!.from;
-  const file: D2bBidsFile = { builtAt: new Date().toISOString(), items, results, contracts, from: `${from.slice(0, 4)}-${from.slice(4, 6)}-${from.slice(6, 8)}`, dupG2b };
+  const file: D2bBidsFile = { builtAt: new Date().toISOString(), items, results: resultsOut, contracts: contractsOut, from: `${from.slice(0, 4)}-${from.slice(4, 6)}-${from.slice(6, 8)}`, dupG2b };
   const by = (k: D2bKind) => items.filter((b) => b.kind === k).length;
   const log = `국방전자조달: 진행 중 ${items.length.toLocaleString()}건 (물품 ${by("물품")}, 용역 ${by("용역")}, 시설공사 ${by("시설공사")}, 공개수의 ${by("공개수의")}; 나라장터와 겹쳐 뺀 ${dupG2b}건, 취소 ${cancelled}건), `
-    + `개찰 결과 ${results.length.toLocaleString()}건 (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${Math.max(0, todo.length - RANK_BUDGET)}건), 계약 ${contracts.length.toLocaleString()}건, 품목 호출 ${itemCalls}회, 전체 호출 ${calls}회`
+    + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${Math.max(0, todo.length - RANK_BUDGET)}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), 품목 호출 ${itemCalls}회, 전체 호출 ${calls}회`
     + (warn.length ? `\n  국방전자조달 경고: ${warn.join(" / ")}` : "");
   return { file, log };
 }

@@ -2,17 +2,18 @@ name: d2b-probe (임시)
 on:
   push:
     branches: [claude/project-thread-xetogj]
-    paths: [scripts/probe/d2b.mjs, .github/workflows/d2b-probe.yml]
+    paths: [scripts/probe/**, .github/workflows/d2b-probe.yml, src/lib/nara/d2b.ts]
 concurrency: { group: d2b-probe, cancel-in-progress: false }
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: node scripts/probe/d2b.mjs
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsx --conditions=react-server scripts/probe/d2b-run.ts
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}

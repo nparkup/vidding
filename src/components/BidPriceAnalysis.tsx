@@ -64,8 +64,8 @@ function PriceAnalysisLocked({ loading, children }: { loading: boolean; children
   );
 }
 
-// 사정율 조절바: 처음 값(기준값)을 막대 위에 눈금으로 표시하고, 누르면 그 값으로 되돌린다
-function RatioSlider({ range, value, onChange, base, baseNote }: { range: [number, number]; value: number; onChange: (v: number) => void; base: number; baseNote: string }) {
+// 사정율 조절바: 처음 값(기준값)을 막대 위에 눈금으로 표시. 눈금 라벨은 사정율만, 초기화 버튼은 계산기 전체를 처음 값으로
+function RatioSlider({ range, value, onChange, base, baseNote, onReset, dirty }: { range: [number, number]; value: number; onChange: (v: number) => void; base: number; baseNote: string; onReset: () => void; dirty: boolean }) {
   const [lo, hi] = range;
   const f = hi > lo ? Math.min(1, Math.max(0, (base - lo) / (hi - lo))) : 0.5;
   // 기본 조절 손잡이(약 16px)의 가운데가 움직이는 폭에 맞춘 위치
@@ -73,6 +73,8 @@ function RatioSlider({ range, value, onChange, base, baseNote }: { range: [numbe
   const moved = Math.abs(value - base) > 0.0005;
   return (
     <div className="mt-4">
+      <div className="flex items-start gap-3">
+      <div className="min-w-0 flex-1">
       <div className="relative pt-7">
         <button
           type="button"
@@ -88,8 +90,18 @@ function RatioSlider({ range, value, onChange, base, baseNote }: { range: [numbe
       </div>
       <div className="mt-1 flex justify-between text-[11px] tabular-nums text-ink-300">
         <span>{pct(lo, 0)}</span>
-        <span className="min-w-0 px-2 text-center">기준값: {baseNote}{moved ? " · 누르면 되돌아갑니다" : ""}</span>
+        <span className="min-w-0 px-2 text-center">기준값: {baseNote}</span>
         <span>{pct(hi, 0)}</span>
+      </div>
+      </div>
+      <button
+        type="button"
+        onClick={onReset}
+        disabled={!dirty}
+        className="mt-[19px] shrink-0 rounded-lg border border-white/30 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+      >
+        초기화
+      </button>
       </div>
     </div>
   );
@@ -120,11 +132,16 @@ function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRest = (x)
   const period = wide ? `${st?.from.slice(0, 4) ?? ""}년부터 저장된 전체 기간` : "최근 4년";
 
   const [base, setBase] = useState(baseDefault);
-  const [ratio, setRatio] = useState(ratioDefault);
+  // 사용자가 바꾸기 전에는 늘 기준값을 따른다 (로그인 뒤 실제 표본이 늦게 와도 처음 값 = 기준값)
+  const [ratioSet, setRatioSet] = useState<number | null>(null);
+  const ratio = ratioSet ?? ratioDefault;
+  const setRatio = (v: number) => setRatioSet(v);
   const [lwlt, setLwlt] = useState(bid.lowerLimitRate ?? 0);
   const [aVal, setAVal] = useState(aDefault);
   useEffect(() => { setBase(baseDefault); setLwlt(bid.lowerLimitRate ?? 0); setAVal(aDefault); }, [baseDefault, bid.lowerLimitRate, aDefault]);
-  useEffect(() => { setRatio(ratioDefault); }, [ratioDefault]);
+  useEffect(() => { setRatioSet(null); }, [ratioDefault]);
+  const dirty = ratioSet !== null && Math.abs(ratioSet - ratioDefault) > 0.0005 || base !== baseDefault || lwlt !== (bid.lowerLimitRate ?? 0) || aVal !== aDefault;
+  const resetAll = () => { setRatioSet(null); setBase(baseDefault); setLwlt(bid.lowerLimitRate ?? 0); setAVal(aDefault); };
 
   // 최저가낙찰제(제한적최저가 제외)는 낙찰하한율 없이 예정가격 이하 최저 금액이 낙찰된다
   const noFloor = !bid.lowerLimitRate && bid.contractMethod === "최저가";
@@ -231,7 +248,7 @@ function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRest = (x)
             <input inputMode="numeric" value={aVal ? aVal.toLocaleString("ko-KR") : ""} onChange={(e) => setAVal(Number(e.target.value.replace(/\D/g, "")) || 0)} className="calc-input" placeholder="0" />
           </Field>
         </div>
-        <RatioSlider range={range} value={ratio} onChange={setRatio} base={ratioDefault} baseNote={baseNote} />
+        <RatioSlider range={range} value={ratio} onChange={setRatio} base={ratioDefault} baseNote={baseNote} onReset={resetAll} dirty={dirty} />
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <div>
             <p className="text-xs text-ink-300">예상 예정가격 (기초금액 × 사정율, 부가세 포함)</p>

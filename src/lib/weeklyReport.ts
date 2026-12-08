@@ -104,6 +104,8 @@ const pct1 = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 
 
 /** 꼭 볼 공고 수 */
 export const TOP_N = 5;
+/** 입찰 달력에 올리는 참가 가능 공고 수 (점수 순) */
+const CAL_TOP = 15;
 
 /** 참가 가능 공고 (보고서 화면과 같은 순서) */
 export const eligibleOf = (bids: Bid[], client: ClientProfile, now: Date): MatchResult[] => rank(bids, client, now).filter((r) => r.eligible);
@@ -190,7 +192,8 @@ export function buildWeeklyExtras(input: {
     if (day < today || day > until) return;
     cal.push({ day, at, kind, src, title, href });
   };
-  for (const r of ok) {
+  // 참가 가능 공고 전체는 너무 많아, 점수가 높은 공고만 달력에 올린다
+  for (const r of ok.slice(0, CAL_TOP)) {
     push("현장설명", r.bid.briefingAt, "나라장터", r.bid.title, bidHref(r.bid.id));
     push("입찰 마감", r.bid.closeAt, "나라장터", r.bid.title, bidHref(r.bid.id));
     push("개찰", r.bid.openAt, "나라장터", r.bid.title, bidHref(r.bid.id));
@@ -204,9 +207,12 @@ export function buildWeeklyExtras(input: {
   const okNos = new Set(ok.map((r) => r.bid.bidNtceNo));
   const bySrc = new Map<string, number>();
   for (const c of recent) bySrc.set(changeSource(c), (bySrc.get(changeSource(c)) ?? 0) + 1);
+  // 참가 가능 공고의 정정·취소를 먼저, 같은 공고명은 한 번만
+  const seenTitle = new Set<string>();
   const mine = recent
     .filter((c) => okNos.has(c.no) || (c.category && cats.has(c.category)))
-    .sort((a, b) => b.at.localeCompare(a.at))
+    .sort((a, b) => Number(okNos.has(b.no)) - Number(okNos.has(a.no)) || b.at.localeCompare(a.at))
+    .filter((c) => (seenTitle.has(c.title) ? false : (seenTitle.add(c.title), true)))
     .slice(0, 6)
     .map((c) => ({
       source: changeSource(c), label: changeLabel(c), title: maskSchool(c.title), agency: maskSchool(c.demandAgency || c.agency), summary: changeSummary(c), at: c.at,

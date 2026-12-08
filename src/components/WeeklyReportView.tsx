@@ -120,10 +120,10 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
   const summary: string[] = [];
   if (sources.length) summary.push(`나라장터·공동주택·누리장터·국방전자조달 네 곳에서 마감 전 공고 ${num(sourceOpen)}건을 확인했고, 지난 7일 새로 올라온 공고는 ${num(sources.reduce((s, x) => s + x.fresh, 0))}건입니다.`);
   summary.push(`나라장터 수집 공고 ${num(ranked.length)}건 중 면허·지역·규모 1차 선별을 통과한 공고는 ${num(ok.length)}건(${pctText(ok.length, ranked.length)}%), 공고 금액 합계 ${won(totalAmount)}입니다.`);
-  if (cats[0]) summary.push(`참가 가능 공고는 ${cats[0][0]} ${cats[0][1]}건${cats[1] ? `, ${cats[1][0]} ${cats[1][1]}건` : ""} 순으로 많고, 금액 기준 최대 발주기관은 ${topAgencies[0][0]}입니다.`);
+  if (cats[0]) summary.push(`참가 가능 공고는 ${cats[0][0]} ${num(cats[0][1])}건${cats[1] ? `, ${cats[1][0]} ${num(cats[1][1])}건` : ""} 순으로 많고, 금액 기준 최대 발주기관은 ${topAgencies[0][0]}입니다.`);
   if (lead && deep?.pre) summary.push(`「${lead.bid.title}」의 예상 예정가격은 ${won(deep.pre.amount)}(공고 금액의 ${rateText(deep.pre.ratio)})입니다.`);
   if (lead && deep?.prior) summary.push(`이 공고의 직전 낙찰은 ${dot(deep.prior.date)} ${deep.prior.winner || "낙찰업체 미공개"}, ${won(deep.prior.amount)}${deep.prior.rate ? `(낙찰률 ${rateText(deep.prior.rate)})` : ""}입니다.`);
-  if (closingSoon.length) summary.push(`7일 안에 마감되는 참가 가능 공고가 ${closingSoon.length}건이므로 서류 준비 순서를 마감일 기준으로 잡아야 합니다.`);
+  if (closingSoon.length) summary.push(`7일 안에 마감되는 참가 가능 공고가 ${num(closingSoon.length)}건이므로 서류 준비 순서를 마감일 기준으로 잡아야 합니다.`);
   if (changes?.mine.length) summary.push(`지난 7일 관심 업종 공고에 정정·취소가 ${changes.mine.length}건 있었습니다. 바뀐 금액·마감일을 확인하세요.`);
 
   let n = 0;
@@ -147,7 +147,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
           {[
             ["참가 가능 공고", `${num(ok.length)}건`],
             ["공고 금액 합계", won(totalAmount)],
-            ["7일 안 마감", `${closingSoon.length}건`],
+            ["7일 안 마감", `${num(closingSoon.length)}건`],
             ["관심 공고 정정·취소", changes ? `${changes.mine.length}건` : "-"],
           ].map(([k, v]) => (
             <div key={k} className={`min-w-0 rounded-xl bg-white/5 p-3${k === "공고 금액 합계" ? " max-sm:col-span-2 max-sm:order-last" : k === "관심 공고 정정·취소" ? " max-sm:col-span-2" : ""}`}>
@@ -256,7 +256,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
                   <li key={c} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-3 text-sm">
                     <span className="min-w-0">{c}</span>
                     <span className="h-2.5 overflow-hidden rounded-full bg-ink-100"><span className="block h-full rounded-full bg-mint" style={{ width: `${(cnt / maxCat) * 100}%` }} /></span>
-                    <span className="text-right font-semibold tabular-nums">{cnt}</span>
+                    <span className="text-right font-semibold tabular-nums">{num(cnt)}</span>
                   </li>
                 ))}
               </ul>
@@ -265,7 +265,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
               <h4 className="text-sm font-semibold text-ink-500">계약방법별</h4>
               <ul className="mt-3 divide-y divide-ink-100 text-sm">
                 {methods.map(([m, cnt]) => (
-                  <li key={m} className="flex justify-between py-2"><span>{m}</span><span className="tabular-nums"><b>{cnt}</b><span className="ml-1 text-xs text-ink-300">{pctText(cnt, ok.length)}%</span></span></li>
+                  <li key={m} className="flex justify-between py-2"><span>{m}</span><span className="tabular-nums"><b>{num(cnt)}</b><span className="ml-1 text-xs text-ink-300">{pctText(cnt, ok.length)}%</span></span></li>
                 ))}
               </ul>
             </div>
@@ -281,7 +281,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
         </Section>
 
         {(extras?.calendar.length ?? 0) > 0 && (
-          <Section no={no()} title="2주 입찰 달력" engine="finder" desc="참가 가능 공고와 다른 출처 같은 업종 공고의 오늘부터 14일 안 현장설명·입찰 마감·개찰 일정입니다.">
+          <Section no={no()} title="2주 입찰 달력" engine="finder" desc="점수가 높은 참가 가능 공고 15건과 다른 출처 같은 업종 공고의 오늘부터 14일 안 현장설명·입찰 마감·개찰 일정입니다.">
             <ol className="space-y-4">
               {groupByDay(extras!.calendar).map(([day, rows]) => (
                 <li key={day} className="grid gap-2 sm:grid-cols-[120px_1fr]">

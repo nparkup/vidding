@@ -49,7 +49,7 @@ const SCALES = [
  */
 /**
  * flow: 공동주택 입찰 예측의 3단계 흐름(AptPredictFlow → NaraPredictFlow). 1단계에서 기업을 조회하고 2단계에서 고른 공고를 받아
- * 3단계(입찰가격 예측)만 그린다. 공고 검색 칸 대신 '다른 입찰 공고 선택' 버튼, 소단계 번호 3-1·3-2.
+ * 3단계(입찰가격 예측)만 그린다. 공고 검색 칸 없음(다시 고르기는 2단계 카드), 소단계 번호 3-1·3-2.
  */
 export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () => void } } = {}) {
   const sp = useSearchParams();
@@ -192,7 +192,7 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
   ) : null;
 
   const searchBox = flow ? (
-    <button type="button" onClick={flow.onRepick} className="btn-ghost btn-sm mt-3">다른 입찰 공고 선택</button>
+null
   ) : (
     <div className={`relative ${bid ? "mt-3" : "mt-4"}`}>
       <input className="input" placeholder={bid ? "다른 공고 찾기: 단지명·공고명·업종·지역" : "단지명·공고명·업종·지역으로 검색"} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="공동주택 입찰공고 검색" />

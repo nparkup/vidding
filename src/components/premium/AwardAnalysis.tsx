@@ -217,9 +217,7 @@ export function AwardAnalysisSection({ analysis, loading, fc, bidRate, floor, is
               <RelatedCard related={analysis.related} base={baseAmount} />
             </div>
           )}
-          <div className="min-w-0 lg:col-span-2">
-            <SimilarCard similar={analysis.similar} bidRate={bidRate} floor={floor} isNego={isNego} related={!!analysis.related} base={baseAmount} />
-          </div>
+          {/* '비슷한 공고 낙찰 결과' 카드는 사용자 요청으로 화면에서 숨김(2026-12-08). analysis.similar는 예측 계산에 그대로 쓴다 */}
         </div>
       )}
     </section>

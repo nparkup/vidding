@@ -762,9 +762,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     setSheet({ ...active, items: active.items.filter((i) => i.id !== id) });
   }
 
-  // 3단계 흐름에서는 검색 대신 2단계(입찰 공고 선택)로 돌아가는 버튼
+  // 3단계 흐름에서는 검색 칸 없음(다시 고르기는 2단계 카드의 '다른 공고 선택')
   const searchBox = flow ? (
-          <button type="button" onClick={flow.onRepick} className="btn-ghost btn-sm mt-3">다른 입찰 공고 선택</button>
+null
   ) : (
           <div className={`relative ${bid ? "mt-3" : "mt-4"}`}>
             <input className="input" placeholder={bid ? "다른 공고 찾기: 공고명·기관명·공고번호" : "공고명·기관명·공고번호로 검색"} value={query} onChange={(e) => setQuery(e.target.value)} />

@@ -1,0 +1,39 @@
+name: 공동주택 응찰 업체 채우기
+
+# 입찰 분석(공동주택) 화면의 낙찰 업체 순위·경쟁사 자료: 최근 3개 연도 K-apt 낙찰의 응찰 업체(업체명·낙찰 여부)를
+# R2 apt/entrants.json.gz 에 채운다 (scripts/awards/aptEntrants.ts). 사이트 빌드(fetch-bids)가 읽어 쓴다.
+# 매일 새벽 01:20 KST 예약 실행이 남은 것·새 낙찰을 이어 받는다. 다 채운 뒤에는 새 낙찰만 물어 몇 분 안에 끝난다.
+on:
+  schedule:
+    - cron: "20 16 * * *"
+  workflow_dispatch:
+    inputs:
+      max_minutes:
+        description: "이번 실행에서 묻는 시간 (분, 최대 330)"
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apt-entrants
+  cancel-in-progress: false
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      MAX_MINUTES: ${{ inputs.max_minutes || '300' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: 응찰 업체 채우기
+        run: npx tsx scripts/awards/aptEntrants.ts

@@ -303,6 +303,14 @@ export async function fetchAptEntrants(nos: string[], maxCalls = 2500, budgetMs 
   return { map, asked, cached, failed, error };
 }
 
+/** 낙찰 한 건의 응찰 업체 (캐시 없이 한 번 묻는다, 업체명·낙찰 여부만). 응찰 업체 채우기(scripts/awards/aptEntrants.ts)가 쓴다 */
+export async function askAptEntrants(no: string): Promise<AptEntrants> {
+  const { items } = await call(RESULT, "getBidEntrpsInfoSearchV3", { bidNum: no, numOfRows: "200" });
+  const names = [...new Set(items.map((it) => s(it.companyName)).filter(Boolean))];
+  const winner = s(items.find((it) => s(it.bidSuccessfulYn) === "Y")?.companyName) || undefined;
+  return { n: names.length, winner, names };
+}
+
 /** 직전 계약을 비교하는 분야 (공사·기타는 단지마다 일이 달라 비교하지 않는다) */
 export const COMPARABLE: AptCategory[] = ["청소", "경비", "소독", "승강기유지", "전기안전관리", "정화조·저수조", "주택관리(위탁)"];
 

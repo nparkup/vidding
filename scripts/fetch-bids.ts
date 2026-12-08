@@ -32,6 +32,7 @@ import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
 import { fetchPreSpecs } from "../src/lib/nara/preSpec";
 import { attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
+import { loadEntrants, toEntrants } from "./awards/aptEntrantsStore";
 import { aptAnalysis, d2bAnalysis, nuriAnalysis, type SrcAnalysisData } from "../src/lib/nara/srcAnalysis";
 import { aptChanges } from "../src/lib/kapt/changes";
 import type { AptBidsFile } from "../src/lib/apt";
@@ -104,6 +105,10 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
     try {
       const won = prev.filter((a) => a.prior.via === "낙찰" && a.prior.closedAt).sort((a, b) => (b.prior.closedAt ?? "").localeCompare(a.prior.closedAt ?? ""));
       const en = await fetchAptEntrants(won.map((a) => a.no), 600, 90_000);
+      // 응찰 업체 채우기 작업(.github/workflows/apt-entrants.yml)이 R2에 모아 둔 것을 더한다
+      let fromR2 = 0;
+      try { for (const [no, v] of Object.entries(await loadEntrants())) if (!en.map.has(no)) { en.map.set(no, toEntrants(v)); fromR2++; } } catch (e) { console.warn("공동주택 응찰 업체 저장소 읽기 실패:", e instanceof Error ? e.message : e); }
+      if (fromR2) console.log(`공동주택 응찰 업체 저장소에서 ${fromR2.toLocaleString()}건 더함`);
       aptAn = aptAnalysis(won, en.map);
       console.log(`입찰 분석(공동주택): 낙찰 ${aptAn.summary.total.toLocaleString()}건, 단지 ${aptAn.summary.agencies.length.toLocaleString()}곳, 응찰 업체 있는 낙찰 ${aptAn.summary.withEntrants.toLocaleString()}건 (이번 조회 ${en.asked}건·실패 ${en.failed}건), 업체 ${aptAn.summary.corps.length.toLocaleString()}곳`);
     } catch (e) {

@@ -1,0 +1,27 @@
+name: 수집 예약 점검 (임시)
+on:
+  push:
+    branches: ["claude/dispatch-probe-*"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 토큰 확인
+        env:
+          T: ${{ secrets.ACTIONS_DISPATCH_TOKEN }}
+        run: |
+          T=$(printf '%s' "$T" | tr -d '[:space:]')
+          echo "토큰 길이 ${#T}, 앞부분 ${T:0:11}"
+          curl -s -o /tmp/a.json -w "workflows GET %{http_code}\n" -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" https://api.github.com/repos/nparkup/vidding/actions/workflows
+          curl -s -X POST -o /tmp/b.json -w "awards check dispatch %{http_code}\n" -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -H "User-Agent: probe" \
+            https://api.github.com/repos/nparkup/vidding/actions/workflows/awards.yml/dispatches -d '{"ref":"main","inputs":{"mode":"check"}}'
+          head -c 300 /tmp/b.json; echo
+      - name: Worker 예약 확인
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          curl -s -H "Authorization: Bearer $CF" "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/scripts/bidmate-corp-lookup/schedules" | jq -c '.result, .success, .errors'
+          curl -s -H "Authorization: Bearer $CF" "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/scripts/bidmate-corp-lookup/secrets" | jq -c '[.result[]?.name]'

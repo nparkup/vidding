@@ -22,9 +22,19 @@ const pct = (n: number) => `${n.toFixed(3).replace(/\.?0+$/, "")}%`;
 export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsFile }) {
   const key = d2bAgencyKey(b.agency);
   const past = data.results.filter((r) => d2bAgencyKey(r.agency) === key && r.no !== b.no).sort((x, y) => y.openedAt.localeCompare(x.openedAt));
-  const sameKind = data.results.filter((r) => r.kind === b.kind && r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120);
-  const sameAgency = sameKind.filter((r) => d2bAgencyKey(r.agency) === key);
-  const pool = sameAgency.length >= 5 ? sameAgency : sameKind;
+  // 투찰금액 기준값: 같은 기관 지난 개찰을 먼저 본다 (사용자 지적 2026-12-08, SFC0006-2).
+  // 같은 기관·같은 구분 → 같은 기관 전체 → 국방전자조달 같은 구분 → 국방전자조달 전체 순으로 5건 이상인 첫 묶음
+  const rated = data.results.filter((r) => r.no !== b.no && r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120);
+  const mine = rated.filter((r) => d2bAgencyKey(r.agency) === key);
+  const tiers = [
+    { rows: mine.filter((r) => r.kind === b.kind), label: `같은 기관(${b.agency}) ${b.kind}`, chip: `${b.agency} ${b.kind}` },
+    { rows: mine, label: `같은 기관(${b.agency})`, chip: b.agency },
+    { rows: rated.filter((r) => r.kind === b.kind), label: `국방전자조달 같은 구분(${b.kind})`, chip: `국방전자조달 ${b.kind}` },
+    { rows: rated, label: "국방전자조달 전체 평균", chip: "국방전자조달 전체" },
+  ];
+  // 5건 이상인 묶음이 없으면 자료가 있는 가장 가까운 묶음을 그대로 쓴다 (사용자 요청: 자료가 적어도 투찰금액은 제시)
+  const tier = tiers.find((t) => t.rows.length >= 5) ?? tiers.find((t) => t.rows.length > 0);
+  const pool = tier?.rows ?? [];
   const samples: RateSample[] = pool.slice().sort((x, y) => y.openedAt.localeCompare(x.openedAt)).map((r) => [r.openedAt.slice(0, 10), r.ranks[0].rate!] as RateSample);
   const deals = data.contracts.filter((c) => d2bAgencyKey(c.agency) === key).sort((x, y) => (y.date ?? "").localeCompare(x.date ?? ""));
   const amount = b.base ?? b.budget;
@@ -122,8 +132,8 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
           <SrcPriceAnalysis
             seed={b.id}
             title={assess ? "사정율 · 낙찰율 분석 · 투찰금액" : "낙찰율 분석 · 투찰금액"}
-            chip={`${sameAgency.length >= 5 ? b.agency : `국방전자조달 ${b.kind}`} ${samples.length}건`}
-            intro={<>낙찰율은 지난 개찰 1순위 투찰금액의 비율입니다.<br />{sameAgency.length >= 5 ? "같은 발주기관" : "국방전자조달 같은 구분"} 공고의 지난 개찰 1순위 낙찰율이 어디에 많이 모였는지 보고{assess ? ", 이 공고의 예비가격 범위·낙찰하한율로 투찰금액을 계산합니다." : ", 그 값으로 투찰금액을 계산합니다."}</>}
+            chip={tier ? `${tier.chip} ${samples.length}건` : undefined}
+            intro={<>낙찰율은 지난 개찰 1순위 투찰금액의 비율입니다.<br />{tier?.label ?? "같은 기관"} 공고의 지난 개찰 1순위 낙찰율이 어디에 많이 모였는지 보고{assess ? ", 이 공고의 예비가격 범위·낙찰하한율로 투찰금액을 계산합니다." : ", 그 값으로 투찰금액을 계산합니다."}</>}
             explain={{ title: "낙찰율·사정율이란?", items: [
               "낙찰율 = 1순위 투찰금액 ÷ 예정가격(국방전자조달 개찰 결과에 공개된 값).",
               "사정율 = 예정가격 ÷ 기초예비가격. 국방전자조달도 기초예비가격의 공고 범위 안에서 복수예비가격을 추첨해 예정가격을 정하므로 개찰 전까지 알 수 없습니다.",
@@ -132,7 +142,7 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
             ] }}
             metric="1순위 낙찰율"
             samples={samples}
-            empty={!samples.length && !(amount && amount > 0) ? "같은 구분의 지난 개찰 결과와 공고 금액이 없어 낙찰율 분석과 투찰금액 계산을 하지 않습니다." : undefined}
+            empty={!tier && !assess ? "국방전자조달에 1순위 낙찰율이 공개된 지난 개찰 결과가 없어 낙찰율 분석과 투찰금액 계산을 하지 않습니다." : !assess && !(amount && amount > 0) ? "공고 금액이 공개되지 않아 투찰금액을 계산하지 않습니다. 원문 공고의 기초예비가격을 확인하세요." : undefined}
             calc={assess
               ? { baseLabel: "기초예비가격", base: b.base!, resultLabel: "투찰금액", lower: b.lowerLimit, assessRange: b.assess }
               : { baseLabel: `${b.base ? "기초예비가격" : "예산금액"} (공고 금액)`, base: amount ?? 0, resultLabel: "투찰금액" }}

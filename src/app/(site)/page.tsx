@@ -426,12 +426,10 @@ export default async function Home() {
           <p className="mx-auto inline-flex items-center gap-2 rounded-full border border-mint-100 bg-white px-3.5 py-1.5 text-[13px] font-semibold text-mint-700 shadow-card">
             입찰공고 낙찰정보 빅데이터 분석 정보
           </p>
-          <h1 className="mx-auto mt-6 max-w-4xl text-[length:min(40px,8.6vw)] font-extrabold leading-[1.15] tracking-[-0.045em] sm:text-6xl lg:text-[72px]">
+          <h1 className="mx-auto mt-6 max-w-4xl text-[length:min(40px,8.4vw)] font-extrabold leading-[1.15] tracking-[-0.045em] sm:text-6xl lg:text-[72px]">
             공고마다 데이터로 분석하고
             <br />
-            경쟁사의 입찰 전략을 꿰뚫고
-            <br />
-            <span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">결정은 대표님과 실무자가!</span>
+            <span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">경쟁사의 입찰 전략을 꿰뚫고!</span>
           </h1>
           <p className="lead mx-auto mt-6 max-w-3xl">
             <b className="font-bold text-ink"><Brand tail="파인더" /></b>가 나라장터·K-apt 공동주택 전 업종 입찰공고에서 참가할 수 있는 공고를 찾고,<br /><b className="font-bold text-ink"><Brand tail="아틀라스" /></b>가 면허·지역·규모부터 경쟁 강도·실적·준비 기간까지 분석하고,<br /><b className="font-bold text-ink"><Brand tail="프리비전" /></b>이 입찰 점수와 낙찰 가능성을 예측합니다.

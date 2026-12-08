@@ -36,7 +36,7 @@ export function NuriBidsExplorer() {
   const [sheetOnly, setSheetOnly] = useListState("nuri.sheetOnly", false);
   /** 참가 불가(수의시담·지명경쟁) 공고 빼기, 기본 선택 */
   const [hideClosed, setHideClosed] = useListState("nuri.hideClosed", true);
-  const [sort, setSort] = useListState<Sort>("nuri.sort", "close");
+  const [sort, setSort] = useListState<Sort>("nuri.sort", "new");
   const [limit, setLimit] = useListState("nuri.limit", PAGE);
   const restored = useRestored();
 

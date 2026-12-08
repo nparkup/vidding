@@ -48,7 +48,7 @@ export function AptBidsExplorer() {
   const [urgent, setUrgent] = useListState("apt.urgent", false);
   /** 지명경쟁(지명 업체만 참가) 공고 빼기, 기본 선택 */
   const [hideClosed, setHideClosed] = useListState("apt.hideClosed", true);
-  const [sort, setSort] = useListState<Sort>("apt.sort", "close");
+  const [sort, setSort] = useListState<Sort>("apt.sort", "new");
   const [limit, setLimit] = useListState("apt.limit", PAGE);
   const restored = useRestored();
 

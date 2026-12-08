@@ -39,7 +39,7 @@ function PriceAnalysisLocked({ loading, children }: { loading: boolean; children
       <div aria-hidden inert className="lock-nums pointer-events-none select-none blur-[1.5px]">{children}</div>
       <div className="absolute inset-0 flex items-center justify-center bg-white/30 p-4">
         {!loading && (
-          <button type="button" onClick={go} className="btn-gold max-w-full whitespace-nowrap px-6 py-3 text-lg sm:px-9 sm:py-[18px] sm:text-2xl">비드매트릭스로 분석 확인</button>
+          <button type="button" onClick={go} className="btn-mint max-w-full whitespace-nowrap px-[22px] py-[11px] text-base sm:px-8 sm:py-4 sm:text-[22px]">비드매트릭스로 분석 확인</button>
         )}
       </div>
     </div>

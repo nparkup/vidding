@@ -9,7 +9,7 @@ export function AptPriceRedirect() {
   useEffect(() => {
     const apt = new URLSearchParams(window.location.search).get("apt");
     if (!apt && window.location.hash !== "#apt-price") return;
-    router.replace(apt ? `/premium/apt?apt=${encodeURIComponent(apt)}` : "/premium/apt");
+    router.replace(apt ? `/premium/apt?bid=${encodeURIComponent(apt)}#predict` : "/premium/apt");
   }, [router]);
   return null;
 }

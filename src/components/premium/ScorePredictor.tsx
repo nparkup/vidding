@@ -390,7 +390,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
     if (e.k.startsWith(`${SRC}:`)) setBidId(e.k.slice(SRC.length + 1));
     else if (e.k.startsWith("d2b:")) window.location.href = `${base}/premium/d2b?bid=${encodeURIComponent(e.k.slice(4))}#predict`;
-    else if (e.k.startsWith("apt:")) window.location.href = `${base}/premium/apt?apt=${encodeURIComponent(e.k.slice(4))}`;
+    else if (e.k.startsWith("apt:")) window.location.href = `${base}/premium/apt?bid=${encodeURIComponent(e.k.slice(4))}#predict`;
     else window.location.href = `${base}/premium${e.k.startsWith("nuri:") ? "/nuri" : ""}?bid=${encodeURIComponent(e.k.slice(5))}#predict`;
   };
   // 민간 공고: 원래 공고(배정예산·기준금액 구분)와 같은 업무·낙찰방법의 지난 개찰 1순위 투찰률

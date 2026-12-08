@@ -23,7 +23,8 @@ export function BidRow({ bid, match, href, onPick, note }: { bid: Bid; match?: M
           <CloseDdayBadge iso={bid.closeAt} />
           <span className="chip">{bid.bizType && bid.bizType !== "용역" ? `${bid.bizType} · ` : ""}{bid.category}</span>
           <span className="chip">{bid.region === "전국" ? "전국" : `${bid.region} 제한`}</span>
-          <span className="chip">{bid.contractMethod}</span>
+          <span className="chip">{bid.methodLabel ?? bid.contractMethod}</span>
+          {bid.badges?.map((x) => <span key={x} className="chip border-mint/40 bg-mint-100 text-mint-600">{x}</span>)}
           {bid.amend && <span className="chip border-amber/40 bg-amber-100/60 text-ink" title={bid.amend.fields.length ? `바뀐 항목: ${bid.amend.fields.join(", ")}` : "공고서 정정"}>정정 {Number(bid.bidNtceOrd)}차{bid.amend.fields.length ? ` · ${bid.amend.fields.slice(0, 2).join("·")}` : ""}</span>}
           {closed && <span className="chip border-coral/30 bg-coral-100/60 text-coral" title={closed}>참가 불가 · {closed.split(" · ")[1]}</span>}
         </div>
@@ -40,7 +41,7 @@ export function BidRow({ bid, match, href, onPick, note }: { bid: Bid; match?: M
       </div>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:flex-nowrap sm:justify-end sm:gap-5">
         <div className="sm:text-right">
-          <p className="text-lg font-bold tabular-nums">{won(bid.baseAmount)}</p>
+          {bid.baseAmount ? <p className="text-lg font-bold tabular-nums">{won(bid.baseAmount)}</p> : <p className="whitespace-nowrap text-sm text-ink-300">금액 비공개</p>}
           <p className="text-xs text-ink-300">마감 {shortDate(bid.closeAt)}{(bid.bizType ?? "용역") === "용역" && bid.periodMonths > 0 && ` · ${bid.periodMonths}개월`}</p>
         </div>
         {!onPick && !closed && <PredictHelpButton />}

@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { CloseDdayBadge } from "@/components/Badges";
-import { LicenseLaws } from "@/components/LicenseLaws";
-import { DetailCtaButtons } from "@/components/PlanCtaButton";
+import { BidDetailView } from "@/components/BidDetailView";
+import { nuriAwardLabel, nuriListBid, nuriQual } from "@/lib/nuriPredict";
 import { agencyKey, type NuriBid, type NuriBidsFile, type NuriContract, type NuriResult } from "@/lib/nuri";
 import { nuriBidHref } from "@/lib/links";
-import { FavoriteButton, ShareButton } from "@/components/FavShare";
 import { favOfNuri } from "@/lib/favorites";
 import { dateTime, won } from "@/lib/format";
 
@@ -59,6 +57,7 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
     b.method === "직찰" && "직접 제출(직찰) 공고입니다. 정해진 장소·시간에 입찰서를 직접 냅니다.",
     b.briefingAt && `현장설명이 ${dateTime(b.briefingAt)}${b.briefingPlace ? ` ${b.briefingPlace}` : ""}에서 열립니다. 참석이 입찰 조건인지 공고서에서 확인하세요.`,
     b.method !== "직찰" && "누리장터 전자입찰은 누리장터 이용자 등록과 공동인증서가 필요합니다. 나라장터 등록과 별개입니다.",
+    `누리장터 원문은 누리장터에서 공고번호 ${b.no}로 찾을 수 있습니다.`,
   ].filter((x): x is string => !!x);
 
   const timeline = [
@@ -66,91 +65,60 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
     ...(b.beginAt ? [{ label: "입찰 시작", at: b.beginAt }] : []),
     ...(b.briefingAt ? [{ label: "현장설명", at: b.briefingAt, note: b.briefingPlace }] : []),
     { label: b.method === "직찰" ? "개찰" : "입찰 마감", at: b.closeAt, strong: true },
-    ...(b.openAt && b.openAt !== b.closeAt ? [{ label: "개찰", at: b.openAt, note: b.openPlace }] : []),
+    ...(b.openAt && b.openAt !== b.closeAt && b.method !== "직찰" ? [{ label: "개찰", at: b.openAt, note: b.openPlace }] : []),
   ].sort((x, y) => +new Date(x.at) - +new Date(y.at)) as { label: string; at: string; strong?: boolean; note?: string }[];
 
+  const predictHref = `/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`;
+
+  // 나라장터 공고 상세와 같은 화면(BidDetailView)에, 누리장터 값으로 같은 자리를 채운다 (사용자 요청 2026-12-08)
   return (
-    <div className="container-x py-6 sm:py-8">
-      <Link href="/nuri-bids" className="text-sm text-ink-500 hover:text-ink">누리장터 공고 목록으로</Link>
-
-      <header className="mt-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <CloseDdayBadge iso={b.closeAt} />
-            <span className="chip">누리장터 · {b.biz}</span>
-            {b.award && <span className="chip">{b.award.replace("에의한낙찰자결정", "")}</span>}
-            {b.state !== "등록공고" && <span className="chip border-amber/40 bg-amber-100/60 text-ink">{b.state}</span>}
-            <span className="chip">공고번호 {b.no}-{b.ord}</span>
-          </div>
-          <h1 className="mt-3 text-2xl font-extrabold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{b.title}</h1>
-          <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">{b.agency}{b.refNo ? ` · ${b.refNo}` : ""}</p>
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a href={NURI_HOME} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">누리장터에서 보기</a>
-          {rate && <a href="#rate" className="btn-ghost btn-sm">지난 1순위 투찰률 <span className="font-extrabold tabular-nums text-mint">{pct(rate.p50)}</span></a>}
-          <DetailCtaButtons predictHref={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} />
-          <div className="ml-auto flex items-center gap-2">
-            <FavoriteButton item={favOfNuri(b)} />
-            <ShareButton href={nuriBidHref(b.no)} title={b.title} />
-          </div>
-        </div>
-        <p className="mt-2 text-xs text-ink-400">누리장터에서 공고번호 {b.no}로 찾을 수 있습니다.</p>
-      </header>
-
-      <div className="mt-5 min-w-0 space-y-4">
+    <BidDetailView
+      bid={nuriListBid(b)}
+      src={{
+        listHref: "/nuri-bids",
+        listLabel: "누리장터 공고 목록으로",
+        originLabel: "누리장터",
+        originHref: NURI_HOME,
+        predictHref,
+        shareHref: nuriBidHref(b.no),
+        fav: favOfNuri(b),
+        chip: "누리장터",
+        bizChip: b.category && b.category !== b.biz ? `${b.biz} · ${b.category}` : b.biz,
+        methodChip: nuriAwardLabel(b.award),
+        noLabel: `공고번호 ${b.no}-${b.ord}`,
+        agencyLine: <>{b.agency}{b.refNo ? ` · ${b.refNo}` : ""}</>,
+        actions: rate ? <a href="#rate" className="btn-ghost btn-sm">지난 1순위 투찰률 <span className="font-extrabold tabular-nums text-mint">{pct(rate.p50)}</span></a> : null,
+        qual: nuriQual(b),
+        summary: (
+          <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
+            {shown.map((c) => (
+              <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
+                <dt className="text-xs text-ink-500">{c.k}</dt>
+                <dd className="mt-1 break-words font-bold">{c.v}</dd>
+                {c.sub && <dd className="mt-0.5 text-xs text-ink-500">{c.sub}</dd>}
+              </div>
+            ))}
+          </dl>
+        ),
+        method: { line: `계약방법 ${b.contract ?? "-"} · 낙찰방법 ${b.award ?? "-"}`, who: whoCanBid(b.contract), decide: howDecided(b.award) },
+        points,
+        criteria: b.sheet ? <SheetCard sheet={b.sheet} predictHref={predictHref} /> : b.aiSheet ? (
           <section className="card p-5">
-            <h2 className="text-lg font-bold">핵심 요약</h2>
-            <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
-              {shown.map((c) => (
-                <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
-                  <dt className="text-xs text-ink-500">{c.k}</dt>
-                  <dd className="mt-1 break-words font-bold">{c.v}</dd>
-                  {c.sub && <dd className="mt-0.5 text-xs text-ink-500">{c.sub}</dd>}
-                </div>
-              ))}
-            </dl>
-            <div className="mt-4 rounded-xl bg-paper p-4 text-sm">
-              <p className="text-xs text-ink-500">계약방법 {b.contract ?? "-"} · 낙찰방법 {b.award ?? "-"}</p>
-              <p className="mt-1"><span className="text-ink-500">낙찰자 결정 </span>{howDecided(b.award)}</p>
-            </div>
-            {points.length > 0 && (
-              <ul className="mt-5 space-y-2">
-                {points.map((p) => (
-                  <li key={p} className="flex gap-2 text-sm leading-relaxed">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-mint" />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{p}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <h2 className="text-lg font-bold">평가 배점표</h2>
+            <p className="mt-1 text-sm text-ink-500">첨부에 배점표가 있지만 표 모양이 복잡해 바로 읽지 못했습니다. 입찰점수 예측에서 이 공고를 고르면 배점표를 판독해 계산합니다.</p>
+            <Link href={predictHref} className="btn-primary mt-4 w-full">배점표 판독하고 입찰점수 예측하기</Link>
           </section>
-
-          {b.sheet ? <SheetCard sheet={b.sheet} predictHref={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} /> : b.aiSheet ? (
-            <section className="card p-5">
-              <h2 className="text-lg font-bold">평가 배점표</h2>
-              <p className="mt-1 text-sm text-ink-500">첨부에 배점표가 있지만 표 모양이 복잡해 바로 읽지 못했습니다. 입찰점수 예측에서 이 공고를 고르면 배점표를 판독해 계산합니다.</p>
-              <Link href={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} className="btn-primary mt-4 w-full">배점표 판독하고 입찰점수 예측하기</Link>
-            </section>
-          ) : null}
-
-          <LicenseLaws groups={b.licenseGroups} />
-
+        ) : (
           <section className="card p-5">
-            <h2 className="text-lg font-bold">일정</h2>
-            <ol className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-              {timeline.map((t) => (
-                <li key={t.label} className={`min-w-0 rounded-xl border p-3 ${t.strong ? "border-coral bg-coral-100/50" : "border-ink-100"}`}>
-                  <p className={`text-xs font-semibold ${t.strong ? "text-coral" : "text-ink-500"}`}>{t.label}</p>
-                  <p className="mt-1 text-sm font-bold">{dateTime(t.at)}</p>
-                  {t.note && <p className="mt-0.5 break-words text-xs text-ink-500">{t.note}</p>}
-                </li>
-              ))}
-            </ol>
+            <h2 className="text-lg font-bold">평가 배점표</h2>
+            <p className="mt-1 text-sm text-ink-500">{/최저가|최고가/.test(b.award ?? "") ? "가격으로 낙찰자를 정하는 공고라 평가 배점표가 없습니다." : "첨부에서 평가 배점표를 찾지 못했습니다. 누리장터 공고는 발주자가 정한 자체 기준을 쓰고 조달청 공식 기준표가 없어, 평가 기준은 공고서 원문에서 확인하세요."}</p>
           </section>
-
+        ),
+        timeline,
+        guide: (
           <section id="rate" className="card scroll-mt-24 p-5">
             <h2 className="text-lg font-bold">지난 개찰로 본 투찰률</h2>
-            <p className="mt-1 text-sm text-ink-500">누리장터 {b.biz} · {b.award?.replace("에의한낙찰자결정", "") ?? "낙찰방법"} 공고의 개찰 1순위</p>
+            <p className="mt-1 text-sm text-ink-500">누리장터 {b.biz} · {nuriAwardLabel(b.award) ?? "낙찰방법"} 공고의 개찰 1순위</p>
             {rate ? (
               <>
                 <div className="mt-4 rounded-xl bg-ink p-4 text-white">
@@ -168,31 +136,44 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
               <p className="mt-3 text-sm text-ink-700">같은 기관의 지난 개찰 {past.length}건, 평균 {avgBidders(past)}개사 참가</p>
             )}
           </section>
-
-          <PastResults rows={past} agency={b.agency} from={data.from} />
-          <PastContracts rows={deals} agency={b.agency} from={data.from} />
-
-          {b.files.length > 0 && (
-            <section className="card p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold">첨부파일</h2>
-                <span className="chip">{b.files.length}건 · 누리장터</span>
-              </div>
-              <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {b.files.map((f) => (
-                  <li key={f.url} className="min-w-0">
-                    <a href={f.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 rounded-xl bg-paper px-3 py-2.5 text-sm hover:bg-ink-100/60">
-                      <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{f.name}</span>
-                      <span className="shrink-0 text-xs text-ink-300">내려받기</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-      </div>
-    </div>
+        ),
+        extra: (
+          <>
+            <PastResults rows={past} agency={b.agency} from={data.from} />
+            <PastContracts rows={deals} agency={b.agency} from={data.from} />
+          </>
+        ),
+        files: { list: b.files.map((f) => ({ name: f.name, url: f.url, kind: "공고서" as const })), label: "누리장터" },
+        docs: { groups: docGroups(b), chip: "기본 확인 항목", note: "누리장터 공고 자료에는 구비서류 목록이 없습니다. 최종 서류는 반드시 공고문 원문으로 확인하세요." },
+      }}
+    />
   );
+}
+
+/** 계약방법 → 참가할 수 있는 업체 */
+function whoCanBid(contract?: string): string {
+  if (contract === "제한경쟁") return "공고서의 참가자격(면허·실적·지역 등)을 갖춘 업체";
+  if (contract?.includes("지명")) return "발주자가 지명한 업체만 참가할 수 있습니다";
+  if (contract === "일반경쟁") return "공고서의 기본 자격을 갖춘 업체 누구나";
+  return "공고서의 참가자격 확인";
+}
+
+/** 누리장터 공고의 기본 확인 서류 (공고 값에서 바로 나오는 것만) */
+function docGroups(b: NuriBid) {
+  const prop = /제안서/.test(b.award ?? "");
+  return [
+    {
+      group: "제출 전 확인",
+      items: [
+        { name: "공고서·첨부 원문의 참가자격 확인", required: true },
+        ...(b.licenseGroups.length ? [{ name: "필요 면허(업종) 등록증", note: b.licenseGroups.map((g) => g.map((r) => r.name).join("+")).join(" 또는 "), required: true }] : []),
+        ...(b.briefingAt ? [{ name: "현장설명 참석", note: b.briefingPlace, required: false }] : []),
+        ...(b.sheet || /적격/.test(b.award ?? "") ? [{ name: "적격심사 평가 서류(실적·경영상태 등)", note: "평가 배점표 항목별 증빙", required: true }] : []),
+        ...(prop ? [{ name: "제안서·제안요청서 요구 서류", required: true }] : []),
+        { name: b.method === "직찰" ? "입찰서 직접 제출 장소·시간 확인" : "누리장터 이용자 등록·공동인증서 준비", required: true },
+      ],
+    },
+  ];
 }
 
 const pts = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(2).replace(/0+$/, "")}점`;

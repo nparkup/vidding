@@ -59,6 +59,10 @@ export interface PredictFlowSource {
   hideBasics?: boolean;
   /** 2단계 안내 문구 덮어쓰기 */
   pickNote?: ReactNode;
+  /** 3단계 제목·안내 덮어쓰기 (예: 공동주택은 입찰가격 예측) */
+  step3?: { title: string; note: (corpName: string) => ReactNode; idle: string };
+  /** 고른 공고 한 줄 요약 덮어쓰기 (2단계 카드·확인 창) */
+  pickedLine?: (b: Bid) => string;
 }
 
 export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) {
@@ -225,10 +229,10 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
             )}
             {corp && <CorpCard corp={corp} blocker={blocker} />}
             {corp && <button type="button" className="mt-3 text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => run(corp.bizno)}>다시 조회</button>}
-            {corpOk && (
+            {corpOk && !src.hideBasics && (
               <div className="mt-5 border-t border-ink-100 pt-5">
                 <h3 className="font-bold">입찰 기업 정보</h3>
-                {step === 3 ? <div ref={setInputsSlot} /> : corp && !src.hideBasics && (
+                {step === 3 ? <div ref={setInputsSlot} /> : corp && (
                   // 공고를 고르기 전: 어느 공고에나 쓰는 값만 먼저 받는다. 공고를 고르면 그 공고 평가 기준에 필요한 항목이 더해진다
                   <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
                     {savedBiz && memberNo === corp.bizno && <p className="text-xs text-mint-700 sm:col-span-3">마이페이지 사업자정보설정에 저장한 값을 불러왔습니다. <Link href="/account/business" className="font-semibold underline">사업자정보설정</Link>에서 바꿀 수 있습니다.</p>}
@@ -281,7 +285,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
             <div className="mt-4 rounded-2xl border border-mint/40 bg-mint-50/60 p-4">
               <p className="text-xs font-semibold text-mint-700">선택한 입찰 공고</p>
               <p className="mt-1 font-bold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={picked.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={picked.closeAt} />{picked.title}</p>
-              <p className="mt-1 text-sm text-ink-500">{picked.demandAgency || picked.agency} · {picked.bizType ?? "용역"} · {picked.contractMethod} · 공고번호 {picked.bidNtceNo} · {picked.baseAmount ? `기초금액 ${won(picked.baseAmount)}` : "금액 미공개"}</p>
+              <p className="mt-1 text-sm text-ink-500">{src.pickedLine ? src.pickedLine(picked) : `${picked.demandAgency || picked.agency} · ${picked.bizType ?? "용역"} · ${picked.methodLabel ?? picked.contractMethod} · 공고번호 ${picked.bidNtceNo} · ${picked.baseAmount ? `기초금액 ${won(picked.baseAmount)}` : "금액 미공개"}`}</p>
             </div>
           ) : <p className="mt-3 text-sm text-ink-300">고른 공고를 불러오는 중…</p>}
         </section>
@@ -292,19 +296,19 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
         <section className="min-w-0" aria-labelledby="flow-score">
           {/* 1·2단계와 같은 카드 머리말: 제목은 카드 안, 같은 여백 */}
           <div className="card mb-6 p-6">
-            <StepTitle id="flow-score" n={3} title="입찰 점수 예측" />
-            <p className="mt-2 text-sm text-ink-500">선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</p>
+            <StepTitle id="flow-score" n={3} title={src.step3?.title ?? "입찰 점수 예측"} />
+            <p className="mt-2 text-sm text-ink-500">{src.step3 ? src.step3.note(corp.corpName ?? "조회한 기업") : <>선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</>}</p>
           </div>
           {src.renderStep3 ? src.renderStep3({ corp, bidId, onRepick: repick, inputsSlot, store }) : <ScorePredictor source={K === "nuri" || K === "d2b" ? K : "nara"} flow={{ corp, bidId, onRepick: repick, inputsSlot, store }} />}
         </section>
       ) : (
         <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">
-          <StepTitle n={3} title="입찰 점수 예측" muted />
-          <p className="mt-2 text-sm">공고를 고르면 평가 기준, 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과 분석을 보여 줍니다.</p>
+          <StepTitle n={3} title={src.step3?.title ?? "입찰 점수 예측"} muted />
+          <p className="mt-2 text-sm">{src.step3?.idle ?? "공고를 고르면 평가 기준, 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과 분석을 보여 줍니다."}</p>
         </section>
       )}
 
-      {asking && <ConfirmPick bid={asking} k={K} onCancel={() => setAsking(null)} onOk={confirmPick} />}
+      {asking && <ConfirmPick bid={asking} k={K} line={src.pickedLine} onCancel={() => setAsking(null)} onOk={confirmPick} />}
     </div>
   );
 }
@@ -338,7 +342,7 @@ export function CorpCard({ corp, blocker }: { corp: CorpLookup; blocker: string 
   );
 }
 
-function ConfirmPick({ bid, k, onCancel, onOk }: { bid: Bid; k: string; onCancel: () => void; onOk: () => void }) {
+function ConfirmPick({ bid, k, line, onCancel, onOk }: { bid: Bid; k: string; line?: (b: Bid) => string; onCancel: () => void; onOk: () => void }) {
   const ok = useRef<HTMLButtonElement>(null);
   // 바깥 영역 클릭·Esc 로는 닫히지 않음: 확인·취소로만 닫는다 (사용자 요청)
   useEffect(() => { ok.current?.focus(); }, []);
@@ -348,7 +352,7 @@ function ConfirmPick({ bid, k, onCancel, onOk }: { bid: Bid; k: string; onCancel
         <p id="pick-q" className="text-lg font-bold leading-snug">해당 입찰 공고로 입찰 점수를 예측 하시겠습니까?</p>
         <div className="mt-4 rounded-2xl bg-paper p-4">
           <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
-          <p className="mt-1 text-xs text-ink-500">{bid.demandAgency || bid.agency} · {bid.contractMethod} · {bid.baseAmount ? won(bid.baseAmount) : "금액 미공개"}</p>
+          <p className="mt-1 text-xs text-ink-500">{line ? line(bid) : `${bid.demandAgency || bid.agency} · ${bid.methodLabel ?? bid.contractMethod} · ${bid.baseAmount ? won(bid.baseAmount) : "금액 미공개"}`}</p>
         </div>
         <PredictChargeLine k={`${k}:${bid.id}`} className="mt-3" />
         <div className="mt-5 grid grid-cols-2 gap-2">

@@ -47,12 +47,16 @@ const SCALES = [
  * 1. 공고 선택 → 2. 직전 계약과 이번 계약 규모 → 오른쪽 예상 낙찰금액 → 아래 공고 내용을 보여 준다.
  * 예측은 같은 단지·같은 업종 직전 계약(낙찰·수의계약)과 과거 낙찰 변화율로 낸다 (src/lib/aptPrice.ts).
  */
-export function AptPredictor() {
+/**
+ * flow: 공동주택 입찰 예측의 3단계 흐름(AptPredictFlow → NaraPredictFlow). 1단계에서 기업을 조회하고 2단계에서 고른 공고를 받아
+ * 3단계(입찰가격 예측)만 그린다. 공고 검색 칸 대신 '다른 입찰 공고 선택' 버튼, 소단계 번호 3-1·3-2.
+ */
+export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () => void } } = {}) {
   const sp = useSearchParams();
   const [data, setData] = useState<AptBidsFile | null>(null);
   const [error, setError] = useState(false);
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<string | null>(sp.get("apt"));
+  const [picked, setPicked] = useState<string | null>(flow ? flow.bidNo : sp.get("apt"));
   // 직전 계약을 직접 넣는 칸 (자료가 없거나 다른 계약과 비교하고 싶을 때)
   const [manualAmount, setManualAmount] = useState("");
   const [scale, setScale] = useState("1");
@@ -64,9 +68,11 @@ export function AptPredictor() {
     loadSiteJson<Record<string, AptHistory>>("apt-history-data.json").then(setHistory).catch(() => setHistory({}));
   }, []);
   useEffect(() => {
+    if (flow) return;
     const no = sp.get("apt");
     if (no) setPicked(no);
-  }, [sp]);
+  }, [sp, flow]);
+  useEffect(() => { if (flow) setPicked(flow.bidNo); }, [flow?.bidNo]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setManualAmount(""); setScale("1"); setMonths(""); }, [picked]);
 
   const open = useMemo(() => (data?.items ?? []).filter((b) => PRICEABLE.has(b.category) && new Date(b.closeAt).getTime() > Date.now()), [data]);
@@ -102,8 +108,11 @@ export function AptPredictor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trialKey]);
   const pickTrial = (e: TrialEntry) => {
-    if (e.k.startsWith("apt:")) choose(e.k.slice(4));
-    else window.location.href = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/premium?bid=${encodeURIComponent(e.k.slice(5))}#predict`;
+    const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+    const [src, ...rest] = e.k.split(":");
+    const id = encodeURIComponent(rest.join(":"));
+    if (src === "apt" && !flow) choose(rest.join(":"));
+    else window.location.href = `${base}/premium${src === "nara" ? "" : `/${src}`}?bid=${id}&from=history#predict`;
   };
 
   const { matches, matchTotal } = useMemo(() => {
@@ -182,7 +191,9 @@ export function AptPredictor() {
     </>
   ) : null;
 
-  const searchBox = (
+  const searchBox = flow ? (
+    <button type="button" onClick={flow.onRepick} className="btn-ghost btn-sm mt-3">다른 입찰 공고 선택</button>
+  ) : (
     <div className={`relative ${bid ? "mt-3" : "mt-4"}`}>
       <input className="input" placeholder={bid ? "다른 공고 찾기: 단지명·공고명·업종·지역" : "단지명·공고명·업종·지역으로 검색"} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="공동주택 입찰공고 검색" />
       {query.trim() && (
@@ -218,7 +229,7 @@ export function AptPredictor() {
     return (
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
         <section className="card min-w-0 p-6">
-          <Step n={1} title="공고 선택" />
+          <Step n={flow ? "3-1" : 1} title={flow ? "선택한 입찰 공고" : "공고 선택"} />
           <div className="mt-4 rounded-2xl bg-paper p-4">
             <p className="text-xs text-ink-500">{pickedBid.classLabel || pickedBid.category} · 공고번호 {pickedBid.no}</p>
             <p className="mt-1 font-bold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={pickedBid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={pickedBid.closeAt} />{pickedBid.title}</p>
@@ -229,6 +240,11 @@ export function AptPredictor() {
         <TrialLocked used={trial.used} onPick={pickTrial} state={trial} />
       </div>
     );
+  }
+
+  // 3단계 흐름: 고른 공고를 불러오는 중이거나 목록에서 빠진 경우
+  if (flow && !bid) {
+    return <p className="card p-6 text-sm text-ink-300">{!savedReady || (trialKey && !trial) ? "고른 공고를 불러오는 중…" : "고른 공고를 찾지 못했습니다. 마감됐거나 목록에서 빠졌을 수 있습니다. 다른 입찰 공고를 선택해 주세요."}</p>;
   }
 
   // 공고를 고르기 전: 검색만 보이고, 결과 자리에는 안내만 둔다
@@ -289,12 +305,12 @@ export function AptPredictor() {
   const tiles: SummaryTile[] = [
     f
       ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `직전 계약${f.scale !== 1 ? " 환산" : ""} 대비 ${signed(f.stat.median)}` }
-      : { label: "예상 낙찰금액", value: "예측하지 않음", tone: "muted", sub: PRICEABLE.has(bid.category) ? "직전 계약금액을 2번에 넣으면 계산합니다." : `${bid.category} 공고는 예측 대상이 아닙니다.` },
+      : { label: "예상 낙찰금액", value: "예측하지 않음", tone: "muted", sub: PRICEABLE.has(bid.category) ? `직전 계약금액을 ${flow ? "3-2" : "2번"}에 넣으면 계산합니다.` : `${bid.category} 공고는 예측 대상이 아닙니다.` },
     f
       ? { label: "예상 구간 (과거 낙찰 10~90%)", value: <span className="text-base">{wonFull(round(f.low))} ~ {wonFull(round(f.high))}</span>, tone: "ink", sub: `${signed(f.stat.low)} ~ ${signed(f.stat.high)}` }
       : { label: "예상 구간", value: "-", tone: "muted" },
     prior
-      ? { label: manual ? "직접 넣은 직전 계약" : `직전 ${bid.prior?.via === "수의계약" ? "수의계약" : "낙찰"}`, value: wonFull(prior.amount), tone: "ink", sub: manual ? "2번에 넣은 금액" : [bid.prior?.closedAt, bid.prior?.company ?? (bid.prior?.via === "낙찰" ? bid.history?.same?.find((d) => d.amount === bid.prior?.amount)?.winner : undefined), priorMonths ? `${priorMonths}개월 계약` : ""].filter(Boolean).join(" · ") || undefined }
+      ? { label: manual ? "직접 넣은 직전 계약" : `직전 ${bid.prior?.via === "수의계약" ? "수의계약" : "낙찰"}`, value: wonFull(prior.amount), tone: "ink", sub: manual ? `${flow ? "3-2" : "2번"}에 넣은 금액` : [bid.prior?.closedAt, bid.prior?.company ?? (bid.prior?.via === "낙찰" ? bid.history?.same?.find((d) => d.amount === bid.prior?.amount)?.winner : undefined), priorMonths ? `${priorMonths}개월 계약` : ""].filter(Boolean).join(" · ") || undefined }
       : { label: "직전 계약", value: "자료 없음", tone: "muted", sub: "같은 단지·같은 업종 계약을 찾지 못했습니다." },
     comp
       ? { label: "경쟁 강도", value: comp.level, tone: "ink", sub: `응찰 업체 수 가운데값 ${comp.median}곳 (${comp.n}건 기준)` }
@@ -303,11 +319,11 @@ export function AptPredictor() {
 
   return (
     <div className="space-y-6">
-      <StepBar steps={[
+      {!flow && <StepBar steps={[
         { label: "공고 선택", state: "done" },
         { label: "직전 계약·규모 확인", state: f ? "done" : "now", href: "#prior" },
         { label: "예상 낙찰금액 확인", state: f ? "now" : "todo", href: "#price" },
-      ]} />
+      ]} />}
       <PredictSummary
         title="한눈에 보기"
         tiles={tiles}
@@ -322,7 +338,7 @@ export function AptPredictor() {
         <div className="min-w-0 space-y-6">
           {/* 1. 공고 */}
           <section className="card p-6">
-            <Step n={1} title="공고 선택" />
+            <Step n={flow ? "3-1" : 1} title={flow ? "선택한 입찰 공고" : "공고 선택"} />
             <div className="mt-4 rounded-2xl bg-paper p-4">
               <p className="text-xs text-ink-500">{bid.classLabel || bid.category}{bid.kind ? ` · ${bid.kind}` : ""}{bid.award ? ` · ${bid.award}` : ""} · 공고번호 {bid.no}</p>
               <p className="mt-1 font-bold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
@@ -342,7 +358,7 @@ export function AptPredictor() {
                 <p className={`rounded-xl px-3 py-2 text-sm ${bid.prior ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
                   {bid.prior
                     ? `같은 단지의 직전 ${bid.category} ${bid.prior.via === "수의계약" ? "수의계약" : "낙찰"}을 찾았습니다. 그 금액과 과거 낙찰 변화율로 계산합니다.`
-                    : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 2번에 입력해 주세요.`}
+                    : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-2" : "2번"}에 입력해 주세요.`}
                 </p>
               )}
               <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
@@ -363,7 +379,7 @@ export function AptPredictor() {
           {/* 2. 직전 계약과 이번 계약 규모 */}
           {PRICEABLE.has(bid.category) && (
             <section id="prior" className="card scroll-mt-24 p-6">
-              <Step n={2} title="직전 계약과 이번 계약 규모" />
+              <Step n={flow ? "3-2" : 2} title="직전 계약과 이번 계약 규모" />
               {bid.prior && !manual && (
                 <div className="mt-4 rounded-2xl bg-paper p-4 text-sm">
                   <p className="text-xs text-ink-500">같은 단지 직전 {bid.category} {bid.prior.via === "수의계약" ? "수의계약" : "낙찰"}{bid.prior.closedAt ? ` · ${bid.prior.closedAt}` : ""}</p>
@@ -405,7 +421,7 @@ export function AptPredictor() {
             <section className="card p-6">
               <p className="font-bold">예상 낙찰금액</p>
               <p className="mt-2 text-sm text-ink-500">
-                {PRICEABLE.has(bid.category) ? "같은 단지 직전 계약 자료가 없어 예측하지 않습니다. 직전 계약금액을 알고 있으면 왼쪽 2번에 입력해 주세요." : `${bid.category} 공고는 예측 대상이 아닙니다. 청소·경비·소독 같은 반복 용역 공고를 골라 주세요.`}
+                {PRICEABLE.has(bid.category) ? `같은 단지 직전 계약 자료가 없어 예측하지 않습니다. 직전 계약금액을 알고 있으면 ${flow ? "3-2" : "왼쪽 2번"}에 입력해 주세요.` : `${bid.category} 공고는 예측 대상이 아닙니다. 청소·경비·소독 같은 반복 용역 공고를 골라 주세요.`}
               </p>
             </section>
           )}
@@ -425,10 +441,10 @@ export function AptPredictor() {
   );
 }
 
-function Step({ n, title }: { n: number; title: string }) {
+function Step({ n, title }: { n: number | string; title: string }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-xs font-bold text-white tabular-nums">{n}</span>
+      <span className={`grid h-7 shrink-0 place-items-center rounded-full bg-ink text-xs font-bold text-white tabular-nums ${typeof n === "string" ? "px-2" : "w-7"}`}>{n}</span>
       <h2 className="text-lg font-bold">{title}</h2>
     </div>
   );

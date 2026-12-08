@@ -32,6 +32,7 @@ import { won } from "@/lib/format";
 import { bidHref } from "@/lib/links";
 import { useBids } from "@/lib/useBids";
 import { CATEGORIES, type Bid } from "@/lib/types";
+import { SortButtons } from "@/components/SortButtons";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -178,7 +179,7 @@ export function AgencyExplorer() {
             ))}
           </ScrollRow>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_10rem_11rem]">
+        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_10rem]">
           <div className="min-w-0">
             <label className="label" htmlFor="agency-q">기관 이름 검색</label>
             <input id="agency-q" className="input" placeholder="예: 서울특별시교육청, 한국도로공사" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -190,13 +191,8 @@ export function AgencyExplorer() {
               {regions.map(([g, n]) => <option key={g} value={g}>{g} ({n.toLocaleString()})</option>)}
             </select>
           </div>
-          <div className="min-w-0">
-            <label className="label" htmlFor="agency-sort">정렬</label>
-            <select id="agency-sort" className="input" value={sort} onChange={(e) => setParam({ sort: e.target.value })}>
-              {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
-          </div>
         </div>
+        <SortButtons className="mt-3" value={sort} onChange={(v) => setParam({ sort: v })} options={SORTS.map((o) => [o.key, o.label] as const)} />
         <p className="mt-2 text-xs text-ink-500">
           지금 공고를 낸 수요기관 {list ? list.length.toLocaleString() : "…"}곳 중 {list ? matches.length.toLocaleString() : "…"}곳.
           {region && " 지역은 기관 이름에 든 시·도로 나눠, 이름에 시·도가 없는 기관(중앙행정기관 본부, 대학 등)은 지역을 고르면 빠집니다."}

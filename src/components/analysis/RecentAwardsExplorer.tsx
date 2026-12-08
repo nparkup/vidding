@@ -8,6 +8,7 @@ import { won } from "@/lib/format";
 import { failHref } from "@/lib/awards/failLink";
 import { assessRate, methodGroup, priceRatio, type RecentAwardRow, type RecentAwardsFile, type RecentFailRow } from "@/lib/recentAwards";
 import { useListState, hasListState, useRestored } from "@/lib/useListState";
+import { SortButtons } from "@/components/SortButtons";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -139,9 +140,7 @@ export function RecentAwardsExplorer() {
           <select className="input w-auto py-1.5 text-sm" value={method} onChange={(e) => setMethod(e.target.value)} aria-label="계약방법">
             <option value="">계약방법 전체</option><option>적격심사</option><option>협상</option><option>최저가</option><option>수의</option><option>기타</option>
           </select>
-          <select className="input w-auto py-1.5 text-sm" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
-            <option value="new">최근 낙찰순</option><option value="amount">낙찰금액 큰순</option><option value="bidders">참가업체 많은순</option><option value="rateLow">낙찰률 낮은순</option>
-          </select>
+          <SortButtons value={sort} onChange={setSort} options={[["new", "최근 낙찰순"], ["amount", "낙찰금액 큰순"], ["bidders", "참가업체 많은순"], ["rateLow", "낙찰률 낮은순"]] as const} />
           </>}
         </div>
       </div>

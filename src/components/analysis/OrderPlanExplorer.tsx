@@ -7,6 +7,7 @@ import { won, wonAxis } from "@/lib/format";
 import { bidHref } from "@/lib/links";
 import { orderPlanUrl, type OrderPlan } from "@/lib/orderPlans";
 import { hasListState, useListState } from "@/lib/useListState";
+import { SortButtons } from "@/components/SortButtons";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -106,9 +107,7 @@ export function OrderPlanExplorer() {
           <input className="input" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ""))} />
         </label>
         <div className="col-span-2 flex flex-wrap items-center gap-3 lg:col-span-7">
-          <select className="input w-auto py-1.5 text-sm" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
-            <option value="new">최근 올라온 순</option><option value="month">발주 예정월 빠른순</option><option value="amount">금액 큰순</option>
-          </select>
+          <SortButtons value={sort} onChange={setSort} options={[["new", "최근 올라온 순"], ["month", "발주 예정월 빠른순"], ["amount", "금액 큰순"]] as const} />
           <button type="button" onClick={saveCond} className="btn-primary btn-sm ml-auto">이 조건 저장</button>
         </div>
       </div>

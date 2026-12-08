@@ -12,10 +12,11 @@ import { CloseDdayBadge } from "./Badges";
 import { CloseDay } from "./CloseDay";
 import { Tile } from "./CategoryTiles";
 import { useListState } from "@/lib/useListState";
+import { SortButtons } from "@/components/SortButtons";
 
 const KIND_ICONS: Record<string, LucideIcon> = { 물품: Package, 용역: Wrench, 시설공사: HardHat, 공개수의: Handshake };
 const PAGE = 50;
-type Sort = "close" | "new" | "amount";
+type Sort = "close" | "new" | "amount" | "amountAsc";
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
 const hoursLeft = (iso: string) => (new Date(iso).getTime() - Date.now()) / 3600e3;
@@ -64,6 +65,8 @@ export function D2bBidsExplorer() {
       close: (a, b) => a.closeAt.localeCompare(b.closeAt),
       new: (a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? "") || a.closeAt.localeCompare(b.closeAt),
       amount: (a, b) => amt(b) - amt(a),
+      // 금액이 없는 공고는 낮은순에서도 뒤로
+      amountAsc: (a, b) => Number(amt(a) < 0) - Number(amt(b) < 0) || amt(a) - amt(b),
     };
     return xs.sort(by[sort]);
   }, [live, q, kinds, agency, urgent, sort]);
@@ -98,14 +101,9 @@ export function D2bBidsExplorer() {
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-ink-500">{shown.length.toLocaleString()}건{data.dupG2b ? ` · 나라장터에도 올라온 ${data.dupG2b.toLocaleString()}건은 나라장터 입찰 공고에서 보입니다` : ""}</p>
-        <label className="flex items-center gap-2 text-sm text-ink-500">
-          <span className="whitespace-nowrap">정렬</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="input h-9 w-auto py-0 pr-8 text-sm" aria-label="정렬 기준">
-            <option value="close">마감 임박순</option>
-            <option value="new">최신 공고순</option>
-            <option value="amount">금액 높은순</option>
-          </select>
-        </label>
+        <SortButtons value={sort} onChange={setSort} options={[ 
+            ["new", "최신 공고순"], ["close", "마감 임박순"], ["amount", "금액 높은순"], ["amountAsc", "금액 낮은순"],
+          ] as const} />
       </div>
       <ul className="mt-3 space-y-3">
         {shown.slice(0, limit).map((b) => <D2bRow key={b.id} bid={b} />)}

@@ -1,5 +1,7 @@
 "use client";
 
+import { createPortal } from "react-dom";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { aptDetailUrl, aptFileUrl, type AptBid, type AptBidsFile, type AptHistory } from "@/lib/apt";
@@ -49,9 +51,9 @@ const SCALES = [
  */
 /**
  * flow: 공동주택 입찰 예측의 3단계 흐름(AptPredictFlow → NaraPredictFlow). 1단계에서 기업을 조회하고 2단계에서 고른 공고를 받아
- * 3단계(입찰가격 예측)만 그린다. 공고 검색 칸 없음(다시 고르기는 2단계 카드), 소단계 번호 3-1·3-2.
+ * 3단계(입찰가격 예측)만 그린다. 공고 검색 칸 없음(다시 고르기는 2단계 카드), 공고 안내·첨부는 2단계 카드 안(pickSlot), 소단계 3-1.
  */
-export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () => void } } = {}) {
+export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () => void; pickSlot?: HTMLElement | null } } = {}) {
   const sp = useSearchParams();
   const [data, setData] = useState<AptBidsFile | null>(null);
   const [error, setError] = useState(false);
@@ -305,17 +307,53 @@ null
   const tiles: SummaryTile[] = [
     f
       ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `직전 계약${f.scale !== 1 ? " 환산" : ""} 대비 ${signed(f.stat.median)}` }
-      : { label: "예상 낙찰금액", value: "예측하지 않음", tone: "muted", sub: PRICEABLE.has(bid.category) ? `직전 계약금액을 ${flow ? "3-2" : "2번"}에 넣으면 계산합니다.` : `${bid.category} 공고는 예측 대상이 아닙니다.` },
+      : { label: "예상 낙찰금액", value: "예측하지 않음", tone: "muted", sub: PRICEABLE.has(bid.category) ? `직전 계약금액을 ${flow ? "3-1" : "2번"}에 넣으면 계산합니다.` : `${bid.category} 공고는 예측 대상이 아닙니다.` },
     f
       ? { label: "예상 구간 (과거 낙찰 10~90%)", value: <span className="text-base">{wonFull(round(f.low))} ~ {wonFull(round(f.high))}</span>, tone: "ink", sub: `${signed(f.stat.low)} ~ ${signed(f.stat.high)}` }
       : { label: "예상 구간", value: "-", tone: "muted" },
     prior
-      ? { label: manual ? "직접 넣은 직전 계약" : `직전 ${bid.prior?.via === "수의계약" ? "수의계약" : "낙찰"}`, value: wonFull(prior.amount), tone: "ink", sub: manual ? `${flow ? "3-2" : "2번"}에 넣은 금액` : [bid.prior?.closedAt, bid.prior?.company ?? (bid.prior?.via === "낙찰" ? bid.history?.same?.find((d) => d.amount === bid.prior?.amount)?.winner : undefined), priorMonths ? `${priorMonths}개월 계약` : ""].filter(Boolean).join(" · ") || undefined }
+      ? { label: manual ? "직접 넣은 직전 계약" : `직전 ${bid.prior?.via === "수의계약" ? "수의계약" : "낙찰"}`, value: wonFull(prior.amount), tone: "ink", sub: manual ? `${flow ? "3-1" : "2번"}에 넣은 금액` : [bid.prior?.closedAt, bid.prior?.company ?? (bid.prior?.via === "낙찰" ? bid.history?.same?.find((d) => d.amount === bid.prior?.amount)?.winner : undefined), priorMonths ? `${priorMonths}개월 계약` : ""].filter(Boolean).join(" · ") || undefined }
       : { label: "직전 계약", value: "자료 없음", tone: "muted", sub: "같은 단지·같은 업종 계약을 찾지 못했습니다." },
     comp
       ? { label: "경쟁 강도", value: comp.level, tone: "ink", sub: `응찰 업체 수 가운데값 ${comp.median}곳 (${comp.n}건 기준)` }
       : { label: "경쟁 강도", value: history ? "자료 부족" : "불러오는 중", tone: "muted" },
   ];
+
+  // 3단계 흐름: 직전 계약 안내·원문·첨부·저장 안내를 2단계 카드 안에 그린다 (사용자 요청 2026-12-08)
+  const flowPick = flow ? (
+    <div className="mt-5 border-t border-ink-100 pt-1">
+            <div className="mt-4">
+              {!PRICEABLE.has(bid.category) && <p className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">{bid.category} 공고는 단지마다 일의 범위가 달라 금액을 예측하지 않습니다.</p>}
+              {PRICEABLE.has(bid.category) && (
+                <p className={`rounded-xl px-3 py-2 text-sm ${bid.prior ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
+                  {bid.prior
+                    ? `같은 단지의 직전 ${bid.category} ${bid.prior.via === "수의계약" ? "수의계약" : "낙찰"}을 찾았습니다. 그 금액과 과거 낙찰 변화율로 계산합니다.`
+                    : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-1" : "2번"}에 입력해 주세요.`}
+                </p>
+              )}
+              <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
+                <a href={aptDetailUrl(bid.no)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2 text-sm hover:bg-ink-100/60">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">K-apt 공고 원문</span>
+                  <span className="shrink-0 text-xs text-ink-300">원문</span>
+                </a>
+                {(bid.files ?? []).map((seq, n) => (
+                  <a key={seq} href={aptFileUrl(seq)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2 text-sm hover:bg-ink-100/60">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">첨부파일 {n + 1}</span>
+                    <span className="shrink-0 text-xs text-ink-300">첨부</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+            <TrialNote state={trial} />
+            <SavedNote
+              restored={savedPred ? { savedAt: savedPred.savedAt, closeAt: savedPred.closeAt } : null}
+              savedAt={justSaved?.k === `apt:${bid.no}` ? justSaved.at : null}
+              closeAt={bid.closeAt}
+              onRecalc={canRecalc ? recalc : undefined}
+            />
+            {searchBox}
+    </div>
+  ) : null;
 
   return (
     <div className="space-y-6">
@@ -324,6 +362,7 @@ null
         { label: "직전 계약·규모 확인", state: f ? "done" : "now", href: "#prior" },
         { label: "예상 낙찰금액 확인", state: f ? "now" : "todo", href: "#price" },
       ]} />}
+      {flowPick && (flow?.pickSlot ? createPortal(flowPick, flow.pickSlot) : <section className="card p-6">{flowPick}</section>)}
       <PredictSummary
         title="한눈에 보기"
         tiles={tiles}
@@ -336,9 +375,10 @@ null
       />
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
         <div className="min-w-0 space-y-6">
-          {/* 1. 공고 */}
+          {/* 1. 공고: 3단계 흐름에서는 2단계 '입찰 공고 선택' 카드 안(pickSlot)에 그린다 */}
+          {!flow && (
           <section className="card p-6">
-            <Step n={flow ? "3-1" : 1} title={flow ? "선택한 입찰 공고" : "공고 선택"} />
+            <Step n={1} title="공고 선택" />
             <div className="mt-4 rounded-2xl bg-paper p-4">
               <p className="text-xs text-ink-500">{bid.classLabel || bid.category}{bid.kind ? ` · ${bid.kind}` : ""}{bid.award ? ` · ${bid.award}` : ""} · 공고번호 {bid.no}</p>
               <p className="mt-1 font-bold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
@@ -358,28 +398,29 @@ null
                 <p className={`rounded-xl px-3 py-2 text-sm ${bid.prior ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
                   {bid.prior
                     ? `같은 단지의 직전 ${bid.category} ${bid.prior.via === "수의계약" ? "수의계약" : "낙찰"}을 찾았습니다. 그 금액과 과거 낙찰 변화율로 계산합니다.`
-                    : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-2" : "2번"}에 입력해 주세요.`}
+                    : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-1" : "2번"}에 입력해 주세요.`}
                 </p>
               )}
               <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
                 <a href={aptDetailUrl(bid.no)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2 text-sm hover:bg-ink-100/60">
-                  <span className="min-w-0 truncate">K-apt 공고 원문</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">K-apt 공고 원문</span>
                   <span className="shrink-0 text-xs text-ink-300">원문</span>
                 </a>
                 {(bid.files ?? []).map((seq, n) => (
                   <a key={seq} href={aptFileUrl(seq)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2 text-sm hover:bg-ink-100/60">
-                    <span className="min-w-0 truncate">첨부파일 {n + 1}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">첨부파일 {n + 1}</span>
                     <span className="shrink-0 text-xs text-ink-300">첨부</span>
                   </a>
                 ))}
               </div>
             </div>
           </section>
+          )}
 
           {/* 2. 직전 계약과 이번 계약 규모 */}
           {PRICEABLE.has(bid.category) && (
             <section id="prior" className="card scroll-mt-24 p-6">
-              <Step n={flow ? "3-2" : 2} title="직전 계약과 이번 계약 규모" />
+              <Step n={flow ? "3-1" : 2} title="직전 계약과 이번 계약 규모" />
               {bid.prior && !manual && (
                 <div className="mt-4 rounded-2xl bg-paper p-4 text-sm">
                   <p className="text-xs text-ink-500">같은 단지 직전 {bid.category} {bid.prior.via === "수의계약" ? "수의계약" : "낙찰"}{bid.prior.closedAt ? ` · ${bid.prior.closedAt}` : ""}</p>
@@ -421,7 +462,7 @@ null
             <section className="card p-6">
               <p className="font-bold">예상 낙찰금액</p>
               <p className="mt-2 text-sm text-ink-500">
-                {PRICEABLE.has(bid.category) ? `같은 단지 직전 계약 자료가 없어 예측하지 않습니다. 직전 계약금액을 알고 있으면 ${flow ? "3-2" : "왼쪽 2번"}에 입력해 주세요.` : `${bid.category} 공고는 예측 대상이 아닙니다. 청소·경비·소독 같은 반복 용역 공고를 골라 주세요.`}
+                {PRICEABLE.has(bid.category) ? `같은 단지 직전 계약 자료가 없어 예측하지 않습니다. 직전 계약금액을 알고 있으면 ${flow ? "3-1" : "왼쪽 2번"}에 입력해 주세요.` : `${bid.category} 공고는 예측 대상이 아닙니다. 청소·경비·소독 같은 반복 용역 공고를 골라 주세요.`}
               </p>
             </section>
           )}

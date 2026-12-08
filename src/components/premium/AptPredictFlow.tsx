@@ -58,7 +58,7 @@ export function AptPredictFlow() {
         blocker: aptBlocker,
         judge: () => (b) => { const a = byNo.get(b.id); return a ? aptJudge(a) : { verdict: "가능", reasons: [] }; },
         explorer: (picker) => <AptBidsExplorer picker={{ judge: aptJudge, onPick: (a) => picker.onPick(aptToBid(a)) }} />,
-        renderStep3: (flow) => <AptPredictor flow={{ bidNo: flow.bidId, onRepick: flow.onRepick }} />,
+        renderStep3: (flow) => <AptPredictor flow={{ bidNo: flow.bidId, onRepick: flow.onRepick, pickSlot: flow.pickSlot }} />,
         loginNext: "/premium/apt",
         goneHref: (id) => aptBidHref(id),
         hideBasics: true,

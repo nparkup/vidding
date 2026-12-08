@@ -23,7 +23,7 @@ import { findBidById } from "@/lib/findBid";
 import { loadPrediction } from "@/lib/predSave";
 import { LoadingBar } from "./LoadingBar";
 import { PredictChargeLine } from "./TrialGate";
-import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore, type PredictFlow } from "./ScorePredictor";
+import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, CorpPanel, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore, type PredictFlow } from "./ScorePredictor";
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
 
@@ -75,6 +75,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
   const [asking, setAsking] = useState<Bid | null>(null);
   /** 3단계 계산기의 '입찰 기업 정보' 입력 칸을 1단계 카드 안에 그릴 자리 */
   const [inputsSlot, setInputsSlot] = useState<HTMLDivElement | null>(null);
+  const [pickSlot, setPickSlot] = useState<HTMLDivElement | null>(null);
   /** 점수 계산에 쓰는 업체 값: 공고를 고르기 전 1단계에서 입력하고, 공고를 바꿔도 남는다 */
   const store = useCompanyStore();
   const top = useRef<HTMLDivElement>(null);
@@ -222,6 +223,16 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
             )}
             {corp && <CorpCard corp={corp} blocker={blocker} />}
             {corp && <button type="button" className="mt-3 text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => run(corp.bizno)}>다시 조회</button>}
+            {corp && (
+              // 조회한 기업 정보(국세청·나라장터·금융위원회 등)는 1단계 카드 안에 둔다 (사용자 요청 2026-12-08)
+              <details className="group mt-3 rounded-2xl border border-ink-100">
+                <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
+                  <span className="font-bold">조회한 기업 정보 <span className="font-normal text-ink-500">{corp.corpName ?? ""}</span></span>
+                  <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">국세청·나라장터·금융위원회 자료 펼치기</span><span className="hidden group-open:inline">접기</span></span>
+                </summary>
+                <div className="border-t border-ink-100 p-3"><CorpPanel corp={corp} /></div>
+              </details>
+            )}
             {corpOk && !src.hideBasics && (
               <div className="mt-5 border-t border-ink-100 pt-5">
                 <h3 className="font-bold">입찰 기업 정보</h3>
@@ -273,18 +284,20 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
               <p className="mt-1 text-sm text-ink-500">{src.pickedLine ? src.pickedLine(picked) : `${picked.demandAgency || picked.agency} · ${picked.bizType ?? "용역"} · ${picked.methodLabel ?? picked.contractMethod} · 공고번호 ${picked.bidNtceNo} · ${picked.baseAmount ? `기초금액 ${won(picked.baseAmount)}` : "금액 미공개"}`}</p>
             </div>
           ) : <p className="mt-3 text-sm text-ink-300">고른 공고를 불러오는 중…</p>}
+          {/* 3단계가 그리는 평가 기준과 평가표·참가자격·저장·첨부 안내 자리 */}
+          <div ref={setPickSlot} className="min-w-0" />
         </section>
       )}
 
       {/* 3. 입찰 점수 예측 */}
       {step === 3 && corp && bidId ? (
-        <section className="min-w-0" aria-labelledby="flow-score">
-          {/* 1·2단계와 같은 카드 머리말: 제목은 카드 안, 같은 여백 */}
-          <div className="card mb-6 p-6">
-            <StepTitle id="flow-score" n={3} title={src.step3?.title ?? "입찰 점수 예측"} />
-            <p className="mt-2 text-sm text-ink-500">{src.step3 ? src.step3.note(corp.corpName ?? "조회한 기업") : <>선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</>}</p>
+        // 한눈에 보기부터 낙찰 결과 분석까지 3단계 카드 안에 둔다 (사용자 요청 2026-12-08)
+        <section className="card min-w-0 p-6" aria-labelledby="flow-score">
+          <StepTitle id="flow-score" n={3} title={src.step3?.title ?? "입찰 점수 예측"} />
+          <p className="mt-2 text-sm text-ink-500">{src.step3 ? src.step3.note(corp.corpName ?? "조회한 기업") : <>선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</>}</p>
+          <div className="mt-5 min-w-0">
+            {src.renderStep3 ? src.renderStep3({ corp, bidId, onRepick: repick, inputsSlot, pickSlot, store }) : <ScorePredictor source={K === "nuri" || K === "d2b" ? K : "nara"} flow={{ corp, bidId, onRepick: repick, inputsSlot, pickSlot, store }} />}
           </div>
-          {src.renderStep3 ? src.renderStep3({ corp, bidId, onRepick: repick, inputsSlot, store }) : <ScorePredictor source={K === "nuri" || K === "d2b" ? K : "nara"} flow={{ corp, bidId, onRepick: repick, inputsSlot, store }} />}
         </section>
       ) : (
         <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">

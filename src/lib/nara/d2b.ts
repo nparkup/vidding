@@ -63,7 +63,7 @@ export function parseD2bXml(xml: string): { items: Item[]; total: number; code?:
 let calls = 0;
 let authFail = "";
 async function call(path: string, params: Record<string, string | number | undefined>): Promise<{ items: Item[]; total: number }> {
-  const key = process.env.DATA_GO_KR_SERVICE_KEY;
+  const key = process.env.D2B_SERVICE_KEY || process.env.DATA_GO_KR_SERVICE_KEY;
   if (!key) throw new Error("DATA_GO_KR_SERVICE_KEY 가 없습니다");
   if (authFail) throw new Error(authFail);
   const qs = new URLSearchParams({ serviceKey: key });

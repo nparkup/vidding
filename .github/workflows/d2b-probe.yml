@@ -15,3 +15,4 @@ jobs:
       - run: node scripts/probe/d2b.mjs
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}

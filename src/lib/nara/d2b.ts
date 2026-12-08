@@ -219,7 +219,7 @@ async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Prom
   const rows = res.items
     // 순위는 1순위만 bidnRank 가 차 있는 경우가 많다. 국내는 bidnRslt Y, 비고 "낙찰"·"1순위"가 1위.
     // 나머지는 정상 투찰(비고가 미만·무효·탈락 아님)을 금액 순으로, 그 뒤에 낙찰하한가 미만 등
-    .map((m) => ({ rank: Number(m.bidnRank) || (m.bidnRslt === "Y" || /^(낙찰|1순위)$/.test((m.bidxNote ?? "").trim()) ? 1 : 0), name: clean(m.mfkrName) ?? "", bizno: clean(m.bznsRgnb)?.replace(/[^\d]/g, "") || undefined, amount: num(m.tbidAmnt) ?? num(m.tbidUtpr), rate: num(m.bidnRate), note: clean(m.bidxNote ?? m.ubidCaus) }))
+    .map((m) => ({ rank: Number(m.bidnRank) || Number((m.bidxNote ?? "").match(/^\s*(\d+)\s*순위/)?.[1] ?? 0) || (m.bidnRslt === "Y" || /^(낙찰|1순위)$/.test((m.bidxNote ?? "").trim()) ? 1 : 0), name: clean(m.mfkrName) ?? "", bizno: clean(m.bznsRgnb)?.replace(/[^\d]/g, "") || undefined, amount: num(m.tbidAmnt) ?? num(m.tbidUtpr), rate: num(m.bidnRate), note: clean(m.bidxNote ?? m.ubidCaus) }))
     .filter((m) => m.name);
   const bad = (m: { note?: string }) => /미만|무효|탈락|부적격|실격/.test(m.note ?? "");
   const order = (m: { rank: number; note?: string }) => (m.rank > 0 ? m.rank : bad(m) ? 1e6 : 1e3);

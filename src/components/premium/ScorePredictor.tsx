@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { CloseDdayBadge, ScoreBar } from "@/components/Badges";
 import { readDocument, UnsupportedDocError } from "@/lib/docText";
 import {
-  CREDIT_GRADES, DEFAULT_COMPANY, findCreditGrade, kindOf, predict, templateSheet, yearsSince,
+  CREDIT_GRADES, DEFAULT_COMPANY, applyScoreOverrides, findCreditGrade, kindOf, predict, templateSheet, yearsSince,
   type CompanyInput, type CreditGrade, type EvalItem, type EvalSheet, type ItemKind, type Level,
 } from "@/lib/evalscore";
 import { adoptable, bidSheet, coarseSheet, TECH_GRADES } from "@/lib/criteria";
@@ -557,7 +557,11 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [members, setMembers] = useState<JointMember[]>([]);
   useEffect(() => { setMembers([]); }, [bidId]);
   const jointOk = !!bid?.jointContract && active?.method === "적격심사";
-  const result = useMemo(() => (active && bid ? (jointOk && members.length ? jointPredict(active, bid, coEff, members) : predict(active, bid, coEff)) : null), [active, bid, coEff, jointOk, members]);
+  const baseResult = useMemo(() => (active && bid ? (jointOk && members.length ? jointPredict(active, bid, coEff, members) : predict(active, bid, coEff)) : null), [active, bid, coEff, jointOk, members]);
+  // 예상 평가점수 항목별 직접 입력: 공고가 바뀌면 지운다
+  const [scoreEdits, setScoreEdits] = useState<Record<string, number>>({});
+  useEffect(() => { setScoreEdits({}); }, [bidId]);
+  const result = useMemo(() => (baseResult && bid ? applyScoreOverrides(baseResult, bid, scoreEdits) : null), [baseResult, bid, scoreEdits]);
   const chance = useMemo(() => {
     if (!bid || !analysis || !result) return undefined;
     const price = result.items.find((i) => i.kind === "price");
@@ -919,6 +923,19 @@ null
   }
 
   const isNego = active.method === "협상에 의한 계약" || active.method === "종합심사";
+  // 3단계 소단계 번호: 낙찰 결과로 본 예측 → 낙찰 결과 분석 → 투찰금액 정하기 → 예상 평가점수 (없는 구성은 건너뛴다)
+  const showForecast = !PRIV && (scoreStage === "criteria" || scoreStage === "score") && !!(fc.competition || fc.winRate);
+  let stepK = 0;
+  const nextStep = () => (flow ? `3-${++stepK}` : 3 + ++stepK);
+  const forecastN = showForecast ? nextStep() : undefined;
+  const awardN = nextStep();
+  const rateN = nextStep();
+  const scoreN = nextStep();
+  // 투찰금액 초기화: 공고를 처음 열었을 때 정한 내 투찰률·예상 최저 경쟁 투찰률
+  const bidRate0 = suggestRate !== undefined
+    ? Math.min(100, Math.round(Math.max(floorRate ?? 0, suggestRate) * 1000) / 1000)
+    : floorRate !== undefined && DEFAULT_COMPANY.bidRate < floorRate ? Math.max(floorRate, baseRate ?? floorRate) : DEFAULT_COMPANY.bidRate;
+  const rival0 = rivalDefault ? Math.min(100, Math.max(50, Math.round(rivalDefault * 100) / 100)) : DEFAULT_COMPANY.rivalRate;
 
   // 맨 위 한눈에 보기: 참가자격 → 예상 점수 → 투찰 → 낙찰 가능성
   const tiles: SummaryTile[] = [];
@@ -1144,231 +1161,112 @@ null
         { href: "#award", label: PRIV ? "지난 개찰 결과" : "낙찰 결과 분석" },
       ]}
     />
-    {/* 입력과 결과: 결과 패널은 스크롤을 따라다니지 않고 제자리에 둔다 */}
-    <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
-      <div className="min-w-0 space-y-6">
-        {/* 1. 공고: 3단계 흐름에서는 2단계 '입찰 공고 선택' 카드 안(pickSlot)에 그린다 */}
-        {!flow && (
-        <section className="card p-6">
-          <Step n={1} title="공고 선택" />
-          <div className="mt-4 rounded-2xl bg-paper p-4">
-            <p className="text-xs text-ink-500">{NURI ? "누리장터 공고 · " : D2B ? "국방전자조달 공고 · " : ""}{bid.bizType ?? "용역"} · {bid.category} · {NURI ? (bid.awardRaw ?? bid.contractMethod).replace("에의한낙찰자결정", "") : bid.contractMethod} · 공고번호 {bid.bidNtceNo}</p>
-            <p className="mt-1 font-bold leading-snug"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
-            <p className="mt-1 text-sm text-ink-500">{bid.agency} · {bid.baseAmount ? `${amountLabel} ${won(bid.baseAmount)}` : "금액 미공개"}{bid.lowerLimitRate ? ` · 낙찰하한율 ${bid.lowerLimitRate}%` : ""}</p>
-            {PRIV && <a href={bid.detailUrl} className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">{D2B ? "국방전자조달" : "누리장터"} 공고 상세 보기</a>}
-          </div>
-          <TrialNote state={trial} />
-          <SavedNote
-            restored={savedPred ? { savedAt: savedPred.savedAt, closeAt: savedPred.closeAt } : null}
-            savedAt={justSaved?.k === `${SRC}:${bid.id}` ? justSaved.at : null}
-            closeAt={bid.closeAt}
-            onRecalc={canRecalc ? recalc : undefined}
-            refetchNote="나라장터 유사 실적과 특허·신뢰도 가감점 자동 확인 값"
-          />
-          {searchBox}
-          {/* 고른 공고의 첨부파일을 자동으로 확인해 평가표를 적용한다 (첨부가 없으면 표시하지 않는다) */}
-          {(!docs || docs.sheet || docs.files.length > 0) && (
-          <div className="mt-4 border-t border-ink-100 pt-4">
-            {!docs ? (
-              <p className="text-sm text-ink-300">첨부파일 확인 중…</p>
-            ) : (
-              <>
-                {aiRead === "reading" ? (
-                  <div className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">
-                    <p>공고 첨부의 배점표를 읽고 있습니다.<br />처음 읽는 공고는 첨부를 모두 받아 읽느라 10초~1분 걸립니다.<br />그동안은 기준표로 계산합니다.</p>
-                    <LoadingBar label="배점표 판독 중" />
-                  </div>
-                ) : (docs.sheet || docs.files.length > 0) && (
-                  <p className={`rounded-xl px-3 py-2 text-sm ${docs.sheet ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
-                    {docs.sheet?.reader?.by === "ai"
-                      ? `공고 첨부의 배점표에서 평가항목 ${docs.sheet.items.length}개를 읽었습니다. 원문 문구와 배점 합계 확인을 통과해 원문 배점으로 계산합니다.`
-                      : docs.sheet && !docs.sheetFile
-                        ? `공고 첨부에서 평가항목 ${docs.sheet.items.length}개를 읽어 원문 배점으로 계산합니다.`
-                      : docs.sheet
-                        ? `첨부 '${docs.sheetFile}'에서 평가항목 ${docs.sheet.items.length}개를 읽어 원문 배점으로 계산합니다.`
-                        : `이 공고의 첨부에서 평가 배점표를 ${aiRead === "fail" ? "읽지 못했습니다(판독 일시 오류)" : "찾지 못했습니다"}. 공고의 낙찰방법·금액에 맞는 기준표(${template?.criteria?.name ?? bid.contractMethod})로 계산합니다.`}
-                  </p>
-                )}
-                {docs.files.length > 0 && (
-                  <details className="group mt-3">
-                  <summary className="cursor-pointer select-none text-sm font-semibold text-ink-500 hover:text-ink">첨부파일 {docs.files.length}개 <span className="group-open:hidden">펼치기</span><span className="hidden group-open:inline">접기</span></summary>
-                  <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                    {docs.files.map((f) => (
-                      <li key={f.url} className="min-w-0">
-                        <a href={f.url} target="_blank" rel="noreferrer" className={`flex min-w-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-ink-100/60 ${f.name === docs.sheetFile ? "bg-mint-50 font-semibold" : "bg-paper"}`}>
-                          <span className="min-w-0 [overflow-wrap:anywhere]">{f.name}</span>
-                          <span className="shrink-0 text-xs text-ink-300">{f.name === docs.sheetFile ? "평가표 출처" : f.kind}</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                  </details>
-                )}
-              </>
-            )}
-          </div>
-          )}
-        </section>
-        )}
-
-        {/* 2. 우리 회사 조회: 참가자격·기업 정보·유사 실적 (3단계 흐름에서는 2단계 카드 안) */}
-        {!flow && (
-        <section id="corp" className="card scroll-mt-24 p-6">
-          <Step n={flow ? "3-2" : 2} title={flow ? "입찰 기업 참가자격" : "우리 회사 조회"} />
-          <p className="mt-2 text-sm text-ink-500">{flow
-            ? <>1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 조회의 입찰 기업 정보에 채웠습니다.</>
-            : "사업자번호나 기업명 하나로 참가자격을 확인하고, 업력·종업원 수·유사 실적을 아래 3번에 채웁니다."}</p>
-          <div className="mt-4">
-            <div className="min-w-0">
-              {!flow && <CorpSearch id="corp-no" label="사업자등록번호 또는 기업명" value={bizno} onChange={setBizno} onBizno={(no) => lookup(no)} busy={corpLoading} disabled={!CORP_API} />}
-              {corpLoading ? <LoadingBar label="국세청·나라장터·금융위원회 기업 정보를 조회하는 중" /> : <p className="mt-1 text-xs text-ink-500">
-                {corpMsg || (CORP_API
-                  ? "국세청 사업자 상태, 나라장터 조달업체 등록 정보, 금융위원회 기업기본정보·재무정보를 한 번에 조회합니다."
-                  : "공개 미리보기에서는 직접 입력합니다.")}
-              </p>}
-              {corp && <EligibilityPanel result={eligibility} />}
-              {corp && (
-                <details className="group mt-3 rounded-2xl border border-ink-100">
-                  <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
-                    <span className="font-bold">조회한 기업 정보 <span className="font-normal text-ink-500">{corp.corpName ?? ""}</span></span>
-                    <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">국세청·나라장터·금융위원회 자료 펼치기</span><span className="hidden group-open:inline">접기</span></span>
-                  </summary>
-                  <div className="border-t border-ink-100 p-3"><CorpPanel corp={corp} /></div>
-                </details>
-              )}
-              {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} onChange={onPerf} />}
-            </div>
-          </div>
-        </section>
-        )}
-
-        {/* 3. 입찰 기업 정보: 3단계 흐름에서는 1단계 입찰 기업 조회 카드 안에 그린다 */}
-        {flow?.inputsSlot ? createPortal(inputsGrid, flow.inputsSlot) : (
-        <section className="card p-6">
-          <Step n={flow ? "3-3" : 3} title="입찰 기업 정보" />
-          {inputsGrid}
-        </section>
-        )}
-
-        {/* 4. 투찰금액: 낙찰 기준 금액을 먼저 보여 주고, 조절바로 내 투찰금액을 고른다 */}
-        <section id="rate" className="card scroll-mt-24 p-6">
-          <Step n={flow ? "3-1" : 4} title="투찰금액 정하기" />
-          <BidRateGuide
-            kind={isNego ? "nego" : active.method === "적격심사" ? "qual" : "other"}
-            base={bid?.baseAmount ?? 0}
-            baseLabel={amountLabel}
-            info={docs?.qual?.info}
-            pre={PRIV ? undefined : fc.pre}
-            floor={active.lowerLimit ?? bid?.lowerLimitRate}
-            window={scoreStage === "score" ? result.rateWindow : undefined}
-            suggest={isNego ? undefined : fc.suggestRate}
-            bidRate={co.bidRate}
-            onBidRate={(v) => set("bidRate", v)}
-            rivalRate={co.rivalRate}
-            onRivalRate={(v) => set("rivalRate", v)}
-            firstMean={!PRIV && analysis?.similar?.stat?.ranks && analysis.similar.stat.ranks.mean[0] > 50 ? { value: analysis.similar.stat.ranks.mean[0], n: analysis.similar.stat.ranks.n } : undefined}
-            winRate={fc.winRate}
-            chanceAt={chanceAt}
-            hideGuide={isNego || /협상/.test(bid?.contractMethod ?? "")}
-            bidHint={!isNego && fc.suggestRate
-              ? `처음 값 = 과거 낙찰자 투찰률 가운데 값. ${fc.suggestRate.basis}.`
-              : !isNego && rivalEst ? `참고: ${rivalBasis(rivalEst)}입니다.` : undefined}
-            rivalHint={D2B
-              ? d2bRate ? `${d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 공고 개찰 1순위 투찰률 가운데 값 (${d2bRate.n}건, ${d2bRate.p25}~${d2bRate.p75}%).` : `같은 구분의 국방전자조달 개찰 순위 자료가 적어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
-              : NURI
-              ? nuriRate ? `같은 업무·낙찰방법 누리장터 공고 개찰 1순위 투찰률 가운데 값 (${nuriRate.n}건, ${nuriRate.p25}~${nuriRate.p75}%).` : `같은 업무·낙찰방법의 민간 개찰 결과가 없어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
-              : fc.rival
-              ? `${fc.rival.basis} (낙찰 결과 분석).`
-              : rivalEst
-              ? `${rivalBasis(rivalEst)}${!rivalEst.prior && awardStats && awardStats.coverage.weeks < awardStats.coverage.totalWeeks ? ` (연간 ${awardStats.coverage.totalWeeks}주 중 ${awardStats.coverage.weeks}주 자료)` : ""}.`
-              : `같은 수요기관의 과거 유사 공고가 없고 같은 조건 낙찰 표본도 ${MIN_SAMPLES}건 미만이라 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`}
-          />
-        </section>
-      </div>
-
-      {/* 결과: 사업자번호 조회 전에는 평가 기준만, 조회 후 참가 가능하면 예상 점수, 불가면 사유 */}
-      <aside id="score" className="min-w-0 scroll-mt-24 lg:self-start">
-        {scoreStage === "criteria" && <CriteriaPanel sheet={active} passLabel={result.passLabel} />}
-        {scoreStage === "checking" && (
-          <section className="card p-6">
-            <p className="font-bold">참가자격 확인 중</p>
-            <p className="mt-2 text-sm text-ink-500">공고의 업종·지역 제한과 조회한 기업 정보를 대조하고 있습니다.<br />끝나면 예상 평가점수가 나옵니다.</p>
-          </section>
-        )}
-        {scoreStage === "blocked" && eligibility && <BlockedPanel result={eligibility} corpName={corp?.corpName} />}
-        {scoreStage === "score" && (<>
-        {eligibility?.verdict === "확인 필요" && <ReviewNotice result={eligibility} />}
-          <section className="overflow-hidden rounded-3xl bg-ink-900 text-white shadow-lift">
-            <div className="p-6">
-              <p className="text-sm text-ink-300">예상 평가점수</p>
-              <div className="mt-2 flex items-end justify-between gap-3">
-                <p className="text-6xl font-extrabold tabular-nums tracking-tight">{result.total}<span className="text-xl text-ink-300">/{result.max}</span></p>
-                {result.passed !== undefined ? (
-                  <span className={`rounded-lg px-3 py-1.5 text-sm font-bold ${result.passed ? "bg-mint text-white" : "bg-coral text-white"}`}>
-                    {result.passed ? "통과 예상" : "미달 예상"}
-                  </span>
-                ) : result.pending > 0 && result.passLabel && (
-                  <span className="rounded-lg bg-amber px-3 py-1.5 text-sm font-bold text-ink">확인 필요</span>
-                )}
-              </div>
-              {result.pending > 0 && (
-                <p className="mt-2 text-sm text-amber">확인 필요 항목 {result.pending}점 제외 · 그 항목까지 받으면 최대 {Math.round((result.total + result.pending) * 10) / 10}점</p>
-              )}
-              {result.passLabel && (
-                <p className="mt-2 text-sm text-ink-300">
-                  기준 {result.passLabel}{result.gap !== undefined && ` · ${result.gap >= 0 ? `${result.gap}점 여유` : `${Math.abs(result.gap)}점 부족`}`}
+    {/* 한 영역에 한 구성씩 세로로: 낙찰 결과로 본 예측 → 낙찰 결과 분석 → 투찰금액 정하기 → 예상 평가점수 */}
+      {/* 1. 공고: 3단계 흐름에서는 2단계 '입찰 공고 선택' 카드 안(pickSlot)에 그린다 */}
+      {!flow && (
+      <section className="card p-6">
+        <Step n={1} title="공고 선택" />
+        <div className="mt-4 rounded-2xl bg-paper p-4">
+          <p className="text-xs text-ink-500">{NURI ? "누리장터 공고 · " : D2B ? "국방전자조달 공고 · " : ""}{bid.bizType ?? "용역"} · {bid.category} · {NURI ? (bid.awardRaw ?? bid.contractMethod).replace("에의한낙찰자결정", "") : bid.contractMethod} · 공고번호 {bid.bidNtceNo}</p>
+          <p className="mt-1 font-bold leading-snug"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
+          <p className="mt-1 text-sm text-ink-500">{bid.agency} · {bid.baseAmount ? `${amountLabel} ${won(bid.baseAmount)}` : "금액 미공개"}{bid.lowerLimitRate ? ` · 낙찰하한율 ${bid.lowerLimitRate}%` : ""}</p>
+          {PRIV && <a href={bid.detailUrl} className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">{D2B ? "국방전자조달" : "누리장터"} 공고 상세 보기</a>}
+        </div>
+        <TrialNote state={trial} />
+        <SavedNote
+          restored={savedPred ? { savedAt: savedPred.savedAt, closeAt: savedPred.closeAt } : null}
+          savedAt={justSaved?.k === `${SRC}:${bid.id}` ? justSaved.at : null}
+          closeAt={bid.closeAt}
+          onRecalc={canRecalc ? recalc : undefined}
+          refetchNote="나라장터 유사 실적과 특허·신뢰도 가감점 자동 확인 값"
+        />
+        {searchBox}
+        {/* 고른 공고의 첨부파일을 자동으로 확인해 평가표를 적용한다 (첨부가 없으면 표시하지 않는다) */}
+        {(!docs || docs.sheet || docs.files.length > 0) && (
+        <div className="mt-4 border-t border-ink-100 pt-4">
+          {!docs ? (
+            <p className="text-sm text-ink-300">첨부파일 확인 중…</p>
+          ) : (
+            <>
+              {aiRead === "reading" ? (
+                <div className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">
+                  <p>공고 첨부의 배점표를 읽고 있습니다.<br />처음 읽는 공고는 첨부를 모두 받아 읽느라 10초~1분 걸립니다.<br />그동안은 기준표로 계산합니다.</p>
+                  <LoadingBar label="배점표 판독 중" />
+                </div>
+              ) : (docs.sheet || docs.files.length > 0) && (
+                <p className={`rounded-xl px-3 py-2 text-sm ${docs.sheet ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
+                  {docs.sheet?.reader?.by === "ai"
+                    ? `공고 첨부의 배점표에서 평가항목 ${docs.sheet.items.length}개를 읽었습니다. 원문 문구와 배점 합계 확인을 통과해 원문 배점으로 계산합니다.`
+                    : docs.sheet && !docs.sheetFile
+                      ? `공고 첨부에서 평가항목 ${docs.sheet.items.length}개를 읽어 원문 배점으로 계산합니다.`
+                    : docs.sheet
+                      ? `첨부 '${docs.sheetFile}'에서 평가항목 ${docs.sheet.items.length}개를 읽어 원문 배점으로 계산합니다.`
+                      : `이 공고의 첨부에서 평가 배점표를 ${aiRead === "fail" ? "읽지 못했습니다(판독 일시 오류)" : "찾지 못했습니다"}. 공고의 낙찰방법·금액에 맞는 기준표(${template?.criteria?.name ?? bid.contractMethod})로 계산합니다.`}
                 </p>
               )}
-              {isNego && <p className="mt-1 text-sm text-ink-300">기술 {result.techScore}/{result.techMax} · 가격 {Math.round((result.total - result.techScore) * 10) / 10}</p>}
-              {result.rateWindow && <PassAmount bid={bid} window={result.rateWindow} info={docs?.qual?.info} analysis={analysis} />}
-            </div>
-            <ul className="space-y-4 border-t border-white/10 p-6">
-              {result.items.map((i) => (
-                <li key={i.id}>
-                  <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
-                    <span className="font-semibold">{i.label}</span>
-                    <span className="tabular-nums text-xs text-ink-300">
-                      현재: {i.unknown ? <b className="text-sm text-amber">확인 필요</b> : <b className="text-sm text-white">{i.score}점</b>}
-                      <span className="mx-1.5 text-white/30">|</span>
-                      공고 평가항목 기준: {i.max > 0 ? `총 ${i.max}점 만점` : "가·감점 항목"}
-                    </span>
-                  </div>
-                  {i.max > 0 && !i.unknown && <ScoreBar value={Math.max(0, i.score)} max={i.max} />}
-                  <p className="mt-1 text-xs text-ink-300">
-                    {i.unknown ? `확인 필요: ${i.reason}` : <>{i.max > 0 && i.score >= i.max ? "만점 기준" : "산정 기준"}: {i.reason}{i.max > 0 ? ` ${pct(i.score, i.max)}%` : ""}</>}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          {active.method === "적격심사" && <PerfCapCard sheet={active} bid={bid} co={jointOk && members.length ? { ...coEff, pastPerformance: coEff.pastPerformance + members.reduce((a, m) => a + m.perf, 0) } : coEff} />}
-          {result.tips.length > 0 && (
-            <section className="card mt-4 p-6">
-              <h3 className="font-bold">점수를 올릴 수 있는 곳</h3>
-              <ol className="mt-3 space-y-2 text-sm leading-relaxed">
-                {result.tips.map((t, n) => (
-                  <li key={t} className="flex gap-2"><span className="font-bold text-mint-600 tabular-nums">{n + 1}</span>{t}</li>
-                ))}
-              </ol>
-            </section>
+              {docs.files.length > 0 && (
+                <details className="group mt-3">
+                <summary className="cursor-pointer select-none text-sm font-semibold text-ink-500 hover:text-ink">첨부파일 {docs.files.length}개 <span className="group-open:hidden">펼치기</span><span className="hidden group-open:inline">접기</span></summary>
+                <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                  {docs.files.map((f) => (
+                    <li key={f.url} className="min-w-0">
+                      <a href={f.url} target="_blank" rel="noreferrer" className={`flex min-w-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-ink-100/60 ${f.name === docs.sheetFile ? "bg-mint-50 font-semibold" : "bg-paper"}`}>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{f.name}</span>
+                        <span className="shrink-0 text-xs text-ink-300">{f.name === docs.sheetFile ? "평가표 출처" : f.kind}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+                </details>
+              )}
+            </>
           )}
-          <p className="mt-4 text-xs leading-relaxed text-ink-300">
-            {active.source === "extracted" && active.items.some((i) => i.bands || i.recognition || i.criteria) || active.scale
-              ? "점수 구간·서류 인정 범위·정성 등급은 공고 첨부에서 읽은 기준을 적용했습니다. 정성평가는 위원이 제안서와 발표를 보고 매기므로, 제안 준비 수준으로 고른 등급은 예상치입니다. 실제로 인정되는 서류는 제출 전 공고 원문으로 확인하세요."
-              : "예측값은 평가표와 입력한 기업 정보로 계산한 추정치입니다. 공고 첨부에서 세부기준을 읽지 못한 항목은 기준표 규칙으로 계산했고, 정성평가는 위원 판단에 따라 달라집니다."}
-            {active.criteria && ` 적용 기준표: ${active.criteria.name} (${active.criteria.status}).`}
-            {D2B && " 국방전자조달은 공고 첨부(공고서·평가 기준)를 공공데이터로 주지 않아, 평가표는 공고 상세의 낙찰하한율·추정가격에 맞는 조달청 기준표로 추정했습니다. 방위사업청·각 군의 적격심사 세부기준은 국방전자조달 공고서로 꼭 확인하세요."}
-            {NURI && " 누리장터 공고는 가격 평가 산식과 낙찰하한율이 공고마다 다르고 공고 목록에 값이 없어, 공고서에서 읽지 못한 부분은 나라장터 기준 산식으로 추정했습니다. 공고서의 가격 평가 방법을 꼭 확인하세요."}
-          </p>
-          {validation && <ValidationNote v={validation} />}
-        </>)}
-        {!PRIV && (scoreStage === "criteria" || scoreStage === "score") && (
-          <ForecastCard fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} />
+        </div>
         )}
-      </aside>
-    </div>
+      </section>
+      )}
 
+      {/* 2. 우리 회사 조회: 참가자격·기업 정보·유사 실적 (3단계 흐름에서는 2단계 카드 안) */}
+      {!flow && (
+      <section id="corp" className="card scroll-mt-24 p-6">
+        <Step n={flow ? "3-2" : 2} title={flow ? "입찰 기업 참가자격" : "우리 회사 조회"} />
+        <p className="mt-2 text-sm text-ink-500">{flow
+          ? <>1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 조회의 입찰 기업 정보에 채웠습니다.</>
+          : "사업자번호나 기업명 하나로 참가자격을 확인하고, 업력·종업원 수·유사 실적을 아래 3번에 채웁니다."}</p>
+        <div className="mt-4">
+          <div className="min-w-0">
+            {!flow && <CorpSearch id="corp-no" label="사업자등록번호 또는 기업명" value={bizno} onChange={setBizno} onBizno={(no) => lookup(no)} busy={corpLoading} disabled={!CORP_API} />}
+            {corpLoading ? <LoadingBar label="국세청·나라장터·금융위원회 기업 정보를 조회하는 중" /> : <p className="mt-1 text-xs text-ink-500">
+              {corpMsg || (CORP_API
+                ? "국세청 사업자 상태, 나라장터 조달업체 등록 정보, 금융위원회 기업기본정보·재무정보를 한 번에 조회합니다."
+                : "공개 미리보기에서는 직접 입력합니다.")}
+            </p>}
+            {corp && <EligibilityPanel result={eligibility} />}
+            {corp && (
+              <details className="group mt-3 rounded-2xl border border-ink-100">
+                <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
+                  <span className="font-bold">조회한 기업 정보 <span className="font-normal text-ink-500">{corp.corpName ?? ""}</span></span>
+                  <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">국세청·나라장터·금융위원회 자료 펼치기</span><span className="hidden group-open:inline">접기</span></span>
+                </summary>
+                <div className="border-t border-ink-100 p-3"><CorpPanel corp={corp} /></div>
+              </details>
+            )}
+            {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} onChange={onPerf} />}
+          </div>
+        </div>
+      </section>
+      )}
+
+      {/* 3. 입찰 기업 정보: 3단계 흐름에서는 1단계 입찰 기업 조회 카드 안에 그린다 */}
+      {flow?.inputsSlot ? createPortal(inputsGrid, flow.inputsSlot) : (
+      <section className="card p-6">
+        <Step n={flow ? "3-3" : 3} title="입찰 기업 정보" />
+        {inputsGrid}
+      </section>
+      )}
+
+    {/* 낙찰 결과로 본 예측 */}
+    {showForecast && <ForecastCard step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} />}
     {/* 평가표 (전체 폭, 3단계 흐름에서는 2단계 카드 안) */}
     {!flow && (
     <section id="sheet" className="card min-w-0 scroll-mt-24 p-6">
@@ -1409,9 +1307,135 @@ null
     )}
 
     {/* 평가 기준 아래: 직전 낙찰·과거 같은 사업·비슷한 공고의 낙찰 결과 */}
-    {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} /></div>
-    : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
-    : <div id="award" className="scroll-mt-24"><AwardAnalysisSection analysis={analysis} loading={analysisLoading} fc={fc} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} /></div>}
+    {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard step={awardN} stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} /></div>
+    : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard step={awardN} stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
+    : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fc} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} /></div>}
+      {/* 4. 투찰금액: 낙찰 기준 금액을 먼저 보여 주고, 조절바로 내 투찰금액을 고른다 */}
+      <section id="rate" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Step n={rateN} title="투찰금액 정하기" />
+          <ResetButton onClick={() => setCo((c) => ({ ...c, bidRate: bidRate0, rivalRate: rival0 }))} disabled={co.bidRate === bidRate0 && co.rivalRate === rival0} />
+        </div>
+        <BidRateGuide
+          kind={isNego ? "nego" : active.method === "적격심사" ? "qual" : "other"}
+          base={bid?.baseAmount ?? 0}
+          baseLabel={amountLabel}
+          info={docs?.qual?.info}
+          pre={PRIV ? undefined : fc.pre}
+          floor={active.lowerLimit ?? bid?.lowerLimitRate}
+          window={scoreStage === "score" ? result.rateWindow : undefined}
+          suggest={isNego ? undefined : fc.suggestRate}
+          bidRate={co.bidRate}
+          onBidRate={(v) => set("bidRate", v)}
+          rivalRate={co.rivalRate}
+          onRivalRate={(v) => set("rivalRate", v)}
+          firstMean={!PRIV && analysis?.similar?.stat?.ranks && analysis.similar.stat.ranks.mean[0] > 50 ? { value: analysis.similar.stat.ranks.mean[0], n: analysis.similar.stat.ranks.n } : undefined}
+          winRate={fc.winRate}
+          chanceAt={chanceAt}
+          hideGuide={isNego || /협상/.test(bid?.contractMethod ?? "")}
+          bidHint={!isNego && fc.suggestRate
+            ? `처음 값 = 과거 낙찰자 투찰률 가운데 값. ${fc.suggestRate.basis}.`
+            : !isNego && rivalEst ? `참고: ${rivalBasis(rivalEst)}입니다.` : undefined}
+          rivalHint={D2B
+            ? d2bRate ? `${d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 공고 개찰 1순위 투찰률 가운데 값 (${d2bRate.n}건, ${d2bRate.p25}~${d2bRate.p75}%).` : `같은 구분의 국방전자조달 개찰 순위 자료가 적어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
+            : NURI
+            ? nuriRate ? `같은 업무·낙찰방법 누리장터 공고 개찰 1순위 투찰률 가운데 값 (${nuriRate.n}건, ${nuriRate.p25}~${nuriRate.p75}%).` : `같은 업무·낙찰방법의 민간 개찰 결과가 없어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
+            : fc.rival
+            ? `${fc.rival.basis} (낙찰 결과 분석).`
+            : rivalEst
+            ? `${rivalBasis(rivalEst)}${!rivalEst.prior && awardStats && awardStats.coverage.weeks < awardStats.coverage.totalWeeks ? ` (연간 ${awardStats.coverage.totalWeeks}주 중 ${awardStats.coverage.weeks}주 자료)` : ""}.`
+            : `같은 수요기관의 과거 유사 공고가 없고 같은 조건 낙찰 표본도 ${MIN_SAMPLES}건 미만이라 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`}
+        />
+      </section>
+
+    {/* 예상 평가점수: 사업자번호 조회 전에는 평가 기준만, 조회 후 참가 가능하면 예상 점수(항목별 직접 입력), 불가면 사유 */}
+    <section id="score" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Step n={scoreN} title="예상 평가점수" />
+        {scoreStage === "score" && <ResetButton onClick={() => setScoreEdits({})} disabled={!result.edited.size} />}
+      </div>
+      {scoreStage === "score" && <p className="mt-2 text-sm text-ink-500">항목 점수 칸에 직접 입력해 고칠 수 있습니다. 합계·통과 여부와 맨 위 한눈에 보기에 바로 반영되고, 초기화를 누르면 처음 계산한 점수로 돌아갑니다.</p>}
+      <div className="mt-4">
+        {scoreStage === "criteria" && <CriteriaPanel sheet={active} passLabel={result.passLabel} />}
+        {scoreStage === "checking" && (
+          <section className="card p-6">
+            <p className="font-bold">참가자격 확인 중</p>
+            <p className="mt-2 text-sm text-ink-500">공고의 업종·지역 제한과 조회한 기업 정보를 대조하고 있습니다.<br />끝나면 예상 평가점수가 나옵니다.</p>
+          </section>
+        )}
+        {scoreStage === "blocked" && eligibility && <BlockedPanel result={eligibility} corpName={corp?.corpName} />}
+        {scoreStage === "score" && (<>
+        {eligibility?.verdict === "확인 필요" && <ReviewNotice result={eligibility} />}
+          <div className="overflow-hidden rounded-3xl bg-ink-900 text-white shadow-lift">
+            <div className="p-5 sm:p-6">
+              <p className="text-sm text-ink-300">예상 평가점수</p>
+              <div className="mt-2 flex items-end justify-between gap-3">
+                <p className="text-6xl font-extrabold tabular-nums tracking-tight">{result.total}<span className="text-xl text-ink-300">/{result.max}</span></p>
+                {result.passed !== undefined ? (
+                  <span className={`rounded-lg px-3 py-1.5 text-sm font-bold ${result.passed ? "bg-mint text-white" : "bg-coral text-white"}`}>
+                    {result.passed ? "통과 예상" : "미달 예상"}
+                  </span>
+                ) : result.pending > 0 && result.passLabel && (
+                  <span className="rounded-lg bg-amber px-3 py-1.5 text-sm font-bold text-ink">확인 필요</span>
+                )}
+              </div>
+              {result.pending > 0 && (
+                <p className="mt-2 text-sm text-amber">확인 필요 항목 {result.pending}점 제외 · 그 항목까지 받으면 최대 {Math.round((result.total + result.pending) * 10) / 10}점</p>
+              )}
+              {result.passLabel && (
+                <p className="mt-2 text-sm text-ink-300">
+                  기준 {result.passLabel}{result.gap !== undefined && ` · ${result.gap >= 0 ? `${result.gap}점 여유` : `${Math.abs(result.gap)}점 부족`}`}
+                </p>
+              )}
+              {isNego && <p className="mt-1 text-sm text-ink-300">기술 {result.techScore}/{result.techMax} · 가격 {Math.round((result.total - result.techScore) * 10) / 10}</p>}
+              {result.rateWindow && <PassAmount bid={bid} window={result.rateWindow} info={docs?.qual?.info} analysis={analysis} />}
+            </div>
+            <ul className="space-y-4 border-t border-white/10 p-5 sm:p-6">
+              {result.items.map((i) => (
+                <li key={i.id}>
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
+                    <span className="min-w-0 font-semibold">{i.label}</span>
+                    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums text-xs text-ink-300">
+                      <label className="inline-flex items-center gap-1">현재
+                        <ScoreInput score={i.unknown ? undefined : i.score} max={i.max} label={`${i.label} 점수`} edited={result.edited.has(i.id)}
+                          onChange={(v) => setScoreEdits((e) => { const n = { ...e }; if (v === undefined) delete n[i.id]; else n[i.id] = v; return n; })} />점
+                      </label>
+                      <span className="text-white/30">|</span>
+                      <span>공고 평가항목 기준: {i.max > 0 ? `총 ${i.max}점 만점` : "가·감점 항목"}</span>
+                    </span>
+                  </div>
+                  {i.max > 0 && !i.unknown && <ScoreBar value={Math.max(0, i.score)} max={i.max} />}
+                  <p className="mt-1 text-xs text-ink-300">
+                    {result.edited.has(i.id) ? <>직접 입력한 점수입니다. <button type="button" className="font-semibold text-mint-300 underline-offset-2 hover:underline" onClick={() => setScoreEdits((e) => { const n = { ...e }; delete n[i.id]; return n; })}>계산값으로 되돌리기</button></> : i.unknown ? `확인 필요: ${i.reason}` : <>{i.max > 0 && i.score >= i.max ? "만점 기준" : "산정 기준"}: {i.reason}{i.max > 0 ? ` ${pct(i.score, i.max)}%` : ""}</>}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {active.method === "적격심사" && <PerfCapCard sheet={active} bid={bid} co={jointOk && members.length ? { ...coEff, pastPerformance: coEff.pastPerformance + members.reduce((a, m) => a + m.perf, 0) } : coEff} />}
+          {result.tips.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-ink-100 p-5">
+              <h3 className="font-bold">점수를 올릴 수 있는 곳</h3>
+              <ol className="mt-3 space-y-2 text-sm leading-relaxed">
+                {result.tips.map((t, n) => (
+                  <li key={t} className="flex gap-2"><span className="font-bold text-mint-600 tabular-nums">{n + 1}</span>{t}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+          <p className="mt-4 text-xs leading-relaxed text-ink-300">
+            {active.source === "extracted" && active.items.some((i) => i.bands || i.recognition || i.criteria) || active.scale
+              ? "점수 구간·서류 인정 범위·정성 등급은 공고 첨부에서 읽은 기준을 적용했습니다. 정성평가는 위원이 제안서와 발표를 보고 매기므로, 제안 준비 수준으로 고른 등급은 예상치입니다. 실제로 인정되는 서류는 제출 전 공고 원문으로 확인하세요."
+              : "예측값은 평가표와 입력한 기업 정보로 계산한 추정치입니다. 공고 첨부에서 세부기준을 읽지 못한 항목은 기준표 규칙으로 계산했고, 정성평가는 위원 판단에 따라 달라집니다."}
+            {active.criteria && ` 적용 기준표: ${active.criteria.name} (${active.criteria.status}).`}
+            {D2B && " 국방전자조달은 공고 첨부(공고서·평가 기준)를 공공데이터로 주지 않아, 평가표는 공고 상세의 낙찰하한율·추정가격에 맞는 조달청 기준표로 추정했습니다. 방위사업청·각 군의 적격심사 세부기준은 국방전자조달 공고서로 꼭 확인하세요."}
+            {NURI && " 누리장터 공고는 가격 평가 산식과 낙찰하한율이 공고마다 다르고 공고 목록에 값이 없어, 공고서에서 읽지 못한 부분은 나라장터 기준 산식으로 추정했습니다. 공고서의 가격 평가 방법을 꼭 확인하세요."}
+          </p>
+          {validation && <ValidationNote v={validation} />}
+        </>)}
+      </div>
+    </section>
     </div>
   );
 }
@@ -1743,6 +1767,37 @@ function Row({ title, source, error, empty, children }: { title: string; source:
         {has ? children : <p className="text-ink-500">{error ? `조회하지 못했습니다. ${friendly(error)}` : empty ?? "정보 없음"}</p>}
       </dd>
     </div>
+  );
+}
+
+/** 단계 머리말 오른쪽 초기화 버튼 (공고 상세 투찰 계산기와 같은 모양, 밝은 카드용) */
+function ResetButton({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className="shrink-0 rounded-lg border border-ink-100 px-3 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-100/60 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent">
+      초기화
+    </button>
+  );
+}
+
+/** 예상 평가점수 항목 점수 직접 입력: 입력 중에는 글자 그대로 두고, 숫자가 되면 바로 반영한다. 비우면 계산값으로 돌아간다 */
+function ScoreInput({ score, max, label, edited, onChange }: { score?: number; max: number; label: string; edited: boolean; onChange: (v: number | undefined) => void }) {
+  const [text, setText] = useState(score === undefined ? "" : String(score));
+  const [focus, setFocus] = useState(false);
+  useEffect(() => { if (!focus) setText(score === undefined ? "" : String(score)); }, [score, focus]);
+  return (
+    <input
+      type="number" inputMode="decimal" step="0.1" min={max > 0 ? 0 : undefined} max={max > 0 ? max : undefined}
+      aria-label={label} placeholder="확인 필요" value={text}
+      onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+      onChange={(e) => {
+        setText(e.target.value);
+        const v = e.target.value.trim() === "" ? undefined : Number(e.target.value);
+        if (v === undefined) onChange(undefined);
+        else if (Number.isFinite(v)) onChange(max > 0 ? Math.min(max, Math.max(0, v)) : v);
+      }}
+      className={`w-20 rounded-md border px-1.5 py-0.5 text-right text-sm font-bold tabular-nums text-white outline-none placeholder:text-xs placeholder:font-normal placeholder:text-amber focus:border-mint focus:ring-1 focus:ring-mint ${edited ? "border-mint bg-mint/20" : "border-white/25 bg-white/10"}`}
+    />
   );
 }
 

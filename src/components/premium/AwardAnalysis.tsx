@@ -1,6 +1,7 @@
 "use client";
 
 import { LineChart } from "@/components/charts/LineChart";
+import { StepTitle } from "./StepNo";
 import { CHART } from "@/components/charts/useWidth";
 import { AmountRate } from "@/components/AmountRate";
 import { won, wonRate } from "@/lib/format";
@@ -41,7 +42,7 @@ const LEVEL_TONE: Record<string, string> = {
 const exRow = ([no, title, , date, amount, rate, bidders, winner, wr]: NonNullable<SimilarStat["ex"]>[number]) => ({ key: no, date, winner, wr: wr ?? 0, amount, rate, bidders, title });
 
 /** 결과 패널 옆: 낙찰 결과로 본 경쟁 강도·낙찰 가능성·가격 기준 */
-export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis }: { fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null }) {
+export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis, step }: { fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null; step?: number | string }) {
   if (!fc.competition && !fc.winRate) return null;
   const prePrice = fc.pre && baseAmount ? Math.round((baseAmount * fc.pre.value) / 100) : 0;
   // 비율은 금액을 기준으로 쓴다: 금액 = 공고 기초금액 × 비율 (예정가격은 개찰 때 정해짐), 비율은 그 금액 옆 보조값
@@ -56,8 +57,8 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
     ? analysis.parts.map((p) => ({ label: `${p.name} 최근 낙찰`, rows: [...ownEx(p.own), ...(p.related?.ex ?? [])].sort((a, b) => b[3].localeCompare(a[3])).slice(0, 2).map(exRow) }))
     : [{ label: analysis?.history.length ? "같은 사업 최근 낙찰" : "비슷한 공고 최근 낙찰", rows: recent }];
   return (
-    <section className="card mt-4 p-6">
-      <h3 className="font-bold">낙찰 결과로 본 예측</h3>
+    <section className="card min-w-0 p-6">
+      <StepTitle n={step}>낙찰 결과로 본 예측</StepTitle>
       <dl className="mt-3 space-y-3 text-sm">
         {fc.competition && (
           <div>
@@ -188,10 +189,10 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
 }
 
 /** 평가 기준 아래: 이 공고의 직전 낙찰, 과거 같은 사업 추이, 비슷한 공고의 낙찰 결과 */
-export function AwardAnalysisSection({ analysis, loading, fc, bidRate, floor, isNego, baseAmount }: { analysis: AwardAnalysis | null; loading: boolean; fc: Forecast; bidRate: number; floor?: number; isNego: boolean; baseAmount?: number }) {
+export function AwardAnalysisSection({ analysis, loading, fc, bidRate, floor, isNego, baseAmount, step }: { analysis: AwardAnalysis | null; loading: boolean; fc: Forecast; bidRate: number; floor?: number; isNego: boolean; baseAmount?: number; step?: number | string }) {
   return (
     <section className="card min-w-0 p-6">
-      <h3 className="text-lg font-bold">낙찰 결과 분석</h3>
+      <StepTitle n={step}>낙찰 결과 분석</StepTitle>
       <p className="mt-1 text-sm text-ink-500">
         나라장터 낙찰 10년치에서 같은 수요기관의 같은 사업과 비슷한 공고의 낙찰 결과를 찾았습니다.<br />권역·노선·학년 같은 대상이나 사업 종류(유지관리·구축·감리 등)가 다르거나 금액이 3배 넘게 차이 나는 공고는 같은 사업에서 뺐습니다.<br />아래 값은 위 예상 점수의 가격점수 기본값과 경쟁 강도·낙찰 가능성에 반영됩니다.{baseAmount ? " 비율 옆 금액은 이 공고 기초금액에 그 비율을 곱한 값입니다." : ""}
       </p>

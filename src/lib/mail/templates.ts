@@ -35,7 +35,7 @@ function bidRow(r: MatchResult, i: number, qs: string) {
   return `<tr><td style="padding:12px 0;border-bottom:1px solid ${C.line}">
 <a href="${siteUrl()}/bids/${encodeURIComponent(b.id)}?${qs}" style="color:${C.ink};text-decoration:none;font-weight:700;font-size:15px">${i + 1}. ${esc(b.title)}</a>
 <div style="font-size:13px;color:${C.sub};margin-top:4px">${esc(b.demandAgency)} · ${won(b.baseAmount)} · ${esc(b.contractMethod)} · ${b.region === "전국" ? "지역제한 없음" : esc(b.region) + " 제한"}</div>
-<div style="font-size:13px;margin-top:4px"><b style="color:${C.mint}">가능성 ${r.grade}등급 ${r.score}점</b> · <span style="color:${r.daysLeft <= 3 ? C.coral : C.sub}">마감 ${dday(r.daysLeft)} (${shortDate(b.closeAt)})</span></div>
+<div style="font-size:13px;margin-top:4px"><span style="color:${r.daysLeft <= 3 ? C.coral : C.sub}">마감 ${dday(r.daysLeft)} (${shortDate(b.closeAt)})</span></div>
 </td></tr>`;
 }
 
@@ -104,7 +104,7 @@ ${keywordSection(d.keywords, qs)}
 <p style="margin:20px 0 0"><a href="${siteUrl()}/bids?${qs}&ok=1" style="display:inline-block;background:${C.ink};color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">전체 추천 공고 보기</a></p>`;
   const text = [
     subject, "",
-    ...d.recommended.map((r, i) => `${i + 1}. ${r.bid.title} / ${won(r.bid.baseAmount)} / ${r.grade}등급 / 마감 ${dday(r.daysLeft)}\n   ${siteUrl()}/bids/${r.bid.id}?${qs}`),
+    ...d.recommended.map((r, i) => `${i + 1}. ${r.bid.title} / ${won(r.bid.baseAmount)} / 마감 ${dday(r.daysLeft)}\n   ${siteUrl()}/bids/${r.bid.id}?${qs}`),
     ...(d.changes.length ? ["", `[관심·추천 공고 정정·취소 ${d.changes.length}건]`, ...d.changes.map((w) => `- ${changeLabel(w.change)} ${w.change.title}: ${changeSummary(w.change)}`)] : []),
     ...d.keywords.flatMap((k) => ["", `[키워드 "${k.keyword}" 새 공고 ${k.fresh}건]`, ...k.items.map((r) => `- ${r.bid.title} / ${won(r.bid.baseAmount)} / 마감 ${dday(r.daysLeft)}${r.eligible ? "" : " / 조건 확인 필요"}`)]),
     ...(d.preSpecs.length ? ["", `새로 공개된 사전규격 ${d.preSpecs.length}건`, ...d.preSpecs.map((p) => `- ${p.title} / ${p.demand}${p.budget ? ` / ${won(p.budget)}` : ""}`), `${siteUrl()}/prespecs`] : []),
@@ -121,11 +121,11 @@ export function weeklyReportMail(client: ClientProfile, bids: Bid[], weekLabel: 
   const body = `
 <p style="margin:0;font-size:13px;color:${C.mint};font-weight:700">주간 분석보고서 · ${esc(weekLabel)}</p>
 <h1 style="margin:4px 0 16px;font-size:20px">${esc(client.company)}</h1>
-<p style="margin:0 0 16px;font-size:14px;color:${C.sub}">참가 가능 공고 <b style="color:${C.ink}">${ok.length}건</b> · 총 규모 <b style="color:${C.ink}">${won(ok.reduce((s, r) => s + r.bid.baseAmount, 0))}</b> · A등급 이상 <b style="color:${C.ink}">${ok.filter((r) => r.grade === "S" || r.grade === "A").length}건</b></p>
+<p style="margin:0 0 16px;font-size:14px;color:${C.sub}">참가 가능 공고 <b style="color:${C.ink}">${ok.length}건</b> · 총 규모 <b style="color:${C.ink}">${won(ok.reduce((s, r) => s + r.bid.baseAmount, 0))}</b></p>
 ${note ? `<div style="border-left:4px solid ${C.mint};background:${C.mintBg};padding:12px 14px;border-radius:8px;font-size:14px;line-height:1.6;margin-bottom:16px"><b style="font-size:12px;color:${C.mint}">담당 매니저 코멘트</b><br>${esc(note)}</div>` : ""}
 <h2 style="font-size:16px;margin:0">이번 주 꼭 볼 공고 TOP ${top.length}</h2>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${top.map((r, i) => bidRow(r, i, qs)).join("")}</table>`;
-  return { subject, html: shell(subject, body), text: `${subject}\n\n${top.map((r, i) => `${i + 1}. ${r.bid.title} (${r.grade}등급)`).join("\n")}` };
+  return { subject, html: shell(subject, body), text: `${subject}\n\n${top.map((r, i) => `${i + 1}. ${r.bid.title}`).join("\n")}` };
 }
 
 /** 관심·추천 공고가 정정·취소되면 바로 보내는 알림 */

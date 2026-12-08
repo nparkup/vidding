@@ -12,8 +12,7 @@ const GRADE_STYLE: Record<Grade, string> = {
 export function GradeBadge({ grade, score }: { grade: Grade; score?: number }) {
   return (
     <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold ${GRADE_STYLE[grade]}`}>
-      {grade === "제외" ? "참가불가" : `${grade}등급`}
-      {score !== undefined && grade !== "제외" && <span className="font-semibold opacity-80">{score}점</span>}
+      {grade === "제외" ? "참가불가" : score !== undefined ? `${score}점` : "참가 가능"}
     </span>
   );
 }
@@ -56,15 +55,14 @@ const METER_TONE: Record<Exclude<Grade, "제외">, { chip: string; num: string; 
   C: { chip: "bg-ink-100 text-ink-500", num: "text-ink-500", bar: "bg-ink-300", box: "border-ink-100 bg-white" },
 };
 
-/** 입찰 가능성을 크게 보여주는 점수 표시: 등급 + 점수(100점 만점) + 막대 */
+/** 입찰 가능성을 크게 보여주는 점수 표시: 점수(100점 만점) + 막대. 등급 글자는 보여 주지 않는다(등급을 매기지 않음) */
 export function ScoreMeter({ grade, score }: { grade: Grade; score: number }) {
   if (grade === "제외") {
     return <span className="inline-flex rounded-xl bg-coral-100 px-3 py-2 text-sm font-bold text-coral">참가불가</span>;
   }
   const t = METER_TONE[grade];
   return (
-    <span className={`inline-flex w-[150px] items-center gap-2.5 rounded-xl border px-2.5 py-2 ${t.box}`} aria-label={`입찰 가능성 ${grade}등급 ${score}점`}>
-      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg font-black ${t.chip}`}>{grade}</span>
+    <span className={`inline-flex w-[120px] items-center gap-2.5 rounded-xl border px-2.5 py-2 ${t.box}`} aria-label={`입찰 가능성 ${score}점`}>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-0.5 leading-none">
           <span className={`text-[22px] font-extrabold tracking-tight tabular-nums ${t.num}`}>{score}</span>

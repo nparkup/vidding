@@ -8,6 +8,10 @@ import { agencyKey, type NuriBid, type NuriBidsFile, type NuriContract, type Nur
 import { nuriBidHref } from "@/lib/links";
 import { favOfNuri } from "@/lib/favorites";
 import { dateTime, won } from "@/lib/format";
+import { SrcPriceAnalysis, type RateSample } from "@/components/SrcPriceAnalysis";
+import { shortId } from "@/lib/srcAnalysis";
+import { classify } from "@/lib/classify";
+import type { BizType } from "@/lib/types";
 
 interface Cell { k: string; v: ReactNode; sub?: string; wide?: boolean }
 
@@ -31,6 +35,12 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
   const deals = data.contracts.filter((c) => agencyKey(c.agency) === key).sort((x, y) => (y.date ?? "").localeCompare(x.date ?? ""));
   const rate = b.award ? data.rates.find((r) => r.biz === b.biz && r.award === b.award) : undefined;
   const amount = b.refAmount ?? b.budget;
+  // 같은 업무·낙찰방법 지난 개찰의 1순위 투찰률 (최근 순). 투찰률을 못 받은 건은 뺀다
+  const samples: RateSample[] = data.results
+    .filter((r) => r.biz === b.biz && r.award === b.award && r.state === "개찰완료" && r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120)
+    .sort((x, y) => y.openedAt.localeCompare(x.openedAt))
+    .map((r) => [r.openedAt.slice(0, 10), r.ranks[0].rate!] as RateSample);
+  const bizType: BizType = b.biz === "공사" ? "공사" : b.biz === "물품" ? "물품" : "용역";
 
   const cells: (Cell | undefined | false | "" | 0)[] = [
     b.refAmount ? amountCell("기준금액", b.refAmount, "개찰 때 투찰금액의 기준") : b.budget ? amountCell("배정예산", b.budget) : { k: "금액", v: "공개 안 함", sub: "공고서 확인" },
@@ -87,7 +97,9 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
         methodChip: nuriAwardLabel(b.award),
         noLabel: `공고번호 ${b.no}-${b.ord}`,
         agencyLine: <>{b.agency}{b.refNo ? ` · ${b.refNo}` : ""}</>,
-        actions: rate ? <a href="#rate" className="btn-ghost btn-sm">지난 1순위 투찰률 <span className="font-extrabold tabular-nums text-mint">{pct(rate.p50)}</span></a> : null,
+        agencyHref: `/analysis/agency?src=nuri&id=${encodeURIComponent(shortId(b.agency))}`,
+        industryHref: `/analysis/industry?src=nuri&cat=${encodeURIComponent(classify(b.title, "", bizType))}`,
+        licenseNote: "누리장터 공고 자료에 제한 업종이 적혀 있지 않습니다. 참가자격은 첨부 공고서에서 확인하세요.",
         qual: nuriQual(b),
         summary: (
           <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
@@ -116,26 +128,28 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
         ),
         timeline,
         guide: (
-          <section id="rate" className="card scroll-mt-24 p-5">
-            <h2 className="text-lg font-bold">지난 개찰로 본 투찰률</h2>
-            <p className="mt-1 text-sm text-ink-500">누리장터 {b.biz} · {nuriAwardLabel(b.award) ?? "낙찰방법"} 공고의 개찰 1순위</p>
-            {rate ? (
-              <>
-                <div className="mt-4 rounded-xl bg-ink p-4 text-white">
-                  <p className="text-xs text-ink-300">1순위 투찰률 가운데값</p>
-                  <p className="mt-1 text-2xl font-extrabold tabular-nums">{pct(rate.p50)}</p>
-                  {amount ? <p className="mt-1 text-sm tabular-nums text-ink-200">{b.refAmount ? "기준금액" : "배정예산"} 기준 {won(Math.round((amount * rate.p50) / 100 / 1000) * 1000)}</p> : null}
-                  <p className="mt-2 text-xs text-ink-300">절반이 {pct(rate.p25)} ~ {pct(rate.p75)} 사이 · 평균 {rate.bidders}개사 참가</p>
-                </div>
-                <p className="mt-3 text-xs leading-relaxed text-ink-500">{data.from ? `${data.from}부터 쌓은` : "최근"} 누리장터 개찰완료 {rate.n.toLocaleString()}건의 1순위 투찰률입니다. 누리장터가 투찰률을 공개하지 않아, 1순위 투찰금액을 그 공고의 기준금액(공개하지 않았으면 배정예산)으로 나눈 값입니다.</p>
-              </>
-            ) : (
-              <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">같은 업무·낙찰방법의 지난 개찰 결과가 5건이 안 돼 투찰률을 보여 주지 않습니다.</p>
-            )}
-            {past.length > 0 && (
-              <p className="mt-3 text-sm text-ink-700">같은 기관의 지난 개찰 {past.length}건, 평균 {avgBidders(past)}개사 참가</p>
-            )}
-          </section>
+          <SrcPriceAnalysis
+            seed={b.no}
+            title="투찰률 분석 · 투찰금액"
+            chip={`누리장터 ${b.biz} · ${nuriAwardLabel(b.award) ?? "낙찰방법"} ${samples.length || rate?.n || 0}건`}
+            intro={<>투찰률은 1순위 투찰금액 ÷ {b.refAmount ? "기준금액" : "배정예산"}입니다.<br />누리장터에서 같은 업무·낙찰방법 공고의 지난 개찰 1순위 투찰률이 어디에 많이 모였는지 보고, 그 값으로 투찰금액을 계산합니다.</>}
+            explain={{ title: "투찰률이란?", items: [
+              "투찰률 = 1순위 투찰금액 ÷ 공고 금액(기준금액, 공개하지 않았으면 배정예산).",
+              "누리장터 공고는 발주자가 정한 기준으로 낙찰자를 정해 조달청 낙찰하한율·복수예비가격이 없습니다. 그래서 사정율 대신 지난 개찰의 1순위 투찰률로 봅니다.",
+              "누리장터가 투찰률을 공개하지 않은 건은 1순위 투찰금액을 그 공고의 금액으로 나눠 계산했습니다.",
+              "제안서평가·적격심사 공고는 가격만으로 낙찰되지 않으니 평가 점수와 함께 보세요.",
+            ] }}
+            metric="1순위 투찰률"
+            samples={samples}
+            quant={rate ? { low: rate.p25, mid: rate.p50, high: rate.p75, n: rate.n } : undefined}
+            extraStat={rate ? { k: "평균 참가 업체", v: `${rate.bidders}개사`, sub: past.length ? `이 기관 지난 개찰 ${past.length}건 평균 ${avgBidders(past)}개사` : undefined } : undefined}
+            empty={!samples.length && !rate ? "같은 업무·낙찰방법의 지난 개찰 결과가 5건이 안 돼 투찰률 분석과 투찰금액 계산을 하지 않습니다." : undefined}
+            calc={{ baseLabel: `${b.refAmount ? "기준금액" : "배정예산"} (공고 금액)`, base: amount ?? 0, resultLabel: "투찰금액" }}
+            notes={[
+              `${data.from ? `${data.from}부터 쌓은` : "최근"} 누리장터 개찰 결과로 계산한 참고값입니다.`,
+              "낙찰 여부는 평가 점수·자격 심사로도 정해지므로 최종 금액은 공고서 원문 기준으로 정하세요.",
+            ]}
+          />
         ),
         extra: (
           <>

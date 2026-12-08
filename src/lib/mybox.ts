@@ -12,7 +12,7 @@ export const MYBOX_EVENT = "bidmate:mybox";
 /** 모든 방문자에게 공고 보관함을 보일지. 로그인한 회원에게는 이 값과 상관없이 보인다 (src/lib/useMyboxOn.ts, 서버에 저장되어 기기 간 이어 쓰기) */
 export const MYBOX_ENABLED = false;
 
-export type FavSource = "nara" | "apt" | "nuri";
+export type FavSource = "nara" | "apt" | "nuri" | "d2b";
 
 /** 마감 후 몇 달까지 두는지 */
 export const FAV_KEEP_MONTHS = 3;

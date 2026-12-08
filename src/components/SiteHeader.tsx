@@ -135,7 +135,7 @@ export function SiteHeader() {
         <nav ref={navRef} aria-label="주요 메뉴" className="hidden items-center gap-0.5 text-[15px] font-semibold text-ink-500 lg:flex">
           {nav.map((e) => {
             const on = litEntry(e);
-            const base = `rounded-full px-3 py-2 transition hover:bg-paper hover:text-ink ${on ? "text-ink" : ""}`;
+            const base = `rounded-full px-3 py-2 lg:px-2 xl:px-3 transition hover:bg-paper hover:text-ink ${on ? "text-ink" : ""}`;
             if ("href" in e)
               return (
                 <Link key={e.label} href={e.href} onClick={go(e.href)} aria-current={on ? "page" : undefined} className={`${base} whitespace-nowrap`}>
@@ -189,10 +189,10 @@ export function SiteHeader() {
                 <span className="truncate">{company}</span>
                 <span className="shrink-0 font-medium text-ink-400">님</span>
               </Link>
-              <Link href="/account/business" className="btn-ghost btn-sm whitespace-nowrap sm:hidden">
+              <Link href="/account/business" className="btn-ghost btn-sm whitespace-nowrap sm:px-4 lg:px-3 xl:px-4">
                 마이페이지
               </Link>
-              <button type="button" onClick={signOut} className="btn-ghost btn-sm hidden whitespace-nowrap sm:inline-flex sm:px-4">
+              <button type="button" onClick={signOut} className="btn-ghost btn-sm hidden whitespace-nowrap sm:inline-flex sm:px-4 lg:px-3 xl:px-4">
                 로그아웃
               </button>
             </>

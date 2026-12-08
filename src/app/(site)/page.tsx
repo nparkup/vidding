@@ -427,7 +427,7 @@ export default async function Home() {
             입찰공고 낙찰정보 빅데이터 분석 정보
           </p>
           <h1 className="mx-auto mt-6 max-w-4xl text-[length:min(40px,8.6vw)] font-extrabold leading-[1.15] tracking-[-0.045em] sm:text-6xl lg:text-[72px]">
-            공고마다 데이터로 분석해서
+            공고마다 데이터로 분석하고
             <br />
             경쟁사의 입찰 전략을 꿰뚫고
             <br />

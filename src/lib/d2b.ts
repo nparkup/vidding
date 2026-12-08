@@ -51,6 +51,12 @@ export interface D2bBid {
   budget?: number;
   /** 업종 분류 (공고명 기준, 나라장터 공고 검색과 같은 분류) */
   category: string;
+  /** 공고 상세에서 읽은 값 (경쟁입찰만): 낙찰하한율(%), 추정가격, 사정률 범위(%), 면허 제한, 참가 지역 */
+  lowerLimit?: number;
+  estPrice?: number;
+  assess?: [number, number];
+  licenses?: string[];
+  regions?: string[];
   /** 품목 (국내 품목명세서 앞 몇 줄) */
   items?: { name: string; qty?: string; unit?: string }[];
 }
@@ -107,3 +113,6 @@ export const d2bAgencyKey = (s: string) => s.replace(/\s+/g, "");
 
 /** 국방전자조달 사이트 */
 export const D2B_HOME = "https://www.d2b.go.kr";
+
+/** 입찰점수 예측(/premium/d2b) 공고 키: 영문·숫자만 (이용 건수·저장 결과 키 규칙) */
+export const d2bPredId = (b: Pick<D2bBid, "no" | "ord" | "dcsNo" | "workNo">) => [b.no, b.ord ?? "1", b.dcsNo ?? b.workNo ?? ""].filter(Boolean).join("-").replace(/[^A-Za-z0-9._-]/g, "");

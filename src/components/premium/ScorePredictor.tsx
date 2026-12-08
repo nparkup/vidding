@@ -43,6 +43,9 @@ import { PredictSummary, StepBar, type SummaryTile, type Tone } from "./PredictS
 import { PatentBox } from "./PatentBox";
 import { isPatentItem, type PatentLookup } from "@/lib/patents";
 import { nuriAmountLabel, nuriPastOf, nuriRateOf, useNuriPredict } from "@/lib/nuriPredict";
+import { d2bPastOf, d2bRateOf, useD2bPredict } from "@/lib/d2bPredict";
+import type { D2bBid } from "@/lib/d2b";
+import { D2bRateCard } from "./D2bRateCard";
 import { NuriRateCard } from "./NuriRateCard";
 import { loadPrediction, predSaveOn, removePrediction, savePrediction, type SavedPrediction } from "@/lib/predSave";
 import { SavedNote } from "./SavedNote";
@@ -100,7 +103,7 @@ async function loadBidDocs(bid: Bid): Promise<BidDocs> {
 type AiRead = "idle" | "reading" | "done" | "none" | "fail";
 
 /** 입찰점수 예측 저장 (src/lib/predSave.ts): 공고 공용 결과 */
-interface PredCommon { v: 1; bid: Bid; docs: BidDocs; analysis: AwardAnalysis | null; aiRead: AiRead; nuriRaw?: NuriBid }
+interface PredCommon { v: 1; bid: Bid; docs: BidDocs; analysis: AwardAnalysis | null; aiRead: AiRead; nuriRaw?: NuriBid; d2bRaw?: D2bBid }
 /** 입찰점수 예측 저장: 회원이 넣은 값과 그때 점수 */
 interface PredMine {
   v: 1; co: CompanyInput; sheet: EvalSheet | null; perfEok: string; manualPerf: number; patentOff: string[]; patentExtra: number;
@@ -308,13 +311,18 @@ export interface PredictFlow {
   store?: CompanyStore;
 }
 
-export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "nuri"; flow?: PredictFlow } = {}) {
+export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "nuri" | "d2b"; flow?: PredictFlow } = {}) {
   const NURI = source === "nuri";
+  // 국방전자조달(/premium/d2b): 첨부 배점표가 없어 공고 상세의 낙찰하한율·추정가격으로 고른 기준표로 추정한다. 낙찰 저장소 대신 방위사업청 개찰 1순위
+  const D2B = source === "d2b";
+  /** 나라장터가 아닌 출처: 낙찰 저장소·즉석 판독·기준표 검증을 쓰지 않는다 */
+  const PRIV = NURI || D2B;
   const sp = useSearchParams();
-  const nara = useBids(!NURI);
+  const nara = useBids(!PRIV);
   const nuri = useNuriPredict(NURI);
-  const bids = NURI ? nuri.data?.bids ?? null : nara.bids;
-  const error = NURI ? nuri.error : nara.error;
+  const d2b = useD2bPredict(D2B);
+  const bids = NURI ? nuri.data?.bids ?? null : D2B ? d2b.data?.bids ?? null : nara.bids;
+  const error = NURI ? nuri.error : D2B ? d2b.error : nara.error;
   const [ownBidId, setBidId] = useState<string | null>(flow ? null : sp.get("bid"));
   const bidId = flow ? flow.bidId : ownBidId;
   const [query, setQuery] = useState("");
@@ -350,7 +358,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
 
   // 저장한 예측 결과 (로그인 회원): 공고를 고르면 먼저 확인하고, 있으면 저장 당시 자료·입력값으로 보여 준다.
   // 마감된 공고도 저장 결과가 있으면 마감일 기준 3개월 동안 다시 볼 수 있다
-  const SRC = NURI ? "nuri" : "nara";
+  const SRC = source;
   const predKey = bidId ? `${SRC}:${bidId}` : null;
   const [saved, setSaved] = useState<{ k: string; s: SavedPred | null } | null>(null);
   useEffect(() => {
@@ -374,20 +382,23 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   }, [bids, bidId, savedCommon]);
   // 무료 체험: 공개 경쟁 공고를 고르면 1건 차감(이미 분석한 공고는 그대로). 3건을 넘으면 분석을 열지 않는다
   // 저장한 결과를 다시 보는 것은 새로 세지 않는다 (저장 결과를 확인한 뒤에 센다)
-  const trialKey = pickedBid && methodProfile(pickedBid).open && savedReady && !savedPred ? `${NURI ? "nuri" : "nara"}:${pickedBid.id}` : null;
+  const trialKey = pickedBid && methodProfile(pickedBid).open && savedReady && !savedPred ? `${SRC}:${pickedBid.id}` : null;
   const trial = useUsage(trialKey, pickedBid?.title);
   const trialLocked = !!pickedBid && trial?.status === "locked";
   const bid: Bid | undefined = trialLocked || (trialKey && !trial) || !savedReady ? undefined : pickedBid;
   const pickTrial = (e: TrialEntry) => {
     const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-    if (e.k.startsWith(NURI ? "nuri:" : "nara:")) setBidId(e.k.slice(5));
+    if (e.k.startsWith(`${SRC}:`)) setBidId(e.k.slice(SRC.length + 1));
+    else if (e.k.startsWith("d2b:")) window.location.href = `${base}/premium/d2b?bid=${encodeURIComponent(e.k.slice(4))}#predict`;
     else if (e.k.startsWith("apt:")) window.location.href = `${base}/premium/apt?apt=${encodeURIComponent(e.k.slice(4))}`;
     else window.location.href = `${base}/premium${e.k.startsWith("nuri:") ? "/nuri" : ""}?bid=${encodeURIComponent(e.k.slice(5))}#predict`;
   };
   // 민간 공고: 원래 공고(배정예산·기준금액 구분)와 같은 업무·낙찰방법의 지난 개찰 1순위 투찰률
   const nuriRaw = NURI && bid ? savedCommon?.nuriRaw ?? nuri.data?.raw[bid.id] : undefined;
   const nuriRate = NURI ? nuriRateOf(nuri.data?.rates ?? [], nuriRaw) : undefined;
-  const amountLabel = NURI ? nuriAmountLabel(nuriRaw) : "기초금액";
+  const d2bRaw = D2B && bid ? savedCommon?.d2bRaw ?? d2b.data?.raw[bid.id] : undefined;
+  const d2bRate = D2B ? d2bRateOf(d2b.data?.results ?? [], d2bRaw) : undefined;
+  const amountLabel = NURI ? nuriAmountLabel(nuriRaw) : D2B && d2bRaw && !d2bRaw.base ? (d2bRaw.budget ? "예산금액" : "추정가격") : "기초금액";
   // 사업자번호를 조회했으면 그 번호로 쓴 체험 건수도 중계 서버에서 맞춘다 (다른 브라우저에서 쓴 공고 포함)
   // 가입한 사업자번호가 있으면 조회 전에도 그 번호로 센다. 조회 칸에도 미리 넣어 둔다
   const [memberNo, setMemberNo] = useState<string | undefined>();
@@ -432,7 +443,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   }, [floorRate, baseRate]);
   const [validation, setValidation] = useState<Validation | null>(null);
   useEffect(() => {
-    if (NURI) return;
+    if (PRIV) return;
     let alive = true;
     loadValidation().then((v) => alive && setValidation(v)).catch(() => undefined);
     return () => { alive = false; };
@@ -451,6 +462,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
       setAiRead(savedCommon.aiRead === "reading" ? "idle" : savedCommon.aiRead ?? "idle");
       return;
     }
+    // 국방전자조달: 첨부가 없어 공고 상세 값(하한율·추정가격·면허·지역)만 쓴다. 평가표는 기준표로 추정
+    if (D2B) { setDocs(d2b.data?.docs[bid.id] ?? { files: [] }); return; }
     // 민간 공고: 빌드가 읽은 평가표를 그대로 쓴다 (즉석 판독 없음)
     if (NURI) {
       const d: BidDocs = nuri.data?.docs[bid.id] ?? { files: [] };
@@ -489,7 +502,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   // 전년도 낙찰률 통계: 고른 공고와 같은 업무·계약방법·금액대의 평균을 예상 최저 경쟁 투찰률 기본값으로 쓴다
   const [awardStats, setAwardStats] = useState<AwardStats | null>(null);
   useEffect(() => {
-    if (NURI) return;
+    if (PRIV) return;
     let alive = true;
     loadAwardStats().then((s) => alive && setAwardStats(s)).catch(() => undefined);
     return () => { alive = false; };
@@ -501,7 +514,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [analysis, setAnalysis] = useState<AwardAnalysis | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   useEffect(() => {
-    if (!bid || NURI) return;
+    if (!bid || PRIV) return;
     // 저장한 예측 결과: 저장 당시 낙찰 결과 분석(같은 사업 확인 포함)을 그대로 쓴다
     if (savedCommon) { setAnalysis(savedCommon.analysis ?? null); setAnalysisLoading(false); return; }
     let alive = true;
@@ -517,7 +530,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   }, [bid]);
   const fc = useMemo(() => (bid ? forecast(analysis, bid, floorRate) : {}), [analysis, bid, floorRate]);
   // 협상: 예상 최저 경쟁 투찰률 = 과거 같은 사업·비슷한 공고의 개찰 1위 투찰률 > 같은 기관 유사 공고·같은 조건 평균 낙찰률 > 기본값
-  const rivalDefault = fc.rival?.value ?? rivalEst?.rate ?? (NURI && bid?.contractMethod === "협상에 의한 계약" ? nuriRate?.p50 : undefined);
+  const rivalDefault = fc.rival?.value ?? rivalEst?.rate ?? (NURI && bid?.contractMethod === "협상에 의한 계약" ? nuriRate?.p50 : undefined) ?? (D2B ? d2bRate?.p50 : undefined);
   useEffect(() => {
     setCo((c) => ({ ...c, rivalRate: rivalDefault ? Math.min(100, Math.max(50, Math.round(rivalDefault * 100) / 100)) : DEFAULT_COMPANY.rivalRate }));
   }, [rivalDefault]);
@@ -613,7 +626,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (last?.k === k && last.sig === sig) return;
     const common: PredCommon | undefined = last?.k === k && last.common
       ? undefined
-      : { v: 1, bid, docs, analysis: NURI ? null : analysis, aiRead, ...(NURI && nuriRaw ? { nuriRaw } : {}) };
+      : { v: 1, bid, docs, analysis: PRIV ? null : analysis, aiRead, ...(NURI && nuriRaw ? { nuriRaw } : {}), ...(D2B && d2bRaw ? { d2bRaw } : {}) };
     const t = setTimeout(() => {
       savePrediction(k, bid.closeAt, mine, common).then((at) => {
         if (!at) return;
@@ -841,12 +854,12 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
         <section className="card min-w-0 p-6">
           <Step n={1} title="공고 선택" />
-          <p className="mt-2 text-sm text-ink-500">분석할 공고를 검색해 고르세요.<br />{NURI ? `첨부에서 평가 배점표를 읽은 누리장터 공고 ${bids.length.toLocaleString("ko-KR")}건 중에서 고를 수 있습니다.` : "고른 공고의 첨부파일에서 평가기준을 확인해 평가표를 바로 적용합니다."}</p>
+          <p className="mt-2 text-sm text-ink-500">분석할 공고를 검색해 고르세요.<br />{NURI ? `첨부에서 평가 배점표를 읽은 누리장터 공고 ${bids.length.toLocaleString("ko-KR")}건 중에서 고를 수 있습니다.` : D2B ? `마감 전 국방전자조달 경쟁입찰 공고 ${bids.length.toLocaleString("ko-KR")}건 중에서 고를 수 있습니다. 평가표는 공고의 낙찰하한율·추정가격에 맞는 기준표로 추정합니다.` : "고른 공고의 첨부파일에서 평가기준을 확인해 평가표를 바로 적용합니다."}</p>
           {pickedBid && !bid && <p className="mt-2 text-sm text-ink-300">고른 공고를 불러오는 중…</p>}
           {!flow && bidId && savedReady && !pickedBid && (
             <div className="mt-3 rounded-xl bg-coral-100/60 px-3 py-2 text-sm text-ink">
               <p>공고번호 {bidNoOf(bidId)} 공고는 입찰이 마감되었거나 취소되어 지금 입찰점수를 예측할 수 있는 공고 목록에 없습니다. 입찰점수 예측은 마감 전 공고만 할 수 있습니다.</p>
-              {!NURI && <a href={g2bBidUrl(bidId)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm mt-2">나라장터에서 공고 보기</a>}
+              {!PRIV && <a href={g2bBidUrl(bidId)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm mt-2">나라장터에서 공고 보기</a>}
             </div>
           )}
           {NURI && bid && (aiRead === "reading" ? (
@@ -887,7 +900,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
               ["참가자격", "사업자번호로 공고의 업종·지역 제한과 대조"],
               ["예상 평가점수", "항목별 점수와 통과 여부, 점수를 올릴 수 있는 곳"],
               ["투찰률", "통과 가능한 투찰률과 그 금액, 과거 낙찰자 투찰률"],
-              NURI ? ["지난 개찰 결과", "같은 업무·낙찰방법 누리장터 공고의 개찰 1순위 투찰률과 참가 업체 수"] : ["낙찰 결과 분석", "이 공고의 직전 낙찰·같은 사업·비슷한 공고의 낙찰 업체와 경쟁 강도"],
+              NURI ? ["지난 개찰 결과", "같은 업무·낙찰방법 누리장터 공고의 개찰 1순위 투찰률과 참가 업체 수"] : D2B ? ["지난 개찰 결과", "같은 기관 국방전자조달 공고의 개찰 1순위 투찰률과 1~3위 업체"] : ["낙찰 결과 분석", "이 공고의 직전 낙찰·같은 사업·비슷한 공고의 낙찰 업체와 경쟁 강도"],
             ].map(([t, d], n) => (
               <li key={t} className="flex gap-3">
                 <span className="w-5 shrink-0 font-bold tabular-nums text-mint-600">{n + 1}</span>
@@ -947,6 +960,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   if (fc.pre && baseAmt) tiles.push({ label: "예상 예정가격", value: <span className="text-base sm:text-lg">{wonFull(Math.round((baseAmt * fc.pre.value) / 100))}</span>, tone: "mint", sub: `기초금액의 ${fc.pre.value.toFixed(3)}% · ${fc.pre.basis}` });
   tiles.push(chance && scoreStage === "score"
     ? { label: "낙찰 가능성", value: `${chance.low}~${chance.high}%`, tone: chance.low > 0 ? "ink" : "coral", sub: `${fc.competition ? `경쟁 강도 ${fc.competition.level} · ` : ""}${chance.ifPassed ? `통과 기준을 채우면 ${chance.ifPassed.low}~${chance.ifPassed.high}%` : "같은 조건 과거 낙찰로 낸 범위"}` }
+    : D2B
+      ? d2bRate ? { label: "지난 개찰 참가 업체", value: d2bRate.bidders ? `평균 ${d2bRate.bidders}곳` : `${d2bRate.n}건`, tone: "ink", sub: `${d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 개찰 ${d2bRate.n}건 · 1순위 투찰률 가운데 ${d2bRate.p50}%` } : { label: "지난 개찰 결과", value: "자료 부족", tone: "muted", sub: "같은 구분의 국방전자조달 개찰 순위 자료가 적습니다." }
     : NURI
       ? nuriRate ? { label: "지난 개찰 참가 업체", value: `평균 ${nuriRate.bidders}곳`, tone: "ink", sub: `같은 업무·낙찰방법 누리장터 공고 ${nuriRate.n}건 · 1순위 투찰률 가운데 ${nuriRate.p50}%` } : { label: "지난 개찰 결과", value: "자료 부족", tone: "muted", sub: "같은 업무·낙찰방법의 민간 개찰 결과가 적습니다." }
     : fc.competition
@@ -1018,7 +1033,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
         { href: "#score", label: "항목별 점수" },
         { href: "#rate", label: "투찰률 조정" },
         { href: "#sheet", label: "평가표" },
-        { href: "#award", label: NURI ? "지난 개찰 결과" : "낙찰 결과 분석" },
+        { href: "#award", label: PRIV ? "지난 개찰 결과" : "낙찰 결과 분석" },
       ]}
     />
     {/* 입력과 결과: 결과 패널은 스크롤을 따라다니지 않고 제자리에 둔다 */}
@@ -1028,10 +1043,10 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
         <section className="card p-6">
           <Step n={flow ? "3-1" : 1} title={flow ? "선택한 입찰 공고" : "공고 선택"} />
           <div className="mt-4 rounded-2xl bg-paper p-4">
-            <p className="text-xs text-ink-500">{NURI ? "누리장터 공고 · " : ""}{bid.bizType ?? "용역"} · {bid.category} · {NURI ? (bid.awardRaw ?? bid.contractMethod).replace("에의한낙찰자결정", "") : bid.contractMethod} · 공고번호 {bid.bidNtceNo}</p>
+            <p className="text-xs text-ink-500">{NURI ? "누리장터 공고 · " : D2B ? "국방전자조달 공고 · " : ""}{bid.bizType ?? "용역"} · {bid.category} · {NURI ? (bid.awardRaw ?? bid.contractMethod).replace("에의한낙찰자결정", "") : bid.contractMethod} · 공고번호 {bid.bidNtceNo}</p>
             <p className="mt-1 font-bold leading-snug"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
             <p className="mt-1 text-sm text-ink-500">{bid.agency} · {bid.baseAmount ? `${amountLabel} ${won(bid.baseAmount)}` : "금액 미공개"}{bid.lowerLimitRate ? ` · 낙찰하한율 ${bid.lowerLimitRate}%` : ""}</p>
-            {NURI && <a href={bid.detailUrl} className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">누리장터 공고 상세 보기</a>}
+            {PRIV && <a href={bid.detailUrl} className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">{D2B ? "국방전자조달" : "누리장터"} 공고 상세 보기</a>}
           </div>
           <TrialNote state={trial} />
           <SavedNote
@@ -1131,7 +1146,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
             base={bid?.baseAmount ?? 0}
             baseLabel={amountLabel}
             info={docs?.qual?.info}
-            pre={NURI ? undefined : fc.pre}
+            pre={PRIV ? undefined : fc.pre}
             floor={active.lowerLimit ?? bid?.lowerLimitRate}
             window={scoreStage === "score" ? result.rateWindow : undefined}
             suggest={isNego ? undefined : fc.suggestRate}
@@ -1139,14 +1154,16 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
             onBidRate={(v) => set("bidRate", v)}
             rivalRate={co.rivalRate}
             onRivalRate={(v) => set("rivalRate", v)}
-            firstMean={!NURI && analysis?.similar?.stat?.ranks && analysis.similar.stat.ranks.mean[0] > 50 ? { value: analysis.similar.stat.ranks.mean[0], n: analysis.similar.stat.ranks.n } : undefined}
+            firstMean={!PRIV && analysis?.similar?.stat?.ranks && analysis.similar.stat.ranks.mean[0] > 50 ? { value: analysis.similar.stat.ranks.mean[0], n: analysis.similar.stat.ranks.n } : undefined}
             winRate={fc.winRate}
             chanceAt={chanceAt}
             hideGuide={isNego || /협상/.test(bid?.contractMethod ?? "")}
             bidHint={!isNego && fc.suggestRate
               ? `처음 값 = 과거 낙찰자 투찰률 가운데 값. ${fc.suggestRate.basis}.`
               : !isNego && rivalEst ? `참고: ${rivalBasis(rivalEst)}입니다.` : undefined}
-            rivalHint={NURI
+            rivalHint={D2B
+              ? d2bRate ? `${d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 공고 개찰 1순위 투찰률 가운데 값 (${d2bRate.n}건, ${d2bRate.p25}~${d2bRate.p75}%).` : `같은 구분의 국방전자조달 개찰 순위 자료가 적어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
+              : NURI
               ? nuriRate ? `같은 업무·낙찰방법 누리장터 공고 개찰 1순위 투찰률 가운데 값 (${nuriRate.n}건, ${nuriRate.p25}~${nuriRate.p75}%).` : `같은 업무·낙찰방법의 민간 개찰 결과가 없어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
               : fc.rival
               ? `${fc.rival.basis} (낙찰 결과 분석).`
@@ -1229,11 +1246,12 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
               ? "점수 구간·서류 인정 범위·정성 등급은 공고 첨부에서 읽은 기준을 적용했습니다. 정성평가는 위원이 제안서와 발표를 보고 매기므로, 제안 준비 수준으로 고른 등급은 예상치입니다. 실제로 인정되는 서류는 제출 전 공고 원문으로 확인하세요."
               : "예측값은 평가표와 입력한 기업 정보로 계산한 추정치입니다. 공고 첨부에서 세부기준을 읽지 못한 항목은 기준표 규칙으로 계산했고, 정성평가는 위원 판단에 따라 달라집니다."}
             {active.criteria && ` 적용 기준표: ${active.criteria.name} (${active.criteria.status}).`}
+            {D2B && " 국방전자조달은 공고 첨부(공고서·평가 기준)를 공공데이터로 주지 않아, 평가표는 공고 상세의 낙찰하한율·추정가격에 맞는 조달청 기준표로 추정했습니다. 방위사업청·각 군의 적격심사 세부기준은 국방전자조달 공고서로 꼭 확인하세요."}
             {NURI && " 누리장터 공고는 가격 평가 산식과 낙찰하한율이 공고마다 다르고 공고 목록에 값이 없어, 공고서에서 읽지 못한 부분은 나라장터 기준 산식으로 추정했습니다. 공고서의 가격 평가 방법을 꼭 확인하세요."}
           </p>
           {validation && <ValidationNote v={validation} />}
         </>)}
-        {!NURI && (scoreStage === "criteria" || scoreStage === "score") && (
+        {!PRIV && (scoreStage === "criteria" || scoreStage === "score") && (
           <ForecastCard fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} />
         )}
       </aside>
@@ -1277,7 +1295,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
       </section>
 
     {/* 평가 기준 아래: 직전 낙찰·과거 같은 사업·비슷한 공고의 낙찰 결과 */}
-    {NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
+    {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} /></div>
+    : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
     : <div id="award" className="scroll-mt-24"><AwardAnalysisSection analysis={analysis} loading={analysisLoading} fc={fc} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} /></div>}
     </div>
   );

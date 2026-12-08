@@ -312,7 +312,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
         do {
           const r = await pb.list({ prefix: `pred/m/${bizno}/`, cursor, limit: 1000, include: ["customMetadata"] });
           for (const o of r.objects) {
-            const m = o.key.match(/^pred\/m\/[^/]+\/(nara|apt|nuri)\/(.+)\.json\.gz$/);
+            const m = o.key.match(/^pred\/m\/[^/]+\/(nara|apt|nuri|d2b)\/(.+)\.json\.gz$/);
             if (m) preds.push({ k: `${m[1]}:${m[2]}`, savedAt: o.uploaded ? new Date(o.uploaded).toISOString() : undefined, exp: o.customMetadata?.exp });
           }
           cursor = r.truncated && preds.length < 3000 ? r.cursor : undefined;
@@ -327,7 +327,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       const scope = s(b.scope, 10);
       if (scope !== "trial" && !DATE.test(scope)) return json({ error: "기간을 확인해 주세요." }, 400);
       const k = s(b.k, 80);
-      if (!USE_KEY[kind].test(k)) return json({ error: kind === "predict" ? "공고 키는 nara:공고번호, apt:입찰번호, nuri:공고번호 형식입니다." : "입찰 분석 키는 agency:기관코드, bid:공고번호.기관코드, corp:사업자번호 형식입니다." }, 400);
+      if (!USE_KEY[kind].test(k)) return json({ error: kind === "predict" ? "공고 키는 nara:공고번호, apt:입찰번호, nuri:공고번호, d2b:공고번호 형식입니다." : "입찰 분석 키는 agency:기관코드, bid:공고번호.기관코드, corp:사업자번호 형식입니다." }, 400);
       const dir = USAGE_DIR[kind];
       const key = scope === "trial" ? `${dir.trial}/${bizno}.json` : `${dir.paid}/${bizno}/${scope}.json`;
       const file = (await readJson(bucket, key)) ?? {};
@@ -359,7 +359,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       if (!post || !needBizno()) break;
       let b: Record<string, unknown> = {};
       try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
-      const m = s(b.k, 80).match(/^(nara|apt|nuri):([A-Za-z0-9._-]{1,60})$/);
+      const m = s(b.k, 80).match(/^(nara|apt|nuri|d2b):([A-Za-z0-9._-]{1,60})$/);
       if (!m) return json({ error: "잘못된 공고 키" }, 400);
       await raw.delete(`pred/m/${bizno}/${m[1]}/${m[2]}.json.gz`);
       audit("pred-delete", `${bizno} ${m[0]}`);

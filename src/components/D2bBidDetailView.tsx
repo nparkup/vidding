@@ -4,7 +4,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { CloseDdayBadge } from "@/components/Badges";
 import { ShareButton } from "@/components/FavShare";
-import { D2B_HOME, d2bAgencyKey, type D2bBid, type D2bBidsFile, type D2bContract, type D2bResult } from "@/lib/d2b";
+import { DetailCtaButtons } from "@/components/PlanCtaButton";
+import { D2B_HOME, d2bAgencyKey, d2bPredId, type D2bBid, type D2bBidsFile, type D2bContract, type D2bResult } from "@/lib/d2b";
 import { d2bBidHref } from "@/lib/links";
 import { dateTime, won } from "@/lib/format";
 
@@ -29,6 +30,11 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
   const cells: (Cell | undefined | false | "" | 0)[] = [
     b.base ? amountCell("기초예비가격", b.base, "예정가격 작성의 기준") : b.budget ? amountCell("예산금액", b.budget) : { k: "금액", v: "공개 안 함", sub: "원문 공고 확인" },
     b.base && b.budget && b.budget !== b.base && amountCell("예산금액", b.budget),
+    b.estPrice && amountCell("추정가격", b.estPrice),
+    b.lowerLimit && { k: "낙찰하한율", v: <span className="tabular-nums">{pct(b.lowerLimit)}</span> },
+    b.assess && { k: "사정률 범위", v: <span className="tabular-nums">{b.assess[0]}% ~ +{b.assess[1]}%</span>, sub: "예비가격 범위" },
+    b.licenses && b.licenses.length > 0 && { k: "면허 제한", v: b.licenses.join(", "), wide: true },
+    b.regions && b.regions.length > 0 && { k: "참가 지역", v: b.regions.join(", "), wide: true },
     { k: "구분", v: b.kind, sub: b.side === "시설" ? "시설 경쟁입찰" : b.kind === "공개수의" ? "공개수의 협상" : "국내 경쟁입찰" },
     b.category && b.category !== b.kind && { k: "업종 분류", v: b.category },
     b.contract && { k: "계약방법", v: b.contract },
@@ -38,7 +44,6 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
     b.demandYear && { k: "요구년도", v: b.demandYear },
     b.dcsNo && { k: "판단번호", v: b.dcsNo },
     b.workNo && { k: "공사번호", v: b.workNo },
-    b.g2bNo && { k: "나라장터 공고번호", v: b.g2bNo, wide: true },
   ];
   const shown = cells.filter((c): c is Cell => !!c);
 
@@ -76,6 +81,7 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <a href={D2B_HOME} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">국방전자조달에서 보기</a>
+          {b.kind !== "공개수의" && new Date(b.closeAt).getTime() > Date.now() && <DetailCtaButtons predictHref={`/premium/d2b?bid=${encodeURIComponent(d2bPredId(b))}#predict`} />}
           {rate && <a href="#rate" className="btn-ghost btn-sm">지난 1순위 낙찰율 <span className="font-extrabold tabular-nums text-mint">{pct(rate)}</span></a>}
           <div className="ml-auto flex items-center gap-2">
             <ShareButton href={d2bBidHref(b.id)} title={b.title} />

@@ -1,3 +1,4 @@
+import { NO_SAMPLE, maskSchool } from "@/lib/sampleMask";
 import { Brand } from "@/components/BrandText";
 import Link from "next/link";
 import { TrialN } from "@/components/Cfg";
@@ -71,8 +72,6 @@ const PERSONAS = [
 /** 사례 카드 머리 색 (참고 팔레트의 남색·중간 파랑·밝은 파랑) */
 const PERSONA_HEAD = ["bg-ink", "bg-[#2E75B5]", "bg-[#4C95EC]"];
 
-/** 메인 예시 화면에 쓰지 않을 공고명 */
-const NO_SAMPLE = /(^|[^A-Za-z])AI([^A-Za-z]|$)|인공지능/i;
 
 /** 메인 제품 화면 오른쪽 패널: 공고 한 건의 낙찰 결과 기반 예측값 (입찰점수 예측 화면과 같은 계산) */
 function mockInsight(a: AwardAnalysis | undefined, bid: Bid): MockInsight {
@@ -93,15 +92,6 @@ function mockInsight(a: AwardAnalysis | undefined, bid: Bid): MockInsight {
     level: fc.competition?.level,
     prior: prior ? { date: prior.date, rate: prior.rate, bidders: prior.bidders } : undefined,
   };
-}
-
-/** 학교 이름을 "OOO 초등학교"처럼 가린다. "기초·최초·당초" 같은 낱말은 건드리지 않는다 */
-function maskSchool(text: string): string {
-  return text.replace(/(^|[\s(])([가-힣]{1,6}?)(초등학교|초|중학교|고등학교)(?=[\s)]|$)/g, (m, pre: string, name: string, kind: string) => {
-    if (kind === "초" && /^(기|최|당|연|월|년)$/.test(name)) return m;
-    const label = kind === "초" || kind === "초등학교" ? "초등학교" : kind;
-    return `${pre}OOO ${label}`;
-  });
 }
 
 export default async function Home() {

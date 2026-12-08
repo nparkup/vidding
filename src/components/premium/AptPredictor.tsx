@@ -19,6 +19,7 @@ import { PredictSummary, StepBar, type SummaryTile } from "./PredictSummary";
 import { loadPrediction, predSaveOn, removePrediction, savePrediction, type SavedPrediction } from "@/lib/predSave";
 import type { AptPriceModel } from "@/lib/aptPrice";
 import { SavedNote } from "./SavedNote";
+import { usePredSaver } from "@/lib/predLeave";
 
 /** 입찰점수 예측 저장 (src/lib/predSave.ts): 공고 공용 결과(공고·직전 계약·낙찰 이력 + 예측 비율)와 회원이 넣은 값 */
 interface AptCommon { v: 1; bid: AptBid; model: AptPriceModel }
@@ -151,6 +152,8 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
     setMonths(m.months ?? "");
     lastSaved.current = { k: `apt:${bid.no}`, sig: aptSig(m), common: true };
   }, [savedPred, predKey, bid]);
+  // 다른 화면으로 떠날 때는 저장 안내 창을 띄우고 저장을 마친 뒤 이동한다 (lib/predLeave.ts)
+  const saver = usePredSaver(!!bid && !!model && history !== null && savedReady && predSaveOn());
   useEffect(() => {
     if (!bid || !model || history === null || !savedReady || !predSaveOn()) return;
     if (savedPred && restored.current !== predKey) return;
@@ -158,20 +161,19 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
     const mine: AptMine = { v: 1, manualAmount, scale, months };
     const sig = aptSig(mine);
     const last = lastSaved.current;
-    if (last?.k === k && last.sig === sig) return;
+    if (last?.k === k && last.sig === sig) { saver.cancel(); return; }
     const common: AptCommon | undefined = last?.k === k && last.common ? undefined : { v: 1, bid, model };
-    const t = setTimeout(() => {
-      savePrediction(k, bid.closeAt, mine, common).then((at) => {
-        if (!at) return;
-        lastSaved.current = { k, sig, common: true };
-        setJustSaved({ k, at });
-      });
-    }, 2500);
-    return () => clearTimeout(t);
-  }, [bid, model, history, savedReady, savedPred, predKey, manualAmount, scale, months]);
+    saver.schedule(() => savePrediction(k, bid.closeAt, mine, common).then((at) => {
+      if (!at) return false;
+      lastSaved.current = { k, sig, common: true };
+      setJustSaved({ k, at });
+      return true;
+    }));
+  }, [bid, model, history, savedReady, savedPred, predKey, manualAmount, scale, months]); // eslint-disable-line react-hooks/exhaustive-deps
   const canRecalc = !!savedPred && !!data?.items.some((x) => x.no === picked);
   const recalc = () => {
     if (!predKey) return;
+    saver.cancel();
     void removePrediction(predKey);
     restored.current = null;
     lastSaved.current = null;

@@ -48,6 +48,7 @@ import type { D2bBid } from "@/lib/d2b";
 import { D2bRateCard } from "./D2bRateCard";
 import { NuriRateCard } from "./NuriRateCard";
 import { loadPrediction, predSaveOn, removePrediction, savePrediction, type SavedPrediction } from "@/lib/predSave";
+import { usePredSaver } from "@/lib/predLeave";
 import { SavedNote } from "./SavedNote";
 import type { NuriBid } from "@/lib/nuri";
 
@@ -618,7 +619,10 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoreReady, savedPred, predKey]);
 
-  // 점수를 계산하면 저장한다 (로그인 회원). 값을 고치면 2.5초 뒤 다시 저장하고, 공고 공용 결과는 공고마다 처음 한 번만 보낸다
+  // 점수를 계산하면 저장한다 (로그인 회원). 값을 고치면 2.5초 뒤 다시 저장하고, 공고 공용 결과는 공고마다 처음 한 번만 보낸다.
+  // 다른 화면으로 떠날 때는 저장 안내 창을 띄우고 저장을 마친 뒤 이동한다 (lib/predLeave.ts)
+  const predShown = !!bid && !!active && !!result && !!docs && scoreStage === "score" && !analysisLoading && aiRead !== "reading" && savedReady && predSaveOn();
+  const saver = usePredSaver(predShown);
   useEffect(() => {
     if (!bid || !active || !result || !docs || scoreStage !== "score" || analysisLoading || aiRead === "reading" || !savedReady || !predSaveOn()) return;
     if (savedPred && restored.current !== predKey) return;
@@ -629,18 +633,16 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     };
     const sig = predSig(mine);
     const last = lastSaved.current;
-    if (last?.k === k && last.sig === sig) return;
+    if (last?.k === k && last.sig === sig) { saver.cancel(); return; }
     const common: PredCommon | undefined = last?.k === k && last.common
       ? undefined
       : { v: 1, bid, docs, analysis: PRIV ? null : analysis, aiRead, ...(NURI && nuriRaw ? { nuriRaw } : {}), ...(D2B && d2bRaw ? { d2bRaw } : {}) };
-    const t = setTimeout(() => {
-      savePrediction(k, bid.closeAt, mine, common).then((at) => {
-        if (!at) return;
-        lastSaved.current = { k, sig, common: true };
-        setJustSaved({ k, at });
-      });
-    }, 2500);
-    return () => clearTimeout(t);
+    saver.schedule(() => savePrediction(k, bid.closeAt, mine, common).then((at) => {
+      if (!at) return false;
+      lastSaved.current = { k, sig, common: true };
+      setJustSaved({ k, at });
+      return true;
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bid, active, result, docs, scoreStage, analysisLoading, aiRead, savedReady, savedPred, predKey, co, sheet, perfEok, manualPerf, patentOff, patentExtra, members, corp]);
 
@@ -648,6 +650,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const canRecalc = !!savedPred && !!bids && !!bidId && !!findBidById(bids, bidId);
   const recalc = () => {
     if (!predKey) return;
+    saver.cancel();
     void removePrediction(predKey);
     restored.current = null;
     lastSaved.current = null;

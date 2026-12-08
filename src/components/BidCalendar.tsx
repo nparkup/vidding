@@ -1,11 +1,12 @@
 "use client";
 
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ScrollRow } from "@/components/ScrollRow";
 import { useAccount } from "@/lib/account";
 import {
-  CAL_KIND_LABEL, CAL_KIND_SHORT, CAL_SRC_LABEL, calFavNo, calHref, eventsOf, icsOf, kstHm, kstYmd,
+  CAL_KIND_LABEL, CAL_KIND_SHORT, CAL_SRC_LABEL, calFavNo, calHref, eventsOf, kstHm, kstYmd,
   type CalEvent, type CalFile, type CalKind, type CalSrc,
 } from "@/lib/calendar";
 import { won } from "@/lib/format";
@@ -41,14 +42,6 @@ function monthCells(ym: string): string[] {
   return Array.from({ length: weeks * 7 }, (_, i) => new Date(start.getTime() + i * 86400e3).toISOString().slice(0, 10));
 }
 const dayLabel = (ymd: string) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일 (${DOW[new Date(`${ymd}T00:00:00Z`).getUTCDay()]})`;
-
-function download(name: string, body: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([body], { type: "text/calendar;charset=utf-8" }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
 
 /** 입찰 달력: 마감·개찰·현장설명 일정을 날짜별 건수로 보고, 날짜를 누르면 그날 일정 목록 */
 export function BidCalendar() {
@@ -107,7 +100,6 @@ export function BidCalendar() {
 
   const toggleKind = (k: CalKind) => setKinds(kinds.includes(k) ? (kinds.length > 1 ? kinds.filter((x) => x !== k) : kinds) : KINDS.filter((x) => x === k || kinds.includes(x)));
   const go = (n: number) => { const m = addMonth(ym, n); setMonth(m); setDay(m === monthOf(today) ? today : `${m}-01`); };
-  const site = typeof window === "undefined" ? "" : `${location.origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}`;
   const favLocked = acc.status !== "in" && favs.size === 0;
 
   return (
@@ -147,19 +139,14 @@ export function BidCalendar() {
             즐겨찾기한 공고만
           </label>
           {favLocked && <Link href={`/login?next=${encodeURIComponent("/calendar?fav=1")}`} className="text-mint-600 underline-offset-2 hover:underline">로그인하면 즐겨찾기 공고 일정을 볼 수 있습니다</Link>}
-          {favOnly && favs.size > 0 && (
-            <button type="button" className="btn-ghost btn-sm ml-auto" onClick={() => download("즐겨찾기-입찰일정.ics", icsOf([...byDay.values()].flat().filter((e) => e.at >= new Date().toISOString()), site))}>
-              즐겨찾기 일정 전체 .ics 받기
-            </button>
-          )}
         </div>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <button type="button" className="btn-ghost btn-sm" onClick={() => go(-1)} aria-label="이전 달">이전</button>
+          <button type="button" className="btn-ghost h-9 w-9 !p-0" onClick={() => go(-1)} aria-label="이전 달" title="이전 달"><ChevronLeft className="h-5 w-5" aria-hidden /></button>
           <h2 className="min-w-[8.5rem] text-center text-2xl font-extrabold tracking-[-0.03em]">{ym.slice(0, 4)}년 {Number(ym.slice(5))}월</h2>
-          <button type="button" className="btn-ghost btn-sm" onClick={() => go(1)} aria-label="다음 달">다음</button>
+          <button type="button" className="btn-ghost h-9 w-9 !p-0" onClick={() => go(1)} aria-label="다음 달" title="다음 달"><ChevronRight className="h-5 w-5" aria-hidden /></button>
           {(ym !== monthOf(today) || sel !== today) && <button type="button" className="btn-ghost btn-sm" onClick={() => { setMonth(""); setDay(""); }}>오늘</button>}
         </div>
         <p className="text-sm text-ink-500">
@@ -217,11 +204,6 @@ export function BidCalendar() {
           <h2 className="text-xl font-extrabold tracking-[-0.02em]">
             {dayLabel(sel)} 일정 <span className="tabular-nums text-mint-600">{dayEvents.length.toLocaleString()}</span>건
           </h2>
-          {dayEvents.length > 0 && (
-            <button type="button" className="btn-ghost btn-sm" onClick={() => download(`입찰일정-${sel}.ics`, icsOf(dayEvents.slice(0, 1000), site))}>
-              이 날 일정 .ics 받기{dayEvents.length > 1000 ? " (앞 1,000건)" : ""}
-            </button>
-          )}
         </div>
         {data && dayEvents.length === 0 && <p className="mt-4 text-sm text-ink-500">이 날 조건에 맞는 일정이 없습니다.</p>}
         <ul className="mt-4 divide-y divide-ink-100">
@@ -255,7 +237,6 @@ export function BidCalendar() {
       </section>
       <p className="mt-4 text-xs leading-relaxed text-ink-400">
         일정은 매 영업일 06:40·11:40·16:40 수집한 공고 기준입니다. 정정 공고로 일정이 바뀔 수 있으니 투찰 전 공고 원문을 확인하세요.
-        .ics 파일은 휴대폰 캘린더·구글 캘린더·아웃룩에서 열면 일정으로 추가됩니다.
       </p>
     </div>
   );

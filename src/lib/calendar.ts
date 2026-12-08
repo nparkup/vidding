@@ -106,22 +106,3 @@ export function eventsOf(x: CalItem): CalEvent[] {
   if (x.op && x.op !== x.cl) ev.push({ kind: "open", at: x.op, item: x });
   return ev.filter((e) => Number.isFinite(Date.parse(e.at)));
 }
-
-/** 일정을 캘린더 파일(.ics) 내용으로 (휴대폰·아웃룩·구글 캘린더에서 열 수 있다) */
-export function icsOf(events: CalEvent[], site = ""): string {
-  const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-  const esc = (s: string) => s.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\r?\n/g, " ");
-  const now = stamp(new Date().toISOString());
-  const body = events.map((e) => [
-    "BEGIN:VEVENT",
-    `UID:${e.item.s}-${e.item.k}-${e.kind}@bidmatrix`,
-    `DTSTAMP:${now}`,
-    `DTSTART:${stamp(e.at)}`,
-    `DTEND:${stamp(new Date(Date.parse(e.at) + 30 * 60e3).toISOString())}`,
-    `SUMMARY:${esc(`[${CAL_KIND_LABEL[e.kind]}] ${e.item.t}`)}`,
-    `DESCRIPTION:${esc(`${CAL_SRC_LABEL[e.item.s]} · ${e.item.ag}`)}`,
-    ...(site ? [`URL:${site}${calHref(e.item)}`] : []),
-    "END:VEVENT",
-  ].join("\r\n"));
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//bidmatrix//calendar//KO", "CALSCALE:GREGORIAN", ...body, "END:VCALENDAR"].join("\r\n");
-}

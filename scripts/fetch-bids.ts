@@ -31,7 +31,8 @@ import type { AwardCount } from "../src/lib/awards/format";
 import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
 import { fetchPreSpecs } from "../src/lib/nara/preSpec";
-import { attachPriors, COMPARABLE, fetchAptAwards, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
+import { attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
+import { aptAnalysis, d2bAnalysis, nuriAnalysis, type SrcAnalysisData } from "../src/lib/nara/srcAnalysis";
 import { aptChanges } from "../src/lib/kapt/changes";
 import type { AptBidsFile } from "../src/lib/apt";
 import { buildAptPriceModel } from "../src/lib/aptPrice";
@@ -59,8 +60,9 @@ process.on("unhandledRejection", (reason) => {
  * 공동주택(아파트) 입찰 (/apt-bids): 국토교통부 공동주택 입찰공고·입찰결과공지. 실패해도 배포는 계속.
  * 나라장터 자료와 상관없고 대부분 K-apt 응답을 기다리는 시간이라, 나라장터 수집과 함께 돌린다 (빌드 시간 단축)
  */
-async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: NoticeChange[] }> {
+async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: NoticeChange[]; aptAn?: SrcAnalysisData["apt"] }> {
   let aptBids: AptBidsFile | undefined;
+  let aptAn: SrcAnalysisData["apt"];
   const aptChangeItems: NoticeChange[] = [];
   try {
     const notices = await fetchAptNoticesAll();
@@ -98,6 +100,15 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
     } catch (e) {
       console.warn("공동주택 낙찰 결과로 본 예측 건너뜀:", e instanceof Error ? e.message : e);
     }
+    // 입찰 분석 출처 선택(공동주택): 최근 3개 연도 낙찰 + 응찰 업체. 응찰 업체는 최근 낙찰부터 빌드마다 조금씩 더 묻는다 (나머지는 캐시)
+    try {
+      const won = prev.filter((a) => a.prior.via === "낙찰" && a.prior.closedAt).sort((a, b) => (b.prior.closedAt ?? "").localeCompare(a.prior.closedAt ?? ""));
+      const en = await fetchAptEntrants(won.map((a) => a.no), 600, 90_000);
+      aptAn = aptAnalysis(won, en.map);
+      console.log(`입찰 분석(공동주택): 낙찰 ${aptAn.summary.total.toLocaleString()}건, 단지 ${aptAn.summary.agencies.length.toLocaleString()}곳, 응찰 업체 있는 낙찰 ${aptAn.summary.withEntrants.toLocaleString()}건 (이번 조회 ${en.asked}건·실패 ${en.failed}건), 업체 ${aptAn.summary.corps.length.toLocaleString()}곳`);
+    } catch (e) {
+      console.warn("입찰 분석(공동주택) 건너뜀:", e instanceof Error ? e.message : e);
+    }
     // 입찰가격 예측: 지난해까지의 (직전 계약 → 다음 낙찰) 짝으로 비율을 만들고 올해 낙찰로 맞춰 본다
     const pricing = prev.length ? buildAptPriceModel(prev, `${new Date(Date.now() + 9 * 3600e3).getUTCFullYear()}-01-01`) : undefined;
     if (pricing) console.log(`공동주택 입찰가격 예측: 짝 ${pricing.pairs.toLocaleString()}개, 검증 ${pricing.check.all.n.toLocaleString()}건 구간 적중 ${(pricing.check.all.inRange * 100).toFixed(1)}%, 10% 안 ${(pricing.check.all.within10 * 100).toFixed(1)}% (직전 금액 그대로 ${(pricing.check.all.naive10 * 100).toFixed(1)}%)`);
@@ -107,7 +118,7 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
   } catch (e) {
     console.warn("공동주택 입찰 건너뜀:", e instanceof Error ? e.message : e);
   }
-  return { aptBids, aptChangeItems };
+  return { aptBids, aptChangeItems, aptAn };
 }
 
 async function main() {
@@ -288,7 +299,8 @@ async function main() {
     console.warn("사전규격 건너뜀:", e instanceof Error ? e.message : e);
   }
   // 공동주택 입찰: 나라장터 수집과 따로 돌려 둔 것을 여기서 받는다 (정정·취소는 나라장터 목록 뒤에 붙인다)
-  const { aptBids, aptChangeItems } = await aptPromise;
+  const { aptBids, aptChangeItems, aptAn } = await aptPromise;
+  const srcAnalysis: SrcAnalysisData = { builtAt: new Date().toISOString(), apt: aptAn };
   changes.push(...aptChangeItems);
   // 누리장터 민간 입찰 (/nuri-bids): 민간입찰공고·개찰 결과·계약. 실패해도 배포는 계속
   let nuriBids: NuriBidsFile | undefined;
@@ -298,7 +310,9 @@ async function main() {
     nuriBids = r.file;
     changes.push(...r.changes);
     console.log(r.log);
-    try { console.log(await accumulateNuriResults(nuriBids, r.all)); } catch (e) { console.warn("누리장터 개찰 누적 건너뜀:", e instanceof Error ? e.message : e); }
+    let nuriAll = r.all;
+    try { const acc = await accumulateNuriResults(nuriBids, r.all); console.log(acc.log); nuriAll = acc.all; } catch (e) { console.warn("누리장터 개찰 누적 건너뜀:", e instanceof Error ? e.message : e); }
+    try { srcAnalysis.nuri = nuriAnalysis(nuriAll, r.contracts); console.log(`입찰 분석(누리장터): 개찰 ${srcAnalysis.nuri.rows.length.toLocaleString()}건 (${srcAnalysis.nuri.from}~), 계약 ${srcAnalysis.nuri.contracts.length.toLocaleString()}건`); } catch (e) { console.warn("입찰 분석(누리장터) 건너뜀:", e instanceof Error ? e.message : e); }
     // 규칙으로 쓸 수 있는 표를 못 읽은 공고는 배점표 판독 입력을 만든다 (나라장터와 같은 /ai-input/{공고번호-차수}.json, 공고번호 체계가 같아 겹치지 않는다)
     const sh = await extractNuriSheets(nuriBids.items, textCache, undefined, (bid, text) => ai.collect(bid, text, undefined));
     nuriDocs = sh.docs;
@@ -313,6 +327,7 @@ async function main() {
     const r = await fetchD2bBids(new Set(items.map((b) => b.bidNtceNo.toUpperCase())));
     d2bBids = r.file;
     console.log(r.log);
+    try { srcAnalysis.d2b = d2bAnalysis(r.all.results, r.all.contracts, r.file.from ?? ""); console.log(`입찰 분석(국방전자조달): 개찰 ${srcAnalysis.d2b.rows.length.toLocaleString()}건, 계약 ${srcAnalysis.d2b.contracts.length.toLocaleString()}건`); } catch (e) { console.warn("입찰 분석(국방전자조달) 건너뜀:", e instanceof Error ? e.message : e); }
   } catch (e) {
     console.warn("국방전자조달 건너뜀:", e instanceof Error ? e.message : e);
   }
@@ -377,6 +392,7 @@ async function main() {
   // 최근 낙찰 결과는 /awards 화면만 쓰므로 따로 둔다 (페이지 생성 워커마다 bids.json 전체를 읽기 때문)
   writeJsonStream(join(dirname(out), "recent-awards.json"), recentAwards ?? null);
   writeJsonStream(join(dirname(out), "d2b-bids.json"), d2bBids);
+  writeJsonStream(join(dirname(out), "src-analysis.json"), srcAnalysis);
   writeJsonStream(out, { items, attachments, sheets, quals, awardStats, analyses, agencies, industries, preSpecs, orderPlans, contracts, aptBids, nuriBids, nuriDocs, awardCount, changes, rateTable, syncedAt, source: "g2b" });
   console.log(`나라장터 공고 ${items.length}건 저장 → ${out}`);
 }

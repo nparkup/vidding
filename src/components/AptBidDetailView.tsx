@@ -62,6 +62,8 @@ const ymd = (d: string) => d.replace(/-/g, ".");
 export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: AptPriceModel }) {
   const comparable = COMPARABLE.has(b.category);
   const forecast = pricing && b.prior && comparable ? forecastAptPrice(pricing, b.category, b.award, b.prior) : undefined;
+  // 입찰금액 계산의 변화율 기준: 같은 업종·낙찰방법 → 같은 업종 → 전체 분야 평균 (자료가 없어도 평균으로 제시, 사용자 요청 2026-12-08)
+  const rateFc = forecast ?? (pricing ? forecastAptPrice(pricing, b.category, b.award, { amount: b.prior?.amount ?? 1 }) : undefined);
   const priorMonths = b.prior ? contractMonths(b.prior.start, b.prior.end) : undefined;
   const priorLabel = b.prior?.via === "수의계약" ? "직전 수의계약" : "직전 낙찰";
 
@@ -177,24 +179,26 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
           <SrcPriceAnalysis
             seed={b.no}
             title="낙찰금액 변화율 분석 · 입찰금액"
-            chip={forecast ? `${forecast.basis} 낙찰 ${forecast.stat.n.toLocaleString()}건` : undefined}
-            intro={<>변화율은 다음 낙찰금액 ÷ 같은 단지 직전 계약금액입니다.<br />같은 업종·낙찰방법에서 직전 계약 뒤 낙찰금액이 얼마나 달라졌는지 보고, 그 값으로 입찰금액을 계산합니다.</>}
+            chip={rateFc ? `${rateFc.basis} 낙찰 ${rateFc.stat.n.toLocaleString()}건` : undefined}
+            intro={<>변화율은 다음 낙찰금액 ÷ 같은 단지 직전 계약금액입니다.<br />{rateFc ? `${rateFc.basis === "전체 분야" ? "공동주택 전체 분야 평균" : rateFc.basis}` : "같은 업종·낙찰방법"} 낙찰에서 직전 계약 뒤 낙찰금액이 얼마나 달라졌는지 보고, 그 값으로 입찰금액을 계산합니다.</>}
             explain={{ title: "변화율이란?", items: [
               "변화율 = 이번 낙찰금액 ÷ 같은 단지·같은 업종의 직전 계약(낙찰 또는 수의계약)금액.",
               "K-apt 입찰결과에는 예정가격·기초금액이 없어 나라장터처럼 사정율·투찰률을 계산할 수 없습니다. 그래서 직전 계약 대비 변화율로 봅니다.",
+              "같은 업종·낙찰방법 자료가 모자라면 같은 업종, 그것도 모자라면 공동주택 전체 분야 평균을 씁니다.",
               "계약기간·범위가 직전과 비슷한 짝(0.75 ~ 1.33배)만 모았습니다. 계약기간이 달라지면 입찰점수 예측 화면에서 바꿔 계산하세요.",
             ] }}
             metric="변화율"
             samples={[]}
-            quant={forecast ? { low: forecast.stat.low * 100, mid: forecast.stat.median * 100, high: forecast.stat.high * 100, n: forecast.stat.n, lowLabel: "하위 10%", highLabel: "상위 10%" } : undefined}
-            extraStat={forecast?.check && forecast.check.n > 0 ? { k: "예상 금액 10% 안", v: `${(forecast.check.within10 * 100).toFixed(0)}%`, sub: `올해 낙찰 ${forecast.check.n.toLocaleString()}건으로 확인` } : undefined}
-            empty={forecast ? undefined : comparable ? "같은 단지 직전 계약 자료가 없어 변화율 분석과 입찰금액 계산을 하지 않습니다. 직전 계약금액을 알면 입찰점수 예측 화면에 직접 넣어 계산할 수 있습니다." : "공사·물품·기타 용역은 단지마다 과업이 달라 직전 계약과 비교하지 않습니다. 입찰금액은 공고서의 과업 내용으로 정하세요."}
+            quant={rateFc ? { low: rateFc.stat.low * 100, mid: rateFc.stat.median * 100, high: rateFc.stat.high * 100, n: rateFc.stat.n, lowLabel: "하위 10%", highLabel: "상위 10%" } : undefined}
+            extraStat={rateFc?.check && rateFc.check.n > 0 ? { k: "예상 금액 10% 안", v: `${(rateFc.check.within10 * 100).toFixed(0)}%`, sub: `올해 낙찰 ${rateFc.check.n.toLocaleString()}건으로 확인` } : undefined}
+            empty={rateFc ? undefined : "공동주택 낙찰 변화율 자료를 불러오지 못해 입찰금액을 계산하지 않습니다."}
             calc={{ baseLabel: "직전 계약금액 (같은 단지)", base: b.prior?.amount ?? 0, resultLabel: "예상 낙찰금액" }}
             notes={[
-              "K-apt 낙찰 결과로 계산한 참고값입니다.",
+              b.prior ? "K-apt 낙찰 결과로 계산한 참고값입니다." : "같은 단지 직전 계약 자료가 없습니다. 직전 계약금액을 알면 위 칸에 넣어 계산하세요.",
+              ...(comparable ? [] : ["공사·물품·기타 용역은 단지마다 과업이 달라 변화율 차이가 큽니다. 참고로만 보세요."]),
               "계약기간·과업 범위가 직전과 다르면 금액도 그만큼 달라지므로 공고서 원문으로 확인하세요.",
             ]}
-            footer={comparable && b.prior ? <Link href={predictHref} className="btn-primary mt-4 w-full">계약기간 바꿔 계산하기</Link> : undefined}
+            footer={b.prior ? <Link href={predictHref} className="btn-primary mt-4 w-full">계약기간 바꿔 계산하기</Link> : undefined}
           />
         ),
         extra: b.prior ? (

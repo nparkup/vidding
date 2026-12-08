@@ -118,8 +118,14 @@ function fakeSamples(seedText: string, center: number, spread: number): RateSamp
   return Array.from({ length: 40 }, (_, i) => [new Date(end - (i + 1) * 20 * 86400e3).toISOString().slice(0, 10), r3(center + ((rnd() + rnd() + rnd()) / 3 - 0.5) * 2 * spread)] as RateSample);
 }
 
-export function SrcPriceAnalysis(props: SrcPriceProps & { seed: string }) {
+export function SrcPriceAnalysis(input: SrcPriceProps & { seed: string }) {
   const acc = useAccount();
+  // 투찰률 계산기는 기준값(표본 5건 이상·분위수)이 없으면 0% 기준이 되므로 안내만 둔다 (로그인 전후 같게)
+  // 표본이 1~4건이면 그래프 대신 그 건들의 가운데 값·최저·최고로 계산한다 (자료가 적어도 금액은 제시)
+  const few = input.samples.length > 0 && input.samples.length < MIN_N && !input.quant;
+  const noBase = !input.empty && !input.calc.lower && !input.samples.length && !input.quant;
+  const fewQuant = () => { const v = input.samples.map((x) => x[1]).sort((a, b) => a - b); return { low: v[0], mid: r3(quant(v, 0.5)), high: v[v.length - 1], n: v.length, lowLabel: "최저", highLabel: "최고" }; };
+  const props = noBase ? { ...input, empty: `${input.metric}이 공개된 지난 개찰 결과가 없어 분석과 계산을 하지 않습니다.` } : few ? { ...input, samples: [], quant: fewQuant(), extraStat: input.extraStat ?? { k: "표본", v: `${input.samples.length}건`, sub: "자료가 적어 참고만" } } : input;
   if (acc.status === "in") return <Body {...props} />;
   const loading = acc.status === "loading";
   // 로그인 전에는 실제 표본 대신 예시 표본으로 흐린 화면을 채운다 (나라장터 사정율 분석과 같은 규칙)

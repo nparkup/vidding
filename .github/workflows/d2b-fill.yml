@@ -14,6 +14,9 @@ on:
       seconds:
         description: "최대 시간(초)"
         default: "2400"
+      extra_key:
+        description: "함께 합칠 캐시 키 (선택, 예: d2b-12345)"
+        default: ""
 
 concurrency:
   group: d2b-fill
@@ -33,12 +36,31 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: 국방전자조달 캐시 복원
+      # 지정한 캐시(저장 때 경로가 .cache/d2b)를 먼저 받아 옆으로 옮겨 둔다
+      - name: 지정한 캐시 복원
+        if: github.event.inputs.extra_key != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/d2b
+          key: ${{ github.event.inputs.extra_key }}
+      - if: github.event.inputs.extra_key != ''
+        run: mv .cache/d2b .cache/d2b-extra || true
+      # Pages 빌드 캐시(d2b-)와 이 워크플로 캐시(d2bfill-)를 모두 받아 합친다 (나중 저장이 앞 것을 덮지 않게)
+      - name: 국방전자조달 캐시 복원 (Pages)
         uses: actions/cache/restore@v4
         with:
           path: .cache/d2b
           key: d2b-${{ github.run_id }}
           restore-keys: d2b-
+      - name: 국방전자조달 캐시 복원 (순위 채우기)
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/d2b-fill
+          key: d2bfill-${{ github.run_id }}
+          restore-keys: d2bfill-
+      - run: node scripts/d2b-cache-merge.mjs .cache/d2b .cache/d2b-fill
+      - if: github.event.inputs.extra_key != ''
+        run: node scripts/d2b-cache-merge.mjs .cache/d2b .cache/d2b-extra
       - name: 순위 채우기
         env:
           D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}
@@ -49,7 +71,10 @@ jobs:
       - name: 국방전자조달 캐시 저장
         if: always()
         continue-on-error: true
+        run: rm -rf .cache/d2b-fill && mv .cache/d2b .cache/d2b-fill
+      - if: always()
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          path: .cache/d2b
-          key: d2b-${{ github.run_id }}
+          path: .cache/d2b-fill
+          key: d2bfill-${{ github.run_id }}

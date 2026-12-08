@@ -225,7 +225,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
             {corpOk && !src.hideBasics && (
               <div className="mt-5 border-t border-ink-100 pt-5">
                 <h3 className="font-bold">입찰 기업 정보</h3>
-                {step === 3 ? <div ref={setInputsSlot} /> : corp && (
+                {step === 3 ? <div ref={setInputsSlot} /> : corp && !src.hideBasics && (
                   // 공고를 고르기 전: 어느 공고에나 쓰는 값만 먼저 받는다. 공고를 고르면 그 공고 평가 기준에 필요한 항목이 더해진다
                   <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
                     {savedBiz && memberNo === corp.bizno && <p className="text-xs text-mint-700 sm:col-span-3">마이페이지 사업자정보설정에 저장한 값을 불러왔습니다. <Link href="/account/business" className="font-semibold underline">사업자정보설정</Link>에서 바꿀 수 있습니다.</p>}

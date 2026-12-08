@@ -13,6 +13,8 @@ import type { BidQual } from "@/lib/eligibility";
 import { dateTime, won, wonFull, wonMasked } from "@/lib/format";
 import { useAccount } from "@/lib/account";
 import type { Bid, BidAttachment } from "@/lib/types";
+type DocGroup = ReturnType<typeof documentChecklist>[number];
+import type { FavInput as FavItem } from "@/lib/mybox";
 import { methodProfile } from "@/lib/bidMethod";
 import { BidChangeBanner, BidCriteriaCard } from "@/components/BidNoticeExtras";
 import type { NoticeCriteria } from "@/lib/noticeCriteria";
@@ -53,6 +55,36 @@ export interface DetailSource {
   chip?: string;
   /** 일정 아래에 붙일 출처 전용 카드 (지난 개찰 결과 등) */
   extra?: ReactNode;
+  /** 아래는 나라장터 값으로 채울 수 없는 출처(누리장터·공동주택)가 같은 자리를 자기 값으로 채울 때 쓴다. 없으면 나라장터 기본 */
+  /** 칩: 업무·업종, 낙찰방법, 공고번호 표기 */
+  bizChip?: string;
+  methodChip?: string;
+  noLabel?: string;
+  /** 기관명 줄 (기본: 발주기관 · 수요기관), 원문 링크 옆 두 번째 링크 */
+  agencyLine?: ReactNode;
+  origin2?: { label: string; href: string };
+  /** 예측 버튼 이름 (기본 입찰점수 예측) */
+  predictLabel?: string;
+  /** 위쪽 버튼 줄 왼쪽에 더할 버튼 (예: 지난 1순위 투찰률) */
+  actions?: ReactNode;
+  /** 즐겨찾기 항목 (없으면 버튼 없음) */
+  fav?: FavItem;
+  /** 핵심 요약 칸 (BidSummary 대신) */
+  summary?: ReactNode;
+  /** 핵심 요약 아래 입찰·낙찰 방식 상자 */
+  method?: { line: string; who?: string; decide: string };
+  /** 확인할 점 */
+  points?: string[];
+  /** 평가 기준 자리 (하한율·실적 기준 카드 대신) */
+  criteria?: ReactNode;
+  /** 일정 */
+  timeline?: { label: string; at: string; strong?: boolean; note?: string; dateOnly?: boolean }[];
+  /** 투찰 금액 가이드 자리 (가이드 대신) */
+  guide?: ReactNode;
+  /** 첨부파일 (출처 이름과 함께) */
+  files?: { list: BidAttachment[]; label: string };
+  /** 제출 서류 */
+  docs?: { groups: DocGroup[]; chip: string; note?: string };
 }
 
 /** 공고 분석 화면 (서버 배포의 /bids/[id] 와 정적 배포의 /bids/view 공용) */
@@ -92,12 +124,13 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
   const guide = bidPriceGuide(info?.base ? { ...bid, baseAmount: info.base } : bid);
   // 협상계약(낙찰하한율 없음)이나 금액을 공개하지 않은 공고는 하한율 기준 가이드를 보여 주지 않는다
   const showGuide = !priceBid && !/협상/.test(bid.contractMethod) && (info?.base ?? bid.baseAmount) > 0 && guide.center > 0;
-  const points = keyPoints(bid);
-  const docs = documentChecklist(bid);
+  const points = src?.points ?? keyPoints(bid);
+  const shownFiles = src?.files?.list ?? files;
+  const docs = src?.docs?.groups ?? documentChecklist(bid);
 
   // 일정: 공고 목록의 게시·마감·개찰에 입찰공고정보서비스의 제출 시작·자격 등록·공동수급협정·입찰보증 마감을 더해 시간순으로
   const briefing = bid.briefingAt ?? kstIso(info?.briefingAt);
-  const timeline = [
+  const timeline = src?.timeline ?? [
     { label: "공고 게시", at: bid.postedAt },
     ...(briefing ? [{ label: "현장설명", at: briefing, note: info?.briefingPlace }] : []),
     ...(kstIso(info?.bidBegin) ? [{ label: "입찰서 제출 시작", at: kstIso(info?.bidBegin)! }] : []),
@@ -106,7 +139,7 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
     ...(kstIso(info?.guaranteeBy) ? [{ label: "입찰보증서 마감", at: kstIso(info?.guaranteeBy)! }] : []),
     { label: "입찰 마감", at: bid.closeAt, strong: true },
     { label: "개찰", at: bid.openAt, note: info?.openPlace && !/나라장터/.test(info.openPlace) ? info.openPlace : undefined },
-  ].sort((a, b) => +new Date(a.at) - +new Date(b.at)) as { label: string; at: string; strong?: boolean; note?: string }[];
+  ].sort((a, b) => +new Date(a.at) - +new Date(b.at)) as { label: string; at: string; strong?: boolean; note?: string; dateOnly?: boolean }[];
 
   return (
     <div className="container-x py-6 sm:py-8">
@@ -117,29 +150,31 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
           <div className="flex flex-wrap items-center gap-1.5">
             <CloseDdayBadge iso={bid.closeAt} />
             {src?.chip && <span className="chip">{src.chip}</span>}
-            <span className="chip">{bid.bizType ?? "용역"} · {bid.category}</span>
-            <span className="chip">{bid.contractMethod}</span>
+            <span className="chip">{src?.bizChip ?? `${bid.bizType ?? "용역"} · ${bid.category}`}</span>
+            {(src?.methodChip ?? bid.contractMethod) && <span className="chip">{src?.methodChip ?? bid.contractMethod}</span>}
             {!profile.open && <span className="chip border-coral/30 bg-coral-100/60 text-coral">참가 불가</span>}
-            <span className="chip">공고번호 {bid.bidNtceNo}-{bid.bidNtceOrd}</span>
+            <span className="chip">{src?.noLabel ?? `공고번호 ${bid.bidNtceNo}-${bid.bidNtceOrd}`}</span>
           </div>
-          <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">{bid.title}</h1>
-          <p className="mt-2 text-ink-500">
+          <h1 className="mt-3 text-2xl font-extrabold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{bid.title}</h1>
+          <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">
             <AgencyLogo name={bid.demandAgency} size={24} maxW={140} className="mr-2 -mt-1" />
-            {bid.agency}{bid.demandAgency !== bid.agency && ` · 수요기관 ${bid.demandAgency}`}
+            {src?.agencyLine ?? <>{bid.agency}{bid.demandAgency !== bid.agency && ` · 수요기관 ${bid.demandAgency}`}</>}
             <a href={src?.originHref ?? bid.detailUrl} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">{src?.originLabel ?? "나라장터"} 원문</a>
+            {src?.origin2 && <a href={src.origin2.href} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">{src.origin2.label}</a>}
           </p>
         </div>
         {/* 버튼 줄: 발주처·업종별 분석·입찰점수 예측·준비 도움 (왼쪽), 즐겨찾기·공유 (오른쪽 끝) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {!src && !isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
           {!src && <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>}
+          {src?.actions}
           {src && !src.predictHref ? null : closed ? (
             <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
           ) : (
-            <DetailCtaButtons predictHref={src?.predictHref ?? `/premium?bid=${encodeURIComponent(bid.id)}#predict`} />
+            <DetailCtaButtons predictHref={src?.predictHref ?? `/premium?bid=${encodeURIComponent(bid.id)}#predict`} predictLabel={src?.predictLabel} />
           )}
           <div className="ml-auto flex items-center gap-2">
-            {!src && <FavoriteButton item={favOfBid(bid)} />}
+            {(!src || src.fav) && <FavoriteButton item={src?.fav ?? favOfBid(bid)} />}
             <ShareButton href={src?.shareHref ?? bidHref(bid.id)} title={bid.title} />
           </div>
         </div>
@@ -157,20 +192,20 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
           {/* 요약 */}
           <section className="card p-5">
             <h2 className="text-lg font-bold">핵심 요약</h2>
-            <BidSummary bid={bid} qual={qual} />
+            {src?.summary ?? <BidSummary bid={bid} qual={qual} />}
             {/* 입찰·낙찰 방식: 누가 참가하고 낙찰자를 어떻게 정하는지 */}
             <div className={`mt-4 rounded-xl p-4 text-sm ${profile.open ? "bg-paper" : "bg-coral-100/60"}`}>
-              <p className="text-xs text-ink-500">계약방법 {bid.contractType ?? "-"} · 낙찰방법 {bid.awardRaw ?? bid.contractMethod}</p>
+              <p className="text-xs text-ink-500">{src?.method?.line ?? `계약방법 ${bid.contractType ?? "-"} · 낙찰방법 ${bid.awardRaw ?? bid.contractMethod}`}</p>
               {!profile.open && <p className="mt-1 font-bold text-coral">{profile.closedReason}</p>}
-              <p className="mt-1"><span className="text-ink-500">참가 업체 </span>{profile.who}</p>
-              <p className="mt-0.5"><span className="text-ink-500">낙찰자 결정 </span>{profile.decide}</p>
+              <p className="mt-1"><span className="text-ink-500">참가 업체 </span>{src?.method?.who ?? profile.who}</p>
+              <p className="mt-0.5"><span className="text-ink-500">낙찰자 결정 </span>{src?.method?.decide ?? profile.decide}</p>
             </div>
             {points.length > 0 && (
               <ul className="mt-5 space-y-2">
                 {points.map((p) => (
                   <li key={p} className="flex gap-2 text-sm leading-relaxed">
                     <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-mint" />
-                    {p}
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{p}</span>
                   </li>
                 ))}
               </ul>
@@ -179,16 +214,16 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
 
           <LicenseLaws groups={qual?.licenseGroups} />
 
-          <BidCriteriaCard bid={bid} qual={qual} notice={notice} />
+          {src?.criteria !== undefined ? src.criteria : <BidCriteriaCard bid={bid} qual={qual} notice={notice} />}
 
           {/* 일정 */}
           <section className="card p-5">
             <h2 className="text-lg font-bold">일정</h2>
             <ol className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
               {timeline.map((t) => (
-                <li key={t.label} className={`rounded-xl border p-3 ${t.strong ? "border-coral bg-coral-100/50" : "border-ink-100"}`}>
+                <li key={t.label} className={`min-w-0 rounded-xl border p-3 ${t.strong ? "border-coral bg-coral-100/50" : "border-ink-100"}`}>
                   <p className={`text-xs font-semibold ${t.strong ? "text-coral" : "text-ink-500"}`}>{t.label}</p>
-                  <p className="mt-1 text-sm font-bold">{dateTime(t.at)}</p>
+                  <p className="mt-1 text-sm font-bold">{t.dateOnly ? t.at.slice(0, 10).replace(/-/g, ".") : dateTime(t.at)}</p>
                   {t.note && <p className="mt-0.5 break-words text-xs text-ink-500">{t.note}</p>}
                 </li>
               ))}
@@ -196,7 +231,7 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
           </section>
 
           {/* 투찰 가이드: 가격 경쟁 공고는 왼쪽 사정율 분석·투찰금액이 대신한다 */}
-          {showGuide && <section className="card p-5">
+          {src?.guide !== undefined ? src.guide : showGuide && <section className="card p-5">
             <h2 className="text-lg font-bold">투찰 금액 가이드</h2>
             <p className="mt-1 text-sm text-ink-500">기초금액 × 예정가격 범위(±2%) × 낙찰하한율 {guide.rate.toFixed(3)}%</p>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink p-4 text-white">
@@ -216,14 +251,14 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
 
           {src?.extra}
 
-          {files.length > 0 && (
+          {shownFiles.length > 0 && (
             <section className="card p-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold">첨부파일</h2>
-                <span className="chip">{files.length}건 · 나라장터</span>
+                <span className="chip">{shownFiles.length}건 · {src?.files?.label ?? "나라장터"}</span>
               </div>
               <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {files.map((f) => (
+                {shownFiles.map((f) => (
                   <li key={f.url} className="min-w-0">
                     <a href={f.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 rounded-xl bg-paper px-3 py-2.5 text-sm hover:bg-ink-100/60">
                       <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{f.name}</span>
@@ -239,9 +274,9 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
           <section className="card p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold">제출 서류</h2>
-              <span className="chip">{bid.contractMethod} 기준</span>
+              <span className="chip">{src?.docs?.chip ?? `${bid.contractMethod} 기준`}</span>
             </div>
-            <p className="mt-1 mb-3 text-sm text-ink-500">최종 서류는 반드시 공고문 원문으로 확인하세요.</p>
+            <p className="mt-1 mb-3 text-sm text-ink-500">{src?.docs?.note ?? "최종 서류는 반드시 공고문 원문으로 확인하세요."}</p>
             <DocList groups={docs} />
           </section>
       </div>

@@ -275,8 +275,8 @@ function UseTag({ e }: { e: HistEntry & { kind: "paid" | "trial" } }) {
 
 const SRC = (k: string) => (k.startsWith("apt:") ? "공동주택" : k.startsWith("nuri:") ? "누리장터" : k.startsWith("d2b:") ? "국방전자조달" : "나라장터");
 const predictHref = (k: string) =>
-  k.startsWith("apt:") ? `/premium/apt?apt=${encodeURIComponent(k.slice(4))}`
-    : k.startsWith("nuri:") ? `/premium/nuri?bid=${encodeURIComponent(k.slice(5))}#predict`
+  k.startsWith("apt:") ? `/premium/apt?bid=${encodeURIComponent(k.slice(4))}&from=history#predict`
+    : k.startsWith("nuri:") ? `/premium/nuri?bid=${encodeURIComponent(k.slice(5))}&from=history#predict`
       : k.startsWith("d2b:") ? `/premium/d2b?bid=${encodeURIComponent(k.slice(4))}#predict`
       : `/premium?bid=${encodeURIComponent(k.slice(5))}&from=history#predict`;
 

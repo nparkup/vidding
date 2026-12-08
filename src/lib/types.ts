@@ -82,6 +82,10 @@ export interface Bid {
   amend?: { at: string; fields: string[] };
   /** 과거 유사 공고 기반 통계 (낙찰정보서비스 연동 시 계산) */
   stats?: { avgBidders: number; avgWinRate: number };
+  /** 공고 카드 칩에 계약방법 대신 쓸 낙찰방법 이름 (누리장터처럼 나라장터 계약방법 값이 맞지 않는 출처) */
+  methodLabel?: string;
+  /** 공고 카드에 더할 강조 칩 (예: 배점표 있음) */
+  badges?: string[];
 }
 
 /** 공고 첨부파일 (공고서·규격서). 파일은 나라장터에서 내려받는다 */

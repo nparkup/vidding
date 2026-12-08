@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PageHero } from "@/components/PageHero";
-import { ScorePredictor } from "@/components/premium/ScorePredictor";
+import { NuriPredictFlow } from "@/components/premium/NuriPredictFlow";
 import { TRIAL_LIMIT_ENABLED } from "@/lib/trialLimit";
 
 export const metadata: Metadata = {
@@ -14,7 +14,7 @@ export default function NuriPredictPage() {
   return (
     <>
       <PageHero
-        title={<>누리장터 공고도,<br />우리 회사 점수가 나옵니다.</>}
+        title={<>기업을 조회하고 누리장터 공고를 고르면,<br />입찰 점수가 나옵니다.</>}
         lead="누리장터 공고(재건축조합·민간 기업·사회복지법인 등)의 첨부에서 평가 배점표를 읽고, 국세청·나라장터·금융위원회 기업 정보와 결합해 이 공고에서 받을 예상 점수와 통과 여부를 계산합니다."
       >
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -24,11 +24,11 @@ export default function NuriPredictPage() {
       </PageHero>
 
       <section id="predict" className="container-x scroll-mt-20 pt-12">
-        <h2 className="h-section">누리장터 공고 하나로 직접 계산해 보세요</h2>
-        <p className="lead mt-3 max-w-3xl">첨부에서 평가 배점표를 읽은 누리장터 공고만 고를 수 있습니다. 배점표가 없는 공고(최고가·최저가, 총회 의결 시공자 선정 등)는 예측 대상이 아닙니다.{TRIAL_LIMIT_ENABLED && " 무료 체험으로 입찰공고 3건까지 분석할 수 있습니다(나라장터·공동주택 입찰 예측과 합산)."}</p>
+        <h2 className="h-section">기업을 조회하고 누리장터 공고를 고르세요</h2>
+        <p className="lead mt-3 max-w-3xl">회원가입 때 등록한 기업으로 입찰 기업을 조회하고, 그 기업이 참가할 수 있는 누리장터 공고 중 하나를 고르면 참가자격, 예상 평가점수, 통과 가능한 투찰률을 계산합니다. 첨부에서 평가 배점표를 읽은 공고만 고를 수 있고, 배점표가 없는 공고(최고가·최저가, 총회 의결 시공자 선정 등)는 예측 대상이 아닙니다.{TRIAL_LIMIT_ENABLED && " 무료 체험으로 입찰공고 3건까지 분석할 수 있습니다(다른 입찰 예측과 합산)."}</p>
         <div className="mt-8">
           <Suspense fallback={<p className="card p-6 text-sm text-ink-300">불러오는 중…</p>}>
-            <ScorePredictor source="nuri" />
+            <NuriPredictFlow />
           </Suspense>
         </div>
       </section>

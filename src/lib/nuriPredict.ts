@@ -69,6 +69,21 @@ export function nuriToBid(b: NuriBid): Bid {
   };
 }
 
+/** 낙찰방법 원문을 짧은 이름으로 (공고 카드·상세 칩) */
+export function nuriAwardLabel(award?: string): string | undefined {
+  if (!award) return undefined;
+  return award.replace("에의한낙찰자결정", "").replace(/(적격심사|최저가)(낙찰)?제$/, "$1");
+}
+
+/** 공고 검색·상세용: 나라장터 공고 화면(BidsExplorer·BidDetailView)이 쓰는 모양. 카드 칩은 누리장터 낙찰방법·배점표 여부 */
+export function nuriListBid(b: NuriBid): Bid {
+  return {
+    ...nuriToBid(b),
+    methodLabel: nuriAwardLabel(b.award) ?? "낙찰방법 공고서 확인",
+    badges: b.sheet ? ["배점표 있음"] : undefined,
+  };
+}
+
 /** 참가자격 판정용: 누리장터 면허제한·참가가능지역. 목록에 없으면 공고서로 확인할 값(null)으로 둔다 */
 export function nuriQual(b: NuriBid): BidQual {
   return {
@@ -103,7 +118,7 @@ export function loadNuriPredict(): Promise<NuriPredictData> {
     .then(([f, d]) => {
       const now = Date.now();
       const live = f.items.filter((b) => d[nuriId(b)] && new Date(b.closeAt).getTime() > now);
-      const bids = live.map(nuriToBid);
+      const bids = live.map(nuriListBid);
       const docs: Record<string, NuriPredictDocs> = {};
       const raw: Record<string, NuriBid> = {};
       for (const b of live) {

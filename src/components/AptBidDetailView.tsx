@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { CloseDdayBadge } from "@/components/Badges";
-import { DocList } from "@/components/DocList";
-import { DetailCtaButtons } from "@/components/PlanCtaButton";
+import { BidDetailView } from "@/components/BidDetailView";
+import { aptToBid } from "@/lib/aptBid";
 import { aptDetailUrl, aptFileUrl, type AptBid } from "@/lib/apt";
 import { aptBidHref } from "@/lib/links";
-import { FavoriteButton, ShareButton } from "@/components/FavShare";
 import { favOfApt } from "@/lib/favorites";
 import { contractMonths, forecastAptPrice, type AptPriceModel } from "@/lib/aptPrice";
 import { dateTime, won, wonFull } from "@/lib/format";
@@ -116,100 +114,65 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
     },
   ];
 
+  const predictHref = `/premium/apt?bid=${encodeURIComponent(b.no)}#predict`;
+
+  // 나라장터 공고 상세와 같은 화면(BidDetailView)에, 공동주택(K-apt) 값으로 같은 자리를 채운다 (사용자 요청 2026-12-08).
+  // K-apt 자료에 없는 값(평가 배점표·투찰 기준 금액·면허)은 같은 자리에 안내로 둔다
   return (
-    <div className="container-x py-6 sm:py-8">
-      <Link href="/apt-bids" className="text-sm text-ink-500 hover:text-ink">공동주택 입찰공고 목록으로</Link>
-
-      <header className="mt-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <CloseDdayBadge iso={b.closeAt} />
-            <span className="chip">공동주택 · {b.category}</span>
-            {b.award && <span className="chip">{b.award}</span>}
-            {b.kind && b.kind !== "일반경쟁" && <span className="chip">{b.kind}</span>}
-            {b.state !== "신규공고" && <span className="chip border-amber/40 bg-amber-100/60 text-ink">{b.state}</span>}
-            {b.urgent && <span className="chip border-coral/30 bg-coral-100/60 text-coral">긴급</span>}
-            <span className="chip">입찰번호 {b.no}</span>
-          </div>
-          <h1 className="mt-3 text-2xl font-extrabold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{b.title}</h1>
-          <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">
-            {b.apt}{b.region ? ` · ${b.region}` : ""}
-            <a href={aptDetailUrl(b.no)} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">K-apt 원문</a>
-            {b.link && <a href={b.link} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">{b.system ?? "입찰 시스템"} 원문</a>}
-          </p>
-        </div>
-        {/* 버튼 줄: 나라장터 공고 상세와 같은 자리 (왼쪽 분석·예측, 오른쪽 끝 즐겨찾기·공유) */}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {forecast && <a href="#forecast" className="btn-ghost btn-sm">예상 낙찰금액 <span className="font-extrabold tabular-nums text-mint">{wonFull(round(forecast.mid))}</span></a>}
-          <DetailCtaButtons predictHref={`/premium/apt?apt=${encodeURIComponent(b.no)}`} predictLabel="입찰가격 예측" />
-          <div className="ml-auto flex items-center gap-2">
-            <FavoriteButton item={favOfApt(b)} />
-            <ShareButton href={aptBidHref(b.no)} title={b.title} />
-          </div>
-        </div>
-      </header>
-
-      <div className="mt-5 min-w-0 space-y-4">
-          <section className="card p-5">
-            <h2 className="text-lg font-bold">핵심 요약</h2>
-            <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
-              {shown.map((c) => (
-                <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
-                  <dt className="text-xs text-ink-500">{c.k}</dt>
-                  <dd className="mt-1 break-words font-bold">{c.v}</dd>
-                  {c.sub && <dd className="mt-0.5 text-xs text-ink-500">{c.sub}</dd>}
-                </div>
-              ))}
-            </dl>
-            <div className="mt-4 rounded-xl bg-paper p-4 text-sm">
-              <p className="text-xs text-ink-500">입찰분류 {b.classLabel || b.category} · 낙찰방법 {b.award ?? "-"}</p>
-              <p className="mt-1"><span className="text-ink-500">참가 업체 </span>{whoCanBid(b.kind)}</p>
-              <p className="mt-0.5"><span className="text-ink-500">낙찰자 결정 </span>{howDecided(b.award)}</p>
-            </div>
-            {points.length > 0 && (
-              <ul className="mt-5 space-y-2">
-                {points.map((p) => (
-                  <li key={p} className="flex gap-2 text-sm leading-relaxed">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-mint" />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{p}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          {/* 평가 기준: 나라장터 상세의 평가 기준 자리. K-apt 공고 자료에는 배점표가 없어 낙찰방법으로 안내한다 */}
-          <section className="card p-5">
-            <h2 className="text-lg font-bold">평가 기준</h2>
-            <p className="mt-1 text-sm leading-relaxed text-ink-500">
-              {b.award?.startsWith("적격심사")
-                ? "적격심사 공고입니다. K-apt 공고 자료에는 평가 배점표가 없어, 공고서에 붙은 적격심사 평가표(관리실적·기술능력·재무상태·입찰가격 등)를 원문에서 확인하세요."
-                : b.award
-                  ? `${b.award} 공고라 평가 배점표 없이 입찰금액으로 낙찰자를 정합니다. 참가자격은 공고서 원문에서 확인하세요.`
-                  : "K-apt 공고 자료에는 평가 배점표가 없습니다. 낙찰 방법과 평가 기준은 공고서 원문에서 확인하세요."}
-            </p>
-          </section>
-
-          {b.content && (
+    <BidDetailView
+      bid={aptToBid(b)}
+      src={{
+        listHref: "/apt-bids",
+        listLabel: "공동주택 입찰공고 목록으로",
+        originLabel: "K-apt",
+        originHref: aptDetailUrl(b.no),
+        origin2: b.link ? { label: `${b.system ?? "입찰 시스템"} 원문`, href: b.link } : undefined,
+        predictHref,
+        predictLabel: "입찰가격 예측",
+        shareHref: aptBidHref(b.no),
+        fav: favOfApt(b),
+        chip: "공동주택",
+        bizChip: b.category,
+        methodChip: b.award,
+        noLabel: `입찰번호 ${b.no}`,
+        agencyLine: <>{b.apt}{b.region ? ` · ${b.region}` : ""}</>,
+        actions: forecast ? <a href="#forecast" className="btn-ghost btn-sm">예상 낙찰금액 <span className="font-extrabold tabular-nums text-mint">{wonFull(round(forecast.mid))}</span></a> : null,
+        summary: (
+          <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
+            {shown.map((c) => (
+              <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
+                <dt className="text-xs text-ink-500">{c.k}</dt>
+                <dd className="mt-1 break-words font-bold">{c.v}</dd>
+                {c.sub && <dd className="mt-0.5 text-xs text-ink-500">{c.sub}</dd>}
+              </div>
+            ))}
+          </dl>
+        ),
+        method: { line: `입찰분류 ${b.classLabel || b.category} · 낙찰방법 ${b.award ?? "-"}`, who: whoCanBid(b.kind), decide: howDecided(b.award) },
+        points,
+        criteria: (
+          <>
+            {/* 평가 기준: 나라장터 상세의 평가 기준 자리. K-apt 공고 자료에는 배점표가 없어 낙찰방법으로 안내한다 */}
             <section className="card p-5">
-              <h2 className="text-lg font-bold">공고 내용</h2>
-              <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-ink-700 [overflow-wrap:anywhere]">{b.content}</p>
+              <h2 className="text-lg font-bold">평가 기준</h2>
+              <p className="mt-1 text-sm leading-relaxed text-ink-500">
+                {b.award?.startsWith("적격심사")
+                  ? "적격심사 공고입니다. K-apt 공고 자료에는 평가 배점표가 없어, 공고서에 붙은 적격심사 평가표(관리실적·기술능력·재무상태·입찰가격 등)를 원문에서 확인하세요."
+                  : b.award
+                    ? `${b.award} 공고라 평가 배점표 없이 입찰금액으로 낙찰자를 정합니다. 참가자격은 공고서 원문에서 확인하세요.`
+                    : "K-apt 공고 자료에는 평가 배점표가 없습니다. 낙찰 방법과 평가 기준은 공고서 원문에서 확인하세요."}
+              </p>
             </section>
-          )}
-
-          <section className="card p-5">
-            <h2 className="text-lg font-bold">일정</h2>
-            <ol className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-              {timeline.map((t) => (
-                <li key={t.label} className={`min-w-0 rounded-xl border p-3 ${t.strong ? "border-coral bg-coral-100/50" : "border-ink-100"}`}>
-                  <p className={`text-xs font-semibold ${t.strong ? "text-coral" : "text-ink-500"}`}>{t.label}</p>
-                  <p className="mt-1 text-sm font-bold">{t.dateOnly ? ymd(t.at.slice(0, 10)) : dateTime(t.at)}</p>
-                  {t.note && <p className="mt-0.5 break-words text-xs text-ink-500">{t.note}</p>}
-                </li>
-              ))}
-            </ol>
-          </section>
-
+            {b.content && (
+              <section className="card p-5">
+                <h2 className="text-lg font-bold">공고 내용</h2>
+                <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-ink-700 [overflow-wrap:anywhere]">{b.content}</p>
+              </section>
+            )}
+          </>
+        ),
+        timeline,
+        guide: (
           <section id="forecast" className="card scroll-mt-24 p-5">
             <h2 className="text-lg font-bold">입찰가격 예측</h2>
             <p className="mt-1 text-sm text-ink-500">같은 단지 직전 계약 × 과거 낙찰 변화율</p>
@@ -231,55 +194,29 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
               </p>
             )}
             <p className="mt-3 text-xs leading-relaxed text-ink-300">K-apt 입찰결과에는 예정가격·기초금액이 없어 투찰률 대신 직전 계약 대비 변화율로 계산합니다.<br />계약기간이 직전과 다르면 예측 화면에서 바꿔 보세요.</p>
-            {comparable && <Link href={`/premium/apt?apt=${encodeURIComponent(b.no)}`} className="btn-primary mt-4 w-full">계약기간 바꿔 계산하기</Link>}
+            {comparable && <Link href={predictHref} className="btn-primary mt-4 w-full">계약기간 바꿔 계산하기</Link>}
           </section>
-
-          {b.prior && (
-            <section className="card p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-bold">같은 단지 {priorLabel}</h2>
-                <span className="chip">{b.prior.via === "수의계약" ? "수의계약 공지" : "입찰결과 공지"}</span>
-              </div>
-              <dl className="mt-4 divide-y divide-ink-100/70 text-sm">
-                <Fact k={b.prior.via === "수의계약" ? "계약명" : "공고명"} v={b.prior.title} />
-                <Fact k={b.prior.via === "수의계약" ? "계약금액" : "낙찰금액"} v={wonFull(b.prior.amount)} />
-                <Fact k="계약업체" v={b.prior.company} />
-                <Fact k="계약기간" v={b.prior.start && b.prior.end ? `${ymd(b.prior.start)} ~ ${ymd(b.prior.end)}${priorMonths ? ` (${priorMonths}개월)` : ""}` : undefined} />
-                <Fact k={b.prior.via === "수의계약" ? "계약일" : "입찰 마감"} v={b.prior.closedAt ? ymd(b.prior.closedAt) : undefined} />
-              </dl>
-              <p className="mt-3 text-xs leading-relaxed text-ink-300">같은 단지·같은 업종의 최근 3개 연도 낙찰·수의계약 중 가장 최근 건입니다.</p>
-            </section>
-          )}
-
-          {(b.files?.length ?? 0) > 0 && (
-            <section className="card p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold">첨부파일</h2>
-                <span className="chip">{b.files!.length}건 · K-apt</span>
-              </div>
-              <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {b.files!.map((f, i) => (
-                  <li key={f} className="min-w-0">
-                    <a href={aptFileUrl(f)} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 rounded-xl bg-paper px-3 py-2.5 text-sm hover:bg-ink-100/60">
-                      <span className="min-w-0 font-medium">공고 첨부{b.files!.length > 1 ? ` ${i + 1}` : ""}</span>
-                      <span className="shrink-0 text-xs text-ink-300">내려받기</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
+        ),
+        extra: b.prior ? (
           <section className="card p-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-bold">제출 서류</h2>
-              <span className="chip">{docs.length ? "공고 구비서류 기준" : "기본 확인 항목"}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold">같은 단지 {priorLabel}</h2>
+              <span className="chip">{b.prior.via === "수의계약" ? "수의계약 공지" : "입찰결과 공지"}</span>
             </div>
-            <p className="mt-1 mb-3 text-sm text-ink-500">최종 서류는 반드시 공고문 원문으로 확인하세요.</p>
-            <DocList groups={groups} />
+            <dl className="mt-4 divide-y divide-ink-100/70 text-sm">
+              <Fact k={b.prior.via === "수의계약" ? "계약명" : "공고명"} v={b.prior.title} />
+              <Fact k={b.prior.via === "수의계약" ? "계약금액" : "낙찰금액"} v={wonFull(b.prior.amount)} />
+              <Fact k="계약업체" v={b.prior.company} />
+              <Fact k="계약기간" v={b.prior.start && b.prior.end ? `${ymd(b.prior.start)} ~ ${ymd(b.prior.end)}${priorMonths ? ` (${priorMonths}개월)` : ""}` : undefined} />
+              <Fact k={b.prior.via === "수의계약" ? "계약일" : "입찰 마감"} v={b.prior.closedAt ? ymd(b.prior.closedAt) : undefined} />
+            </dl>
+            <p className="mt-3 text-xs leading-relaxed text-ink-300">같은 단지·같은 업종의 최근 3개 연도 낙찰·수의계약 중 가장 최근 건입니다.</p>
           </section>
-      </div>
-    </div>
+        ) : null,
+        files: { list: (b.files ?? []).map((f, i, all) => ({ name: `공고 첨부${all.length > 1 ? ` ${i + 1}` : ""}`, url: aptFileUrl(f), kind: "공고서" as const })), label: "K-apt" },
+        docs: { groups, chip: docs.length ? "공고 구비서류 기준" : "기본 확인 항목" },
+      }}
+    />
   );
 }
 

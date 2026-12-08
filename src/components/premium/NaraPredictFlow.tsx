@@ -9,15 +9,15 @@
  */
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { BidsExplorer } from "@/components/BidsExplorer";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { BidsExplorer, type BidPicker } from "@/components/BidsExplorer";
 import { CorpSearch } from "@/components/CorpSearch";
 import { CloseDay } from "@/components/CloseDay";
 import { CloseDdayBadge } from "@/components/Badges";
 import { useAccount, useAccountRefresh } from "@/lib/account";
 import { useIsAdmin } from "@/lib/adminSession";
 import { normalizeBizno, validBizno, type CorpLookup } from "@/lib/corpLookup";
-import { corpBlocker, makeListJudge } from "@/lib/listEligibility";
+import { corpBlocker, makeListJudge, type ListVerdict } from "@/lib/listEligibility";
 import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
@@ -25,18 +25,50 @@ import { findBidById } from "@/lib/findBid";
 import { loadPrediction } from "@/lib/predSave";
 import { LoadingBar } from "./LoadingBar";
 import { PredictChargeLine } from "./TrialGate";
-import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore } from "./ScorePredictor";
+import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore, type PredictFlow } from "./ScorePredictor";
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
 
 type Lookup = { status: "idle" } | { status: "loading"; no: string } | { status: "done"; corp: CorpLookup } | { status: "error"; no: string; msg: string };
 
-export function NaraPredictFlow() {
+/**
+ * 출처별 설정 (모두 선택, 기본값은 나라장터 동작). 국방전자조달(/premium/d2b) 등 다른 출처가 같은 3단계 흐름을 쓴다.
+ */
+export interface PredictFlowSource {
+  /** 이용 건수·저장 결과 키 접두어 (nara:·nuri:·apt:·d2b:) */
+  key?: "nara" | "nuri" | "apt" | "d2b";
+  /** 공고 목록 (Bid 로 바꾼 것). 주지 않으면 나라장터 공고 */
+  bids?: Bid[] | null;
+  /** 출처 이름 (안내 문구) */
+  label?: string;
+  /** 나라장터 조달업체 등록을 요구하는지 (기본 true) */
+  requireNara?: boolean;
+  /** 기업 차단 사유 덮어쓰기 */
+  blocker?: (corp: CorpLookup) => string | null;
+  /** 2단계 목록 판정 덮어쓰기 */
+  judge?: (corp: CorpLookup) => (b: Bid) => ListVerdict;
+  /** 2단계 공고 목록 덮어쓰기 (기본 BidsExplorer 고르기 모드) */
+  explorer?: (picker: BidPicker) => ReactNode;
+  /** 3단계 덮어쓰기 (기본 ScorePredictor) */
+  renderStep3?: (flow: PredictFlow) => ReactNode;
+  /** 로그인 뒤 돌아올 주소 (기본 /premium) */
+  loginNext?: string;
+  /** ?bid= 로 들어왔는데 목록에 없고 저장 결과도 없을 때 보낼 주소 (기본 나라장터 공고 상세) */
+  goneHref?: (id: string) => string;
+  /** 1단계 '입찰 기업 정보' 입력 칸을 숨긴다 (기업 점수 값을 안 쓰는 예측) */
+  hideBasics?: boolean;
+  /** 2단계 안내 문구 덮어쓰기 */
+  pickNote?: ReactNode;
+}
+
+export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) {
   const acc = useAccount();
   useAccountRefresh();
   const isAdmin = useIsAdmin();
   const sp = useSearchParams();
-  const { bids } = useBids();
+  const K = src.key ?? "nara";
+  const own = useBids(src.bids === undefined);
+  const bids = src.bids === undefined ? own.bids : src.bids;
   const [lookup, setLookup] = useState<Lookup>({ status: "idle" });
   const [bidId, setBidId] = useState<string | null>(null);
   const [asking, setAsking] = useState<Bid | null>(null);
@@ -87,9 +119,11 @@ export function NaraPredictFlow() {
     applyBizProfile(store, savedBiz);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [corp, savedBiz, memberNo]);
-  const blocker = corp ? corpBlocker(corp) : null;
+  const judgeOpts = { requireNara: src.requireNara };
+  const blocker = corp ? (src.blocker ? src.blocker(corp) : corpBlocker(corp, judgeOpts)) : null;
   const corpOk = !!corp && !blocker;
-  const judge = useMemo(() => (corp ? makeListJudge(corp) : null), [corp]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const judge = useMemo(() => (corp ? (src.judge ? src.judge(corp) : makeListJudge(corp, new Date(), judgeOpts)) : null), [corp]);
   const step: 1 | 2 | 3 = !corpOk ? 1 : !bidId ? 2 : 3;
   // 저장한 예측 결과로 연 공고 (마감되어 목록에 없을 수 있다)
   const [savedBid, setSavedBid] = useState<Bid | null>(null);
@@ -109,10 +143,10 @@ export function NaraPredictFlow() {
   useEffect(() => {
     if (!gone || !urlBid) return;
     let alive = true;
-    loadPrediction<{ bid?: Bid }>(`nara:${urlBid}`).then((sv) => {
+    loadPrediction<{ bid?: Bid }>(`${K}:${urlBid}`).then((sv) => {
       if (!alive) return;
       if (sv?.common?.bid) { setSavedBid(sv.common.bid); setGoneSaved("yes"); }
-      else { setGoneSaved("no"); router.replace(`/bids/view?id=${encodeURIComponent(urlBid)}`); }
+      else { setGoneSaved("no"); router.replace(src.goneHref ? src.goneHref(urlBid) : `/bids/view?id=${encodeURIComponent(urlBid)}`); }
     });
     return () => { alive = false; };
   }, [gone, urlBid, router]);
@@ -125,9 +159,9 @@ export function NaraPredictFlow() {
     if (!b) return;
     // 이미 예측한 공고(저장한 예측 결과가 있거나, 마이페이지 이용내역에서 열었거나, 이번 이용 기간에 쓴 공고)는
     // 확인 창 없이 바로 결과를 연다 (다시 세지 않는다)
-    const usedNow = acc.status === "in" && !!acc.usage?.used.some((e) => e.k === `nara:${b.id}` || e.k === `nara:${urlBid}`);
+    const usedNow = acc.status === "in" && !!acc.usage?.used.some((e) => e.k === `${K}:${b.id}` || e.k === `${K}:${urlBid}`);
     if (fromHistory || usedNow) { setBidId(b.id); return; }
-    loadPrediction(`nara:${b.id}`).then((sv) => {
+    loadPrediction(`${K}:${b.id}`).then((sv) => {
       if (sv) { setBidId(b.id); return; }
       const v = judge(b);
       if (v.verdict === "불가") setUrlNote(`공고 상세에서 고른 '${b.title}'은 조회한 기업이 참가할 수 없어 고를 수 없습니다: ${v.reasons.join(" · ")}`);
@@ -167,7 +201,7 @@ export function NaraPredictFlow() {
               ) : (
                 <>
                   <Link href="/apply" className="btn-mint">회원가입하고 기업 등록</Link>
-                  <Link href="/login?next=/premium" className="btn-ghost">로그인</Link>
+                  <Link href={`/login?next=${src.loginNext ?? "/premium"}`} className="btn-ghost">로그인</Link>
                 </>
               )}
             </div>
@@ -194,7 +228,7 @@ export function NaraPredictFlow() {
             {corpOk && (
               <div className="mt-5 border-t border-ink-100 pt-5">
                 <h3 className="font-bold">입찰 기업 정보</h3>
-                {step === 3 ? <div ref={setInputsSlot} /> : corp && (
+                {step === 3 ? <div ref={setInputsSlot} /> : corp && !src.hideBasics && (
                   // 공고를 고르기 전: 어느 공고에나 쓰는 값만 먼저 받는다. 공고를 고르면 그 공고 평가 기준에 필요한 항목이 더해진다
                   <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
                     {savedBiz && memberNo === corp.bizno && <p className="text-xs text-mint-700 sm:col-span-3">마이페이지 사업자정보설정에 저장한 값을 불러왔습니다. <Link href="/account/business" className="font-semibold underline">사업자정보설정</Link>에서 바꿀 수 있습니다.</p>}
@@ -229,12 +263,12 @@ export function NaraPredictFlow() {
           <div className="card p-6">
             <StepTitle id="flow-bid" n={2} title="입찰 공고 선택" />
             <p className="mt-2 text-sm text-ink-500">
-              {corp?.corpName ?? "조회한 기업"}이 참가할 수 있는 마감 전 공고만 보여 줍니다. 계약방식, 나라장터 등록 업종과 공고의 투찰가능업종, 본사 소재지와 참가가능지역을 대조했습니다.<br />
-              공고를 누르면 그 공고로 입찰 점수를 예측합니다. 공고서 본문 요건은 3단계에서 첨부 자료로 다시 확인합니다.
+              {src.pickNote ?? <>{corp?.corpName ?? "조회한 기업"}이 참가할 수 있는 마감 전 공고만 보여 줍니다. 계약방식, 나라장터 등록 업종과 공고의 투찰가능업종, 본사 소재지와 참가가능지역을 대조했습니다.<br />
+              공고를 누르면 그 공고로 입찰 점수를 예측합니다. 공고서 본문 요건은 3단계에서 첨부 자료로 다시 확인합니다.</>}
             </p>
             {urlNote && <p className="mt-3 rounded-xl bg-coral-100/60 px-3 py-2 text-sm text-ink">{urlNote}</p>}
           </div>
-          <BidsExplorer picker={{ judge, onPick: setAsking }} />
+          {src.explorer ? src.explorer({ judge, onPick: setAsking }) : <BidsExplorer picker={{ judge, onPick: setAsking }} bids={src.bids} />}
         </section>
       ) : (
         // 3단계에서도 2단계는 고른 공고와 함께 남겨 둔다. 다른 공고 선택을 누르면 공고 목록이 다시 열린다
@@ -261,7 +295,7 @@ export function NaraPredictFlow() {
             <StepTitle id="flow-score" n={3} title="입찰 점수 예측" />
             <p className="mt-2 text-sm text-ink-500">선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</p>
           </div>
-          <ScorePredictor flow={{ corp, bidId, onRepick: repick, inputsSlot, store }} />
+          {src.renderStep3 ? src.renderStep3({ corp, bidId, onRepick: repick, inputsSlot, store }) : <ScorePredictor source={K === "nuri" || K === "d2b" ? K : "nara"} flow={{ corp, bidId, onRepick: repick, inputsSlot, store }} />}
         </section>
       ) : (
         <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">
@@ -270,7 +304,7 @@ export function NaraPredictFlow() {
         </section>
       )}
 
-      {asking && <ConfirmPick bid={asking} onCancel={() => setAsking(null)} onOk={confirmPick} />}
+      {asking && <ConfirmPick bid={asking} k={K} onCancel={() => setAsking(null)} onOk={confirmPick} />}
     </div>
   );
 }
@@ -304,7 +338,7 @@ export function CorpCard({ corp, blocker }: { corp: CorpLookup; blocker: string 
   );
 }
 
-function ConfirmPick({ bid, onCancel, onOk }: { bid: Bid; onCancel: () => void; onOk: () => void }) {
+function ConfirmPick({ bid, k, onCancel, onOk }: { bid: Bid; k: string; onCancel: () => void; onOk: () => void }) {
   const ok = useRef<HTMLButtonElement>(null);
   // 바깥 영역 클릭·Esc 로는 닫히지 않음: 확인·취소로만 닫는다 (사용자 요청)
   useEffect(() => { ok.current?.focus(); }, []);
@@ -316,7 +350,7 @@ function ConfirmPick({ bid, onCancel, onOk }: { bid: Bid; onCancel: () => void; 
           <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]"><CloseDdayBadge iso={bid.closeAt} className="mr-1.5 align-[1px]" /><CloseDay iso={bid.closeAt} />{bid.title}</p>
           <p className="mt-1 text-xs text-ink-500">{bid.demandAgency || bid.agency} · {bid.contractMethod} · {bid.baseAmount ? won(bid.baseAmount) : "금액 미공개"}</p>
         </div>
-        <PredictChargeLine k={`nara:${bid.id}`} className="mt-3" />
+        <PredictChargeLine k={`${k}:${bid.id}`} className="mt-3" />
         <div className="mt-5 grid grid-cols-2 gap-2">
           <button type="button" onClick={onCancel} className="btn-ghost">취소</button>
           <button ref={ok} type="button" onClick={onOk} className="btn-mint">확인</button>

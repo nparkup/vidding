@@ -36,6 +36,7 @@ export interface D2bPredictData {
 const bizOf = (k: D2bKind): BizType => (k === "시설공사" ? "공사" : k === "물품" ? "물품" : "용역");
 
 function methodOf(b: D2bBid): ContractMethod {
+  if (b.kind === "공개수의") return "최저가";
   const s = `${b.contract ?? ""} ${b.award ?? ""}`;
   if (/협상/.test(s)) return "협상에 의한 계약";
   if (/2단계/.test(s)) return "2단계경쟁";
@@ -77,8 +78,8 @@ export function d2bToBid(b: D2bBid): Bid {
     cls: {},
     baseAmount: b.base ?? b.budget ?? b.estPrice ?? 0,
     contractMethod: method,
-    awardRaw: b.award ?? (method === "적격심사" ? "적격심사제" : undefined),
-    contractType: b.contract,
+    awardRaw: b.kind === "공개수의" ? "공개수의협상" : b.award ?? (method === "적격심사" ? "적격심사제" : undefined),
+    contractType: b.kind === "공개수의" ? "공개수의" : b.contract,
     lowerLimitRate: b.lowerLimit,
     jointContract: false,
     smallBizOnly: false,
@@ -86,7 +87,7 @@ export function d2bToBid(b: D2bBid): Bid {
     postedAt: b.postedAt ?? b.closeAt,
     closeAt: b.closeAt,
     openAt: b.openAt ?? b.closeAt,
-    detailUrl: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/d2b-bids/view?id=${encodeURIComponent(b.id)}`,
+    detailUrl: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/d2b-bids/view?id=${encodeURIComponent(d2bPredId(b))}`,
     source: "g2b",
   };
 }

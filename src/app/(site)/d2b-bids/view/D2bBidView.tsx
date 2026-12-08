@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { D2bBidDetailView } from "@/components/D2bBidDetailView";
-import type { D2bBidsFile } from "@/lib/d2b";
+import { d2bPredId, type D2bBidsFile } from "@/lib/d2b";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { BidViewFallback } from "../../bids/view/BidView";
 
@@ -19,7 +19,8 @@ export function D2bBidView() {
   useEffect(() => {
     loadSiteJson<D2bBidsFile>("d2b-bids-data.json").then(setData).catch(() => setError(true));
   }, []);
-  const bid = data?.items.find((b) => b.id === id);
+  // 키는 예측 공고 키(영문·숫자) 또는 예전 키(구분-공고번호-…) 둘 다 받는다
+  const bid = data?.items.find((b) => d2bPredId(b) === id) ?? data?.items.find((b) => b.id === id);
 
   useEffect(() => {
     if (bid) document.title = `${bid.title} 국방전자조달 공고 | 비드매트릭스`;

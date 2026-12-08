@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PageHero } from "@/components/PageHero";
-import { ScorePredictor } from "@/components/premium/ScorePredictor";
+import { D2bPredictFlow } from "@/components/premium/D2bPredictFlow";
 import { TRIAL_LIMIT_ENABLED } from "@/lib/trialLimit";
 
 export const metadata: Metadata = {
@@ -14,7 +14,7 @@ export default function D2bPredictPage() {
   return (
     <>
       <PageHero
-        title={<>국방전자조달 공고도,<br />우리 회사 점수가 나옵니다.</>}
+        title={<>기업을 조회하고 국방전자조달 공고를 고르면,<br />입찰 점수가 나옵니다.</>}
         lead="방위사업청과 각 군이 국방전자조달시스템에 올린 물품·용역·시설공사 경쟁입찰 공고의 낙찰하한율·추정가격·면허·지역 제한을 읽고, 국세청·나라장터·금융위원회 기업 정보와 결합해 예상 평가점수와 투찰률을 계산합니다."
       >
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -24,11 +24,11 @@ export default function D2bPredictPage() {
       </PageHero>
 
       <section id="predict" className="container-x scroll-mt-20 pt-12">
-        <h2 className="h-section">국방전자조달 공고 하나로 직접 계산해 보세요</h2>
-        <p className="lead mt-3 max-w-3xl">마감 전 경쟁입찰 공고만 고를 수 있습니다. 공개수의협상(가격만 겨루는 견적)은 평가점수가 없어 예측 대상이 아닙니다.{TRIAL_LIMIT_ENABLED && " 무료 체험으로 입찰공고 3건까지 분석할 수 있습니다(다른 입찰 예측과 합산)."}</p>
+        <h2 className="h-section">기업을 조회하고 국방전자조달 공고를 고르세요</h2>
+        <p className="lead mt-3 max-w-3xl">회원가입 때 등록한 기업으로 입찰 기업을 조회하고, 그 기업이 참가할 수 있는 마감 전 경쟁입찰 공고 중 하나를 고르면 예상 평가점수와 통과 가능한 투찰률을 계산합니다. 공개수의협상(가격만 겨루는 견적)은 평가점수가 없어 예측 대상이 아닙니다.{TRIAL_LIMIT_ENABLED && " 무료 체험으로 입찰공고 3건까지 분석할 수 있습니다(다른 입찰 예측과 합산)."}</p>
         <div className="mt-8">
           <Suspense fallback={<p className="card p-6 text-sm text-ink-300">불러오는 중…</p>}>
-            <ScorePredictor source="d2b" />
+            <D2bPredictFlow />
           </Suspense>
         </div>
       </section>

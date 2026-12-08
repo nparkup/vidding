@@ -1,13 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
-import { CloseDdayBadge } from "@/components/Badges";
-import { ShareButton } from "@/components/FavShare";
-import { DetailCtaButtons } from "@/components/PlanCtaButton";
+import { BidDetailView } from "@/components/BidDetailView";
+import { d2bQual, d2bToBid } from "@/lib/d2bPredict";
 import { D2B_HOME, d2bAgencyKey, d2bPredId, type D2bBid, type D2bBidsFile, type D2bContract, type D2bResult } from "@/lib/d2b";
 import { d2bBidHref } from "@/lib/links";
-import { dateTime, won } from "@/lib/format";
+import { won, wonFull } from "@/lib/format";
 
 interface Cell { k: string; v: ReactNode; sub?: string; wide?: boolean }
 
@@ -56,110 +54,89 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
     "국방전자조달 입찰은 국방전자조달 업체 등록과 공동인증서가 필요합니다. 나라장터 등록과 별개입니다.",
   ].filter((x): x is string => !!x);
 
-  const timeline = [
-    ...(b.postedAt ? [{ label: "공고 게시", at: b.postedAt }] : []),
-    ...(b.regCloseAt ? [{ label: "참가등록 마감", at: b.regCloseAt }] : []),
-    { label: b.kind === "공개수의" ? "견적서 제출 마감" : "입찰서 제출 마감", at: b.closeAt, strong: true },
-    ...(b.openAt && b.openAt !== b.closeAt ? [{ label: b.kind === "공개수의" ? "협상" : "개찰", at: b.openAt }] : []),
-  ].sort((x, y) => +new Date(x.at) - +new Date(y.at)) as { label: string; at: string; strong?: boolean }[];
+  const bid = d2bToBid(b);
+  const open = b.kind !== "공개수의" && new Date(b.closeAt).getTime() > Date.now();
 
-  return (
-    <div className="container-x py-6 sm:py-8">
-      <Link href="/d2b-bids" className="text-sm text-ink-500 hover:text-ink">국방전자조달 공고 목록으로</Link>
-
-      <header className="mt-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <CloseDdayBadge iso={b.closeAt} />
-            <span className="chip">국방전자조달 · {b.kind}</span>
-            {b.contract && <span className="chip">{b.contract}</span>}
-            {b.state && !/정상|일반/.test(b.state) && <span className="chip border-amber/40 bg-amber-100/60 text-ink">{b.state}</span>}
-            <span className="chip">공고번호 {b.no}{b.ord ? `-${b.ord}` : ""}</span>
-          </div>
-          <h1 className="mt-3 text-2xl font-extrabold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{b.title}</h1>
-          <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">{b.agency}</p>
+  // 나라장터 공고 상세와 같은 화면(BidDetailView)에, 국방전자조달에만 있는 값·지난 개찰·계약을 붙인다 (사용자 요청 2026-12-08)
+  const extra = (
+    <>
+      <section className="card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">국방전자조달 공고 정보</h2>
+          <span className="chip">방위사업청 입찰공고</span>
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a href={D2B_HOME} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">국방전자조달에서 보기</a>
-          {b.kind !== "공개수의" && new Date(b.closeAt).getTime() > Date.now() && <DetailCtaButtons predictHref={`/premium/d2b?bid=${encodeURIComponent(d2bPredId(b))}#predict`} />}
-          {rate && <a href="#rate" className="btn-ghost btn-sm">지난 1순위 낙찰율 <span className="font-extrabold tabular-nums text-mint">{pct(rate)}</span></a>}
-          <div className="ml-auto flex items-center gap-2">
-            <ShareButton href={d2bBidHref(b.id)} title={b.title} />
-          </div>
-        </div>
-        <p className="mt-2 text-xs text-ink-400">국방전자조달에서 공고번호 {b.no}{b.dcsNo ? ` 또는 판단번호 ${b.dcsNo}` : ""}로 찾을 수 있습니다.</p>
-      </header>
+        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
+          {shown.map((c) => (
+            <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
+              <dt className="text-xs text-ink-500">{c.k}</dt>
+              <dd className="mt-1 break-words font-bold">{c.v}</dd>
+              {c.sub && <dd className="mt-0.5 text-xs text-ink-500">{c.sub}</dd>}
+            </div>
+          ))}
+        </dl>
+        <ul className="mt-5 space-y-2">
+          {points.map((p) => (
+            <li key={p} className="flex gap-2 text-sm leading-relaxed">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-mint" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{p}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-xs text-ink-400">국방전자조달에서 공고번호 {b.no}{b.dcsNo ? ` 또는 판단번호 ${b.dcsNo}` : ""}로 찾을 수 있습니다.</p>
+      </section>
 
-      <div className="mt-5 min-w-0 space-y-4">
+      {b.items && b.items.length > 0 && (
         <section className="card p-5">
-          <h2 className="text-lg font-bold">핵심 요약</h2>
-          <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
-            {shown.map((c) => (
-              <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
-                <dt className="text-xs text-ink-500">{c.k}</dt>
-                <dd className="mt-1 break-words font-bold">{c.v}</dd>
-                {c.sub && <dd className="mt-0.5 text-xs text-ink-500">{c.sub}</dd>}
-              </div>
-            ))}
-          </dl>
-          <ul className="mt-5 space-y-2">
-            {points.map((p) => (
-              <li key={p} className="flex gap-2 text-sm leading-relaxed">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-mint" />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{p}</span>
+          <h2 className="text-lg font-bold">품목</h2>
+          <ul className="mt-4 divide-y divide-ink-100/70 text-sm">
+            {b.items.map((i, n) => (
+              <li key={`${i.name}-${n}`} className="flex items-baseline justify-between gap-3 py-2.5">
+                <span className="min-w-0 [overflow-wrap:anywhere]">{i.name}</span>
+                {i.qty && <span className="shrink-0 tabular-nums text-ink-500">{i.qty}{i.unit ? ` ${i.unit}` : ""}</span>}
               </li>
             ))}
           </ul>
+          <p className="mt-2 text-xs text-ink-300">국방전자조달 품목명세서의 앞부분입니다. 전체 규격은 원문에서 확인하세요.</p>
         </section>
+      )}
 
-        {b.items && b.items.length > 0 && (
-          <section className="card p-5">
-            <h2 className="text-lg font-bold">품목</h2>
-            <ul className="mt-4 divide-y divide-ink-100/70 text-sm">
-              {b.items.map((i, n) => (
-                <li key={`${i.name}-${n}`} className="flex items-baseline justify-between gap-3 py-2.5">
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{i.name}</span>
-                  {i.qty && <span className="shrink-0 tabular-nums text-ink-500">{i.qty}{i.unit ? ` ${i.unit}` : ""}</span>}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-xs text-ink-300">국방전자조달 품목명세서의 앞부분입니다. 전체 규격은 원문에서 확인하세요.</p>
-          </section>
+      <section id="rate" className="card scroll-mt-24 p-5">
+        <h2 className="text-lg font-bold">지난 개찰로 본 낙찰율</h2>
+        <p className="mt-1 text-sm text-ink-500">국방전자조달 {b.kind} 공고의 개찰 1순위{sameAgency.length >= 5 ? ` · ${b.agency}` : ""}</p>
+        {rate ? (
+          <>
+            <div className="mt-4 rounded-xl bg-ink p-4 text-white">
+              <p className="text-xs text-ink-300">1순위 낙찰율 가운데값</p>
+              {amount ? <p className="mt-1 text-2xl font-extrabold tabular-nums">{wonFull(Math.round((amount * rate) / 100))}</p> : null}
+              <p className={amount ? "mt-1 text-sm tabular-nums text-ink-200" : "mt-1 text-2xl font-extrabold tabular-nums"}>{amount ? `${b.base ? "기초예비가격" : "예산금액"} 기준 ${pct(rate)}` : pct(rate)}</p>
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-ink-500">{data.from ? `${ymd(data.from)}부터` : "최근"} 국방전자조달 개찰 결과 {pool.length.toLocaleString()}건의 1순위 낙찰율 가운데값입니다. 금액은 이 공고 금액에 곱한 참고값입니다.</p>
+          </>
+        ) : (
+          <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">같은 구분의 지난 개찰 결과가 5건이 안 돼 낙찰율을 보여 주지 않습니다.</p>
         )}
+      </section>
 
-        <section className="card p-5">
-          <h2 className="text-lg font-bold">일정</h2>
-          <ol className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-            {timeline.map((t) => (
-              <li key={t.label} className={`min-w-0 rounded-xl border p-3 ${t.strong ? "border-coral bg-coral-100/50" : "border-ink-100"}`}>
-                <p className={`text-xs font-semibold ${t.strong ? "text-coral" : "text-ink-500"}`}>{t.label}</p>
-                <p className="mt-1 text-sm font-bold">{dateTime(t.at)}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
+      <PastResults rows={past} agency={b.agency} from={data.from} />
+      <PastContracts rows={deals} agency={b.agency} from={data.from} />
+    </>
+  );
 
-        <section id="rate" className="card scroll-mt-24 p-5">
-          <h2 className="text-lg font-bold">지난 개찰로 본 낙찰율</h2>
-          <p className="mt-1 text-sm text-ink-500">국방전자조달 {b.kind} 공고의 개찰 1순위{sameAgency.length >= 5 ? ` · ${b.agency}` : ""}</p>
-          {rate ? (
-            <>
-              <div className="mt-4 rounded-xl bg-ink p-4 text-white">
-                <p className="text-xs text-ink-300">1순위 낙찰율 가운데값</p>
-                {amount ? <p className="mt-1 text-2xl font-extrabold tabular-nums">{won(Math.round((amount * rate) / 100 / 1000) * 1000)}</p> : null}
-                <p className={amount ? "mt-1 text-sm tabular-nums text-ink-200" : "mt-1 text-2xl font-extrabold tabular-nums"}>{amount ? `${b.base ? "기초예비가격" : "예산금액"} 기준 ${pct(rate)}` : pct(rate)}</p>
-              </div>
-              <p className="mt-3 text-xs leading-relaxed text-ink-500">{data.from ? `${ymd(data.from)}부터` : "최근"} 국방전자조달 개찰 결과 {pool.length.toLocaleString()}건의 1순위 낙찰율 가운데값입니다. 금액은 이 공고 금액에 곱한 참고값입니다.</p>
-            </>
-          ) : (
-            <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">같은 구분의 지난 개찰 결과가 5건이 안 돼 낙찰율을 보여 주지 않습니다.</p>
-          )}
-        </section>
-
-        <PastResults rows={past} agency={b.agency} from={data.from} />
-        <PastContracts rows={deals} agency={b.agency} from={data.from} />
-      </div>
-    </div>
+  return (
+    <BidDetailView
+      bid={bid}
+      src={{
+        listHref: "/d2b-bids",
+        listLabel: "국방전자조달 공고 목록으로",
+        originLabel: "국방전자조달",
+        originHref: D2B_HOME,
+        predictHref: open ? `/premium/d2b?bid=${encodeURIComponent(d2bPredId(b))}#predict` : null,
+        shareHref: d2bBidHref(d2bPredId(b)),
+        qual: d2bQual(b),
+        chip: `국방전자조달 · ${b.kind}`,
+        extra,
+      }}
+    />
   );
 }
 

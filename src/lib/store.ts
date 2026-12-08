@@ -1,4 +1,5 @@
 import "server-only";
+import type { SrcAnalysisData } from "./nara/srcAnalysis";
 import type { BidQual } from "./eligibility";
 import type { AppSettings, Bid, BidAttachment, ClientProfile, Inquiry, MailLog, WeeklyReport } from "./types";
 import { adapter } from "./db";
@@ -191,6 +192,21 @@ export async function getD2bBids(): Promise<D2bBidsFile> {
   const path = require("path") as typeof import("path");
   const sep = path.join(path.dirname(f), "d2b-bids.json");
   try { return (fs.existsSync(sep) ? (JSON.parse(fs.readFileSync(sep, "utf8")) as D2bBidsFile | null) : null) ?? emptyD2b(); } catch { return emptyD2b(); }
+}
+
+/** 입찰 분석 출처 선택(공동주택·국방전자조달·누리장터) 자료 (data/src-analysis.json). 빌드 워커마다 한 번만 읽는다 */
+let srcAnalysisMemo: SrcAnalysisData | null | undefined;
+export async function getSrcAnalysis(): Promise<SrcAnalysisData | null> {
+  if (srcAnalysisMemo !== undefined) return srcAnalysisMemo;
+  const f = process.env.BIDS_FILE;
+  if (!f) return (srcAnalysisMemo = null);
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require("fs") as typeof import("fs");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const path = require("path") as typeof import("path");
+  const sep = path.join(path.dirname(f), "src-analysis.json");
+  try { srcAnalysisMemo = fs.existsSync(sep) ? (JSON.parse(fs.readFileSync(sep, "utf8")) as SrcAnalysisData) : null; } catch { srcAnalysisMemo = null; }
+  return srcAnalysisMemo;
 }
 
 /** 빌드 때 만든 최근 낙찰 결과 목록 (/awards). 없으면 null */

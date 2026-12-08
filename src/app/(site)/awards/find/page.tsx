@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHero } from "@/components/PageHero";
 import { AnalysisTabs } from "@/components/analysis/AnalysisTabs";
+import { SourceSwitch } from "@/components/analysis/SourcePicker";
 import { AwardFinder } from "@/components/analysis/AwardFinder";
 
 export const metadata: Metadata = {
@@ -17,9 +18,11 @@ export default function AwardFindPage() {
         lead="나라장터 10년치 낙찰·유찰 공고를 공고번호, 공고명, 발주기관으로 찾습니다. 공고를 누르면 낙찰업체와 낙찰금액, 참가 업체 개찰 순위와 투찰금액, 복수예비가격을 볼 수 있습니다."
       />
       <AnalysisTabs active="find" />
-      <Suspense fallback={<div className="container-x py-8"><div className="card h-40 animate-pulse" /></div>}>
-        <AwardFinder />
-      </Suspense>
+      <SourceSwitch mode="find">
+        <Suspense fallback={<div className="container-x py-8"><div className="card h-40 animate-pulse" /></div>}>
+          <AwardFinder />
+        </Suspense>
+      </SourceSwitch>
     </>
   );
 }

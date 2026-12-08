@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PageHero } from "@/components/PageHero";
 import { AnalysisTabs } from "@/components/analysis/AnalysisTabs";
+import { SourceSwitch } from "@/components/analysis/SourcePicker";
 import { RivalExplorer } from "@/components/analysis/RivalExplorer";
 
 export const metadata: Metadata = {
@@ -16,7 +17,9 @@ export default function RivalPage() {
         lead="경쟁사 사업자번호나 기업명을 넣으면 그 업체가 나라장터에서 낙찰받은 공고로 자주 쓰는 사정율, 낙찰하한율 위 폭, 주요 발주처, 함께 상위에 든 업체를 정리합니다."
       />
       <AnalysisTabs active="rival" />
-      <RivalExplorer />
+      <SourceSwitch mode="rival">
+        <RivalExplorer />
+      </SourceSwitch>
     </>
   );
 }

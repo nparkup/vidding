@@ -27,7 +27,7 @@ export interface BidPicker {
 
 const PAGE = 50;
 
-/** 정렬 기준. 적합도순은 내 조건(면허)을 넣었을 때만 고를 수 있다 */
+/** 정렬 기준. 기본은 최신 공고순, 적합도순은 내 조건(면허)을 넣었을 때만 고를 수 있다 */
 const SORTS = [
   { v: "score", label: "적합도 높은순", needsProfile: true },
   { v: "close", label: "마감 임박순" },
@@ -103,7 +103,7 @@ function Explorer({ bids: allBids, picker }: { bids: Bid[]; picker?: BidPicker }
   const p5 = Number(get("p5") || 0);
   const perfOnly = get("perf") === "1" && (p3 > 0 || p5 > 0);
   const rawSort = get("sort") as SortKey;
-  const sort: SortKey = SORTS.some((o) => o.v === rawSort) && (rawSort !== "score" || hasProfile) ? rawSort : hasProfile ? "score" : "close";
+  const sort: SortKey = SORTS.some((o) => o.v === rawSort) && (rawSort !== "score" || hasProfile) ? rawSort : "new";
 
   const [limit, setLimit] = useState(PAGE);
   const go = (patch: Record<string, string>) => {

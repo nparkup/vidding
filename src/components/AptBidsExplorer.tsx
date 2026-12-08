@@ -49,7 +49,7 @@ export function AptBidsExplorer() {
   const [urgent, setUrgent] = useState(false);
   /** 지명경쟁(지명 업체만 참가) 공고 빼기, 기본 선택 */
   const [hideClosed, setHideClosed] = useState(true);
-  const [sort, setSort] = useState<Sort>("close");
+  const [sort, setSort] = useState<Sort>("new");
   const [limit, setLimit] = useState(PAGE);
 
   useEffect(() => {

@@ -6,6 +6,7 @@ import { won } from "@/lib/format";
 import { contractHref, contractUrl, type Contract } from "@/lib/contracts";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { useListState } from "@/lib/useListState";
+import { SortButtons } from "@/components/SortButtons";
 
 type Sort = "new" | "amount" | "end";
 
@@ -85,9 +86,7 @@ export function ContractExplorer() {
             <input className="input w-28 py-1.5" inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ""))} aria-label="금액 만원 이상" />
             <span className="shrink-0">만원 이상</span>
           </label>
-          <select className="input ml-auto w-auto py-1.5 text-sm" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
-            <option value="new">최근 계약순</option><option value="amount">금액 큰순</option><option value="end">계약 끝나는 날 빠른순</option>
-          </select>
+          <SortButtons className="ml-auto" value={sort} onChange={setSort} options={[["new", "최근 계약순"], ["amount", "금액 큰순"], ["end", "계약 끝나는 날 빠른순"]] as const} />
         </div>
       </div>
       <p className="mt-3 text-sm text-ink-500">

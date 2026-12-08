@@ -13,11 +13,12 @@ import { CloseDay } from "./CloseDay";
 import { Tile } from "./CategoryTiles";
 import { EXCLUDE_CLOSED_LABEL, nuriClosedLabel } from "@/lib/openBid";
 import { useListState, hasListState, useRestored } from "@/lib/useListState";
+import { SortButtons } from "@/components/SortButtons";
 
 const BIZ_ICONS: Record<string, LucideIcon> = { 용역: Wrench, 공사: HardHat, 물품: Package, 기타: Ellipsis };
 const PAGE = 50;
 const KEY = "bidmate.nuribids.v1";
-type Sort = "close" | "new" | "budget";
+type Sort = "close" | "new" | "budget" | "budgetAsc";
 interface Saved { biz: string[]; region: string }
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
@@ -78,6 +79,8 @@ export function NuriBidsExplorer() {
       close: (a, b) => a.closeAt.localeCompare(b.closeAt),
       new: (a, b) => b.postedAt.localeCompare(a.postedAt) || a.closeAt.localeCompare(b.closeAt),
       budget: (a, b) => (b.refAmount ?? b.budget ?? -1) - (a.refAmount ?? a.budget ?? -1),
+      // 금액이 없는 공고는 낮은순에서도 뒤로
+      budgetAsc: (a, b) => { const x = a.refAmount ?? a.budget ?? -1, y = b.refAmount ?? b.budget ?? -1; return Number(x < 0) - Number(y < 0) || x - y; },
     };
     return xs.sort(by[sort]);
   }, [live, q, biz, region, urgent, sheetOnly, sort]);
@@ -117,14 +120,9 @@ export function NuriBidsExplorer() {
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-ink-500">{shown.length.toLocaleString()}건 · 지역을 고르면 지역 제한이 없는 공고도 함께 보입니다</p>
-        <label className="flex items-center gap-2 text-sm text-ink-500">
-          <span className="whitespace-nowrap">정렬</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="input h-9 w-auto py-0 pr-8 text-sm" aria-label="정렬 기준">
-            <option value="close">마감 임박순</option>
-            <option value="new">최신 공고순</option>
-            <option value="budget">금액 높은순</option>
-          </select>
-        </label>
+        <SortButtons value={sort} onChange={setSort} options={[ 
+            ["new", "최신 공고순"], ["close", "마감 임박순"], ["budget", "금액 높은순"], ["budgetAsc", "금액 낮은순"],
+          ] as const} />
       </div>
       <ul className="mt-3 space-y-3">
         {shown.slice(0, limit).map((b) => <NuriRow key={b.no} bid={b} />)}

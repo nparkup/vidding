@@ -7,6 +7,7 @@ import { bidHref } from "@/lib/links";
 import { preSpecFileUrl, type PreSpec } from "@/lib/preSpecs";
 import { useBids } from "@/lib/useBids";
 import { useListState, hasListState } from "@/lib/useListState";
+import { SortButtons } from "@/components/SortButtons";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -97,9 +98,7 @@ export function PreSpecExplorer() {
         </label>
         <div className="col-span-2 flex flex-wrap items-center gap-3 lg:col-span-6">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} />의견 등록 마감 전만</label>
-          <select className="input w-auto py-1.5 text-sm" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
-            <option value="new">최근 공개순</option><option value="opinion">의견 마감 임박순</option><option value="budget">예산 큰순</option>
-          </select>
+          <SortButtons value={sort} onChange={setSort} options={[["new", "최근 공개순"], ["opinion", "의견 마감 임박순"], ["budget", "예산 큰순"]] as const} />
           <button type="button" onClick={saveCond} className="btn-primary btn-sm ml-auto">이 조건 저장</button>
         </div>
       </div>

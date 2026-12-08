@@ -15,6 +15,7 @@ import { won } from "@/lib/format";
 import { closedLabel } from "@/lib/bidMethod";
 import { EXCLUDE_CLOSED_LABEL } from "@/lib/openBid";
 import type { ListVerdict } from "@/lib/listEligibility";
+import { SortButtons } from "@/components/SortButtons";
 
 /**
  * 공고 고르기 모드 (입찰점수 예측 2단계): 검색 조건을 주소 대신 화면 안에 두고,
@@ -29,11 +30,11 @@ const PAGE = 50;
 
 /** 정렬 기준. 기본은 최신 공고순, 적합도순은 내 조건(면허)을 넣었을 때만 고를 수 있다 */
 const SORTS = [
-  { v: "score", label: "적합도 높은순", needsProfile: true },
-  { v: "close", label: "마감 임박순" },
   { v: "new", label: "최신 공고순" },
+  { v: "close", label: "마감 임박순" },
   { v: "amtDesc", label: "금액 높은순" },
   { v: "amtAsc", label: "금액 낮은순" },
+  { v: "score", label: "적합도 높은순", needsProfile: true },
 ] as const;
 type SortKey = (typeof SORTS)[number]["v"];
 
@@ -194,19 +195,11 @@ function Explorer({ bids: allBids, picker }: { bids: Bid[]; picker?: BidPicker }
         <p className="text-sm text-ink-500">
           {picker ? `참가할 수 있는 공고 ${list.length.toLocaleString()}건${excluded ? ` · 참가 조건이 맞지 않는 공고 ${excluded.toLocaleString()}건 제외` : ""}` : <>{(shown ?? list).length.toLocaleString()}건{matches && ` · 참가 가능 ${matches.filter((m) => m.eligible).length.toLocaleString()}건`}</>}
         </p>
-        <label className="flex items-center gap-2 text-sm text-ink-500">
-          <span className="whitespace-nowrap">정렬</span>
-          <select
-            value={sort}
-            onChange={(e) => go({ sort: e.target.value })}
-            className="input h-9 w-auto py-0 pr-8 text-sm"
-            aria-label="정렬 기준"
-          >
-            {SORTS.filter((o) => !("needsProfile" in o) || hasProfile).map((o) => (
-              <option key={o.v} value={o.v}>{o.label}</option>
-            ))}
-          </select>
-        </label>
+        <SortButtons
+          value={sort}
+          onChange={(v) => go({ sort: v })}
+          options={SORTS.filter((o) => !("needsProfile" in o) || hasProfile).map((o) => [o.v, o.label] as const)}
+        />
       </div>
       <div className="mt-3 space-y-3">
         {shown

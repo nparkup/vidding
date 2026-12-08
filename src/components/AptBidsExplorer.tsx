@@ -13,6 +13,7 @@ import { Tile } from "./CategoryTiles";
 import { aptClosedLabel, EXCLUDE_CLOSED_LABEL } from "@/lib/openBid";
 import { ArrowUpDown, BrushCleaning, Building, Droplets, Ellipsis, HardHat, LayoutGrid, Package, PlugZap, Shield, SprayCan, type LucideIcon } from "lucide-react";
 import { useListState, hasListState, useRestored } from "@/lib/useListState";
+import { SortButtons } from "@/components/SortButtons";
 
 /** 공동주택 입찰공고 업종별 선 아이콘 (공고 검색 업종 타일과 같은 모양) */
 const APT_ICONS: Record<string, LucideIcon> = {
@@ -125,14 +126,9 @@ export function AptBidsExplorer() {
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-ink-500">{shown.length.toLocaleString()}건 · 업종과 지역은 이 기기에 저장됩니다</p>
-        <label className="flex items-center gap-2 text-sm text-ink-500">
-          <span className="whitespace-nowrap">정렬</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="input h-9 w-auto py-0 pr-8 text-sm" aria-label="정렬 기준">
-            <option value="close">마감 임박순</option>
-            <option value="new">최신 공고순</option>
-            <option value="prior">직전 계약금액 높은순</option>
-          </select>
-        </label>
+        <SortButtons value={sort} onChange={setSort} options={[ 
+            ["new", "최신 공고순"], ["close", "마감 임박순"], ["prior", "직전 계약금액 높은순"],
+          ] as const} />
       </div>
       <ul className="mt-3 space-y-3">
         {shown.slice(0, limit).map((b) => <AptRow key={b.no} bid={b} />)}

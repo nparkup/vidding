@@ -32,7 +32,15 @@ function useFile(src: AltSrc): SaFile | null | undefined {
   useEffect(() => {
     if (src === "apt") return;
     let alive = true;
-    loadSiteJson<SaFile | null>(`src-analysis/${src}.json`).then((d) => alive && setF(d)).catch(() => alive && setF(null));
+    (async () => {
+      const d = await loadSiteJson<SaFile | null>(`src-analysis/${src}.json`);
+      // 국방전자조달은 지난 해 줄을 1년씩 따로 둔다: 함께 받아 합친다
+      if (d?.parts) {
+        const more = await Promise.all(Array.from({ length: d.parts }, (_, i) => loadSiteJson<SaRow[]>(`src-analysis/${src}-p${i}.json`).catch(() => [] as SaRow[])));
+        return { ...d, rows: [...d.rows, ...more.flatMap((x) => x ?? [])] };
+      }
+      return d;
+    })().then((d) => alive && setF(d)).catch(() => alive && setF(null));
     return () => { alive = false; };
   }, [src]);
   return f;

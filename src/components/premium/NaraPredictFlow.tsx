@@ -248,14 +248,8 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
               </p>
             )}
             {corp && (
-              // 조회한 기업 정보(국세청·나라장터·금융위원회 등)는 1단계 카드 안에 둔다 (사용자 요청 2026-12-08)
-              <details className="group mt-3 rounded-2xl border border-ink-100">
-                <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
-                  <span className="font-bold">조회한 기업 정보 <span className="font-normal text-ink-500">{corp.corpName ?? ""}</span></span>
-                  <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">국세청·나라장터·금융위원회 자료 펼치기</span><span className="hidden group-open:inline">접기</span></span>
-                </summary>
-                <div className="border-t border-ink-100 p-3"><CorpPanel corp={corp} /></div>
-              </details>
+              // 조회한 기업 정보(국세청·나라장터·금융위원회 등)는 1단계 카드 안에, 바깥 상자·접기 없이 모두 펼쳐 둔다 (사용자 요청 2026-12-08)
+              <CorpPanel corp={corp} />
             )}
             {corpOk && !src.hideBasics && (
               <div className="mt-5 border-t border-ink-100 pt-5">

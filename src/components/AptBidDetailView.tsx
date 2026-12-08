@@ -135,12 +135,14 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
           <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">{b.apt}{b.region ? ` · ${b.region}` : ""}</p>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <FavoriteButton item={favOfApt(b)} />
-          <ShareButton href={aptBidHref(b.no)} title={b.title} />
           <a href={aptDetailUrl(b.no)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">K-apt 원문</a>
           {b.link && <a href={b.link} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">{b.system ?? "입찰 시스템"}에서 보기</a>}
           {forecast && <a href="#forecast" className="btn-ghost btn-sm">예상 낙찰금액 <span className="font-extrabold tabular-nums text-mint">{wonFull(round(forecast.mid))}</span></a>}
           <DetailCtaButtons predictHref={`/premium/apt?apt=${encodeURIComponent(b.no)}`} predictLabel="입찰가격 예측" />
+          <div className="ml-auto flex items-center gap-2">
+            <FavoriteButton item={favOfApt(b)} />
+            <ShareButton href={aptBidHref(b.no)} title={b.title} />
+          </div>
         </div>
       </header>
 

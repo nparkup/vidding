@@ -102,20 +102,22 @@ export function BidDetailView({ bid, ended }: { bid: Bid; ended?: EndedBid }) {
           <p className="mt-2 text-ink-500">
             <AgencyLogo name={bid.demandAgency} size={24} maxW={140} className="mr-2 -mt-1" />
             {bid.agency}{bid.demandAgency !== bid.agency && ` · 수요기관 ${bid.demandAgency}`}
-            {!isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">발주처 분석</Link>}
-            <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">업종별 분석</Link>
+            <a href={bid.detailUrl} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">나라장터 원문</a>
           </p>
         </div>
-        {/* 버튼 줄: 원문·입찰점수 예측·준비 도움·요금제 (예전 오른쪽 패널을 한 줄로) */}
+        {/* 버튼 줄: 발주처·업종별 분석·입찰점수 예측·준비 도움 (왼쪽), 즐겨찾기·공유 (오른쪽 끝) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <FavoriteButton item={favOfBid(bid)} />
-          <ShareButton href={bidHref(bid.id)} title={bid.title} />
-          <a href={bid.detailUrl} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터 원문</a>
+          {!isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
+          <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>
           {closed ? (
             <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
           ) : (
             <DetailCtaButtons predictHref={`/premium?bid=${encodeURIComponent(bid.id)}#predict`} />
           )}
+          <div className="ml-auto flex items-center gap-2">
+            <FavoriteButton item={favOfBid(bid)} />
+            <ShareButton href={bidHref(bid.id)} title={bid.title} />
+          </div>
         </div>
       </header>
 

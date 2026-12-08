@@ -1,3 +1,4 @@
+import { StepTitle } from "./StepNo";
 import { wonFull } from "@/lib/format";
 import type { NuriResult, NuriRateStat } from "@/lib/nuri";
 
@@ -8,14 +9,14 @@ const ymd = (iso: string) => iso.slice(0, 10);
  * 민간 예측의 '지난 개찰 결과': 같은 업무·낙찰방법 민간 공고의 개찰 1순위 투찰률 분포와 같은 기관의 지난 개찰.
  * 누리장터는 최종 낙찰 API가 비어 있어 개찰 1순위를 보여 준다. 투찰률 기준(기준금액·예정가격)은 공고마다 다를 수 있다.
  */
-export function NuriRateCard({ stat, award, biz, from, baseAmount, amountLabel, past }: {
+export function NuriRateCard({ stat, award, biz, from, baseAmount, amountLabel, past, step }: { step?: number | string;
   stat?: NuriRateStat; award?: string; biz?: string; from?: string; baseAmount: number; amountLabel: string; past: NuriResult[];
 }) {
   const amt = (r: number) => (baseAmount > 0 ? Math.floor((baseAmount * r) / 100) : 0);
   return (
     <section className="card min-w-0 p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-lg font-bold">지난 개찰 결과</h3>
+        <StepTitle n={step}>지난 개찰 결과</StepTitle>
         <span className="chip">누리장터 민간낙찰정보{from ? ` · ${from}부터` : ""}</span>
       </div>
       <p className="mt-1 text-sm text-ink-500">누리장터 {biz ?? ""} · {award?.replace("에의한낙찰자결정", "") ?? "낙찰방법"} 공고의 개찰 1순위</p>

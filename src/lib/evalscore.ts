@@ -1087,3 +1087,32 @@ export function yearsSince(iso: string, now = new Date()): number {
   if (isNaN(d.getTime())) return 0;
   return Math.max(0, Math.floor((now.getTime() - d.getTime()) / (365.25 * 86400000)));
 }
+
+/** 사용자가 직접 고친 항목 점수(id → 점수)를 반영해 합계·통과 여부·통과 투찰률을 다시 낸다.
+ *  배점이 있는 항목은 0~배점, 가·감점 항목(배점 0 이하)은 그대로 받는다. 고친 항목은 '확인 필요'가 풀린다 */
+export function applyScoreOverrides(p: Prediction, bid: Pick<Bid, "lowerLimitRate">, overrides: Record<string, number>): Prediction & { edited: Set<string> } {
+  const edited = new Set(Object.keys(overrides).filter((id) => p.items.some((i) => i.id === id)));
+  if (!edited.size) return { ...p, edited };
+  const sheet = p.sheet;
+  const items = p.items.map((i) => {
+    if (!edited.has(i.id)) return i;
+    const v = overrides[i.id];
+    const score = round2(i.max > 0 ? Math.min(i.max, Math.max(0, v)) : v);
+    return { ...i, score, unknown: false, ratio: i.max > 0 ? score / i.max : i.ratio, lost: i.max > 0 ? round2(i.max - score) : 0, reason: "직접 입력한 점수" };
+  });
+  const total = round2(items.reduce((s, i) => s + i.score, 0));
+  const pending = round1(items.filter((i) => i.unknown).reduce((s, i) => s + Math.max(0, i.max), 0));
+  const techScore = round2(items.filter((i) => i.kind !== "price").reduce((s, i) => s + i.score, 0));
+  let passed: boolean | undefined = p.passed;
+  let gap: number | undefined = p.gap;
+  const judge = (score: number, need: number) => {
+    const lo = score >= need - 1e-6, hi = score + pending >= need - 1e-6;
+    passed = lo === hi ? lo : undefined;
+    gap = pending ? undefined : round2(score - need);
+  };
+  if (sheet.pass?.kind === "total") judge(total, sheet.pass.score);
+  else if (sheet.pass?.kind === "techRatio") judge(techScore, round1(p.techMax * sheet.pass.ratio));
+  const priceId = sheet.items.find((i) => i.kind === "price")?.id;
+  const rateWindow = pending ? undefined : passWindow(sheet, bid, total - (items.find((i) => i.id === priceId)?.score ?? 0));
+  return { ...p, items, total, pending, techScore, passed, gap, rateWindow, edited };
+}

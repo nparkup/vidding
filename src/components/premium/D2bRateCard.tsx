@@ -1,3 +1,4 @@
+import { StepTitle } from "./StepNo";
 import { wonFull } from "@/lib/format";
 import type { D2bResult } from "@/lib/d2b";
 import type { D2bRateStat } from "@/lib/d2bPredict";
@@ -9,14 +10,14 @@ const ymd = (iso: string) => iso.slice(0, 10);
  * 국방전자조달 예측의 '지난 개찰 결과': 같은 기관(또는 같은 구분) 공고의 개찰 1순위 투찰률 분포와 같은 기관의 지난 개찰 1~3위.
  * 투찰률은 방위사업청 입찰결과의 업체별 투찰률(기초예비가격 기준) 그대로다.
  */
-export function D2bRateCard({ stat, kind, agency, from, baseAmount, past }: {
+export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }: { step?: number | string;
   stat?: D2bRateStat; kind: string; agency: string; from?: string; baseAmount: number; past: D2bResult[];
 }) {
   const amt = (r: number) => (baseAmount > 0 ? Math.floor((baseAmount * r) / 100) : 0);
   return (
     <section className="card min-w-0 p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-lg font-bold">지난 개찰 결과</h3>
+        <StepTitle n={step}>지난 개찰 결과</StepTitle>
         <span className="chip">방위사업청 입찰결과{from ? ` · ${from}부터` : ""}</span>
       </div>
       <p className="mt-1 text-sm text-ink-500">{stat?.scope === "agency" ? `${agency} ${kind} 공고` : `국방전자조달 ${kind} 공고 전체`}의 개찰 1순위</p>

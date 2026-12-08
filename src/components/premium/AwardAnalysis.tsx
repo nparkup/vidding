@@ -4,15 +4,26 @@ import { LineChart } from "@/components/charts/LineChart";
 import { CHART } from "@/components/charts/useWidth";
 import { AmountRate } from "@/components/AmountRate";
 import { won, wonRate } from "@/lib/format";
+import { accountCall, authToken } from "@/lib/account";
 import { METHOD_NAME, priorOf, type AwardAnalysis, type Forecast, type LikelyBidder, type PartGroup, type PastAward, type Related, type SimilarStat, type WinChance } from "@/lib/awards/analysis";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 
-/** 빌드 때 만든 공고별 낙찰 결과 분석. 없으면 null */
+/**
+ * 빌드 때 만든 공고별 낙찰 결과 분석. 없으면 null.
+ * 사정율 표본(assess·assessSimilar)은 공개 파일에 없고(assessLocked), 로그인 회원이면 서버에서 받아 채운다
+ */
 export async function loadAwardAnalysis(id: string): Promise<AwardAnalysis | null> {
   const r = await fetch(`${STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : ""}/award-analysis/${encodeURIComponent(id)}.json`);
   if (!r.ok) return null;
-  return (await r.json()) as AwardAnalysis | null;
+  const a = (await r.json()) as AwardAnalysis | null;
+  if (a?.assessLocked && authToken()) {
+    try {
+      const j = await accountCall<{ assess?: Pick<AwardAnalysis, "assess" | "assessSimilar"> | null }>(`assess&id=${encodeURIComponent(id)}`);
+      if (j.assess) Object.assign(a, j.assess);
+    } catch { /* 서버에 못 닿으면 사정율 분석 없이 보여 준다 */ }
+  }
+  return a;
 }
 
 const pct = (n: number, d = 3) => `${Math.round(n * 10 ** d) / 10 ** d}%`;

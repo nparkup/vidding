@@ -1,0 +1,13 @@
+name: kapt-file-probe
+on: push
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for n in 4393047 4386866 4385426; do
+            echo "== $n GET range"
+            curl -s -m 30 -D - -o /tmp/b -r 0-99 "https://www.k-apt.go.kr/bid/bidFileDownload.do?file_type=bid&file_num=$n" | head -20
+            echo "== $n HEAD"
+            curl -s -m 30 -I "https://www.k-apt.go.kr/bid/bidFileDownload.do?file_type=bid&file_num=$n" | head -20
+          done

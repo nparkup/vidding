@@ -9,6 +9,7 @@ name: 기업 정보 중계 서버 배포
 # 선택: BACKUP_KEY (회원·결제 백업 암호화 키, 아무 긴 문자열). 있으면 Worker 비밀값으로 넣는다. 잃어버리면 암호화한 백업을 풀 수 없다
 # 권장: MEMBER_KEY (회원 개인정보 암호화 키, 16자 이상 임의 문자열). 잃어버리면 회원 자료를 풀 수 없다. 바꿀 때는 예전 키를 MEMBER_KEY_OLD 에
 # 선택: PORTONE_STORE_ID, PORTONE_CHANNEL_KEY, PORTONE_API_SECRET (포트원 V2, 이용권 온라인 결제. 나이스페이먼츠·KCP 는 포트원 채널로 연결). 셋 다 있으면 Worker 비밀값으로 넣는다. 테스트 채널이면 PORTONE_TEST=1
+# 권장: ACTIONS_DISPATCH_TOKEN (이 저장소 Actions 읽기·쓰기 권한 GitHub 토큰). 있으면 Worker 비밀값으로 넣어, Cloudflare 예약이 2시간마다 수집을 제시간에 깨운다 (dispatch.ts)
 # 선택: ADMIN_GITHUB_TOKEN (관리자 화면 GitHub Actions 실행 목록, Actions 읽기 권한만). 있으면 Worker 비밀값 GITHUB_TOKEN 으로 넣는다
 on:
   push:
@@ -255,3 +256,11 @@ jobs:
         run: |
           if [ -z "$ADMIN_GITHUB_TOKEN" ]; then echo "ADMIN_GITHUB_TOKEN 없음: 공개 API로 읽습니다"; exit 0; fi
           printf '%s' "$ADMIN_GITHUB_TOKEN" | npx --yes wrangler@4.40.0 secret put GITHUB_TOKEN
+      - name: 수집 예약 토큰을 Worker 비밀값으로 저장
+        if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+        working-directory: worker/corp-lookup
+        env:
+          ACTIONS_DISPATCH_TOKEN: ${{ secrets.ACTIONS_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$ACTIONS_DISPATCH_TOKEN" ]; then echo "::warning::ACTIONS_DISPATCH_TOKEN 없음: 2시간마다 수집은 GitHub 예약에만 맡깁니다(자주 밀리거나 빠짐)"; exit 0; fi
+          printf '%s' "$ACTIONS_DISPATCH_TOKEN" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put ACTIONS_DISPATCH_TOKEN

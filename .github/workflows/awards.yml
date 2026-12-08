@@ -1,8 +1,10 @@
 name: 낙찰 저장소 수집
 
 # 나라장터 낙찰 10년치를 Cloudflare R2 버킷 bidmate-awards 에 모으고, 매일 추가분을 받는다 (scripts/awards/collect.ts).
-# 처음 채우기(10년치)는 수동 실행(workflow_dispatch, max_minutes 200)으로 채운다. 예약 실행은 매일 05:10 KST 한 번이고,
-# 최근 2주만 다시 받아 몇 분이면 끝난다. 처음 채우기가 시간 한도로 덜 끝났으면 예약 실행이 남은 주를 이어 받는다.
+# 처음 채우기(10년치)는 수동 실행(workflow_dispatch, max_minutes 200)으로 채운다. 예약 실행은 2시간마다(KST 짝수 시 10분)이고
+# 증분으로 받는다: 이번 주는 매번, 지난주는 6시간에 한 번, 그 앞 아직 굳지 않은 주는 하루 한 번만 다시 받는다.
+# 하루 한 번(직전 전체 실행이 20시간 넘게 지났을 때)은 전체 실행으로 기업명 색인·아파트 누적까지 만든다 (나머지는 건너뜀).
+# 처음 채우기가 시간 한도로 덜 끝났으면 예약 실행이 남은 주를 이어 받는다.
 # 필요한 저장소 Secrets: DATA_GO_KR_SERVICE_KEY, CLOUDFLARE_API_TOKEN (Workers R2 Storage Write 권한), CLOUDFLARE_ACCOUNT_ID
 # 개찰 순위 1~5위는 매일 00:40 KST 예약 실행(mode rank)이 따로 받는다. 공고마다 불러야 해서 하루 호출 한도(RANK_DAILY_CALLS) 안에서
 # 최근 주부터 채우고, 수집 실행과 상태 파일이 달라 동시에 돌아도 된다. 다음 수집 실행의 합치기가 샤드에 붙인다.
@@ -10,7 +12,7 @@ name: 낙찰 저장소 수집
 # 용량 한도: R2 사용량이 승인 용량(저장소 변수 R2_APPROVED_BYTES, 기본 5GB)의 90%에 닿거나 예상 최종 용량이 넘으면 올리지 않고 실패로 끝난다.
 on:
   schedule:
-    - cron: "10 20 * * *"   # 매일 05:10 KST (추가분. 사이트 배포 06:40 전에 끝난다)
+    - cron: "10 1-23/2 * * *"   # 2시간마다 KST 짝수 시 10분 (추가분. 사이트 배포 :40 전에 끝난다)
     - cron: "40 15 * * *"   # 매일 00:40 KST 개찰 순위 (하루 호출 한도가 새로 시작된 뒤)
   # PR에서는 수집하지 않고 토큰의 R2 읽기·쓰기 권한만 확인한다
   pull_request:
@@ -35,6 +37,10 @@ on:
       sample_agencies:
         description: "index 모드: 발주처 분석을 로그에 찍을 수요기관 (쉼표로 구분)"
         default: ""
+      full:
+        description: "collect: 전체 실행 (기업명 색인·아파트 누적까지. 보통은 하루 한 번 자동)"
+        type: boolean
+        default: false
       skip_trials:
         description: "index 모드: 사정율 되짚어 보기까지만 하고 '같은 사업' 확인 시험(토큰 사용)은 건너뛴다"
         type: boolean
@@ -46,6 +52,8 @@ on:
 
 permissions:
   contents: read
+  # 지난 원자료 캐시 정리 (2시간마다 1.6GB씩 저장해 저장소 캐시 10GB를 넘기지 않게)
+  actions: write
 
 # PR 점검(R2 권한 확인)은 따로 돌린다: 같은 그룹이면 대기 중인 수집 실행을 밀어내 취소시킨다
 concurrency:
@@ -53,7 +61,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GitHub 예약 실행은 Cloudflare 예약이 같은 시각에 수동 실행으로 이미 깨웠으면 건너뛴다 (worker/corp-lookup/dispatch.ts). 수동·머지 실행은 항상 돈다
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SCHED: ${{ github.event.schedule }}
+        run: |
+          run=true
+          # 개찰 순위 예약(00:40 KST)은 Cloudflare가 깨우지 않으므로 그대로 돈다
+          if [ "$EVENT" = schedule ] && [ "$SCHED" != "40 15 * * *" ]; then
+            since=$(date -u -d '-100 minutes' +%Y-%m-%dT%H:%M:%SZ)
+            n=$(gh api "repos/${{ github.repository }}/actions/workflows/awards.yml/runs?event=workflow_dispatch&created=>$since&per_page=5" --jq '.total_count' || echo 0)
+            if [ "${n:-0}" -gt 0 ]; then run=false; echo "최근 100분 안에 수동 실행 ${n}건이 있어 이번 GitHub 예약 실행은 건너뜀"; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   collect:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
@@ -64,6 +95,7 @@ jobs:
       MODE: ${{ github.event.schedule == '40 15 * * *' && 'rank' || inputs.mode || 'collect' }}
       MAX_MINUTES: ${{ inputs.max_minutes || (github.event.schedule == '40 15 * * *' && '300') || '100' }}
       RANK_DRY: ${{ inputs.rank_dry && '1' || '' }}
+      AWARDS_FULL: ${{ (inputs.full || inputs.mode == 'apt') && '1' || '' }}
       SKIP_TRIALS: ${{ inputs.skip_trials && '1' || '' }}
       CHECK_ONLY: ${{ inputs.check_only && '1' || '' }}
       # 확인 대상에 더할 묶음 공고(업무 둘 이상을 함께 뽑는 공고) 수
@@ -110,3 +142,13 @@ jobs:
         with:
           path: .cache/awards
           key: awards-raw-${{ github.run_id }}
+      - name: 지난 원자료 캐시 정리
+        if: always() && github.event_name != 'pull_request' && env.MODE != 'check' && env.MODE != 'rank'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --key awards-raw- --ref "$GITHUB_REF" --sort created_at --order desc --limit 100 --json id,key \
+            | jq -r '.[] | select(.key | test("^awards-raw-[0-9]+$")) | .id' \
+            | tail -n +2 | while read -r id; do gh cache delete "$id" >/dev/null && echo "지움: awards-raw ($id)"; done

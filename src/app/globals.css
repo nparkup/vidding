@@ -59,3 +59,9 @@
   select,
   textarea { font-size: 16px; }
 }
+
+/* 로그인 전 사정율 분석(BidPriceAnalysis): 흐린 영역 안의 숫자는 한 번 더 흐리게.
+   바깥 1.5px 와 겹쳐 약 3.4px (√(1.5² + 3²)) */
+.lock-nums :is(.tabular-nums, dd, input, .chip, svg text) { filter: blur(3px); }
+/* 큰 금액(예상 예정가격·투찰금액)은 글자가 크고 진해 3px 로는 읽혀서 글자 크기에 비례해 더 흐리게 */
+.lock-nums :is(.text-lg, .text-xl, .text-2xl).tabular-nums { filter: blur(0.4em); }

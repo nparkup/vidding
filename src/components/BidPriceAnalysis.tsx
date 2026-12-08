@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAccount } from "@/lib/account";
 import { A_LABEL, aValueOf, assessStats, bidAmount, type AssessStats, type AValueParts } from "@/lib/awards/assess";
 import type { AwardAnalysis } from "@/lib/awards/analysis";
 import { won, wonFull } from "@/lib/format";
@@ -14,7 +16,37 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
  * 공고 상세의 사정율 분석·투찰금액: 같은 수요기관의 과거 예정가격 ÷ 기초금액(사정율) 흐름과 분포,
  * 낙찰이 많이 몰린 구간 3개, 사정율·하한율·A값으로 투찰금액 계산
  */
-export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined }) {
+export function BidPriceAnalysis(props: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined }) {
+  const acc = useAccount();
+  if (acc.status === "in") return <PriceAnalysisBody {...props} />;
+  return <PriceAnalysisLocked loading={acc.status === "loading"}><PriceAnalysisBody {...props} /></PriceAnalysisLocked>;
+}
+
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+/**
+ * 로그인 전: 이 공고의 실제 사정율 분석·투찰금액 화면을 흐리게 보여 주고 가운데에 '비드매트릭스로 분석 확인' 버튼.
+ * 누르면 로그인 화면으로 가고, 로그인 뒤 이 공고로 돌아온다. 흐린 화면은 누르거나 입력할 수 없다
+ */
+function PriceAnalysisLocked({ loading, children }: { loading: boolean; children: React.ReactNode }) {
+  const router = useRouter();
+  const go = () => {
+    const here = `${window.location.pathname.slice(BASE.length) || "/"}${window.location.search}`;
+    router.push(`/login?next=${encodeURIComponent(here)}`);
+  };
+  return (
+    <div className="relative overflow-hidden rounded-3xl" aria-label="사정율 분석 · 투찰금액 (로그인 후 확인)">
+      <div aria-hidden inert className="lock-nums pointer-events-none select-none blur-[1.5px]">{children}</div>
+      <div className="absolute inset-0 flex items-center justify-center bg-white/30 p-4">
+        {!loading && (
+          <button type="button" onClick={go} className="btn-mint max-w-full whitespace-nowrap px-[22px] py-[11px] text-base sm:px-8 sm:py-4 sm:text-[22px]">비드매트릭스로 분석 확인</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PriceAnalysisBody({ bid, info, analysis }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined }) {
   const st = useMemo(() => assessStats(analysis?.assess, info?.baseRange, bid.postedAt.slice(0, 10)), [analysis, info?.baseRange, bid.postedAt]);
   const hasBase = !!info?.base;
   // 기초금액·예정가격·투찰금액은 모두 부가세 포함. 기초금액이 없으면 배정예산(부가세 포함), 그것도 없으면 추정가격(부가세 별도)에 10%를 더해 채운다
@@ -88,7 +120,7 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
                   <li key={w.lo} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-sm">
                     <button type="button" onClick={() => setRatio(mid)} className="min-w-0 text-left">
                       <span className="font-bold tabular-nums">{i + 1}. {pct(w.lo, 2)} ~ {pct(w.hi, 2)}</span>
-                      <span className="ml-2 text-xs text-ink-500">표본 {w.n}건 · 최근 가중 {Math.round(w.share * 100)}% (고르게 나뉘면 {Math.round(st.baseline * 100)}%)</span>
+                      <span className="ml-2 text-xs tabular-nums text-ink-500">표본 {w.n}건 · 최근 가중 {Math.round(w.share * 100)}% (고르게 나뉘면 {Math.round(st.baseline * 100)}%)</span>
                     </button>
                     {amountAt(mid) > 0 && <span className="shrink-0 font-semibold tabular-nums">{wonFull(amountAt(mid))}</span>}
                   </li>
@@ -143,7 +175,7 @@ export function BidPriceAnalysis({ bid, info, analysis }: { bid: Bid; info?: Not
         {calc && safe > 0 && (
           <div className="mt-3 grid gap-1 border-t border-white/15 pt-3 text-xs text-ink-300">
             {inRange.length > 0 && (
-              <p>이 금액은 사정율이 {pct(ratio)} 이하로 뽑힐 때만 하한 이상입니다. 과거 {inRange.length}건 중 {passN}건({Math.round((passN / inRange.length) * 100)}%)이 그랬고, 나머지는 하한 미달입니다.</p>
+              <p className="tabular-nums">이 금액은 사정율이 {pct(ratio)} 이하로 뽑힐 때만 하한 이상입니다. 과거 {inRange.length}건 중 {passN}건({Math.round((passN / inRange.length) * 100)}%)이 그랬고, 나머지는 하한 미달입니다.</p>
             )}
             <p>
               예비가격 범위 끝({pct(range[1], 0)})이 뽑혀도 하한 이상인 금액: <span className="font-semibold tabular-nums text-white">{wonFull(safe)}</span>

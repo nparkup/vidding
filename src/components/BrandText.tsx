@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 
-/** 비드매트릭스·비드파인더·비드아틀라스·비드인사이트 */
-const BRAND_RE = /비드(매트릭스|파인더|아틀라스|인사이트)/g;
+/** 비드매트릭스·비드파인더·비드아틀라스·비드프리비전 */
+const BRAND_RE = /비드(매트릭스|파인더|아틀라스|프리비전)/g;
 
 /** 브랜드 이름 하나: 로고처럼 "비드" + 민트색 나머지. dark는 어두운 배경용 */
 export function Brand({ tail, dark = false }: { tail: string; dark?: boolean }) {

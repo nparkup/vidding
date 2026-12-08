@@ -109,7 +109,7 @@ export function MatchDemo() {
             )}
           </ul>
           <Link href={`/bids?${qs}`} className="btn-primary mt-4 w-full">
-            내 조건으로 전체 공고 분석 보기
+            비드매트릭스 공고 분석 보기
           </Link>
         </div>
       </div>

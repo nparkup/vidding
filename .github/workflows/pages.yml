@@ -1,18 +1,26 @@
 name: GitHub Pages 배포
 
-# 영업일 아침·점심·저녁(KST 06:40, 11:40, 16:40)에 나라장터 공고를 새로 받아 사이트를 다시 만든다.
+# 2시간마다(KST 00:40, 02:40, … 22:40, Cloudflare 예약이 수동 실행으로 깨우고 GitHub 예약은 예비) 나라장터·공동주택·누리장터 공고를 받아 사이트를 다시 만든다.
+# 공고 목록은 증분으로 받는다: 오늘·어제와 처음 보는 날만 새로 받고 지난 날은 날짜별 캐시(.cache/nara-days)를 쓴다.
+# 하루에 한 번(직전 전체 받기가 20시간 넘게 지났을 때)은 60일 전체를 다시 받는다 (src/lib/nara/dayCache.ts).
 # main 머지(push) 배포는 화면 코드만 바뀌었으면 공고를 다시 받지 않고 직전 배포 자료(data/bids.json)를 캐시에서 꺼내 쓴다.
 # 수집 코드(scripts/fetch-deps.mjs 가 찾는 파일)나 패키지가 바뀌었거나, 저장된 자료가 없거나 4일 넘게 묵었으면 새로 받는다.
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "40 21 * * 0-4"   # 월~금 06:40 KST
-    - cron: "40 2,7 * * 1-5"  # 월~금 11:40, 16:40 KST
+    - cron: "40 1-23/2 * * *"   # 매일 2시간마다 (UTC 홀수 시 = KST 짝수 시 40분. 낙찰 수집 10분 뒤)
   workflow_dispatch:
+    inputs:
+      full:
+        description: "공고 목록 60일 전체를 다시 받기 (보통은 하루 한 번 자동)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  # 지난 캐시 정리(2시간마다 수백 MB씩 쌓여 저장소 캐시 10GB를 넘기지 않게)
+  actions: write
   pages: write
   id-token: write
 
@@ -21,7 +29,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GitHub 예약 실행은 Cloudflare 예약이 같은 시각에 수동 실행으로 이미 깨웠으면 건너뛴다 (worker/corp-lookup/dispatch.ts). 수동·머지 실행은 항상 돈다
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            since=$(date -u -d '-100 minutes' +%Y-%m-%dT%H:%M:%SZ)
+            n=$(gh api "repos/${{ github.repository }}/actions/workflows/pages.yml/runs?event=workflow_dispatch&created=>$since&per_page=5" --jq '.total_count' || echo 0)
+            if [ "${n:-0}" -gt 0 ]; then run=false; echo "최근 100분 안에 수동 실행 ${n}건이 있어 이번 GitHub 예약 실행은 건너뜀"; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -130,9 +159,19 @@ jobs:
           path: .cache/d2b
           key: d2b-${{ github.run_id }}
           restore-keys: d2b-
+      # 공고 목록 날짜별 캐시 (증분 수집). 굳은 날은 다시 받지 않는다
+      - name: 공고 목록 날짜별 캐시 복원
+        if: steps.mode.outputs.mode == 'fetch'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/nara-days
+          key: nara-days-${{ github.run_id }}
+          restore-keys: nara-days-
       - name: 나라장터 공고 수집
         if: steps.mode.outputs.mode == 'fetch'
         env:
+          NARA_DAY_CACHE: .cache/nara-days
+          NARA_FULL: ${{ inputs.full && '1' || '' }}
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}
           # 낙찰 저장소(R2)에서 낙찰률 통계와 공고 분류를 읽는다. 없으면 예전 방식으로 간다
@@ -141,6 +180,12 @@ jobs:
           # 첨부 PDF·HWP 본문과 낙찰 색인을 한 프로세스에서 읽어 기본 힙(약 2GB)을 넘길 때가 있다
           NODE_OPTIONS: --max-old-space-size=6144
         run: npx tsx --conditions=react-server scripts/fetch-bids.ts data/bids.json
+      - name: 공고 목록 날짜별 캐시 저장
+        if: always() && steps.mode.outputs.mode == 'fetch'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/nara-days
+          key: nara-days-${{ github.run_id }}
       - name: 전년도 낙찰률 캐시 저장
         if: always() && steps.mode.outputs.mode == 'fetch'
         uses: actions/cache/save@v4
@@ -192,6 +237,21 @@ jobs:
             data/d2b-bids.json
             data/synced-at
           key: bids-data-${{ github.run_id }}
+      # 2시간마다 새 캐시를 저장하므로 같은 이름의 지난 캐시는 지운다 (최신 것만 남김, 머지 배포가 쓰는 공고 자료는 2개).
+      # 캐시가 10GB를 넘으면 GitHub이 오래 안 쓴 것부터 지워 낙찰 원자료 캐시까지 밀려나기 때문
+      - name: 지난 캐시 정리
+        if: always() && steps.mode.outputs.mode == 'fetch'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for spec in award-stats-:1 attach-text-:1 contracts-:1 apt-:1 nuri-:1 nara-days-:1 bids-data-:2; do
+            prefix=${spec%:*}; keep=${spec##*:}
+            gh cache list --key "$prefix" --ref "$GITHUB_REF" --sort created_at --order desc --limit 100 --json id,key \
+              | jq -r --arg p "$prefix" '.[] | select(.key | startswith($p)) | select(.key | test("^" + $p + "[0-9]+$")) | .id' \
+              | tail -n +$((keep + 1)) | while read -r id; do gh cache delete "$id" >/dev/null && echo "지움: $prefix ($id)"; done
+          done
       - name: 기업 정보 중계 서버 주소 확인
         id: corp
         env:
@@ -230,6 +290,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx tsx scripts/awards/industryFiles.ts public/industry-period
+      # 예측 성적표 (지난 8주 예측과 실제 개찰 비교, 매주 낙찰 수집이 R2에 만든다). 실패해도 저장소 파일로 계속
+      - name: 예측 성적표 받기
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx tsx scripts/awards/scorecardFile.ts public/scorecard.json
       - name: 정적 사이트 빌드
         env:
           BIDS_FILE: data/bids.json

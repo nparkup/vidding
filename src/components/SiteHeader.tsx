@@ -24,6 +24,7 @@ export const NAV: Entry[] = [
       { href: "/d2b-bids", label: "국방전자조달 입찰 공고", desc: "방위사업청·각 군 물품·용역·시설공사" },
       { href: "/changes", label: "정정·취소 공고", desc: "바뀌거나 취소된 공고" },
       { href: "/plans", label: "발주계획", desc: "기관이 미리 올린 발주 예정 사업" },
+      { href: "/calendar", label: "입찰 달력", desc: "마감·개찰·현장설명 일정을 날짜별로" },
     ],
   },
   {
@@ -34,7 +35,6 @@ export const NAV: Entry[] = [
       { href: "/analysis/agency", label: "발주처 분석", desc: "수요기관별 낙찰률·사정율·주요 낙찰업체" },
       { href: "/analysis/industry", label: "업종별 분석", desc: "업종별 낙찰률 추이·주요 발주기관·낙찰업체" },
       { href: "/analysis/rival", label: "경쟁사 투찰 성향", desc: "경쟁사 사정율·주요 발주처" },
-      { href: "/analysis/mine", label: "우리 회사 진단", desc: "우리 회사 낙찰 기록으로 투찰 습관 점검" },
       { href: "/prespecs", label: "사전규격 미리보기", desc: "본공고 전에 공개된 규격" },
       { href: "/contracts", label: "계약현황", desc: "최근 2주 계약업체·금액·기간" },
       { href: "/mybox", label: "내 서류함", desc: "담아 둔 관심공고와 제출서류", mybox: true },
@@ -46,6 +46,7 @@ export const NAV: Entry[] = [
       { href: "/premium", label: "나라장터 입찰 예측", desc: "적격심사·협상 예상 평가점수와 투찰률" },
       { href: "/premium/apt", label: "공동주택 입찰 예측", desc: "아파트 청소·경비 공고 예상 낙찰금액" },
       { href: "/premium/nuri", label: "누리장터 입찰 예측", desc: "누리장터 공고 예상 평가점수" },
+      { href: "/accuracy", label: "예측 성적표", desc: "예측과 실제 개찰 결과 비교" },
     ],
   },
   { label: "요금제", href: "/pricing" },

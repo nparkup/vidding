@@ -47,6 +47,37 @@ function PriceAnalysisLocked({ loading, children }: { loading: boolean; children
   );
 }
 
+// 사정율 조절바: 처음 값(기준값)을 막대 위에 눈금으로 표시하고, 누르면 그 값으로 되돌린다
+function RatioSlider({ range, value, onChange, base, baseNote }: { range: [number, number]; value: number; onChange: (v: number) => void; base: number; baseNote: string }) {
+  const [lo, hi] = range;
+  const f = hi > lo ? Math.min(1, Math.max(0, (base - lo) / (hi - lo))) : 0.5;
+  // 기본 조절 손잡이(약 16px)의 가운데가 움직이는 폭에 맞춘 위치
+  const left = `calc(${(f * 100).toFixed(3)}% + ${(8 - f * 16).toFixed(2)}px)`;
+  const moved = Math.abs(value - base) > 0.0005;
+  return (
+    <div className="mt-4">
+      <div className="relative pt-7">
+        <button
+          type="button"
+          onClick={() => onChange(base)}
+          title="기준값으로 되돌리기"
+          className={`absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums transition ${moved ? "border-mint bg-mint text-white hover:bg-mint/80" : "border-white/25 bg-white/5 text-ink-200"}`}
+          style={{ left, ...(f < 0.12 ? { transform: "translateX(-8px)" } : f > 0.88 ? { transform: "translateX(calc(-100% + 8px))" } : {}) }}
+        >
+          기준 {pct(base)}
+        </button>
+        <span aria-hidden className="pointer-events-none absolute bottom-0 top-6 w-0.5 -translate-x-1/2 rounded bg-mint" style={{ left }} />
+        <input type="range" min={lo} max={hi} step={0.01} value={value} onChange={(e) => onChange(Number(e.target.value))} className="relative w-full accent-mint" aria-label="사정율" />
+      </div>
+      <div className="mt-1 flex justify-between text-[11px] tabular-nums text-ink-300">
+        <span>{pct(lo, 0)}</span>
+        <span className="min-w-0 px-2 text-center">기준값: {baseNote}{moved ? " · 누르면 되돌아갑니다" : ""}</span>
+        <span>{pct(hi, 0)}</span>
+      </div>
+    </div>
+  );
+}
+
 function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined; wrapRest?: (rest: React.ReactNode) => React.ReactNode }) {
   const st = useMemo(() => assessStats(analysis?.assess, info?.baseRange, bid.postedAt.slice(0, 10)), [analysis, info?.baseRange, bid.postedAt]);
   const hasBase = !!info?.base;
@@ -156,7 +187,7 @@ function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: 
             <input inputMode="numeric" value={aVal ? aVal.toLocaleString("ko-KR") : ""} onChange={(e) => setAVal(Number(e.target.value.replace(/\D/g, "")) || 0)} className="calc-input" placeholder="0" />
           </Field>
         </div>
-        <input type="range" min={range[0]} max={range[1]} step={0.01} value={ratio} onChange={(e) => setRatio(Number(e.target.value))} className="mt-4 w-full accent-mint" aria-label="사정율" />
+        <RatioSlider range={range} value={ratio} onChange={setRatio} base={ratioDefault} baseNote={st ? (st.windows[0] ? "낙찰이 많이 몰린 1순위 구간 가운데" : "과거 사정율 가운데 값") : "과거 자료 없음, 100%"} />
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <div>
             <p className="text-xs text-ink-300">예상 예정가격 (기초금액 × 사정율, 부가세 포함)</p>

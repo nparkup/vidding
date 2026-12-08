@@ -19,14 +19,15 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export function BidPriceAnalysis(props: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined }) {
   const acc = useAccount();
   if (acc.status === "in") return <PriceAnalysisBody {...props} />;
-  return <PriceAnalysisLocked loading={acc.status === "loading"}><PriceAnalysisBody {...props} /></PriceAnalysisLocked>;
+  const loading = acc.status === "loading";
+  return <PriceAnalysisBody {...props} wrapRest={(rest) => <PriceAnalysisLocked loading={loading}>{rest}</PriceAnalysisLocked>} />;
 }
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 /**
- * 로그인 전: 이 공고의 실제 사정율 분석·투찰금액 화면을 흐리게 보여 주고 가운데에 '비드매트릭스로 분석 확인' 버튼.
- * 누르면 로그인 화면으로 가고, 로그인 뒤 이 공고로 돌아온다. 흐린 화면은 누르거나 입력할 수 없다
+ * 로그인 전: 제목·설명·'사정율이란?'은 그대로 두고, 그 아래 이 공고의 실제 분석(통계·그래프·구간·계산기)을 흐리게 보여 주고
+ * 가운데에 '비드매트릭스로 분석 확인' 버튼. 누르면 로그인 화면으로 가고, 로그인 뒤 이 공고로 돌아온다. 흐린 부분은 누르거나 입력할 수 없다
  */
 function PriceAnalysisLocked({ loading, children }: { loading: boolean; children: React.ReactNode }) {
   const router = useRouter();
@@ -35,7 +36,7 @@ function PriceAnalysisLocked({ loading, children }: { loading: boolean; children
     router.push(`/login?next=${encodeURIComponent(here)}`);
   };
   return (
-    <div className="relative overflow-hidden rounded-3xl" aria-label="사정율 분석 · 투찰금액 (로그인 후 확인)">
+    <div className="relative" aria-label="사정율 분석 결과 (로그인 후 확인)">
       <div aria-hidden inert className="lock-nums pointer-events-none select-none blur-[1.5px]">{children}</div>
       <div className="absolute inset-0 flex items-center justify-center bg-white/30 p-4">
         {!loading && (
@@ -46,7 +47,7 @@ function PriceAnalysisLocked({ loading, children }: { loading: boolean; children
   );
 }
 
-function PriceAnalysisBody({ bid, info, analysis }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined }) {
+function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined; wrapRest?: (rest: React.ReactNode) => React.ReactNode }) {
   const st = useMemo(() => assessStats(analysis?.assess, info?.baseRange, bid.postedAt.slice(0, 10)), [analysis, info?.baseRange, bid.postedAt]);
   const hasBase = !!info?.base;
   // 기초금액·예정가격·투찰금액은 모두 부가세 포함. 기초금액이 없으면 배정예산(부가세 포함), 그것도 없으면 추정가격(부가세 별도)에 10%를 더해 채운다
@@ -91,6 +92,7 @@ function PriceAnalysisBody({ bid, info, analysis }: { bid: Bid; info?: NoticeInf
       </p>
       <AssessExplain />
 
+      {wrapRest(<>
       {st ? (
         <>
           <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -197,6 +199,7 @@ function PriceAnalysisBody({ bid, info, analysis }: { bid: Bid; info?: NoticeInf
       <p className="mt-3 text-xs leading-relaxed text-ink-400">
         예정가격은 개찰 때 복수예비가격 15개 중 4개를 추첨해 정해지므로 미리 알 수 없습니다.<br />과거 분포는 참고 자료이며, 하한율에 못 미치면 탈락하므로 금액은 원 단위로 올렸습니다.<br />기초금액·예정가격·투찰금액은 부가세 포함이고, 공고의 추정가격은 부가세 별도입니다.<br />최종 금액은 공고문과 나라장터 기초금액 공개 내용을 확인하세요.
       </p>
+      </>)}
     </section>
   );
 }

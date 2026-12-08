@@ -426,8 +426,10 @@ export default async function Home() {
           <p className="mx-auto inline-flex items-center gap-2 rounded-full border border-mint-100 bg-white px-3.5 py-1.5 text-[13px] font-semibold text-mint-700 shadow-card">
             입찰공고 낙찰정보 빅데이터 분석 정보
           </p>
-          <h1 className="mx-auto mt-6 max-w-4xl text-[40px] font-extrabold leading-[1.15] tracking-[-0.045em] sm:text-6xl lg:text-[72px]">
+          <h1 className="mx-auto mt-6 max-w-4xl text-[length:min(40px,8.6vw)] font-extrabold leading-[1.15] tracking-[-0.045em] sm:text-6xl lg:text-[72px]">
             공고마다 데이터로 분석하고
+            <br />
+            경쟁사의 입찰 전략을 꿰뚫고
             <br />
             <span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">결정은 대표님과 실무자가!</span>
           </h1>

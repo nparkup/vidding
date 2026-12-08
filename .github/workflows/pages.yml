@@ -160,6 +160,15 @@ jobs:
           path: .cache/d2b
           key: d2b-${{ github.run_id }}
           restore-keys: d2b-
+      - name: 국방전자조달 순위 채우기 캐시 복원·합치기 (d2b-fill.yml)
+        if: steps.mode.outputs.mode == 'fetch'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/d2b-fill
+          key: d2bfill-${{ github.run_id }}
+          restore-keys: d2bfill-
+      - if: steps.mode.outputs.mode == 'fetch'
+        run: node scripts/d2b-cache-merge.mjs .cache/d2b .cache/d2b-fill && rm -rf .cache/d2b-fill
       # 공고 목록 날짜별 캐시 (증분 수집). 굳은 날은 다시 받지 않는다
       - name: 공고 목록 날짜별 캐시 복원
         if: steps.mode.outputs.mode == 'fetch'

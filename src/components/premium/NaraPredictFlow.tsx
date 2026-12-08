@@ -16,6 +16,7 @@ import { CloseDdayBadge } from "@/components/Badges";
 import { useAccount, useAccountRefresh } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
 import { applyCorpEdit, editedKeys, validIndustries } from "@/lib/bizProfile";
+import { isStale, loadSavedCorp, saveCorp, savedDate } from "@/lib/bizCorp";
 import { corpBlocker, makeListJudge, type ListVerdict } from "@/lib/listEligibility";
 import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
@@ -28,7 +29,7 @@ import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, CorpPanel, fetchCorp, P
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
 
-type Lookup = { status: "idle" } | { status: "loading"; no: string } | { status: "done"; corp: CorpLookup } | { status: "error"; no: string; msg: string };
+type Lookup = { status: "idle" } | { status: "loading"; no: string } | { status: "done"; corp: CorpLookup; savedAt?: string } | { status: "error"; no: string; msg: string };
 
 /**
  * 출처별 설정 (모두 선택, 기본값은 나라장터 동작). 국방전자조달(/premium/d2b) 등 다른 출처가 같은 3단계 흐름을 쓴다.
@@ -85,16 +86,28 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
   const memberNo = acc.status === "in" && validBizno(acc.bizno) ? acc.bizno : null;
   const memberCompany = acc.status === "in" ? acc.member?.company || acc.company : "";
 
+  /**
+   * 회원 자기 회사는 사업자정보설정에 저장한 조회 결과를 불러 쓴다 (사용자 요청 2026-12-08).
+   * 저장한 결과가 없거나 오래됐으면(30일) 새로 조회해 사업자정보설정에도 저장한다.
+   */
   async function run(no: string) {
     setLookup({ status: "loading", no });
     setBidId(null);
     try {
-      const c = await fetchCorp(no);
+      const mine = no === memberNo;
+      const saved = mine ? await loadSavedCorp(no) : null;
+      let c: CorpLookup;
+      let savedAt: string | undefined;
+      if (saved && !isStale(saved)) { c = saved; savedAt = saved.savedAt; }
+      else {
+        c = await fetchCorp(no);
+        if (mine) savedAt = (await saveCorp(c))?.savedAt;
+      }
       if (!c.corpName && !c.nts?.registered) setLookup({ status: "error", no, msg: "조회된 기업 정보가 없습니다. 회원 정보에 등록한 사업자등록번호가 맞는지 확인해 주세요." });
       else {
         store.fill(c);
         bizApplied.current = "";
-        setLookup({ status: "done", corp: c });
+        setLookup({ status: "done", corp: c, savedAt });
       }
     } catch (e) {
       setLookup({ status: "error", no, msg: (e as Error).message || "조회에 실패했습니다. 잠시 후 다시 시도해 주세요." });
@@ -228,7 +241,12 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
               </div>
             )}
             {corp && <CorpCard corp={corp} blocker={blocker} edited={editedKeys(corpEdit)} />}
-            {corp && <button type="button" className="mt-3 text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => run(corp.bizno)}>다시 조회</button>}
+            {corp && (
+              <p className="mt-3 text-xs leading-relaxed text-ink-500">
+                마이페이지 사업자정보설정에 저장된 기업 정보입니다{lookup.status === "done" && lookup.savedAt ? ` (${savedDate({ ...corp, savedAt: lookup.savedAt })} 조회)` : ""}.{" "}
+                <Link href="/account/business" className="font-semibold text-ink underline underline-offset-4">사업자정보설정</Link>에서 직접 수정하거나 다시 조회할 수 있습니다.
+              </p>
+            )}
             {corp && (
               // 조회한 기업 정보(국세청·나라장터·금융위원회 등)는 1단계 카드 안에 둔다 (사용자 요청 2026-12-08)
               <details className="group mt-3 rounded-2xl border border-ink-100">

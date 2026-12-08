@@ -13,7 +13,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { accountCall, refreshAccount, useAccount, useAccountRefresh, type AccountMember } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
-import { applyBizProfile, bizProfileOf, CompanyBasics, CORP_LOOKUP_ON, fetchCorp, fetchPatentLookup, savedPatentLookup, useCompanyStore } from "@/components/premium/ScorePredictor";
+import { loadSavedCorp, saveCorp as storeCorp, savedDate } from "@/lib/bizCorp";
+import { applyBizProfile, bizProfileOf, CompanyBasics, CorpPanel, CORP_LOOKUP_ON, fetchCorp, fetchPatentLookup, savedPatentLookup, useCompanyStore } from "@/components/premium/ScorePredictor";
 import { PatentSettings } from "./PatentSettings";
 import type { PatentLookup } from "@/lib/patents";
 import { CorpCard } from "@/components/premium/NaraPredictFlow";
@@ -24,7 +25,7 @@ import { LoadingBar } from "@/components/premium/LoadingBar";
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
 const when = (iso: string) => new Date(iso).toLocaleString("ko-KR", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Seoul" });
 
-type Lookup = { status: "idle" | "loading" } | { status: "done"; corp: CorpLookup } | { status: "error"; msg: string };
+type Lookup = { status: "idle" | "loading" } | { status: "done"; corp: CorpLookup; savedAt?: string } | { status: "error"; msg: string };
 
 export function BusinessSettings() {
   const acc = useAccount();
@@ -55,14 +56,22 @@ export function BusinessSettings() {
     try { setPatentRes(await fetchPatentLookup(no)); } finally { setPatentLoading(false); }
   }
 
-  async function run(no: string) {
+  /** 기업 조회. fresh 가 아니면 저장한 조회 결과부터 쓴다. 새로 조회한 결과는 저장해 입찰점수 예측이 불러 쓴다 */
+  async function run(no: string, fresh = true) {
     setLookup({ status: "loading" });
     setMsg(null);
     applied.current = "";
     try {
+      const saved0 = fresh ? null : await loadSavedCorp(no);
+      if (saved0) { store.fill(saved0); setLookup({ status: "done", corp: saved0, savedAt: saved0.savedAt }); return; }
+      if (!CORP_LOOKUP_ON) { setLookup({ status: "error", msg: "기업 조회 서버에 연결할 수 없습니다. 값은 아래에서 직접 넣어 저장할 수 있습니다." }); return; }
       const c = await fetchCorp(no);
       if (!c.corpName && !c.nts?.registered) setLookup({ status: "error", msg: "조회된 기업 정보가 없습니다. 값은 아래에서 직접 넣어 저장할 수 있습니다." });
-      else { store.fill(c); setLookup({ status: "done", corp: c }); }
+      else {
+        store.fill(c);
+        const s0 = await storeCorp(c);
+        setLookup({ status: "done", corp: c, savedAt: s0?.savedAt });
+      }
     } catch (e) {
       setLookup({ status: "error", msg: (e as Error).message || "조회에 실패했습니다. 값은 아래에서 직접 넣어 저장할 수 있습니다." });
     }
@@ -73,8 +82,7 @@ export function BusinessSettings() {
     if (!bizno || started.current === bizno) return;
     started.current = bizno;
     void runPatents(bizno);
-    if (CORP_LOOKUP_ON) run(bizno);
-    else setLookup({ status: "error", msg: "기업 조회 서버에 연결할 수 없습니다. 값은 아래에서 직접 넣어 저장할 수 있습니다." });
+    void run(bizno, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bizno]);
 
@@ -174,16 +182,27 @@ export function BusinessSettings() {
         ) : (
           <>
             {shownCorp && <CorpCard corp={shownCorp} blocker={null} edited={editedKeys(savedEdit)} />}
+            {shownCorp && corp && (
+              // 조회한 기업 정보 상세 (사용자 요청 2026-12-08): 입찰점수 예측은 여기 저장된 내용을 불러 쓴다
+              <details open className="group mt-3 rounded-2xl border border-ink-100">
+                <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
+                  <span className="font-bold">조회한 기업 정보 <span className="font-normal text-ink-500">{lookup.status === "done" && lookup.savedAt ? `${savedDate({ ...corp, savedAt: lookup.savedAt })} 조회` : ""}</span></span>
+                  <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">국세청·나라장터·금융위원회 자료 펼치기</span><span className="hidden group-open:inline">접기</span></span>
+                </summary>
+                <div className="border-t border-ink-100 p-3"><CorpPanel corp={shownCorp} /></div>
+              </details>
+            )}
             {lookup.status !== "loading" && (
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <button type="button" className="btn-ghost btn-sm" onClick={startEdit}>직접 수정</button>
                 {savedEdit && corp && <button type="button" disabled={busy} className="text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => void saveCorp(undefined, "조회한 값으로 되돌렸습니다.")}>조회 값으로 되돌리기</button>}
-                {CORP_LOOKUP_ON && <button type="button" className="text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => { run(bizno); void runPatents(bizno); }}>다시 조회</button>}
+                {CORP_LOOKUP_ON && <button type="button" className="text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => { void run(bizno); void runPatents(bizno); }}>다시 조회</button>}
               </div>
             )}
           </>
         )}
         {corpMsg && <p className={`mt-3 text-sm ${corpMsg.ok ? "text-mint-700" : "text-coral"}`}>{corpMsg.t}</p>}
+        {!editing && corp && <p className="mt-2 text-xs text-ink-500">입찰점수 예측은 다시 조회하지 않고 여기 저장된 기업 정보를 불러 씁니다. 저장한 지 30일이 지나면 예측할 때 새로 조회해 함께 바꿉니다.</p>}
         {!editing && savedEdit && <p className="mt-2 text-xs text-ink-500">직접 고친 칸은 &lsquo;수정됨&rsquo;으로 표시합니다. 다시 조회해도 고친 값이 우선하며, 고치지 않은 칸은 조회할 때마다 최신 값을 씁니다.</p>}
       </section>
 

@@ -120,7 +120,7 @@ function PriceAnalysisBody({ bid, info, analysis }: { bid: Bid; info?: NoticeInf
                   <li key={w.lo} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-sm">
                     <button type="button" onClick={() => setRatio(mid)} className="min-w-0 text-left">
                       <span className="font-bold tabular-nums">{i + 1}. {pct(w.lo, 2)} ~ {pct(w.hi, 2)}</span>
-                      <span className="ml-2 text-xs text-ink-500">표본 {w.n}건 · 최근 가중 {Math.round(w.share * 100)}% (고르게 나뉘면 {Math.round(st.baseline * 100)}%)</span>
+                      <span className="ml-2 text-xs tabular-nums text-ink-500">표본 {w.n}건 · 최근 가중 {Math.round(w.share * 100)}% (고르게 나뉘면 {Math.round(st.baseline * 100)}%)</span>
                     </button>
                     {amountAt(mid) > 0 && <span className="shrink-0 font-semibold tabular-nums">{wonFull(amountAt(mid))}</span>}
                   </li>
@@ -175,7 +175,7 @@ function PriceAnalysisBody({ bid, info, analysis }: { bid: Bid; info?: NoticeInf
         {calc && safe > 0 && (
           <div className="mt-3 grid gap-1 border-t border-white/15 pt-3 text-xs text-ink-300">
             {inRange.length > 0 && (
-              <p>이 금액은 사정율이 {pct(ratio)} 이하로 뽑힐 때만 하한 이상입니다. 과거 {inRange.length}건 중 {passN}건({Math.round((passN / inRange.length) * 100)}%)이 그랬고, 나머지는 하한 미달입니다.</p>
+              <p className="tabular-nums">이 금액은 사정율이 {pct(ratio)} 이하로 뽑힐 때만 하한 이상입니다. 과거 {inRange.length}건 중 {passN}건({Math.round((passN / inRange.length) * 100)}%)이 그랬고, 나머지는 하한 미달입니다.</p>
             )}
             <p>
               예비가격 범위 끝({pct(range[1], 0)})이 뽑혀도 하한 이상인 금액: <span className="font-semibold tabular-nums text-white">{wonFull(safe)}</span>

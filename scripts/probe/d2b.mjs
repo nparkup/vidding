@@ -1,4 +1,4 @@
-// probe r10
+// probe r11
 const KEY = process.env.D2B_SERVICE_KEY || process.env.DATA_GO_KR_SERVICE_KEY;
 const B = "https://apis.data.go.kr/1690000/";
 const DROP = /^(rptrKore|chargerNm|chargerCttpc)$/;
@@ -38,6 +38,10 @@ async function lists(svc, op, b, e, extra = {}, winKeys = Object.keys(wins)) {
 { const u = new URL("https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServc02"); u.searchParams.set("serviceKey", KEY); for (const [k,v] of Object.entries({pageNo:1,numOfRows:1,inqryDiv:1,inqryBgnDt:ago(1)+"0000",inqryEndDt:ymd(now)+"2359",type:"json"})) u.searchParams.set(k,v); const t = await (await fetch(u)).text(); console.log("대조 나라장터:", t.slice(0,200)); }
 // 0b. http 로도
 { const u = "http://apis.data.go.kr/1690000/CodeInqireService/getOrntCodeList?serviceKey="+KEY+"&pageNo=1&numOfRows=5"; const t = await (await fetch(u)).text(); console.log("http 코드:", t.slice(0,300)); }
+// 0d. 센터 안내 주소 그대로
+{ const crypto = await import("node:crypto"); console.log("키 해시", crypto.createHash("sha256").update(KEY).digest("hex"), "D2B키 따로", !!process.env.D2B_SERVICE_KEY);
+  const u = `https://apis.data.go.kr/1690000/BidPblancInfoService/getOutnatnCmpetBidPblancDetail?serviceKey=${KEY}&pageNo=1&numOfRows=10&pblancYear=2025&pblancNo=ELA0027&pblancOdr=1&dcsNo=DBAL5004&groupNo=001`;
+  const t = await (await fetch(u)).text(); console.log("센터주소:", t.replace(/\s+/g," ").slice(0,400)); }
 // 0c. 키 넣는 방식 변형
 { const base="https://apis.data.go.kr/1690000/CodeInqireService/getOrntCodeList";
   const vars = { "ServiceKey": `${base}?ServiceKey=${KEY}&pageNo=1&numOfRows=3`, "serviceKey-upper": `${base}?serviceKey=${KEY.toUpperCase()}&pageNo=1&numOfRows=3`, "type=json": `${base}?serviceKey=${KEY}&pageNo=1&numOfRows=3&type=json`, "_type=json": `${base}?serviceKey=${KEY}&pageNo=1&numOfRows=3&_type=json`, "header": base+"?pageNo=1&numOfRows=3", "입찰공고 ServiceKey": `https://apis.data.go.kr/1690000/BidPblancInfoService/getDmstcCmpetBidPblancList?ServiceKey=${KEY}&pageNo=1&numOfRows=2&anmtDateBegin=${ago(7)}&anmtDateEnd=${ymd(now)}`, "입찰공고 서비스명만": `https://apis.data.go.kr/1690000/BidPblancInfoService?serviceKey=${KEY}` };

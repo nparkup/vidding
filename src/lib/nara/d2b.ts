@@ -233,7 +233,7 @@ async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Prom
  * 진행 중 공고 + 최근 1년 개찰 결과(상위 5위) + 계약.
  * g2bIds: 나라장터 진행 공고의 입찰공고번호. D2B 공고의 G2B 공고번호가 여기 있으면 나라장터 쪽에서 보이므로 뺀다.
  */
-export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBidsFile; log: string }> {
+export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBidsFile; log: string; all: { results: D2bResult[]; contracts: D2bContract[] } }> {
   calls = 0;
   const now = Date.now();
   const today = kstYmd(now);
@@ -335,5 +335,5 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const log = `국방전자조달: 진행 중 ${items.length.toLocaleString()}건 (물품 ${by("물품")}, 용역 ${by("용역")}, 시설공사 ${by("시설공사")}, 공개수의 ${by("공개수의")}; 나라장터와 겹쳐 뺀 ${dupG2b}건, 취소 ${cancelled}건), `
     + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${Math.max(0, todo.length - RANK_BUDGET)}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), 품목 호출 ${itemCalls}회, 전체 호출 ${calls}회`
     + (warn.length ? `\n  국방전자조달 경고: ${warn.join(" / ")}` : "");
-  return { file, log };
+  return { file, log, all: { results, contracts } };
 }

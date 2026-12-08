@@ -12,9 +12,19 @@ export const bidUseKey = (no: string, agency?: string) => `bid:${no.replace(/[^0
 export type AnalysisTarget = "기관" | "공고" | "낙찰 업체";
 export const analysisTarget = (k: string): AnalysisTarget => (k.startsWith("agency:") ? "기관" : k.startsWith("bid:") ? "공고" : "낙찰 업체");
 
+/** 다른 출처(공동주택·국방전자조달·누리장터) 항목: agency:apt.{id} · bid:d2b.{공고번호} · corp:nuri.{id} */
+const SRC_RE = /^(apt|d2b|nuri)\.(.+)$/;
+
 /** 다시 열 주소 (유찰 공고처럼 기관 id 가 없으면 null) */
 export function analysisHref(k: string): string | null {
   const v = k.slice(k.indexOf(":") + 1);
+  const sm = v.match(SRC_RE);
+  if (sm) {
+    const [, src, id] = sm;
+    if (k.startsWith("agency:")) return `/analysis/agency?src=${src}&id=${encodeURIComponent(id)}`;
+    if (k.startsWith("corp:")) return `/analysis/rival?src=${src}&cid=${encodeURIComponent(id)}`;
+    return `/awards/find?src=${src}&q=${encodeURIComponent(id)}`;
+  }
   if (k.startsWith("agency:")) return `/analysis/agency?id=${encodeURIComponent(v)}`;
   if (k.startsWith("corp:")) return `/analysis/rival?bizno=${encodeURIComponent(v)}`;
   if (k.startsWith("bid:")) {
@@ -27,6 +37,8 @@ export function analysisHref(k: string): string | null {
 /** 제목이 없을 때 보여 줄 이름 */
 export function analysisLabel(k: string): string {
   const v = k.slice(k.indexOf(":") + 1);
+  const sm = v.match(SRC_RE);
+  if (sm) return k.startsWith("bid:") ? `공고번호 ${sm[2]}` : sm[2];
   if (k.startsWith("corp:")) return v.replace(/(\d{3})(\d{2})(\d{5})/, "$1-$2-$3");
   if (k.startsWith("bid:")) return `공고번호 ${v.split(".")[0]}`;
   return v;

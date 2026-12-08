@@ -14,8 +14,8 @@ const canUse = () => !!process.env.R2_LOCAL_DIR || (!!process.env.CLOUDFLARE_API
 const roundKey = (r: NuriResult) => `${r.no}-${r.ord}-${r.openedAt.slice(0, 16)}`;
 
 /** 이번 빌드의 결과를 저장소에 더하고, 쌓인 전체로 화면 파일의 통계·지난 개찰을 바꾼다. 돌려주는 값은 로그 한 줄 */
-export async function accumulateNuriResults(file: NuriBidsFile, fresh: NuriResult[]): Promise<string> {
-  if (!canUse()) return "누리장터 개찰 누적: 저장소 토큰이 없어 건너뜀";
+export async function accumulateNuriResults(file: NuriBidsFile, fresh: NuriResult[]): Promise<{ log: string; all: NuriResult[] }> {
+  if (!canUse()) return { log: "누리장터 개찰 누적: 저장소 토큰이 없어 건너뜀", all: fresh };
   const buf = await r2Get(KEY);
   const prev: NuriResult[] = buf ? JSON.parse(gunzipSync(buf).toString()) : [];
   const m = new Map<string, NuriResult>();
@@ -36,5 +36,5 @@ export async function accumulateNuriResults(file: NuriBidsFile, fresh: NuriResul
   // 화면의 '…부터'는 실제로 쌓인 가장 오래된 개찰일
   const from = all.at(-1)?.openedAt.slice(0, 10);
   if (from) file.from = from;
-  return `누리장터 개찰 누적: 저장소 ${prev.length.toLocaleString()}건 + 새 회차 ${added.toLocaleString()}건 = ${all.length.toLocaleString()}건 (${from ?? "-"}부터), 투찰률 통계 ${file.rates.length}개`;
+  return { all, log: `누리장터 개찰 누적: 저장소 ${prev.length.toLocaleString()}건 + 새 회차 ${added.toLocaleString()}건 = ${all.length.toLocaleString()}건 (${from ?? "-"}부터), 투찰률 통계 ${file.rates.length}개` };
 }

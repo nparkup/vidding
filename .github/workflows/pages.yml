@@ -87,6 +87,7 @@ jobs:
             data/bids.json
             data/recent-awards.json
             data/d2b-bids.json
+            data/src-analysis.json
             data/synced-at
           key: bids-data-${{ github.run_id }}
           restore-keys: bids-data-
@@ -109,7 +110,7 @@ jobs:
               echo "저장된 자료가 없어 새로 받음"
             fi
           fi
-          [ "$mode" = fetch ] && rm -f data/bids.json data/recent-awards.json data/d2b-bids.json data/synced-at
+          [ "$mode" = fetch ] && rm -f data/bids.json data/recent-awards.json data/d2b-bids.json data/src-analysis.json data/synced-at
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
       # 전년도 낙찰률 자료는 바뀌지 않으므로 받은 만큼 캐시에 두고 다음 빌드가 이어 받는다
       - name: 전년도 낙찰률 캐시 복원
@@ -235,6 +236,7 @@ jobs:
             data/bids.json
             data/recent-awards.json
             data/d2b-bids.json
+            data/src-analysis.json
             data/synced-at
           key: bids-data-${{ github.run_id }}
       # 2시간마다 새 캐시를 저장하므로 같은 이름의 지난 캐시는 지운다 (최신 것만 남김, 머지 배포가 쓰는 공고 자료는 2개).

@@ -36,7 +36,7 @@ import { PerfCapCard } from "./PerfCapCard";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
 import { useAccount } from "@/lib/account";
-import type { BizProfile } from "@/lib/bizProfile";
+import { applyCorpEdit, type BizProfile } from "@/lib/bizProfile";
 import { readMember } from "@/lib/member";
 import { TrialIntro, TrialLocked, TrialNote } from "./TrialGate";
 import { PredictSummary, StepBar, type SummaryTile, type Tone } from "./PredictSummary";
@@ -732,7 +732,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   }, [flowCorp]);
 
   /** 조회한 기업 정보로 점수 계산 값(업력·종업원 수·자기자본비율·신뢰도 가감점)을 1차로 채운다 */
-  function applyCorp(c: CorpLookup) {
+  function applyCorp(c0: CorpLookup) {
+    // 회원 자기 회사면 사업자정보설정에서 직접 고친 기업 정보(소재지·참여 분야·등록 업종 등)를 조회 값보다 우선한다
+    const c = savedBiz?.bizno === c0.bizno ? applyCorpEdit(c0, savedBiz.biz?.corpEdit) : c0;
     setTrustAuto({});
     setPatentRes(null);
     setPatentExtra(0);

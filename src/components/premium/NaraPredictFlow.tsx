@@ -15,6 +15,7 @@ import { CloseDay } from "@/components/CloseDay";
 import { CloseDdayBadge } from "@/components/Badges";
 import { useAccount, useAccountRefresh } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
+import { applyCorpEdit, editedKeys, validIndustries } from "@/lib/bizProfile";
 import { corpBlocker, makeListJudge, type ListVerdict } from "@/lib/listEligibility";
 import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
@@ -108,10 +109,15 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
     run(memberNo);
   }, [memberNo]);
 
-  const corp = lookup.status === "done" ? lookup.corp : null;
-
   // 마이페이지 사업자정보설정에 저장한 값이 있으면 자동 값 위에 덮어 쓴다 (회원 자기 회사일 때만, 회원 정보가 늦게 와도)
   const savedBiz = acc.status === "in" ? acc.member?.biz : undefined;
+  // 사업자 정보 직접 수정 값(기업명·소재지·참여 분야·등록 업종 등)은 조회 결과보다 우선한다 (사용자 요청 2026-12-08)
+  const rawCorp = lookup.status === "done" ? lookup.corp : null;
+  const corpEdit = rawCorp && rawCorp.bizno === memberNo ? savedBiz?.corpEdit : undefined;
+  const editKey = corpEdit ? JSON.stringify(corpEdit) : "";
+  // 회원 정보를 다시 받아도 내용이 같으면 같은 객체를 써서 3단계 계산이 다시 시작되지 않게 한다
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const corp = useMemo(() => (rawCorp ? applyCorpEdit(rawCorp, corpEdit) : null), [rawCorp, editKey]);
   useEffect(() => {
     if (!savedBiz || !corp || corp.bizno !== memberNo) return;
     const k = `${corp.bizno}:${savedBiz.savedAt ?? ""}`;
@@ -221,7 +227,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
                 </div>
               </div>
             )}
-            {corp && <CorpCard corp={corp} blocker={blocker} />}
+            {corp && <CorpCard corp={corp} blocker={blocker} edited={editedKeys(corpEdit)} />}
             {corp && <button type="button" className="mt-3 text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => run(corp.bizno)}>다시 조회</button>}
             {corp && (
               // 조회한 기업 정보(국세청·나라장터·금융위원회 등)는 1단계 카드 안에 둔다 (사용자 요청 2026-12-08)
@@ -320,19 +326,27 @@ function StepTitle({ id, n, title, muted }: { id?: string; n: number; title: str
   );
 }
 
-export function CorpCard({ corp, blocker }: { corp: CorpLookup; blocker: string | null }) {
+/** 사업자정보설정에서 고객이 고친 칸 표시 */
+const Edited = ({ on }: { on?: boolean }) => (on ? <span className="ml-1 rounded bg-ink-100 px-1 py-px align-[1px] text-[10px] font-semibold text-ink-500">수정됨</span> : null);
+
+export function CorpCard({ corp, blocker, edited }: { corp: CorpLookup; blocker: string | null; edited?: Set<string> }) {
   const n = corp.nara;
-  const today = new Date().toISOString().slice(0, 10);
-  const inds = (n?.industries ?? []).filter((i) => !i.expiresAt || i.expiresAt >= today);
+  const inds = validIndustries(corp);
+  const e = edited ?? new Set<string>();
+  const head = [
+    <>사업자등록번호 {fmtBizno(corp.bizno)}</>,
+    corp.ceoName ? <>대표 {corp.ceoName}<Edited on={e.has("ceoName")} /></> : null,
+    corp.nts?.state ? <>{corp.nts.state}<Edited on={e.has("state")} /></> : null,
+  ].filter(Boolean);
   return (
     <div className={`mt-3 rounded-2xl border p-4 ${blocker ? "border-coral/40 bg-coral-100/40" : "border-mint/40 bg-mint-50/60"}`}>
-      <p className={`text-xs font-semibold ${blocker ? "text-coral" : "text-mint-700"}`}>{blocker ? "조회 완료 · 입찰 참가 불가" : "조회 완료"}</p>
-      <p className="mt-1 text-lg font-bold leading-snug">{corp.corpName ?? "상호 정보 없음"}</p>
-      <p className="mt-0.5 text-sm text-ink-500">사업자등록번호 {fmtBizno(corp.bizno)}{corp.ceoName ? ` · 대표 ${corp.ceoName}` : ""}{corp.nts?.state ? ` · ${corp.nts.state}` : ""}</p>
+      <p className={`text-xs font-semibold ${blocker ? "text-coral" : "text-mint-700"}`}>{blocker ? "조회 완료 · 입찰 참가 불가" : "조회 완료"}{e.size > 0 && <span className="font-normal text-ink-500"> · 직접 수정한 값 반영</span>}</p>
+      <p className="mt-1 text-lg font-bold leading-snug">{corp.corpName ?? "상호 정보 없음"}<Edited on={e.has("corpName")} /></p>
+      <p className="mt-0.5 text-sm text-ink-500">{head.map((h, i) => <span key={i}>{i > 0 && " · "}{h}</span>)}</p>
       <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
-        <div className="min-w-0"><dt className="text-xs text-ink-500">본사 소재지</dt><dd className="[overflow-wrap:anywhere]">{n?.region || "조회 안 됨"}</dd></div>
-        <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 참여 분야</dt><dd>{n?.bizDivisions.length ? n.bizDivisions.join(", ") : n ? "정보 없음" : "등록 안 됨"}</dd></div>
-        <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 등록 업종</dt><dd className="[overflow-wrap:anywhere]">{inds.length ? `${inds.slice(0, 3).map((i) => i.name || i.code).join(", ")}${inds.length > 3 ? ` 외 ${inds.length - 3}개` : ""}` : "없음"}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-ink-500">본사 소재지<Edited on={e.has("region")} /></dt><dd className="[overflow-wrap:anywhere]">{n?.region || "조회 안 됨"}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 참여 분야<Edited on={e.has("divisions")} /></dt><dd>{n?.bizDivisions.length ? n.bizDivisions.join(", ") : n ? "정보 없음" : "등록 안 됨"}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 등록 업종<Edited on={e.has("industries")} /></dt><dd className="[overflow-wrap:anywhere]">{inds.length ? `${inds.slice(0, 3).map((i) => i.name || i.code).join(", ")}${inds.length > 3 ? ` 외 ${inds.length - 3}개` : ""}` : "없음"}</dd></div>
       </dl>
       {blocker && <p className="mt-3 text-sm font-semibold text-coral">{blocker}</p>}
       {!blocker && corp.errors.nara && <p className="mt-3 text-xs text-ink-500">나라장터 조달업체 정보를 조회하지 못해 업종·지역은 공고를 고른 뒤 다시 확인합니다.</p>}

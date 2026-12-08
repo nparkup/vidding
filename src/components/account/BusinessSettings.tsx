@@ -6,6 +6,8 @@
  * 직접 추가 실적·신용평가등급·창업기업 여부)을 고쳐 회원 정보에 저장한다. 제안서 준비 수준은 공고마다 달라 넣지 않는다.
  * 저장한 값은 입찰점수 예측(NaraPredictFlow·ScorePredictor)이 기업 조회 뒤 자동 값 위에 덮어 쓴다.
  * 특허(2026-12-07)는 특허청 등록원부로 조회한 목록·뺀 건·직접 더한 건수를 함께 저장한다 (PatentSettings).
+ * 사업자 정보(2026-12-08): 조회 결과(기업명·대표·사업자 상태·본사 소재지·참여 분야·등록 업종)를 '직접 수정'으로 고쳐 저장한다.
+ * 조회 값과 다른 칸만 corpEdit 로 남기고, 다시 조회해도 고친 값이 우선한다 (CorpEditForm, lib/bizProfile applyCorpEdit).
  */
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -15,6 +17,8 @@ import { applyBizProfile, bizProfileOf, CompanyBasics, CORP_LOOKUP_ON, fetchCorp
 import { PatentSettings } from "./PatentSettings";
 import type { PatentLookup } from "@/lib/patents";
 import { CorpCard } from "@/components/premium/NaraPredictFlow";
+import { applyCorpEdit, diffCorpEdit, editedKeys, validIndustries, type CorpEdit } from "@/lib/bizProfile";
+import { CorpEditForm, type CorpEditValues } from "./CorpEditForm";
 import { LoadingBar } from "@/components/premium/LoadingBar";
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
@@ -37,6 +41,9 @@ export function BusinessSettings() {
   const [patentLoading, setPatentLoading] = useState(false);
   const [patentOff, setPatentOff] = useState<Set<string>>(new Set());
   const [patentExtra, setPatentExtra] = useState(0);
+  /** 사업자 정보 직접 수정 칸 (null 이면 보기) */
+  const [editing, setEditing] = useState<CorpEditValues | null>(null);
+  const [corpMsg, setCorpMsg] = useState<{ ok: boolean; t: string } | null>(null);
 
   /** 자동 조회가 안 되면(한도·오류) 저장한 목록을 보여 주고 그대로 다시 저장한다 */
   const patentAuto = patentRes?.status === "ok" || patentRes?.status === "none";
@@ -84,21 +91,37 @@ export function BusinessSettings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, saved]);
 
+  /** 입찰 기업 정보·특허·사업자 정보 수정 값을 한 번에 저장한다 (회원 biz 하나) */
+  async function persist(corpEdit: CorpEdit | undefined) {
+    const list = shownPatents?.items ?? [];
+    await accountCall("biz", {
+      ...bizProfileOf(store),
+      patents: list,
+      patentCheckedAt: shownPatents?.checkedAt,
+      patentOff: list.filter((p) => patentOff.has(p.no)).map((p) => p.no),
+      patentExtra,
+      ...(corpEdit ? { corpEdit } : {}),
+    });
+    await refreshAccount();
+  }
+
   async function save() {
     setBusy(true);
     setMsg(null);
     try {
-      const list = shownPatents?.items ?? [];
-      await accountCall("biz", {
-        ...bizProfileOf(store),
-        patents: list,
-        patentCheckedAt: shownPatents?.checkedAt,
-        patentOff: list.filter((p) => patentOff.has(p.no)).map((p) => p.no),
-        patentExtra,
-      });
-      await refreshAccount();
+      await persist(saved?.corpEdit);
       setMsg({ ok: true, t: "저장했습니다. 입찰점수 예측에서 이 값으로 계산합니다." });
     } catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(false); }
+  }
+
+  async function saveCorp(edit: CorpEdit | undefined, done: string) {
+    setBusy(true);
+    setCorpMsg(null);
+    try {
+      await persist(edit);
+      setEditing(null);
+      setCorpMsg({ ok: true, t: done });
+    } catch (e) { setCorpMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(false); }
   }
 
   if (acc.status === "loading") return <div className="h-64 animate-pulse rounded-2xl bg-ink-100/60" />;
@@ -118,6 +141,21 @@ export function BusinessSettings() {
     return <div className="card p-6 text-sm text-ink-500 sm:p-8">회원 정보에 사업자등록번호가 없어 기업을 조회할 수 없습니다.</div>;
   }
   const corp = lookup.status === "done" ? lookup.corp : null;
+  const savedEdit = saved?.corpEdit;
+  // 화면에 보이는 사업자 정보 = 조회 결과 위에 고객이 고친 값. 조회를 못 했어도 고친 값이 있으면 보여 준다
+  const shownCorp = corp ? applyCorpEdit(corp, savedEdit) : savedEdit && lookup.status === "error" ? applyCorpEdit({ bizno, finance: [], errors: {} }, savedEdit) : null;
+  const startEdit = () => {
+    const c = shownCorp;
+    setCorpMsg(null);
+    setEditing({
+      corpName: c?.corpName ?? member?.company ?? acc.company ?? "",
+      ceoName: c?.ceoName ?? "",
+      state: c?.nts?.state ?? "",
+      region: c?.nara?.region ?? "",
+      divisions: [...(c?.nara?.bizDivisions ?? [])],
+      industries: validIndustries(c).map((i) => ({ name: i.name, code: i.code })),
+    });
+  };
   return (
     <div className="space-y-5">
       <section className="card p-5 sm:p-6">
@@ -125,8 +163,28 @@ export function BusinessSettings() {
         <p className="mt-1 text-sm text-ink-500">회원가입 등록 기업 <b className="text-ink">{member?.company || acc.company}</b> · 사업자등록번호 {fmtBizno(bizno)}</p>
         {lookup.status === "loading" && <LoadingBar label="국세청·나라장터·금융위원회 기업 정보를 조회하는 중" />}
         {lookup.status === "error" && <p className="mt-3 rounded-xl bg-coral-100/60 px-3 py-2 text-sm text-ink">{lookup.msg}</p>}
-        {corp && <CorpCard corp={corp} blocker={null} />}
-        {lookup.status !== "loading" && CORP_LOOKUP_ON && <button type="button" className="mt-3 text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => { run(bizno); void runPatents(bizno); }}>다시 조회</button>}
+        {editing ? (
+          <>
+            <CorpEditForm v={editing} onChange={setEditing} />
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button type="button" disabled={busy} className="btn-primary btn-sm" onClick={() => void saveCorp(diffCorpEdit(corp, editing), "저장했습니다. 다시 조회해도 고친 값을 쓰고, 입찰점수 예측에도 이 값이 반영됩니다.")}>{busy ? "저장 중…" : "저장"}</button>
+              <button type="button" disabled={busy} className="btn-ghost btn-sm" onClick={() => setEditing(null)}>취소</button>
+            </div>
+          </>
+        ) : (
+          <>
+            {shownCorp && <CorpCard corp={shownCorp} blocker={null} edited={editedKeys(savedEdit)} />}
+            {lookup.status !== "loading" && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <button type="button" className="btn-ghost btn-sm" onClick={startEdit}>직접 수정</button>
+                {savedEdit && corp && <button type="button" disabled={busy} className="text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => void saveCorp(undefined, "조회한 값으로 되돌렸습니다.")}>조회 값으로 되돌리기</button>}
+                {CORP_LOOKUP_ON && <button type="button" className="text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => { run(bizno); void runPatents(bizno); }}>다시 조회</button>}
+              </div>
+            )}
+          </>
+        )}
+        {corpMsg && <p className={`mt-3 text-sm ${corpMsg.ok ? "text-mint-700" : "text-coral"}`}>{corpMsg.t}</p>}
+        {!editing && savedEdit && <p className="mt-2 text-xs text-ink-500">직접 고친 칸은 &lsquo;수정됨&rsquo;으로 표시합니다. 다시 조회해도 고친 값이 우선하며, 고치지 않은 칸은 조회할 때마다 최신 값을 씁니다.</p>}
       </section>
 
       <section className="card p-5 sm:p-6">

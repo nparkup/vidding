@@ -51,6 +51,7 @@ import { TRIAL_LIMIT_ENABLED } from "../../src/lib/trialLimit";
 import { turnstileCheck } from "./security";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
 import { cleanBizProfile } from "../../src/lib/bizProfile";
+import { assessKey } from "../../src/lib/awards/assessShard";
 import { cleanIndustries, cleanRegions } from "../../src/lib/mailPrefs";
 import { BUY_PLANS, ORDER_ID, isBuyPlan, purchasePlan, type BuyPlanId } from "../../src/lib/purchase";
 import { createOrder, orderKey, orderView, payReady, settleOrder, settlePending, type PayEnv } from "./payments";
@@ -138,6 +139,9 @@ const enc = new TextEncoder();
 const hex = (b: ArrayBuffer | Uint8Array) => Array.from(b instanceof Uint8Array ? b : new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 const unhex = (s: string) => new Uint8Array((s.match(/../g) ?? []).map((x) => parseInt(x, 16)));
 const sha = async (s: string) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+
+/** 사정율 표본 샤드(R2 assess/xx.json) 메모: 같은 인스턴스에서 10분 동안 다시 읽지 않는다 */
+const assessMemo = new Map<string, { at: number; data: Record<string, unknown> }>();
 
 const readJson = async <T = Rec>(bucket: AdminBucket, key: string): Promise<T | null> => {
   const o = await bucket.get(key);
@@ -790,6 +794,18 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       // 입찰점수 예측 결과 저장·불러오기 (predsave.ts). 마감일 기준 3개월 보관
       const r = await handlePred(bucket as unknown as PredBucket, mid, post ? s(body.k, 70) : (sp.get("k") ?? ""), post, body, rawSize);
       return json(r.body, r.status, noStore);
+    }
+    case "assess": {
+      // 공고별 사정율 표본: 로그인 회원만 (공개 파일 /award-analysis 에는 없다, src/lib/awards/assessShard.ts)
+      const id = sp.get("id") ?? "";
+      if (!/^[\w.-]{1,60}$/.test(id)) return json({ error: "잘못된 공고 번호" }, 400, noStore);
+      const k = assessKey(id);
+      let hit = assessMemo.get(k);
+      if (!hit || Date.now() - hit.at > 600_000) {
+        hit = { at: Date.now(), data: (await readJson<Record<string, unknown>>(bucket, k)) ?? {} };
+        assessMemo.set(k, hit);
+      }
+      return json({ assess: hit.data[id] ?? null }, 200, noStore);
     }
     case "mybox": {
       const mk = `mybox/${mid}.json`;

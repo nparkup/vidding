@@ -255,6 +255,8 @@ export interface AwardAnalysis {
   assess?: AssessData;
   /** 같은 수요기관 사정율 표본이 하나도 없을 때 참고로 쓰는 비슷한 공고 묶음의 사정율 [25%, 50%, 75%] */
   assessSimilar?: { label: string; q: [number, number, number]; n: number };
+  /** 공개 파일에서는 assess·assessSimilar 를 빼고 이 표시만 남긴다. 로그인 회원은 worker 에서 받아 채운다 (assessShard.ts) */
+  assessLocked?: boolean;
   /**
    * 묶음 공고(따로 맡는 업무를 함께 뽑는 공고, 예: 선택적복지 위탁운영 및 복지카드 발급)의 업무별 낙찰.
    * 화면에서 중계 서버 확인 결과로 채운다 (withParts). 업무가 하나면 없음

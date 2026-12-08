@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAccount } from "@/lib/account";
-import { A_LABEL, ASSESS_FEW, aValueOf, assessStats, bidAmount, type AssessStats, type AValueParts } from "@/lib/awards/assess";
+import { A_LABEL, ASSESS_FEW, aValueOf, assessStats, bidAmount, type AssessData, type AssessSample, type AssessStats, type AValueParts } from "@/lib/awards/assess";
 import type { AwardAnalysis } from "@/lib/awards/analysis";
 import { won, wonFull } from "@/lib/format";
 import type { NoticeInfo } from "@/lib/noticeInfo";
@@ -20,7 +20,24 @@ export function BidPriceAnalysis(props: { bid: Bid; info?: NoticeInfo; analysis:
   const acc = useAccount();
   if (acc.status === "in") return <PriceAnalysisBody {...props} />;
   const loading = acc.status === "loading";
-  return <PriceAnalysisBody {...props} wrapRest={(rest) => <PriceAnalysisLocked loading={loading}>{rest}</PriceAnalysisLocked>} />;
+  // 로그인 전에는 실제 사정율 표본을 받지 않으므로(공개 파일에 없음) 흐린 화면은 이 공고에서 만든 예시 표본으로 채운다
+  const analysis = props.analysis && !props.analysis.assess && props.analysis.assessLocked ? { ...props.analysis, assess: fakeAssess(props.bid, props.info) } : props.analysis;
+  return <PriceAnalysisBody {...props} analysis={analysis} locked wrapRest={(rest) => <PriceAnalysisLocked loading={loading}>{rest}</PriceAnalysisLocked>} />;
+}
+
+/** 흐린 화면용 예시 표본: 실제 값이 아니다. 공고 번호로 정한 의사 난수라 같은 공고는 늘 같은 모양 */
+function fakeAssess(bid: Bid, info?: NoticeInfo): AssessData {
+  let seed = 0;
+  for (const c of bid.id) seed = (seed * 31 + c.charCodeAt(0)) % 233280;
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const lo = 100 + (info?.baseRange?.[0] ?? -2), hi = 100 + (info?.baseRange?.[1] ?? 2);
+  const end = Date.parse(`${bid.postedAt.slice(0, 10)}T00:00:00Z`);
+  const samples: AssessSample[] = [];
+  for (let i = 0; i < 40; i++) {
+    const t = (rnd() + rnd() + rnd()) / 3;
+    samples.push([new Date(end - (i + 1) * 34 * 86400e3).toISOString().slice(0, 10), Math.round((lo + (hi - lo) * t) * 1000) / 1000, 0, 0]);
+  }
+  return { scope: "same", samples };
 }
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -78,7 +95,7 @@ function RatioSlider({ range, value, onChange, base, baseNote }: { range: [numbe
   );
 }
 
-function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined; wrapRest?: (rest: React.ReactNode) => React.ReactNode }) {
+function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRest = (x) => x }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined; locked?: boolean; wrapRest?: (rest: React.ReactNode) => React.ReactNode }) {
   const st = useMemo(() => assessStats(analysis?.assess, info?.baseRange, bid.postedAt.slice(0, 10), 1), [analysis, info?.baseRange, bid.postedAt]);
   // 표본이 5건보다 적으면 그 적은 건수로 계산하되 표시를 붙이고, 0건이면 비슷한 공고 묶음의 사정율을 참고로 쓴다
   const few = !!st && st.n < ASSESS_FEW;
@@ -123,7 +140,7 @@ function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: 
     <section className="card p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-bold">사정율 분석 · 투찰금액</h2>
-        {st && <span className="chip">{bid.demandAgency} {analysis?.assess?.scope === "agency" ? "전체 업무" : bid.bizType ?? "용역"} {st.n}건</span>}
+        {st && !locked && <span className="chip">{bid.demandAgency} {analysis?.assess?.scope === "agency" ? "전체 업무" : bid.bizType ?? "용역"} {st.n}건</span>}
       </div>
       <p className="mt-1 text-sm text-ink-500">
         사정율은 예정가격 ÷ 기초금액입니다.<br />같은 수요기관의 {period} 낙찰에서 사정율이 어디에 많이 모였는지 보고, 그 값으로 투찰금액을 계산합니다.

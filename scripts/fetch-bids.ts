@@ -26,7 +26,7 @@ import type { D2bBidsFile } from "../src/lib/d2b";
 import { usableLwlt } from "../src/lib/criteria";
 import { jointAllowed } from "../src/lib/noticeInfo";
 import { buildAwardStats } from "../src/lib/nara/awardStats";
-import { awardAnalysesFromR2, awardStatsFromR2, recentNoticeClasses, awardMeta, aptMeta, rateTableFromR2, agencySummariesFromR2, industrySummariesFromR2, recentAwardsFromR2 } from "./awards/forBuild";
+import { awardAnalysesFromR2, awardStatsFromR2, recentNoticeClasses, awardMeta, aptMeta, rateTableFromR2, agencySummariesFromR2, industrySummariesFromR2, recentAwardsFromR2, uploadAssessShards } from "./awards/forBuild";
 import type { AwardCount } from "../src/lib/awards/format";
 import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
@@ -278,6 +278,15 @@ async function main() {
     } else console.log("낙찰 결과 분석: 낙찰 저장소 색인이 아직 없어 건너뜀");
   } catch (e) {
     console.warn("낙찰 결과 분석 건너뜀:", e instanceof Error ? e.message : e);
+  }
+  // 사정율 표본은 공개 파일에 넣지 않고 R2 에 올려 로그인 회원만 받게 한다 (src/lib/awards/assessShard.ts)
+  if (analyses) {
+    try {
+      const up = await uploadAssessShards(analyses);
+      if (up) console.log(`사정율 표본 R2 업로드: 공고 ${up.ids}건, ${(up.bytes / 1e6).toFixed(1)}MB`);
+    } catch (e) {
+      console.warn("사정율 표본 업로드 실패 (회원 화면에 사정율 분석이 빠짐):", e instanceof Error ? e.message : e);
+    }
   }
   // 발주처 분석 (/agencies): 지금 공고의 수요기관마다. 위에서 받은 수요기관 색인을 다시 쓴다
   let agencies;

@@ -14,5 +14,9 @@ export async function generateStaticParams() {
 
 export async function GET(_req: Request, { params }: { params: Promise<{ file: string }> }) {
   const id = (await params).file.replace(/\.json$/, "");
-  return Response.json((await getAwardAnalyses())[id] ?? null);
+  const a = (await getAwardAnalyses())[id];
+  if (!a) return Response.json(null);
+  // 사정율 표본은 로그인 회원만 받는다: 공개 파일에서 빼고 있다는 표시만 남긴다 (src/lib/awards/assessShard.ts)
+  const { assess, assessSimilar, ...rest } = a;
+  return Response.json(assess || assessSimilar ? { ...rest, assessLocked: true } : rest);
 }

@@ -12,7 +12,8 @@ import { RECENT_AWARD_DAYS, RECENT_SCORED, RECENT_TOP, type RecentAwardRow, type
 import { similarity, titleKey, type PriorTarget } from "../../src/lib/nara/awardStats";
 import type { AwardStats, PriorMatch, RateStat } from "../../src/lib/rivalRate";
 import type { Bid } from "../../src/lib/types";
-import { r2Get } from "./r2";
+import { r2Get, r2Put } from "./r2";
+import { ASSESS_PREFIX, ASSESS_SHARDS, assessShard } from "../../src/lib/awards/assessShard";
 import { buildRateRows, type RateInput, type RateTable } from "../../src/lib/rateTable";
 import { agencySummary, isVagueAgency, type AgencySummary } from "../../src/lib/awards/agency";
 import type { IndustrySummary } from "../../src/lib/awards/industry";
@@ -338,4 +339,28 @@ export async function recentAwardsFromR2(days = RECENT_AWARD_DAYS): Promise<Rece
   rows.sort((a, b) => b[5].localeCompare(a[5]) || b[9] - a[9]);
   fails.sort((a, b) => b[5].localeCompare(a[5]));
   return { from, to, builtAt: new Date().toISOString(), rows, ...(opened ? { fails, opened } : {}) };
+}
+
+/**
+ * 공고별 사정율 표본(assess·assessSimilar)을 R2 assess/00~ff.json 샤드로 올린다.
+ * 공개 파일(/award-analysis/*.json)에서는 빠지고, 로그인 회원만 worker(?account=assess&id=)로 받는다 (src/lib/awards/assessShard.ts).
+ * 샤드는 매번 전부 새로 써서 지난 공고 표본은 자연히 지워진다. 실패해도 배포는 계속 (회원 화면에 사정율 분석이 빠질 뿐)
+ */
+export async function uploadAssessShards(analyses: Record<string, AwardAnalysis>): Promise<{ ids: number; bytes: number } | null> {
+  if (!canUse()) return null;
+  const shards: Record<string, Record<string, Pick<AwardAnalysis, "assess" | "assessSimilar">>> = {};
+  for (let i = 0; i < ASSESS_SHARDS; i++) shards[i.toString(16).padStart(2, "0")] = {};
+  let ids = 0;
+  for (const [id, a] of Object.entries(analyses)) {
+    if (!a.assess && !a.assessSimilar) continue;
+    shards[assessShard(id)][id] = { ...(a.assess ? { assess: a.assess } : {}), ...(a.assessSimilar ? { assessSimilar: a.assessSimilar } : {}) };
+    ids++;
+  }
+  let bytes = 0;
+  for (const [name, data] of Object.entries(shards)) {
+    const body = Buffer.from(JSON.stringify(data));
+    bytes += body.length;
+    await r2Put(`${ASSESS_PREFIX}${name}.json`, body, "application/json");
+  }
+  return { ids, bytes };
 }

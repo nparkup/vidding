@@ -9,5 +9,9 @@ export function maskSchool(text: string): string {
     if (kind === "초" && /^(기|최|당|연|월|년)$/.test(name)) return m;
     const label = kind === "초" || kind === "초등학교" ? "초등학교" : kind;
     return `${pre}OOO ${label}`;
+  }).replace(/(^|[\s(])([가-힣]{1,6}?)고(?=\s)/g, (m, pre: string, name: string) => {
+    // "초월고 고교학점제"처럼 줄인 고등학교 이름. "최고·공고·광고·창고·재고" 같은 낱말(앞 글자로 판단)은 건드리지 않는다
+    if (/(최|제|재|공|참|광|경|보|특|신|사|원|수|마|입|출|금|잔|창|재)$/.test(name)) return m;
+    return `${pre}OOO 고등학교`;
   });
 }

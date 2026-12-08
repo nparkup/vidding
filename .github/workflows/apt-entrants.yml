@@ -36,4 +36,4 @@ jobs:
           cache: npm
       - run: npm ci
       - name: 응찰 업체 채우기
-        run: npx tsx scripts/awards/aptEntrants.ts
+        run: npx tsx --conditions=react-server scripts/awards/aptEntrants.ts

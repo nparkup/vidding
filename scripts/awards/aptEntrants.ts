@@ -4,7 +4,7 @@
  * 시간 한도나 하루 호출 한도에 걸려 멈춰도 다음 실행이 이어 받는다. 다 채운 뒤에는 새 낙찰만 묻는다.
  * K-apt 게이트웨이는 초당 호출이 많으면 429를 돌려줘 동시에 2건만 묻고, 429·게이트웨이 오류가 이어지면 쉬었다 간다.
  * 업체명·낙찰 여부만 남기고 담당자 이름·전화는 버린다.
- * 실행: npx tsx scripts/awards/aptEntrants.ts (DATA_GO_KR_SERVICE_KEY, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, MAX_MINUTES)
+ * 실행: npx tsx --conditions=react-server scripts/awards/aptEntrants.ts (DATA_GO_KR_SERVICE_KEY, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, MAX_MINUTES)
  */
 import { askAptEntrants, fetchAptAwards } from "../../src/lib/kapt/client";
 import { canUseR2, loadEntrants, saveEntrants } from "./aptEntrantsStore";

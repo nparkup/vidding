@@ -40,7 +40,7 @@ export function EmailPreview({ digest, compact = false }: { digest: Digest; comp
                     {r.bid.demandAgency} · {won(r.bid.baseAmount)} · {r.bid.contractMethod}
                   </p>
                   <p className="mt-1 text-xs text-ink-500">
-                    <span className="font-semibold text-mint-600">가능성 {r.grade}등급({r.score}점)</span> · 마감 {dday(r.daysLeft)} ·{" "}
+                    마감 {dday(r.daysLeft)} ·{" "}
                     {r.bid.region === "전국" ? "지역제한 없음" : `${r.bid.region} 제한`}
                   </p>
                 </div>

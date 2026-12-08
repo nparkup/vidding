@@ -4,6 +4,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { CloseDdayBadge } from "@/components/Badges";
 import { LicenseLaws } from "@/components/LicenseLaws";
+import { DocList } from "@/components/DocList";
+import { AgencyLogo } from "@/components/AgencyLogo";
 import { DetailCtaButtons } from "@/components/PlanCtaButton";
 import { agencyKey, type NuriBid, type NuriBidsFile, type NuriContract, type NuriResult } from "@/lib/nuri";
 import { nuriBidHref } from "@/lib/links";
@@ -83,10 +85,14 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
             <span className="chip">공고번호 {b.no}-{b.ord}</span>
           </div>
           <h1 className="mt-3 text-2xl font-extrabold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{b.title}</h1>
-          <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">{b.agency}{b.refNo ? ` · ${b.refNo}` : ""}</p>
+          <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">
+            <AgencyLogo name={b.agency} size={24} maxW={140} className="mr-2 -mt-1" />
+            {b.agency}{b.refNo ? ` · ${b.refNo}` : ""}
+            <a href={NURI_HOME} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">누리장터 원문</a>
+          </p>
         </div>
+        {/* 버튼 줄: 나라장터 공고 상세와 같은 자리 (왼쪽 분석·예측, 오른쪽 끝 즐겨찾기·공유) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a href={NURI_HOME} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">누리장터에서 보기</a>
           {rate && <a href="#rate" className="btn-ghost btn-sm">지난 1순위 투찰률 <span className="font-extrabold tabular-nums text-mint">{pct(rate.p50)}</span></a>}
           <DetailCtaButtons predictHref={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} />
           <div className="ml-auto flex items-center gap-2">
@@ -94,7 +100,7 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
             <ShareButton href={nuriBidHref(b.no)} title={b.title} />
           </div>
         </div>
-        <p className="mt-2 text-xs text-ink-400">누리장터에서 공고번호 {b.no}로 찾을 수 있습니다.</p>
+        <p className="mt-2 text-xs text-ink-400">누리장터 원문은 누리장터에서 공고번호 {b.no}로 찾을 수 있습니다.</p>
       </header>
 
       <div className="mt-5 min-w-0 space-y-4">
@@ -125,15 +131,21 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
             )}
           </section>
 
+          <LicenseLaws groups={b.licenseGroups} />
+
           {b.sheet ? <SheetCard sheet={b.sheet} predictHref={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} /> : b.aiSheet ? (
             <section className="card p-5">
               <h2 className="text-lg font-bold">평가 배점표</h2>
               <p className="mt-1 text-sm text-ink-500">첨부에 배점표가 있지만 표 모양이 복잡해 바로 읽지 못했습니다. 입찰점수 예측에서 이 공고를 고르면 배점표를 판독해 계산합니다.</p>
               <Link href={`/premium/nuri?bid=${encodeURIComponent(`${b.no}-${b.ord}`)}#predict`} className="btn-primary mt-4 w-full">배점표 판독하고 입찰점수 예측하기</Link>
             </section>
-          ) : null}
+          ) : (
+            <section className="card p-5">
+              <h2 className="text-lg font-bold">평가 배점표</h2>
+              <p className="mt-1 text-sm text-ink-500">{/최저가|최고가/.test(b.award ?? "") ? "가격으로 낙찰자를 정하는 공고라 평가 배점표가 없습니다." : "첨부에서 평가 배점표를 찾지 못했습니다. 누리장터 공고는 발주자가 정한 자체 기준을 쓰고 조달청 공식 기준표가 없어, 평가 기준은 공고서 원문에서 확인하세요."}</p>
+            </section>
+          )}
 
-          <LicenseLaws groups={b.licenseGroups} />
 
           <section className="card p-5">
             <h2 className="text-lg font-bold">일정</h2>
@@ -190,9 +202,37 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
               </ul>
             </section>
           )}
+
+          {/* 제출 서류: 누리장터 목록 자료에는 구비서류 항목이 없어 기본 확인 항목으로 채운다 */}
+          <section className="card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-bold">제출 서류</h2>
+              <span className="chip">기본 확인 항목</span>
+            </div>
+            <p className="mt-1 mb-3 text-sm text-ink-500">누리장터 공고 자료에는 구비서류 목록이 없습니다. 최종 서류는 반드시 공고문 원문으로 확인하세요.</p>
+            <DocList groups={docGroups(b)} />
+          </section>
       </div>
     </div>
   );
+}
+
+/** 누리장터 공고의 기본 확인 서류 (공고 값에서 바로 나오는 것만) */
+function docGroups(b: NuriBid) {
+  const prop = /제안서/.test(b.award ?? "");
+  return [
+    {
+      group: "제출 전 확인",
+      items: [
+        { name: "공고서·첨부 원문의 참가자격 확인", required: true },
+        ...(b.licenseGroups.length ? [{ name: "필요 면허(업종) 등록증", note: b.licenseGroups.map((g) => g.map((r) => r.name).join("+")).join(" 또는 "), required: true }] : []),
+        ...(b.briefingAt ? [{ name: "현장설명 참석", note: b.briefingPlace, required: false }] : []),
+        ...(b.sheet || /적격/.test(b.award ?? "") ? [{ name: "적격심사 평가 서류(실적·경영상태 등)", note: "평가 배점표 항목별 증빙", required: true }] : []),
+        ...(prop ? [{ name: "제안서·제안요청서 요구 서류", required: true }] : []),
+        { name: b.method === "직찰" ? "입찰서 직접 제출 장소·시간 확인" : "누리장터 이용자 등록·공동인증서 준비", required: true },
+      ],
+    },
+  ];
 }
 
 const pts = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(2).replace(/0+$/, "")}점`;

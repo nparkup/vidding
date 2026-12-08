@@ -132,11 +132,14 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
             <span className="chip">입찰번호 {b.no}</span>
           </div>
           <h1 className="mt-3 text-2xl font-extrabold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{b.title}</h1>
-          <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">{b.apt}{b.region ? ` · ${b.region}` : ""}</p>
+          <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">
+            {b.apt}{b.region ? ` · ${b.region}` : ""}
+            <a href={aptDetailUrl(b.no)} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">K-apt 원문</a>
+            {b.link && <a href={b.link} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">{b.system ?? "입찰 시스템"} 원문</a>}
+          </p>
         </div>
+        {/* 버튼 줄: 나라장터 공고 상세와 같은 자리 (왼쪽 분석·예측, 오른쪽 끝 즐겨찾기·공유) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a href={aptDetailUrl(b.no)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">K-apt 원문</a>
-          {b.link && <a href={b.link} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">{b.system ?? "입찰 시스템"}에서 보기</a>}
           {forecast && <a href="#forecast" className="btn-ghost btn-sm">예상 낙찰금액 <span className="font-extrabold tabular-nums text-mint">{wonFull(round(forecast.mid))}</span></a>}
           <DetailCtaButtons predictHref={`/premium/apt?apt=${encodeURIComponent(b.no)}`} predictLabel="입찰가격 예측" />
           <div className="ml-auto flex items-center gap-2">
@@ -173,6 +176,18 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
                 ))}
               </ul>
             )}
+          </section>
+
+          {/* 평가 기준: 나라장터 상세의 평가 기준 자리. K-apt 공고 자료에는 배점표가 없어 낙찰방법으로 안내한다 */}
+          <section className="card p-5">
+            <h2 className="text-lg font-bold">평가 기준</h2>
+            <p className="mt-1 text-sm leading-relaxed text-ink-500">
+              {b.award?.startsWith("적격심사")
+                ? "적격심사 공고입니다. K-apt 공고 자료에는 평가 배점표가 없어, 공고서에 붙은 적격심사 평가표(관리실적·기술능력·재무상태·입찰가격 등)를 원문에서 확인하세요."
+                : b.award
+                  ? `${b.award} 공고라 평가 배점표 없이 입찰금액으로 낙찰자를 정합니다. 참가자격은 공고서 원문에서 확인하세요.`
+                  : "K-apt 공고 자료에는 평가 배점표가 없습니다. 낙찰 방법과 평가 기준은 공고서 원문에서 확인하세요."}
+            </p>
           </section>
 
           {b.content && (

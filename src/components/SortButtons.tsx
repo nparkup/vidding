@@ -5,7 +5,7 @@ import { ScrollRow } from "@/components/ScrollRow";
 /**
  * 정렬 기준 버튼 줄. 선택박스 대신 항목을 모두 펼쳐 나열한다 (사용자 요청 2026-12-08).
  * 목록 화면 정렬은 모두 이 컴포넌트를 쓰고, 맨 앞 항목(최신순)을 기본값으로 둔다.
- * 모바일에서 넘치면 가로로 넘긴다.
+ * 모바일에서 넘치면 가로로 넘긴다. 앞에 '정렬' 글자는 붙이지 않는다 (사용자 요청 2026-12-08).
  */
 export function SortButtons<T extends string>({
   value,
@@ -19,8 +19,7 @@ export function SortButtons<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={`flex min-w-0 max-w-full items-center gap-2 text-sm ${className}`}>
-      <span className="shrink-0 whitespace-nowrap text-ink-500">정렬</span>
+    <div className={`flex min-w-0 max-w-full items-center text-sm ${className}`}>
       <ScrollRow className="flex min-w-0 gap-1.5" role="group" aria-label="정렬 기준" active={value}>
         {options.map(([v, label]) => (
           <button

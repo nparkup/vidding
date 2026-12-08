@@ -21,7 +21,7 @@ const AHEAD_DAYS = 120;
 /** 개찰 결과·계약을 모으는 기간 (달) */
 const HISTORY_MONTHS = 12;
 /** 한 빌드에서 새로 묻는 공고별 참가업체(순위) 수. 나머지는 다음 빌드 (운영계정 하루 100,000회) */
-const RANK_BUDGET = 3000;
+const RANK_BUDGET = 1000;
 /** 품목명세서를 묻는 진행 중 국내 공고 수 (한 빌드) */
 const ITEM_BUDGET = 1500;
 /** 파일에 남기는 발주기관(·구분)별 최근 개찰 결과·계약 수 */
@@ -217,13 +217,15 @@ async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Prom
   const op = side === "국내" ? "BidResultInfoService/getDmstcCmpetBidResultMnufList" : "BidResultInfoService/getFcltyCmpetBidResultMnufList";
   const res = await call(op, { ...params, pageNo: 1, numOfRows: 999 });
   const rows = res.items
-    // 시설은 bidnRank "0001", 국내는 순위가 비어 있고 bidxNote(낙찰·탈락)·bidnRslt(Y)만 온다
-    .map((m) => ({ rank: Number(m.bidnRank) || (m.bidnRslt === "Y" || /낙찰|1순위/.test(m.bidxNote ?? "") ? 1 : 0), name: clean(m.mfkrName) ?? "", bizno: clean(m.bznsRgnb)?.replace(/[^\d]/g, "") || undefined, amount: num(m.tbidAmnt) ?? num(m.tbidUtpr), rate: num(m.bidnRate), note: clean(m.bidxNote ?? m.ubidCaus) }))
+    // 순위는 1순위만 bidnRank 가 차 있는 경우가 많다. 국내는 bidnRslt Y, 비고 "낙찰"·"1순위"가 1위.
+    // 나머지는 정상 투찰(비고가 미만·무효·탈락 아님)을 금액 순으로, 그 뒤에 낙찰하한가 미만 등
+    .map((m) => ({ rank: Number(m.bidnRank) || (m.bidnRslt === "Y" || /^(낙찰|1순위)$/.test((m.bidxNote ?? "").trim()) ? 1 : 0), name: clean(m.mfkrName) ?? "", bizno: clean(m.bznsRgnb)?.replace(/[^\d]/g, "") || undefined, amount: num(m.tbidAmnt) ?? num(m.tbidUtpr), rate: num(m.bidnRate), note: clean(m.bidxNote ?? m.ubidCaus) }))
     .filter((m) => m.name);
-  const multi = rows.filter((m) => m.rank > 1).length > 0;
-  const ranked = multi
-    ? rows.filter((m) => m.rank > 0).sort((a, b) => a.rank - b.rank)
-    : [...rows].sort((a, b) => b.rank - a.rank || (a.amount ?? Infinity) - (b.amount ?? Infinity)).map((m, i) => ({ ...m, rank: m.rank === 1 ? 1 : i + 1 }));
+  const bad = (m: { note?: string }) => /미만|무효|탈락|부적격|실격/.test(m.note ?? "");
+  const order = (m: { rank: number; note?: string }) => (m.rank > 0 ? m.rank : bad(m) ? 1e6 : 1e3);
+  const ranked = [...rows]
+    .sort((a, b) => order(a) - order(b) || (a.amount ?? Infinity) - (b.amount ?? Infinity))
+    .map((m, i) => ({ ...m, rank: i + 1 }));
   return { n: res.total || rows.length, ranks: ranked.slice(0, 5) };
 }
 
@@ -260,7 +262,7 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
     const prev = byId.get(key);
     if (!prev || Number(b.ord ?? 0) >= Number(prev.ord ?? 0)) byId.set(key, b);
   }
-  const items = [...byId.values()].filter((b) => new Date(b.closeAt).getTime() > now - 864e5).sort((a, b) => a.closeAt.localeCompare(b.closeAt));
+  const items = [...byId.values()].filter((b) => new Date(b.closeAt).getTime() > now).sort((a, b) => a.closeAt.localeCompare(b.closeAt));
 
   // 국내 공고 품목명세서 (앞 5줄). 공고별로 바뀌지 않으므로 캐시
   const itemCache = join(CACHE, "items.json");
@@ -273,7 +275,7 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
       itemCalls++;
       try {
         const r = await call("BidPblancInfoService/getDmstcCmpetBidPblancItem", { demandYear: b.demandYear, orntCode: b.agencyCode, dcsNo: b.dcsNo, pageNo: 1, numOfRows: 20 });
-        itemMemo[k] = r.items.slice(0, 5).map((x) => ({ name: clean(x.itemName) ?? "", qty: clean(x.dlvrQnty), unit: clean(x.unit) })).filter((x) => x.name);
+        itemMemo[k] = r.items.slice(0, 5).map((x) => ({ name: clean(x.itemName) ?? "", qty: clean(x.dlvrQnty), unit: clean(x.unit) })).filter((x) => x.name && !/미입력/.test(x.name));
       } catch { /* 품목은 없어도 된다 */ }
     }
     if (itemMemo[k]?.length) b.items = itemMemo[k];
@@ -301,7 +303,7 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   }
   todo.sort((a, b) => b[0].openedAt.localeCompare(a[0].openedAt));
   let rankDone = 0, rankFail = 0;
-  await mapLimit(todo.slice(0, RANK_BUDGET), 4, async ([r, x, side]) => {
+  await mapLimit(todo.slice(0, RANK_BUDGET), 8, async ([r, x, side]) => {
     try {
       const got = await ranksOf(r, x, side);
       rankMemo[r.id] = got;

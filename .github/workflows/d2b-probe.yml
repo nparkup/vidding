@@ -17,3 +17,5 @@ jobs:
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}
+      - uses: actions/upload-artifact@v4
+        with: { name: d2b-bids, path: d2b-bids.json, retention-days: 1 }

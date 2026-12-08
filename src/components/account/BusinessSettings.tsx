@@ -183,14 +183,8 @@ export function BusinessSettings() {
           <>
             {shownCorp && <CorpCard corp={shownCorp} blocker={null} edited={editedKeys(savedEdit)} />}
             {shownCorp && corp && (
-              // 조회한 기업 정보 상세 (사용자 요청 2026-12-08): 입찰점수 예측은 여기 저장된 내용을 불러 쓴다
-              <details open className="group mt-3 rounded-2xl border border-ink-100">
-                <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
-                  <span className="font-bold">조회한 기업 정보 <span className="font-normal text-ink-500">{lookup.status === "done" && lookup.savedAt ? `${savedDate({ ...corp, savedAt: lookup.savedAt })} 조회` : ""}</span></span>
-                  <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">국세청·나라장터·금융위원회 자료 펼치기</span><span className="hidden group-open:inline">접기</span></span>
-                </summary>
-                <div className="border-t border-ink-100 p-3"><CorpPanel corp={shownCorp} /></div>
-              </details>
+              // 조회한 기업 정보 상세 (사용자 요청 2026-12-08): 바깥 상자·접기 없이 모두 펼쳐 둔다. 입찰점수 예측은 여기 저장된 내용을 불러 쓴다
+              <CorpPanel corp={shownCorp} />
             )}
             {lookup.status !== "loading" && (
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -202,7 +196,7 @@ export function BusinessSettings() {
           </>
         )}
         {corpMsg && <p className={`mt-3 text-sm ${corpMsg.ok ? "text-mint-700" : "text-coral"}`}>{corpMsg.t}</p>}
-        {!editing && corp && <p className="mt-2 text-xs text-ink-500">입찰점수 예측은 다시 조회하지 않고 여기 저장된 기업 정보를 불러 씁니다. 저장한 지 30일이 지나면 예측할 때 새로 조회해 함께 바꿉니다.</p>}
+        {!editing && corp && <p className="mt-2 text-xs text-ink-500">{lookup.status === "done" && lookup.savedAt ? `${savedDate({ ...corp, savedAt: lookup.savedAt })} 조회. ` : ""}입찰점수 예측은 다시 조회하지 않고 여기 저장된 기업 정보를 불러 씁니다. 저장한 지 30일이 지나면 예측할 때 새로 조회해 함께 바꿉니다.</p>}
         {!editing && savedEdit && <p className="mt-2 text-xs text-ink-500">직접 고친 칸은 &lsquo;수정됨&rsquo;으로 표시합니다. 다시 조회해도 고친 값이 우선하며, 고치지 않은 칸은 조회할 때마다 최신 값을 씁니다.</p>}
       </section>
 

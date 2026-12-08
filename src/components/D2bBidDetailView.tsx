@@ -75,9 +75,11 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
           <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">{b.agency}</p>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <ShareButton href={d2bBidHref(b.id)} title={b.title} />
           <a href={D2B_HOME} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">국방전자조달에서 보기</a>
           {rate && <a href="#rate" className="btn-ghost btn-sm">지난 1순위 낙찰율 <span className="font-extrabold tabular-nums text-mint">{pct(rate)}</span></a>}
+          <div className="ml-auto flex items-center gap-2">
+            <ShareButton href={d2bBidHref(b.id)} title={b.title} />
+          </div>
         </div>
         <p className="mt-2 text-xs text-ink-400">국방전자조달에서 공고번호 {b.no}{b.dcsNo ? ` 또는 판단번호 ${b.dcsNo}` : ""}로 찾을 수 있습니다.</p>
       </header>

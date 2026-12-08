@@ -163,7 +163,7 @@ export function useAccountRefresh() {
   useEffect(() => { if (readSaved()) refreshAccount(); }, []);
 }
 
-/* ---------- 내 서류함 동기화: 로그인하면 서류함을 서버에도 두어 다른 기기에서 이어 쓴다 ---------- */
+/* ---------- 내 공고 보관함 동기화: 로그인하면 공고 보관함을 서버에도 두어 다른 기기에서 이어 쓴다 ---------- */
 
 const MYBOX_SYNC_KEY = "bm-mybox-sync.v1";
 let pushing: ReturnType<typeof setTimeout> | null = null;
@@ -192,7 +192,7 @@ function flushMyBox() {
   } catch { /* 무시 */ }
 }
 
-/** 서버 서류함 받기. 로그인 직후(merge)는 이 브라우저에 담아 둔 공고와 합친다 */
+/** 서버 공고 보관함 받기. 로그인 직후(merge)는 이 브라우저에 담아 둔 공고와 합친다 */
 async function pullMyBox(merge: boolean) {
   if (!readSaved() || !ACCOUNT_API) return;
   try {
@@ -220,5 +220,5 @@ async function pullMyBox(merge: boolean) {
     } finally { applying = false; }
     if (merge || !j.at) onMyBoxChange();
     else localStorage.setItem(MYBOX_SYNC_KEY, String(j.at));
-  } catch { /* 서버에 못 가면 이 브라우저 서류함만 쓴다 */ }
+  } catch { /* 서버에 못 가면 이 브라우저 공고 보관함만 쓴다 */ }
 }

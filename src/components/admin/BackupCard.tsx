@@ -82,7 +82,7 @@ export function BackupCard({ call }: { call: ReturnType<typeof makeCall> }) {
               {!list.seal.on ? "꺼짐 · 암호화 키 없음" : list.seal.state?.done ? "켜짐 · 모두 암호화" : "켜짐 · 암호화 진행 중"}
             </span>
           </div>
-          <p className="mt-1 text-sm text-ink-500">회원 가입 정보(회사명·담당자·연락처·이메일), 결제·탈퇴 기록, 서류함, 로그인 서명 키와 2단계 인증 비밀값을 AES-256-GCM으로 암호화해 저장합니다.</p>
+          <p className="mt-1 text-sm text-ink-500">회원 가입 정보(회사명·담당자·연락처·이메일), 결제·탈퇴 기록, 공고 보관함, 로그인 서명 키와 2단계 인증 비밀값을 AES-256-GCM으로 암호화해 저장합니다.</p>
           {list.seal.state && (
             <p className="mt-2 text-sm">마지막 확인 <b>{new Date(list.seal.state.at).toLocaleString("ko-KR")}</b> · 암호화 {list.seal.state.sealed}개{list.seal.state.plain ? ` · 평문 ${list.seal.state.plain}개` : ""}{list.seal.state.otherKey ? ` · 예전 키 ${list.seal.state.otherKey}개` : ""} · 키 ID {list.seal.state.kid ?? "-"}</p>
           )}

@@ -18,7 +18,7 @@ const dday = (iso: string) => {
   return d < 0 ? "마감" : d === 0 ? "오늘마감" : `D-${d}`;
 };
 
-/** 관심공고 서류함: 담은 공고 목록(라벨·메모·서류 준비 진행), 달력, 캘린더 파일 */
+/** 내 공고 보관함: 담은 공고 목록(라벨·메모·서류 준비 진행), 달력, 캘린더 파일 */
 export function MyBox({ embedded = false }: { embedded?: boolean } = {}) {
   const loggedIn = useAccount().status === "in";
   const [items, setItems] = useState<MyBoxItem[]>([]);
@@ -94,7 +94,8 @@ function Row({ x, labels }: { x: RowT; labels: string[] }) {
   const d = dday(x.closeAt);
   return (
     <li className="card p-4 sm:p-5">
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         <span className={`chip ${d === "오늘마감" || /^D-[0-3]$/.test(d) ? "border-coral/30 bg-coral-100/60 text-coral" : ""}`}>{d}</span>
         {x.label && <span className="chip border-ink-300 text-ink">{x.label}</span>}
         {x.src && x.src !== "nara" && <span className="chip">{x.src === "apt" ? "공동주택" : "누리장터"}</span>}
@@ -102,13 +103,14 @@ function Row({ x, labels }: { x: RowT; labels: string[] }) {
         {(!x.src || x.src === "nara") && <NoticeChangeBadge no={x.no} />}
         {Date.parse(x.closeAt) < Date.now() && <span className="chip text-ink-400">{kday(favExpiresAt(x))} 삭제 예정</span>}
       </div>
+      <button type="button" onClick={() => removeFromMyBox(x.no)} className="btn-ghost shrink-0 px-3 py-1 text-xs hover:border-coral/40 hover:text-coral">삭제</button>
+      </div>
       <Link href={favHref(x)} className="mt-2 block font-bold leading-snug hover:underline">{x.title}</Link>
       <p className="mt-1 text-sm text-ink-500">{x.agency} · 마감 {kday(x.closeAt)} {hm(x.closeAt)}{x.openAt ? ` · 개찰 ${kday(x.openAt)} ${hm(x.openAt)}` : ""}</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto]">
+      <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr]">
         <input list={`labels-${x.no}`} className="input py-1.5 text-sm" placeholder="라벨 (예: 준비 중)" defaultValue={x.label ?? ""} onBlur={(e) => updateMyBox(x.no, { label: e.target.value.trim() || undefined })} />
         <datalist id={`labels-${x.no}`}>{["검토 중", "준비 중", "투찰 완료", "보류", ...labels].filter((v, i, a) => a.indexOf(v) === i).map((l) => <option key={l} value={l} />)}</datalist>
         <input className="input py-1.5 text-sm" placeholder="메모" value={memo} onChange={(e) => setMemo(e.target.value)} onBlur={() => updateMyBox(x.no, { memo: memo.trim() || undefined })} />
-        <button type="button" onClick={() => removeFromMyBox(x.no)} className="text-sm text-ink-400 hover:text-coral">빼기</button>
       </div>
     </li>
   );

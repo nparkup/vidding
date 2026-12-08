@@ -32,7 +32,7 @@ export const useNoticeChanges = () => useSiteJson<NoticeChangesFile>("notice-cha
 /** 발주 기준·금액 구간별 낙찰하한율 집계 (없으면 null) */
 export const useRateTable = () => useSiteJson<RateTable | null>("rate-table.json");
 
-/** 관심공고 서류함(localStorage "bidmate.mybox.v1")에 담긴 공고번호. 서류함이 없거나 읽을 수 없으면 빈 집합 */
+/** 내 공고 보관함(localStorage "bidmate.mybox.v1")에 담긴 공고번호. 공고 보관함이 없거나 읽을 수 없으면 빈 집합 */
 export function useMyBoxNos(): Set<string> {
   const [nos, setNos] = useState<Set<string>>(new Set());
   useEffect(() => {

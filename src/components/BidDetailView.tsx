@@ -241,25 +241,6 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
             </ol>
           </section>
 
-          {/* 투찰 가이드: 가격 경쟁 공고는 왼쪽 사정율 분석·투찰금액이 대신한다 */}
-          {src?.guide !== undefined ? src.guide : showGuide && <section className="card p-5">
-            <h2 className="text-lg font-bold">투찰 금액 가이드</h2>
-            <p className="mt-1 text-sm text-ink-500">기초금액 × 예정가격 범위(±2%) × 낙찰하한율 {guide.rate.toFixed(3)}%</p>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink p-4 text-white">
-              <div className="min-w-0">
-                <p className="text-xs text-ink-300">권장 중심 금액</p>
-                <p className="mt-1 text-2xl font-extrabold tabular-nums">{money(guide.center)}</p>
-                <p className="mt-2 text-xs text-ink-300">예상 범위 {money(guide.low)} ~ {money(guide.high)}</p>
-              </div>
-              {!loggedIn && <Link href="/pricing" className="btn-gold btn-sm shrink-0">입찰점수 예측 확인하기</Link>}
-            </div>
-            <p className="mt-3 text-xs leading-relaxed text-ink-300">
-              참고용 추정치입니다.<br />실제 예정가격은 복수예비가격 추첨으로 결정됩니다.
-            </p>
-          </section>}
-
-          {priceBid && <BidPriceAnalysis bid={bid} info={info} analysis={award} />}
-
           {shownFiles.length > 0 && (
             <section className="card p-5">
               <div className="flex items-center justify-between">
@@ -288,6 +269,25 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
             <p className="mt-1 mb-3 text-sm text-ink-500">{src?.docs?.note ?? "최종 서류는 반드시 공고문 원문으로 확인하세요."}</p>
             <DocList groups={docs} />
           </section>
+
+          {/* 사정율 분석·투찰금액 (출처별 분석 카드 포함): 제출 서류 아래 (사용자 요청 2026-12-08, 모든 공고 공통). 투찰 가이드: 가격 경쟁 공고는 왼쪽 사정율 분석·투찰금액이 대신한다 */}
+          {src?.guide !== undefined ? src.guide : showGuide && <section className="card p-5">
+            <h2 className="text-lg font-bold">투찰 금액 가이드</h2>
+            <p className="mt-1 text-sm text-ink-500">기초금액 × 예정가격 범위(±2%) × 낙찰하한율 {guide.rate.toFixed(3)}%</p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink p-4 text-white">
+              <div className="min-w-0">
+                <p className="text-xs text-ink-300">권장 중심 금액</p>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums">{money(guide.center)}</p>
+                <p className="mt-2 text-xs text-ink-300">예상 범위 {money(guide.low)} ~ {money(guide.high)}</p>
+              </div>
+              {!loggedIn && <Link href="/pricing" className="btn-gold btn-sm shrink-0">입찰점수 예측 확인하기</Link>}
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-ink-300">
+              참고용 추정치입니다.<br />실제 예정가격은 복수예비가격 추첨으로 결정됩니다.
+            </p>
+          </section>}
+
+          {priceBid && <BidPriceAnalysis bid={bid} info={info} analysis={award} />}
 
           {src?.extra}
       </div>

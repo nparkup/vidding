@@ -78,7 +78,6 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
     b.guarantee && { k: "입찰보증금", v: "제출", sub: "입찰가격의 5% 이상" },
     b.prior?.start && b.prior.end && { k: "직전 계약기간", v: `${ymd(b.prior.start)} ~ ${ymd(b.prior.end)}`, wide: true },
     b.payTerms && { k: "지급조건", v: b.payTerms, wide: b.payTerms.length > 14 },
-    { k: "첨부파일", v: b.files?.length ? `${b.files.length}건` : "없음", sub: b.files?.length ? "K-apt에서 내려받기" : undefined },
   ];
   const shown = cells.filter((c): c is Cell => !!c);
 
@@ -217,7 +216,7 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
             <p className="mt-3 text-xs leading-relaxed text-ink-300">같은 단지·같은 업종의 최근 3개 연도 낙찰·수의계약 중 가장 최근 건입니다.</p>
           </section>
         ) : null,
-        files: { list: (b.files ?? []).map((f, i, all) => ({ name: `공고 첨부${all.length > 1 ? ` ${i + 1}` : ""}`, url: aptFileUrl(f), kind: "공고서" as const })), label: "K-apt" },
+        files: { list: (b.files ?? []).map((f, i, all) => ({ name: b.fileNames?.[i] || `공고 첨부${all.length > 1 ? ` ${i + 1}` : ""}`, url: aptFileUrl(f), kind: "공고서" as const })), label: "K-apt" },
         docs: { groups, chip: docs.length ? "공고 구비서류 기준" : "기본 확인 항목" },
       }}
     />

@@ -63,6 +63,8 @@ export interface AptBid {
   payTerms?: string;
   /** 첨부파일 번호 (aptFileUrl) */
   files?: string[];
+  /** 첨부파일 이름 (files 와 같은 순서, 모르면 ""). 빌드 때 K-apt 내려받기 응답 머리의 파일명으로 채운다 (attachAptFileNames) */
+  fileNames?: string[];
   /** 같은 단지·같은 분야의 직전 낙찰 (입찰결과공지) */
   prior?: AptPrior;
   /** 낙찰 결과로 본 예측 (아파트 예측 화면). 빌드 때 src/lib/kapt/history.ts 가 붙인다 */

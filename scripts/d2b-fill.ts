@@ -1,7 +1,7 @@
 /**
  * 국방전자조달 최근 5년 개찰 결과의 공고별 참가업체 순위를 .cache/d2b/ranks.json 에 나눠 채운다.
  * Pages 빌드는 한 번에 1,000건만 묻기 때문에, 처음 5년치(약 4만 건)는 이 스크립트(d2b-fill.yml)가 채운다.
- * 사용: npx tsx scripts/d2b-fill.ts [건수=12000] [초=2400]
+ * 사용: npx tsx --conditions=react-server scripts/d2b-fill.ts [건수=12000] [초=2400]
  */
 import { d2bResults } from "../src/lib/nara/d2b";
 

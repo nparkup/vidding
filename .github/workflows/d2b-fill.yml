@@ -45,7 +45,7 @@ jobs:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           BUDGET: ${{ github.event.inputs.budget || '12000' }}
           SECONDS_MAX: ${{ github.event.inputs.seconds || '2400' }}
-        run: npx tsx scripts/d2b-fill.ts "$BUDGET" "$SECONDS_MAX"
+        run: npx tsx --conditions=react-server scripts/d2b-fill.ts "$BUDGET" "$SECONDS_MAX"
       - name: 국방전자조달 캐시 저장
         if: always()
         continue-on-error: true

@@ -1,0 +1,55 @@
+# 국방전자조달 최근 5년 개찰 결과의 공고별 참가업체 순위 채우기 (scripts/d2b-fill.ts).
+# Pages 빌드와 같은 .cache/d2b 캐시를 이어 쓴다. 다 채워진 뒤에는 새 개찰만 조금씩 묻고 금방 끝난다.
+# 운영계정 하루 한도(기능별 100,000회) 안에서: 4시간마다 최대 12,000건.
+name: d2b-fill
+
+on:
+  schedule:
+    - cron: "23 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      budget:
+        description: "이번에 묻는 공고 수"
+        default: "12000"
+      seconds:
+        description: "최대 시간(초)"
+        default: "2400"
+
+concurrency:
+  group: d2b-fill
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: 국방전자조달 캐시 복원
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/d2b
+          key: d2b-${{ github.run_id }}
+          restore-keys: d2b-
+      - name: 순위 채우기
+        env:
+          D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          BUDGET: ${{ github.event.inputs.budget || '12000' }}
+          SECONDS_MAX: ${{ github.event.inputs.seconds || '2400' }}
+        run: npx tsx scripts/d2b-fill.ts "$BUDGET" "$SECONDS_MAX"
+      - name: 국방전자조달 캐시 저장
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/d2b
+          key: d2b-${{ github.run_id }}

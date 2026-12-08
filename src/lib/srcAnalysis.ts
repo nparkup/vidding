@@ -1,7 +1,8 @@
 /**
  * 입찰 분석(비드아틀라스) 화면의 출처 선택: 나라장터 · 공동주택 · 국방전자조달 · 누리장터.
  * 나라장터는 기존 화면(낙찰 R2 색인)을 그대로 쓰고, 나머지 세 출처는 빌드가 만든 낙찰·개찰 줄(SaRow)로 같은 화면을 만든다.
- * - 국방전자조달: 최근 1년 개찰 결과(상위 5위 업체·투찰금액·투찰률)와 계약 (/src-analysis/d2b.json)
+ * - 국방전자조달: 최근 5년 개찰 결과(상위 5위 업체·투찰금액·투찰률)와 계약. 최근 1년은 /src-analysis/d2b.json,
+ *   그 전은 1년씩 /src-analysis/d2b-p{n}.json (화면이 함께 받아 합친다)
  * - 누리장터: 저장소에 쌓인 개찰 결과(상위 5위, 투찰률은 1순위 금액 ÷ 기준금액)와 계약 (/src-analysis/nuri.json)
  * - 공동주택(K-apt): 최근 3개 연도 낙찰(낙찰금액, 응찰 업체 이름·낙찰 업체는 조회한 공고만). 투찰금액·순위·예정가격은 공개되지 않는다.
  *   줄이 많아 지역별 파일(/src-analysis/apt-r{n}.json)과 요약(/src-analysis/apt.json)으로 나눈다.
@@ -79,6 +80,19 @@ export interface SaFile {
   to: string;
   rows: SaRow[];
   contracts: SaContract[];
+  /** 나눠 둔 지난 해 줄 파일 수 ({src}-p0.json …) */
+  parts?: number;
+}
+
+/** 줄을 나눠 받는 파일 수 (국방전자조달 5년: 최근 1년 + 지난 4년) */
+export const SA_PARTS = 4;
+/** 최근 1년 줄과 지난 해 줄 (route 와 화면 공용). i 번째 조각은 (i+1)~(i+2)년 전 */
+export function splitRows(rows: SaRow[], to: string): { head: SaRow[]; parts: SaRow[][] } {
+  const t = new Date(`${to}T00:00:00Z`).getTime();
+  const cut = (y: number) => new Date(t - y * 365 * 864e5).toISOString().slice(0, 10);
+  const head = rows.filter((r) => r.d > cut(1));
+  const parts = Array.from({ length: SA_PARTS }, (_, i) => rows.filter((r) => r.d <= cut(i + 1) && (i === SA_PARTS - 1 || r.d > cut(i + 2))));
+  return { head, parts };
 }
 
 /** 집계 (발주처·업종·전체 공용) */
@@ -282,6 +296,6 @@ export function corpOf(rows: SaRow[], key: string): SaCorp | null {
 /** 출처별 자료 범위 안내 */
 export const SRC_NOTE: Record<Exclude<Src, "g2b">, string> = {
   apt: "공동주택(K-apt)은 낙찰 업체와 낙찰금액, 응찰 업체 이름만 공개합니다. 업체별 투찰금액·개찰 순위·예정가격은 공개되지 않아 투찰률·사정율 분석은 제공되지 않습니다.",
-  d2b: "국방전자조달은 개찰 순위와 업체별 투찰금액·투찰률을 공개합니다. 최근 1년 개찰 결과로 분석합니다.",
+  d2b: "국방전자조달은 개찰 순위와 업체별 투찰금액·투찰률을 공개합니다. 최근 5년 개찰 결과로 분석합니다.",
   nuri: "누리장터는 개찰 순위와 업체별 투찰금액을 공개합니다. 투찰률은 1순위 투찰금액을 공고의 기준금액(없으면 배정예산)으로 나눠 계산했습니다.",
 };

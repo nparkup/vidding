@@ -18,9 +18,11 @@ const CACHE = ".cache/d2b";
 const ROWS = 500;
 /** 진행 중 공고: 개찰일이 오늘부터 이 날수 안인 공고 */
 const AHEAD_DAYS = 120;
-/** 개찰 결과·계약을 모으는 기간 (달) */
-const HISTORY_MONTHS = 12;
-/** 한 빌드에서 새로 묻는 공고별 참가업체(순위) 수. 나머지는 다음 빌드 (운영계정 하루 100,000회) */
+/** 개찰 결과를 모으는 기간 (달). 입찰 분석(사정율·경쟁사)이 5년치를 쓴다 */
+const HISTORY_MONTHS = 60;
+/** 계약을 모으는 기간 (달) */
+const CONTRACT_MONTHS = 12;
+/** 한 빌드에서 새로 묻는 공고별 참가업체(순위) 수. 나머지는 다음 빌드와 d2b-fill 워크플로 (운영계정 하루 100,000회) */
 const RANK_BUDGET = 1000;
 /** 품목명세서를 묻는 진행 중 국내 공고 수 (한 빌드) */
 const ITEM_BUDGET = 1500;
@@ -249,9 +251,54 @@ async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Prom
 }
 
 /**
- * 진행 중 공고 + 최근 1년 개찰 결과(상위 5위) + 계약.
+ * 진행 중 공고 + 최근 5년 개찰 결과(상위 5위) + 최근 1년 계약.
  * g2bIds: 나라장터 진행 공고의 입찰공고번호. D2B 공고의 G2B 공고번호가 여기 있으면 나라장터 쪽에서 보이므로 뺀다.
  */
+/**
+ * 최근 5년 개찰 결과 목록(달별 캐시)과 공고별 참가업체 상위 5위(캐시, 최근 개찰부터 budget 건 새로 묻기).
+ * seconds > 0 이면 그 시간이 지나면 새로 묻기를 멈춘다. 빌드(fetchD2bBids)와 scripts/d2b-fill.ts 가 함께 쓴다.
+ */
+export async function d2bResults(
+  budget: number,
+  seconds: number,
+  safe: <T>(label: string, f: () => Promise<T>, fb: T) => Promise<T> = async (_l, f) => f(),
+): Promise<{ results: D2bResult[]; rankDone: number; rankFail: number; left: number; calls: number }> {
+  const resD = await safe("국내 결과", () => monthly("res-d", "BidResultInfoService/getDmstcCmpetBidResultList", "opengDateBegin", "opengDateEnd", HISTORY_MONTHS), [] as Item[]);
+  const resF = await safe("시설 결과", () => monthly("res-f", "BidResultInfoService/getFcltyCmpetBidResultList", "opengDateBegin", "opengDateEnd", HISTORY_MONTHS), [] as Item[]);
+  const rankFile = join(CACHE, "ranks.json");
+  const rankMemo = readJson<Record<string, RankCache>>(rankFile) ?? {};
+  const results: D2bResult[] = [];
+  const todo: [D2bResult, Item, "국내" | "시설"][] = [];
+  const seen = new Set<string>();
+  for (const [rows, side] of [[resD, "국내"], [resF, "시설"]] as const) {
+    for (const x of rows) {
+      const r = mapResult(x, side);
+      if (!r || seen.has(r.id)) continue;
+      seen.add(r.id);
+      const hit = rankMemo[r.id];
+      if (hit) { r.ranks = hit.ranks; r.bidders = hit.n; } else if (!/유찰|취소/.test(r.result ?? "")) todo.push([r, x, side]);
+      results.push(r);
+    }
+  }
+  todo.sort((a, b) => b[0].openedAt.localeCompare(a[0].openedAt));
+  let rankDone = 0, rankFail = 0;
+  const until = seconds > 0 ? Date.now() + seconds * 1000 : Infinity;
+  const save = () => writeJson(rankFile, Object.fromEntries(Object.entries(rankMemo).filter(([k]) => seen.has(k))));
+  await mapLimit(todo.slice(0, budget), 8, async ([r, x, side]) => {
+    if (Date.now() > until || authFail) return;
+    try {
+      const got = await ranksOf(r, x, side);
+      rankMemo[r.id] = got;
+      r.ranks = got.ranks;
+      r.bidders = got.n;
+      rankDone++;
+      if (rankDone % 2000 === 0) save();
+    } catch { rankFail++; }
+  });
+  save();
+  return { results, rankDone, rankFail, left: Math.max(0, todo.length - rankDone), calls };
+}
+
 export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBidsFile; log: string; all: { results: D2bResult[]; contracts: D2bContract[] } }> {
   calls = 0;
   const now = Date.now();
@@ -324,36 +371,8 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   writeJson(detFile, Object.fromEntries(Object.entries(detMemo).filter(([k]) => liveIds.has(k))));
   writeJson(itemCache, Object.fromEntries(Object.entries(itemMemo).filter(([k]) => liveKeys.has(k))));
 
-  // 2. 개찰 결과 (최근 1년, 달별 캐시) + 공고별 참가업체 상위 5위 (한 번 받으면 바뀌지 않아 캐시)
-  const resD = await safe("국내 결과", () => monthly("res-d", "BidResultInfoService/getDmstcCmpetBidResultList", "opengDateBegin", "opengDateEnd", HISTORY_MONTHS), [] as Item[]);
-  const resF = await safe("시설 결과", () => monthly("res-f", "BidResultInfoService/getFcltyCmpetBidResultList", "opengDateBegin", "opengDateEnd", HISTORY_MONTHS), [] as Item[]);
-  const rankFile = join(CACHE, "ranks.json");
-  const rankMemo = readJson<Record<string, RankCache>>(rankFile) ?? {};
-  const results: D2bResult[] = [];
-  const todo: [D2bResult, Item, "국내" | "시설"][] = [];
-  const seen = new Set<string>();
-  for (const [rows, side] of [[resD, "국내"], [resF, "시설"]] as const) {
-    for (const x of rows) {
-      const r = mapResult(x, side);
-      if (!r || seen.has(r.id)) continue;
-      seen.add(r.id);
-      const hit = rankMemo[r.id];
-      if (hit) { r.ranks = hit.ranks; r.bidders = hit.n; } else if (!/유찰|취소/.test(r.result ?? "")) todo.push([r, x, side]);
-      results.push(r);
-    }
-  }
-  todo.sort((a, b) => b[0].openedAt.localeCompare(a[0].openedAt));
-  let rankDone = 0, rankFail = 0;
-  await mapLimit(todo.slice(0, RANK_BUDGET), 8, async ([r, x, side]) => {
-    try {
-      const got = await ranksOf(r, x, side);
-      rankMemo[r.id] = got;
-      r.ranks = got.ranks;
-      r.bidders = got.n;
-      rankDone++;
-    } catch { rankFail++; }
-  });
-  writeJson(rankFile, Object.fromEntries(Object.entries(rankMemo).filter(([k]) => seen.has(k))));
+  // 2. 개찰 결과 (최근 5년, 달별 캐시) + 공고별 참가업체 상위 5위 (한 번 받으면 바뀌지 않아 캐시)
+  const { results, rankDone, rankFail, left } = await d2bResults(RANK_BUDGET, 0, safe);
   results.sort((a, b) => b.openedAt.localeCompare(a.openedAt));
   // 화면이 내려받는 파일이라 발주기관별 최근 PER_AGENCY 건만 남긴다
   const capBy = <T,>(rows: T[], key: (r: T) => string, n: number) => { const c = new Map<string, number>(); return rows.filter((r) => { const k = key(r); const v = (c.get(k) ?? 0) + 1; c.set(k, v); return v <= n; }); };
@@ -361,8 +380,8 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const resultsOut = capBy(results, (r) => `${r.agency}|${r.kind}`, PER_AGENCY);
 
   // 3. 계약 (최근 1년, 달별 캐시)
-  const conD = await safe("국내 계약", () => monthly("con-d", "CntrctInfoService/getDmstcCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", HISTORY_MONTHS), [] as Item[]);
-  const conF = await safe("시설 계약", () => monthly("con-f", "CntrctInfoService/getFcltyCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", HISTORY_MONTHS), [] as Item[]);
+  const conD = await safe("국내 계약", () => monthly("con-d", "CntrctInfoService/getDmstcCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", CONTRACT_MONTHS), [] as Item[]);
+  const conF = await safe("시설 계약", () => monthly("con-f", "CntrctInfoService/getFcltyCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", CONTRACT_MONTHS), [] as Item[]);
   const conSeen = new Set<string>();
   const contracts = [...conD.map((x) => mapContract(x, "국내")), ...conF.map((x) => mapContract(x, "시설"))]
     .filter((c): c is D2bContract => !!c && !conSeen.has(c.no) && !!conSeen.add(c.no))
@@ -374,7 +393,7 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const file: D2bBidsFile = { builtAt: new Date().toISOString(), items, results: resultsOut, contracts: contractsOut, from: `${from.slice(0, 4)}-${from.slice(4, 6)}-${from.slice(6, 8)}`, dupG2b };
   const by = (k: D2bKind) => items.filter((b) => b.kind === k).length;
   const log = `국방전자조달: 진행 중 ${items.length.toLocaleString()}건 (물품 ${by("물품")}, 용역 ${by("용역")}, 시설공사 ${by("시설공사")}, 공개수의 ${by("공개수의")}; 나라장터와 겹쳐 뺀 ${dupG2b}건, 취소 ${cancelled}건), `
-    + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${Math.max(0, todo.length - RANK_BUDGET)}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), 품목 호출 ${itemCalls}회, 상세 호출 ${detCalls}회(하한율 있는 공고 ${items.filter((b) => b.lowerLimit).length}), 전체 호출 ${calls}회`
+    + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${left.toLocaleString()}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), 품목 호출 ${itemCalls}회, 상세 호출 ${detCalls}회(하한율 있는 공고 ${items.filter((b) => b.lowerLimit).length}), 전체 호출 ${calls}회`
     + (warn.length ? `\n  국방전자조달 경고: ${warn.join(" / ")}` : "");
   return { file, log, all: { results, contracts } };
 }

@@ -17,6 +17,7 @@ import { buildRateRows, type RateInput, type RateTable } from "../../src/lib/rat
 import { agencySummary, isVagueAgency, type AgencySummary } from "../../src/lib/awards/agency";
 import type { IndustrySummary } from "../../src/lib/awards/industry";
 import { agencyBucket, analyzeBid, keywords, kwBucket, type AgencyIndexFile, type AwardAnalysis, type KwIndexFile, type KwLookup, type SimilarIndexFile } from "../../src/lib/awards/analysis";
+import { ASSESS_FEW, assessSamples, usesAssess } from "../../src/lib/awards/assess";
 
 const canUse = () => !!process.env.R2_LOCAL_DIR || (!!process.env.CLOUDFLARE_API_TOKEN && !!process.env.CLOUDFLARE_ACCOUNT_ID);
 
@@ -119,14 +120,26 @@ export async function awardAnalysesFromR2(items: Bid[]): Promise<Record<string, 
   const anyKw = [...kwFiles.values()][0];
   const kw: KwLookup | undefined = anyKw ? { n: anyKw.n, get: (k) => kwFiles.get(kwBucket(k))?.kw[k] } : undefined;
   const out: Record<string, AwardAnalysis> = {};
+  const cov = { total: 0, old4y: 0, wideOk: 0, few: 0, similar: 0, none: 0 };
   for (const [k, bids] of need) {
     const file = await agencyFile(k);
     for (const b of bids) {
       const rows = file?.agencies[b.demandAgency];
       if (rows?.length && (!range.from || rows[rows.length - 1][2] < range.from)) range.from = rows[rows.length - 1][2];
       out[b.id] = analyzeBid(b, rows, similar.groups, range, { kw });
+      if (usesAssess(b.contractMethod)) {
+        const a = out[b.id], n = a.assess?.samples.length ?? 0;
+        const old = assessSamples(rows, b.bizType === "공사" || b.bizType === "물품" ? b.bizType : "용역", b.bidNtceNo, b.postedAt.slice(0, 10))?.samples.length ?? 0;
+        cov.total++;
+        if (old >= ASSESS_FEW) cov.old4y++;
+        if (a.assess?.wide && n >= ASSESS_FEW) cov.wideOk++;
+        else if (n > 0 && n < ASSESS_FEW) cov.few++;
+        else if (!n && a.assessSimilar) cov.similar++;
+        else if (!n) cov.none++;
+      }
     }
   }
+  console.log(`사정율 표본: 가격 경쟁 공고 ${cov.total}건 중 최근 4년 5건 이상 ${cov.old4y}, 기간 넓혀 5건 이상 ${cov.wideOk}, 1~4건 ${cov.few}, 비슷한 공고 참고 ${cov.similar}, 자료 없음(100%) ${cov.none}`);
   return out;
 }
 

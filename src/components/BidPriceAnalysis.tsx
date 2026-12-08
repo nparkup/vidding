@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAccount } from "@/lib/account";
-import { A_LABEL, aValueOf, assessStats, bidAmount, type AssessStats, type AValueParts } from "@/lib/awards/assess";
+import { A_LABEL, ASSESS_FEW, aValueOf, assessStats, bidAmount, type AssessStats, type AValueParts } from "@/lib/awards/assess";
 import type { AwardAnalysis } from "@/lib/awards/analysis";
 import { won, wonFull } from "@/lib/format";
 import type { NoticeInfo } from "@/lib/noticeInfo";
@@ -79,7 +79,11 @@ function RatioSlider({ range, value, onChange, base, baseNote }: { range: [numbe
 }
 
 function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined; wrapRest?: (rest: React.ReactNode) => React.ReactNode }) {
-  const st = useMemo(() => assessStats(analysis?.assess, info?.baseRange, bid.postedAt.slice(0, 10)), [analysis, info?.baseRange, bid.postedAt]);
+  const st = useMemo(() => assessStats(analysis?.assess, info?.baseRange, bid.postedAt.slice(0, 10), 1), [analysis, info?.baseRange, bid.postedAt]);
+  // 표본이 5건보다 적으면 그 적은 건수로 계산하되 표시를 붙이고, 0건이면 비슷한 공고 묶음의 사정율을 참고로 쓴다
+  const few = !!st && st.n < ASSESS_FEW;
+  const wide = !!analysis?.assess?.wide;
+  const sim = st ? undefined : analysis?.assessSimilar;
   const hasBase = !!info?.base;
   // 기초금액·예정가격·투찰금액은 모두 부가세 포함. 기초금액이 없으면 배정예산(부가세 포함), 그것도 없으면 추정가격(부가세 별도)에 10%를 더해 채운다
   const baseFrom: "base" | "budget" | "presmpt" | "list" = info?.base ? "base" : info?.budget ? "budget" : info?.presmpt ? "presmpt" : "list";
@@ -93,7 +97,10 @@ function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: 
   const aParts = info?.aParts;
   const aDefault = aValueOf(aParts);
   const range = st?.range ?? (info?.baseRange ? [100 + info.baseRange[0], 100 + info.baseRange[1]] as [number, number] : [98, 102] as [number, number]);
-  const ratioDefault = st ? r3((st.windows[0] ? (st.windows[0].lo + st.windows[0].hi) / 2 : st.q[2])) : 100;
+  const clampR = (v: number) => Math.min(range[1], Math.max(range[0], v));
+  const ratioDefault = st ? r3(!few && st.windows[0] ? (st.windows[0].lo + st.windows[0].hi) / 2 : st.q[2]) : sim ? r3(clampR(sim.q[1])) : 100;
+  const baseNote = st ? (!few && st.windows[0] ? "낙찰이 많이 몰린 1순위 구간 가운데" : `과거 사정율 가운데 값${few ? ` (표본 ${st.n}건)` : ""}`) : sim ? "비슷한 공고 사정율 가운데 값 (참고)" : "과거 자료 없음, 100%";
+  const period = wide ? `${st?.from.slice(0, 4) ?? ""}년부터 저장된 전체 기간` : "최근 4년";
 
   const [base, setBase] = useState(baseDefault);
   const [ratio, setRatio] = useState(ratioDefault);
@@ -119,13 +126,19 @@ function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: 
         {st && <span className="chip">{bid.demandAgency} {analysis?.assess?.scope === "agency" ? "전체 업무" : bid.bizType ?? "용역"} {st.n}건</span>}
       </div>
       <p className="mt-1 text-sm text-ink-500">
-        사정율은 예정가격 ÷ 기초금액입니다.<br />같은 수요기관의 최근 4년 낙찰에서 사정율이 어디에 많이 모였는지 보고, 그 값으로 투찰금액을 계산합니다.
+        사정율은 예정가격 ÷ 기초금액입니다.<br />같은 수요기관의 {period} 낙찰에서 사정율이 어디에 많이 모였는지 보고, 그 값으로 투찰금액을 계산합니다.
       </p>
       <AssessExplain />
 
       {wrapRest(<>
       {st ? (
         <>
+          {(few || wide) && (
+            <p className="mt-4 rounded-xl bg-paper px-4 py-3 text-sm text-ink-500">
+              {wide && <>이 수요기관의 최근 4년 낙찰 중 예정가격·기초금액이 공개된 건이 5건보다 적어 기간을 {period}으로 넓혔습니다. </>}
+              {few && <>표본이 {st.n}건뿐이라 분포가 한쪽으로 치우칠 수 있습니다. 몰린 구간은 보여 드리지 않고 가운데 값을 기준값으로 씁니다. 참고로만 보세요.</>}
+            </p>
+          )}
           <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat k="사정율 가운데 값" v={pct(st.q[2])} sub={`${pct(st.q[1], 2)} ~ ${pct(st.q[3], 2)}`} />
             <Stat k="최근 10건 평균" v={pct(st.recent)} sub={`${st.to} 까지`} />
@@ -144,7 +157,7 @@ function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: 
             </figure>
           </div>
 
-          <div className="mt-5">
+          {!few && <div className="mt-5">
             <h3 className="text-sm font-semibold">낙찰이 많이 몰린 사정율 구간</h3>
             <ol className="mt-2 divide-y divide-ink-100 rounded-xl border border-ink-100">
               {st.windows.map((w, i) => {
@@ -162,12 +175,26 @@ function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: 
             </ol>
             <p className="mt-1 text-xs text-ink-400">구간을 누르면 아래 계산기에 그 가운데 값이 들어갑니다.<br />최근 낙찰일수록 무겁게(2년마다 절반) 셉니다.</p>
             <p className="mt-1 text-xs leading-relaxed text-ink-400">예정가격은 복수예비가격 추첨으로 정해져 해마다 크게 기울지 않습니다.<br />지난 낙찰 3만여 건을 되짚어 보면 1순위 구간에 실제 사정율이 든 비율은 10% 안팎으로, 100%를 가운데에 둔 같은 폭 구간(11%)과 비슷했습니다.<br />구간은 참고로 보시고, 금액은 하한율과 A값을 정확히 넣는 데 쓰세요.</p>
-          </div>
+          </div>}
         </>
       ) : (
         <p className="mt-4 rounded-xl bg-paper px-4 py-3 text-sm text-ink-500">
-          {analysis === undefined ? "낙찰 자료를 불러오는 중입니다." : "이 수요기관의 최근 4년 낙찰 중 예정가격·기초금액이 공개된 건이 적어 사정율 분포를 만들지 못했습니다. 계산기는 직접 넣은 사정율로 계산합니다."}
+          {analysis === undefined ? "낙찰 자료를 불러오는 중입니다." : sim ? "이 수요기관에는 예정가격·기초금액이 공개된 낙찰이 한 건도 없어, 비슷한 공고의 사정율을 참고로 보여 드립니다." : "이 수요기관에는 예정가격·기초금액이 공개된 낙찰이 한 건도 없고 비슷한 공고 자료도 모자라, 계산기는 100%에서 시작합니다. 직접 넣은 사정율로 계산합니다."}
         </p>
+      )}
+      {sim && (
+        <div className="mt-3 rounded-xl border border-ink-100 px-4 py-3">
+          <p className="text-sm font-semibold">비슷한 공고 기준 참고 <span className="font-normal text-ink-400">{sim.label} · 낙찰 {sim.n.toLocaleString("ko-KR")}건</span></p>
+          <dl className="mt-2 grid grid-cols-3 gap-1.5 sm:gap-2">
+            {([["하위 25%", sim.q[0]], ["가운데 값", sim.q[1]], ["상위 25%", sim.q[2]]] as const).map(([k, v]) => (
+              <div key={k} className="min-w-0 rounded-xl bg-paper px-2 py-2 sm:px-3">
+                <dt className="text-xs text-ink-500">{k}</dt>
+                <dd className="mt-0.5 whitespace-nowrap text-sm font-bold tabular-nums sm:text-base">{pct(v, 2)}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-2 text-xs leading-relaxed text-ink-400">가운데 값을 계산기 기준값으로 씁니다. 다른 수요기관을 포함한 묶음이라 이 기관의 경향과 다를 수 있으니 가이드로만 보세요.</p>
+        </div>
       )}
 
       {/* 계산기 */}
@@ -187,7 +214,7 @@ function PriceAnalysisBody({ bid, info, analysis, wrapRest = (x) => x }: { bid: 
             <input inputMode="numeric" value={aVal ? aVal.toLocaleString("ko-KR") : ""} onChange={(e) => setAVal(Number(e.target.value.replace(/\D/g, "")) || 0)} className="calc-input" placeholder="0" />
           </Field>
         </div>
-        <RatioSlider range={range} value={ratio} onChange={setRatio} base={ratioDefault} baseNote={st ? (st.windows[0] ? "낙찰이 많이 몰린 1순위 구간 가운데" : "과거 사정율 가운데 값") : "과거 자료 없음, 100%"} />
+        <RatioSlider range={range} value={ratio} onChange={setRatio} base={ratioDefault} baseNote={baseNote} />
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <div>
             <p className="text-xs text-ink-300">예상 예정가격 (기초금액 × 사정율, 부가세 포함)</p>

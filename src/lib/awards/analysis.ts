@@ -12,7 +12,7 @@
  * 이 파일은 Node 전용 모듈을 쓰지 않는다 (빌드·화면이 같이 쓴다).
  */
 import type { AwardBiz } from "./format";
-import { assessSamples, usesAssess, type AssessData } from "./assess";
+import { ASSESS_FEW, assessSamples, usesAssess, type AssessData } from "./assess";
 
 /* ---------- 색인 형식 ---------- */
 
@@ -253,6 +253,8 @@ export interface AwardAnalysis {
   regional?: { label: string; n: number; q: [number, number, number] };
   /** 사정율 분석 표본: 같은 수요기관 최근 4년 낙찰의 예정가격 ÷ 기초금액 (가격 경쟁 공고만). src/lib/awards/assess.ts */
   assess?: AssessData;
+  /** 같은 수요기관 사정율 표본이 하나도 없을 때 참고로 쓰는 비슷한 공고 묶음의 사정율 [25%, 50%, 75%] */
+  assessSimilar?: { label: string; q: [number, number, number]; n: number };
   /**
    * 묶음 공고(따로 맡는 업무를 함께 뽑는 공고, 예: 선택적복지 위탁운영 및 복지카드 발급)의 업무별 낙찰.
    * 화면에서 중계 서버 확인 결과로 채운다 (withParts). 업무가 하나면 없음
@@ -506,8 +508,14 @@ export function analyzeBid(t: AnalyzeTarget, agencyRows: AgencyRow[] | undefined
   const out: AwardAnalysis = { v: 1, builtAt: new Date().toISOString(), range, prior, history, similar: pickSimilar(t, groups, key) };
   if (years > 1) out.cycleYears = years;
   if (usesAssess(t.contractMethod)) {
-    const as = assessSamples(rows, biz, t.bidNtceNo, posted);
+    const as = assessSamples(rows, biz, t.bidNtceNo, posted, false, true);
     if (as) out.assess = as;
+    else {
+      for (const c of similarCandidates(t)) {
+        const pre = groups[c.key]?.pre;
+        if (pre && pre.n >= ASSESS_FEW) { out.assessSimilar = { label: c.label, q: pre.q, n: pre.n }; break; }
+      }
+    }
   }
   if (biz === "공사") {
     const rk = provinceKey(t.regionRaw ?? (t.regions?.length ? t.regions : t.region));

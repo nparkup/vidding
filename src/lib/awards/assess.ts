@@ -20,7 +20,12 @@ export interface AssessData {
   scope: "same" | "agency";
   /** 최근 순 */
   samples: AssessSample[];
+  /** 최근 4년에 표본이 ASSESS_FEW건보다 적어 저장 기간 전체(최대 10년)로 넓혔으면 true */
+  wide?: boolean;
 }
+
+/** 이보다 적으면 표본이 적다고 표시한다. 최근 4년에 이보다 적으면 기간을 넓힌다 */
+export const ASSESS_FEW = 5;
 
 /** 표본을 모으는 기간(개월). 최근 48개월 */
 export const ASSESS_MONTHS = 48;
@@ -40,9 +45,18 @@ export const usesAssess = (method: MethodCode | string) => !/^N$|협상/.test(me
  * 같은 수요기관 낙찰(agencyRows)에서 사정율 표본을 뽑는다. 지금 공고(no)와 그 공고일(posted) 이후 낙찰은 뺀다.
  * 사정율이 90~110%를 벗어난 행(단가 공고, 기초금액 오기)은 버린다
  */
-export function assessSamples(rows: AgencyRow[] | undefined, biz: string, no: string, posted: string, anyBiz = false): AssessData | undefined {
+export function assessSamples(rows: AgencyRow[] | undefined, biz: string, no: string, posted: string, anyBiz = false, widen = false): AssessData | undefined {
   if (!rows?.length) return undefined;
-  const from = new Date(Date.parse(`${posted}T00:00:00Z`) - ASSESS_MONTHS * 30.44 * 86400e3).toISOString().slice(0, 10);
+  const recent = assessPick(rows, biz, no, posted, anyBiz, new Date(Date.parse(`${posted}T00:00:00Z`) - ASSESS_MONTHS * 30.44 * 86400e3).toISOString().slice(0, 10));
+  // 화면용(widen): 최근 4년 표본이 적으면 저장 기간 전체로 넓힌다. 되짚어 보기(적중률)는 4년 그대로
+  if (widen && (recent?.samples.length ?? 0) < ASSESS_FEW) {
+    const all = assessPick(rows, biz, no, posted, anyBiz, "");
+    if (all && all.samples.length > (recent?.samples.length ?? 0)) return { ...all, wide: true };
+  }
+  return recent;
+}
+
+function assessPick(rows: AgencyRow[], biz: string, no: string, posted: string, anyBiz: boolean, from: string): AssessData | undefined {
   const pick = (sameBiz: boolean) => {
     const seen = new Set<string>();
     const out: AssessSample[] = [];
@@ -122,11 +136,11 @@ export function ratioRange(baseRange: [number, number] | undefined, samples: Ass
 /**
  * 표본과 범위로 사정율 통계와 추천 구간을 만든다. asOf(YYYY-MM-DD)에 가까운 표본일수록 무겁게 본다 (2년마다 절반)
  */
-export function assessStats(data: AssessData | undefined, baseRange: [number, number] | undefined, asOf?: string): AssessStats | undefined {
+export function assessStats(data: AssessData | undefined, baseRange: [number, number] | undefined, asOf?: string, minN = ASSESS_FEW): AssessStats | undefined {
   if (!data?.samples.length) return undefined;
   const range = ratioRange(baseRange, data.samples);
   const xs = data.samples.filter((s) => s[1] >= range[0] - 0.005 && s[1] <= range[1] + 0.005);
-  if (xs.length < 5) return undefined;
+  if (xs.length < Math.max(1, minN)) return undefined;
   const now = Date.parse(`${asOf ?? xs[0][0]}T00:00:00Z`);
   const w = xs.map((s) => Math.pow(0.5, Math.max(0, now - Date.parse(`${s[0]}T00:00:00Z`)) / (730 * 86400e3)));
   const total = w.reduce((a, b) => a + b, 0);

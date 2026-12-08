@@ -82,7 +82,7 @@ export function calHref(x: Pick<CalItem, "s" | "k">): string {
   return x.s === "g" ? bidHref(x.k) : x.s === "a" ? aptBidHref(x.k) : nuriBidHref(x.k);
 }
 
-/** 즐겨찾기(서류함) 번호: 나라장터 공고번호, 공동주택 "apt:번호", 누리장터 "nuri:번호" (lib/favorites 와 같은 규칙) */
+/** 즐겨찾기(공고 보관함) 번호: 나라장터 공고번호, 공동주택 "apt:번호", 누리장터 "nuri:번호" (lib/favorites 와 같은 규칙) */
 export function calFavNo(x: Pick<CalItem, "s" | "k">): string {
   return x.s === "g" ? x.k.replace(/-[^-]*$/, "") : x.s === "a" ? `apt:${x.k}` : `nuri:${x.k}`;
 }

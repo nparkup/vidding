@@ -113,7 +113,7 @@ export function SettingsTab({ call, guard }: TabProps) {
         <h2 className="text-lg font-bold">기능 켜고 끄기</h2>
         <label className="mt-3 flex items-start gap-3 text-sm">
           <input type="checkbox" className="mt-1" checked={cfg.features.mybox} onChange={(e) => setCfg({ ...cfg, features: { ...cfg.features, mybox: e.target.checked } })} />
-          <span><b>내 서류함</b><span className="block text-ink-500">상단 메뉴의 &lsquo;내 서류함&rsquo;, 공고의 &lsquo;서류함에 담기&rsquo; 버튼, 정정 알림의 &lsquo;관심공고만&rsquo;을 보입니다. 로그인 기능이 생기기 전에는 담은 공고가 그 브라우저에만 남습니다.</span></span>
+          <span><b>내 공고 보관함</b><span className="block text-ink-500">상단 메뉴의 &lsquo;내 공고 보관함&rsquo;, 공고의 &lsquo;즐겨찾기&rsquo; 버튼, 정정 알림의 &lsquo;관심공고만&rsquo;을 보입니다. 로그인 기능이 생기기 전에는 담은 공고가 그 브라우저에만 남습니다.</span></span>
         </label>
       </section>
 

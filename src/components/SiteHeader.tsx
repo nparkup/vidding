@@ -9,7 +9,7 @@ import { useMyboxOn } from "@/lib/useMyboxOn";
 import { logout, useAccount } from "@/lib/account";
 import { hardGo } from "@/lib/hardGo";
 
-type Item = { href: string; label: string; desc: string; /** 관리자 화면에서 서류함을 켰을 때만 */ mybox?: boolean };
+type Item = { href: string; label: string; desc: string; /** 관리자 화면에서 공고 보관함을 켰을 때만 */ mybox?: boolean };
 type Entry = { label: string; href: string } | { label: string; items: Item[] };
 
 /** 상단 메뉴. 하위 화면이 많은 메뉴는 묶어서 펼침 메뉴로 보여 준다 */
@@ -37,7 +37,7 @@ export const NAV: Entry[] = [
       { href: "/analysis/rival", label: "경쟁사 투찰 성향", desc: "경쟁사 사정율·주요 발주처" },
       { href: "/prespecs", label: "사전규격 미리보기", desc: "본공고 전에 공개된 규격" },
       { href: "/contracts", label: "계약현황", desc: "최근 2주 계약업체·금액·기간" },
-      { href: "/mybox", label: "내 서류함", desc: "담아 둔 관심공고와 제출서류", mybox: true },
+      { href: "/mybox", label: "내 공고 보관함", desc: "담아 둔 관심공고와 제출서류", mybox: true },
     ],
   },
   {

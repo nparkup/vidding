@@ -23,7 +23,7 @@ export function AccountView({ email }: { email: string }) {
     return (
       <div className="card p-6 text-center sm:p-10">
         <p className="text-xl font-extrabold">탈퇴했습니다</p>
-        <p className="mt-2 text-sm text-ink-500">{left} 가입 정보와 로그인 계정, 서류함을 지웠습니다.<br />그동안 이용해 주셔서 감사합니다.</p>
+        <p className="mt-2 text-sm text-ink-500">{left} 가입 정보와 로그인 계정, 공고 보관함을 지웠습니다.<br />그동안 이용해 주셔서 감사합니다.</p>
         <div className="mt-5 flex justify-center"><Link href="/" className="btn-ghost">처음 화면으로</Link></div>
       </div>
     );
@@ -295,7 +295,7 @@ function WithdrawCard({ m, usage, onDone }: { m: AccountMember; usage?: Usage; o
     return (
       <section className="card border-coral/30 p-5 sm:p-6">
         <p className="font-bold">탈퇴 예정</p>
-        <p className="mt-2 text-sm text-ink-600">{day(w.on)}까지 이용권을 그대로 쓰실 수 있습니다.<br />다음 결제는 하지 않고, {day(nextDay(w.on))}에 가입 정보와 로그인 계정, 서류함을 지웁니다.</p>
+        <p className="mt-2 text-sm text-ink-600">{day(w.on)}까지 이용권을 그대로 쓰실 수 있습니다.<br />다음 결제는 하지 않고, {day(nextDay(w.on))}에 가입 정보와 로그인 계정, 공고 보관함을 지웁니다.</p>
         {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={cancel} disabled={busy} className="btn-primary btn-sm">{busy ? "처리 중…" : "탈퇴 예약 취소"}</button>
@@ -311,7 +311,7 @@ function WithdrawCard({ m, usage, onDone }: { m: AccountMember; usage?: Usage; o
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="font-bold">회원 탈퇴</p>
-          <p className="mt-1 text-xs text-ink-400">가입 정보와 로그인 계정, 서류함을 지웁니다.</p>
+          <p className="mt-1 text-xs text-ink-400">가입 정보와 로그인 계정, 공고 보관함을 지웁니다.</p>
         </div>
         {!open && <button type="button" onClick={() => { setOpen(true); setMsg(null); }} className="btn-ghost btn-sm text-coral">탈퇴하기</button>}
       </div>
@@ -355,7 +355,7 @@ function WithdrawForm({ pick, hasPass, last, today, pw, setPw, reason, setReason
   return (
     <form onSubmit={onSubmit} className="mt-4 space-y-4 border-t border-ink-100 pt-4">
       <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink-500">
-        <li>{now ? "지금 바로" : `${day(nextDay(last))}에`} 가입 정보, 로그인 계정, 내 서류함, 결제 기록을 지우며 되돌릴 수 없습니다.</li>
+        <li>{now ? "지금 바로" : `${day(nextDay(last))}에`} 가입 정보, 로그인 계정, 내 공고 보관함, 결제 기록을 지우며 되돌릴 수 없습니다.</li>
         {now && hasPass && <li className="font-semibold text-coral">남은 이용권 기간({day(today)} ~ {day(last)})은 바로 끝나며, 남은 기간에 대한 환불은 없습니다.</li>}
         {!now && <li>{day(last)}까지는 지금처럼 공고 예측과 모든 기능을 쓰실 수 있고, 다음 결제는 하지 않습니다.</li>}
         <li>무료 체험으로 분석한 공고 기록은 남겨 두어, 다시 가입해도 무료 체험 건수가 새로 생기지 않습니다.</li>

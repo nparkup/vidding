@@ -164,8 +164,8 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
           <p className="mt-2 text-ink-500 [overflow-wrap:anywhere]">
             <AgencyLogo name={bid.demandAgency} size={24} maxW={140} className="mr-2 -mt-1" />
             {src?.agencyLine ?? <>{bid.agency}{bid.demandAgency !== bid.agency && ` · 수요기관 ${bid.demandAgency}`}</>}
-            <a href={src?.originHref ?? bid.detailUrl} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">{src?.originLabel ?? "나라장터"} 원문</a>
-            {src?.origin2 && <a href={src.origin2.href} target="_blank" rel="noreferrer" className="ml-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">{src.origin2.label}</a>}
+            <a href={src?.originHref ?? bid.detailUrl} target="_blank" rel="noreferrer" className="ml-2 font-semibold text-mint-700 underline-offset-2 hover:underline">{src?.originLabel ?? "나라장터"} 원문</a>
+            {src?.origin2 && <a href={src.origin2.href} target="_blank" rel="noreferrer" className="ml-2 font-semibold text-mint-700 underline-offset-2 hover:underline">{src.origin2.label}</a>}
           </p>
         </div>
         {/* 버튼 줄: 발주처·업종별 분석·입찰점수 예측·준비 도움 (왼쪽), 즐겨찾기·공유 (오른쪽 끝) */}

@@ -484,7 +484,7 @@ export default async function Home() {
       {/* 기능 탭 */}
       <section className="container-x pt-28">
         <div className="text-center">
-          <h2 className="h-section">필요할 때만 열어 보세요.</h2>
+          <h2 className="h-section">주요 화면을 미리 둘러보세요</h2>
         </div>
         <div className="mt-10">
           <FeatureTabs tabs={TABS} />

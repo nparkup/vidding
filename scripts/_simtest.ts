@@ -101,6 +101,31 @@ async function plans() {
   }
 }
 
+async function planCheck() {
+  const key = process.env.DATA_GO_KR_SERVICE_KEY!;
+  const [pl, bids] = await Promise.all([
+    fetch(`${SITE}/order-plans-data.json`).then((r) => r.json()) as Promise<OrderPlan[]>,
+    fetch(`${SITE}/bids-data.json`).then((r) => r.json()) as Promise<{ id: string; title: string; bizType: string }[]>,
+  ]);
+  const byId = new Map(bids.map((b) => [b.id, b]));
+  const linked = pl.filter((p) => p.bidIds?.length);
+  const rand = rng(11);
+  const sample = linked.sort(() => rand() - 0.5).slice(0, 60);
+  let ok = 0, wrong = 0, none = 0;
+  const wrongEx: string[] = [];
+  for (const p of sample) {
+    const b = byId.get(p.bidIds![0]);
+    if (!b) continue;
+    const op = b.bizType === "공사" ? "getBidPblancListInfoCnstwk02" : b.bizType === "물품" ? "getBidPblancListInfoThng02" : "getBidPblancListInfoServc02";
+    const u = `https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/${op}?serviceKey=${encodeURIComponent(key)}&pageNo=1&numOfRows=5&type=json&inqryDiv=2&bidNtceNo=${b.id.split("-")[0]}`;
+    const j = await fetch(u).then((r) => r.json()).catch(() => null);
+    const items = j?.response?.body?.items; const it = (Array.isArray(items) ? items : items?.item ?? [])[0];
+    const no = it?.orderPlanUntyNo;
+    if (!no) none++; else if (no === p.no) ok++; else { wrong++; if (wrongEx.length < 12) wrongEx.push(`  [${p.title}] → [${b.title}] (공고의 계획번호 ${no}, 이 계획 ${p.no})`); }
+  }
+  console.log(`PLANCHECK 지금 이름 연결 표본 ${sample.length}: 계획번호 일치 ${ok} · 다른 계획 ${wrong} · 공고에 번호 없음 ${none}\n${wrongEx.join("\n")}`);
+}
+
 async function probe() {
   const key = process.env.DATA_GO_KR_SERVICE_KEY;
   if (!key) return console.log("PROBE 키 없음");
@@ -126,7 +151,7 @@ async function srcRates(name: string, file: string, kindOf: (r: Record<string, u
   const tf = new TfIdf(new Set(rows.map((r) => titleKey(r.title))));
   const vec = new Map(rows.map((r) => [r.no, tf.vec(titleKey(r.title))]));
   const last = rows[rows.length - 1]?.openedAt ?? "";
-  const from = new Date(new Date(last).getTime() - 30 * 864e5).toISOString();
+  const from = new Date(new Date(last).getTime() - Number(process.env.DAYS || 30) * 864e5).toISOString();
   const targets = rows.filter((r) => r.openedAt >= from);
   console.log(`${name} 개찰 ${rows.length} · 시험 ${targets.length} (최근 30일)`);
   const curTier = (t: RRow, pool: RRow[]) => {
@@ -135,7 +160,12 @@ async function srcRates(name: string, file: string, kindOf: (r: Record<string, u
     return tiers.find((x) => x.length >= 5) ?? tiers.find((x) => x.length > 0) ?? [];
   };
   const variants: Record<string, (t: RRow, pool: RRow[]) => RRow[]> = { "지금(기관·구분 단계)": curTier };
-  for (const th of [0.4, 0.5, 0.6]) for (const k of [5, 10]) {
+  const diceTop = (t: RRow, pool: RRow[], th: number, k: number) => { const kk = titleKey(t.title); return pool.filter((r) => r.kind === t.kind).map((r) => ({ r, s: similarity(kk, titleKey(r.title)) })).filter((x) => x.s >= th).sort((a, b) => b.s - a.s).slice(0, k).map((x) => x.r); };
+  for (const th of [0.3, 0.4, 0.5]) for (const k of [3, 5, 7]) for (const mn of [2, 3]) {
+    variants[`d${th} 상위${k} 최소${mn}`] = (t, pool) => { const s = diceTop(t, pool, th, k); return s.length >= mn ? s : curTier(t, pool); };
+  }
+  variants["같은기관5건 먼저, 없으면 d0.4상위5"] = (t, pool) => { const c = curTier(t, pool); const mine = pool.filter((r) => r.agency === t.agency && r.kind === t.kind); if (mine.length >= 5) return c; const s = diceTop(t, pool, 0.4, 5); return s.length >= 3 ? s : c; };
+  for (const th of [] as number[]) for (const k of [5, 10]) {
     variants[`비슷한 공고명 cos${th} 상위${k} 먼저`] = (t, pool) => {
       const v = vec.get(t.no)!;
       const sim = pool.filter((r) => r.kind === t.kind).map((r) => ({ r, s: cosine(v, vec.get(r.no)!) })).filter((x) => x.s >= th).sort((a, b) => b.s - a.s).slice(0, k).map((x) => x.r);
@@ -163,6 +193,7 @@ async function srcRates(name: string, file: string, kindOf: (r: Record<string, u
 }
 
 (async () => {
+  if (part === "plancheck") await planCheck().catch((e) => console.log("PLANCHECK 실패", e));
   if (part === "all" || part === "probe") await probe().catch((e) => console.log("PROBE 실패", e));
   if (part === "all" || part === "plans") await plans().catch((e) => console.log("PLAN 실패", e));
   if (part === "all" || part === "src") {

@@ -15,6 +15,8 @@ import type { OpeningDetail, OpeningRow } from "@/lib/awards/opening";
 import { won } from "@/lib/format";
 import { FIND_RETURN, asNoticeNo, type FindRow } from "@/lib/awards/find";
 import { findByNo } from "@/lib/awards/findClient";
+import { SrcAwardDetail } from "./SrcAwardViews";
+import { srcOf } from "@/lib/srcAnalysis";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -37,6 +39,8 @@ function fromRow(r: AgencyRow): Base {
 /** 낙찰 상세: /awards/view?agency=수요기관id&no=공고번호, 유찰 상세: /awards/view?fail=1&no=…(src/lib/awards/failLink.ts) */
 export function AwardDetailView() {
   const sp = useSearchParams();
+  const src = srcOf(sp.get("src"));
+  if (src !== "g2b") return <SrcAwardDetail key={`${src}-${sp.get("no")}`} src={src} />;
   const fail = readFail(sp);
   if (fail) return <FailDetail key={`${fail.no}-${fail.ord}`} f={fail} />;
   // 기관 없이 공고번호만: 낙찰 공고 찾기(/awards/find)에서 온 것

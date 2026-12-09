@@ -18,6 +18,10 @@ import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { won } from "@/lib/format";
 import { CorpSearch } from "@/components/CorpSearch";
 import { CorpIndustryLine, MineIndustry, corpIndustries } from "@/components/analysis/MineIndustry";
+import { useAnalysisSrc } from "./SourcePicker";
+import { SrcCorpSearch } from "./SrcCorpSearch";
+import { isOther, srcCorpWins, srcLabel, type OtherSrc } from "@/lib/srcFiles";
+import type { Src } from "@/lib/srcAnalysis";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const API = STATIC ? process.env.NEXT_PUBLIC_CORP_API ?? "" : "/api/premium/perf";
@@ -27,17 +31,26 @@ const pct = (n: number, d = 3) => `${(Math.round(n * 10 ** d) / 10 ** d).toFixed
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 interface Saved { bizno: string; name: string }
+/** 저장 키: 다른 출처는 출처마다 따로 (업체 id 가 사업자번호가 아니다) */
+let SAVE_SRC: Src = "g2b";
+const keyOf = (mode: Mode) => KEYS[mode] + (SAVE_SRC === "g2b" ? "" : `.${SAVE_SRC}`);
 function loadSaved(mode: Mode): Saved[] {
-  try { return JSON.parse(localStorage.getItem(KEYS[mode]) ?? "[]") as Saved[]; } catch { return []; }
+  try { return JSON.parse(localStorage.getItem(keyOf(mode)) ?? "[]") as Saved[]; } catch { return []; }
 }
 function save(mode: Mode, list: Saved[]) {
-  try { localStorage.setItem(KEYS[mode], JSON.stringify(list.slice(0, mode === "mine" ? 3 : 20))); } catch { /* 저장 못 해도 화면은 그대로 */ }
+  try { localStorage.setItem(keyOf(mode), JSON.stringify(list.slice(0, mode === "mine" ? 3 : 20))); } catch { /* 저장 못 해도 화면은 그대로 */ }
 }
+/** 사업자번호 표시 (다른 출처 id 는 그대로 숨긴다) */
+const fmtNo = (src: Src, n: string) => (src === "g2b" ? n.replace(/(\d{3})(\d{2})(\d{5})/, "$1-$2-$3") : "");
+const corpKeyOf = (src: Src, id: string) => (isOther(src) ? `corp:${src}.${id}` : corpUseKey(id));
 
 /** 경쟁사 투찰 성향: 사업자번호로 그 업체의 10년치 나라장터 낙찰을 모아 투찰 습관을 본다 */
 /** mode "rival": 경쟁사 투찰 성향 (관심 업체 여러 곳), "mine": 우리 회사 투찰 진단 (진단 문장을 더 보여 준다)
  *  fixed: 마이페이지 우리 회사 진단처럼 회원 사업자번호 하나로 고정해 바로 조회 (검색칸·저장 목록 없음) */
 export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: Saved }) {
+  const src = useAnalysisSrc();
+  const other = isOther(src);
+  SAVE_SRC = src;
   const [saved, setSaved] = useState<Saved[]>([]);
   const [input, setInput] = useState("");
   const [bizno, setBizno] = useState("");
@@ -51,12 +64,26 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
     // 우리 회사는 지난번 번호로 바로 조회한다
     if (mode === "mine" && l[0]) { setInput(l[0].bizno); look(l[0].bizno); }
     // 다른 화면(최근 낙찰 결과 등)에서 ?bizno= 로 넘어오면 그 업체를 바로 조회한다
-    const q = mode === "rival" ? new URLSearchParams(window.location.search).get("bizno") : null;
+    const q = mode === "rival" ? new URLSearchParams(window.location.search).get(other ? "cid" : "bizno") : null;
     if (q) { setInput(q); look(q); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, fixed?.bizno]);
+  }, [mode, fixed?.bizno, src]);
 
   async function look(no: string, hint?: string) {
+    if (other) {
+      // 다른 출처: 업체 id 로 그 출처 낙찰을 받는다
+      const cid = no.replace(/[^0-9a-z]/gi, "");
+      setErr(""); setLoading(true); setBizno(cid); setData(null);
+      try {
+        const wins = await srcCorpWins(src as OtherSrc, cid);
+        setData({ ready: true, wins } as AwardLookup);
+        const name = winnerOf(wins, cid) || hint || loadSaved(mode).find((s) => s.bizno === cid)?.name || "";
+        if (name && !input) setInput(name);
+        const next = [{ bizno: cid, name }, ...loadSaved(mode).filter((s) => s.bizno !== cid)];
+        save(mode, next); setSaved(next);
+      } catch { setErr("조회 실패"); } finally { setLoading(false); }
+      return;
+    }
     const n = normalizeBizno(no);
     if (!validBizno(n)) { setErr("사업자등록번호 10자리를 확인해 주세요."); return; }
     if (!API) { setErr("이 미리보기에서는 낙찰 조회를 쓸 수 없습니다."); return; }
@@ -82,7 +109,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
   function pick(no: string) {
     if (mode === "mine") { router.push(`/analysis/rival?bizno=${no}`); return; }
     if (no === bizno) return;
-    setBack((b) => [...b, { bizno, name: data ? winnerName(data.wins) : "" }].slice(-10));
+    setBack((b) => [...b, { bizno, name: data ? winnerOf(data.wins, bizno) : "" }].slice(-10));
     setInput(no); look(no);
     const el = document.getElementById("rival-no")?.closest(".container-x");
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 88, behavior: "smooth" });
@@ -111,17 +138,19 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
   return (
     <div className="container-x grid gap-6 py-8 lg:grid-cols-[320px_1fr]">
       <aside className="min-w-0">
-        <CorpSearch id="rival-no" label={mode === "mine" ? "우리 회사 사업자등록번호 또는 기업명" : "경쟁사 사업자등록번호 또는 기업명"}
-          value={input} onChange={setInput} onBizno={(no, name) => look(no, name)} busy={loading} />
+        {other
+          ? <SrcCorpSearch id="rival-no" src={src as OtherSrc} label={`${srcLabel(src)} 경쟁사 기업명`} value={input} onChange={setInput} onPick={(cid, name) => look(cid, name)} busy={loading} />
+          : <CorpSearch id="rival-no" label={mode === "mine" ? "우리 회사 사업자등록번호 또는 기업명" : "경쟁사 사업자등록번호 또는 기업명"}
+          value={input} onChange={setInput} onBizno={(no, name) => look(no, name)} busy={loading} />}
         {err && <p className="mt-2 text-sm text-coral">{err}</p>}
-        <p className="mt-2 text-xs leading-relaxed text-ink-500">{mode === "mine" ? "기업명으로 찾으면 같은 이름 업체를 사업자번호와 함께 보여 드립니다. 고른 번호는 이 브라우저에만 남아 다음에 바로 진단합니다." : "기업명으로 찾으면 같은 이름 업체를 사업자번호와 함께 보여 드립니다. 조회한 업체는 관심 업체로 이 브라우저에 남습니다. 공고 상세의 참가 예상 기업이나 개찰 순위에 나온 업체를 넣어 보세요."}</p>
+        <p className="mt-2 text-xs leading-relaxed text-ink-500">{other ? `${srcLabel(src)} ${src === "apt" ? "낙찰·응찰 업체" : "개찰 상위 5위에 든 업체"} 이름으로 찾습니다. 조회한 업체는 관심 업체로 이 브라우저에 남습니다.` : mode === "mine" ? "기업명으로 찾으면 같은 이름 업체를 사업자번호와 함께 보여 드립니다. 고른 번호는 이 브라우저에만 남아 다음에 바로 진단합니다." : "기업명으로 찾으면 같은 이름 업체를 사업자번호와 함께 보여 드립니다. 조회한 업체는 관심 업체로 이 브라우저에 남습니다. 공고 상세의 참가 예상 기업이나 개찰 순위에 나온 업체를 넣어 보세요."}</p>
         <AnalysisUsageIntro className="mt-3" />
         {saved.length > 0 && (
           <ul className="mt-3 divide-y divide-ink-100 overflow-hidden rounded-2xl border border-ink-100 bg-white">
             {saved.map((s) => (
               <li key={s.bizno} className={`flex items-center justify-between gap-2 px-3 py-2 text-sm ${s.bizno === bizno ? "bg-mint-50" : ""}`}>
                 <button type="button" className="min-w-0 text-left font-semibold" onClick={() => { setInput(s.bizno); look(s.bizno); }}>
-                  {s.name || "업체명 없음"} <span className="text-xs font-normal text-ink-500">{s.bizno.replace(/(\d{3})(\d{2})(\d{5})/, "$1-$2-$3")}</span>
+                  {s.name || "업체명 없음"} <span className="text-xs font-normal text-ink-500">{fmtNo(src, s.bizno)}</span>
                 </button>
                 <button type="button" className="shrink-0 text-xs text-ink-400 hover:text-coral" onClick={() => remove(s.bizno)}>빼기</button>
               </li>
@@ -130,16 +159,16 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
         )}
       </aside>
       <div className="min-w-0">
-        {!data && !loading && <p className="card p-6 text-sm text-ink-500">사업자등록번호나 기업명을 넣으면 그 업체가 나라장터에서 낙찰받은 공고로 투찰 습관(사정율, 하한율 위 폭, 주요 발주처, 자주 맞붙는 업체)을 보여 드립니다.</p>}
-        {loading && <p className="card p-6 text-sm text-ink-400">10년치 낙찰을 찾는 중…</p>}
+        {!data && !loading && <p className="card p-6 text-sm text-ink-500">{other ? `기업명을 넣으면 그 업체가 ${srcLabel(src)}에서 낙찰받은 공고로 투찰 습관(계약방법별 ${src === "apt" ? "낙찰" : "투찰률"}, 주요 발주처, 자주 맞붙는 업체)을 보여 드립니다.` : "사업자등록번호나 기업명을 넣으면 그 업체가 나라장터에서 낙찰받은 공고로 투찰 습관(사정율, 하한율 위 폭, 주요 발주처, 자주 맞붙는 업체)을 보여 드립니다."}</p>}
+        {loading && <p className="card p-6 text-sm text-ink-400">{other ? "낙찰을 찾는 중…" : "10년치 낙찰을 찾는 중…"}</p>}
         {back.length > 0 && !loading && (
           <button type="button" className="btn-ghost btn-sm mb-3" onClick={() => { const prev = back[back.length - 1]; setBack(back.slice(0, -1)); setInput(prev.bizno); look(prev.bizno); }}>
             이전 기업으로: {prev(back)}
           </button>
         )}
         {data && (
-          <AnalysisGate k={corpUseKey(bizno)} title={winnerName(data.wins) || saved.find((x) => x.bizno === bizno)?.name || undefined}>
-            <RivalDetail wins={data.wins} bizno={bizno} from={data.meta?.from} mine={mode === "mine"} onPick={pick} />
+          <AnalysisGate k={corpKeyOf(src, bizno)} title={winnerOf(data.wins, bizno) || saved.find((x) => x.bizno === bizno)?.name || undefined}>
+            <RivalDetail wins={data.wins} bizno={bizno} from={data.meta?.from} mine={mode === "mine"} onPick={pick} src={src} name={saved.find((x) => x.bizno === bizno)?.name} />
           </AnalysisGate>
         )}
       </div>
@@ -148,6 +177,8 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
 }
 
 const prev = (b: Saved[]) => b[b.length - 1].name || b[b.length - 1].bizno.replace(/(\d{3})(\d{2})(\d{5})/, "$1-$2-$3");
+/** 업체 이름: 다른 출처는 그 업체가 낙찰받은 공고의 낙찰 업체 이름 */
+const winnerOf = (wins: AwardWin[], id: string) => wins.find((w) => w.winner && w.top.some((t) => t.bizno === id && t.name === w.winner))?.winner ?? winnerName(wins);
 
 function winnerName(wins: AwardWin[]) {
   return wins.find((w) => w.winner)?.winner ?? "";
@@ -252,30 +283,33 @@ export function rivalProfile(wins: AwardWin[], bizno: string): RivalProfile {
 }
 const bizOf = (w: AwardWin) => w.biz ?? (w.cls?.mainWork ? "공사" : "");
 
-function RivalDetail({ wins, bizno, from, mine, onPick }: { wins: AwardWin[]; bizno: string; from?: string; mine?: boolean; onPick: (bizno: string) => void }) {
+function RivalDetail({ wins, bizno, from, mine, onPick, src = "g2b", name: given }: { wins: AwardWin[]; bizno: string; from?: string; mine?: boolean; onPick: (bizno: string) => void; src?: Src; name?: string }) {
   const p = useMemo(() => rivalProfile(wins, bizno), [wins, bizno]);
-  const name = winnerName(wins);
+  const other = isOther(src);
+  const isApt = src === "apt";
+  const label = srcLabel(src);
+  const name = winnerName(wins) || given || "";
   const st = useMemo(() => assessStats(p.assess, [-3, 3]), [p]);
   const inds = useMemo(() => (mine ? corpIndustries(wins) : []), [wins, mine]);
   const recentWins = useMemo(() => wins.slice().sort((a, b) => b.date.localeCompare(a.date)), [wins]);
   const [recentN, setRecentN] = useState(15);
   const [groupsAll, setGroupsAll] = useState(false);
   useEffect(() => { setRecentN(15); setGroupsAll(false); }, [wins]);
-  if (!p.n) return <p className="card p-6 text-sm text-ink-500">{from ? `${from} 이후 ` : ""}나라장터 낙찰 기록이 없습니다.</p>;
+  if (!p.n) return <p className="card p-6 text-sm text-ink-500">{from ? `${from} 이후 ` : ""}{label} 낙찰 기록이 없습니다.{other ? ` 이 업체는 ${isApt ? "응찰만 하고" : "개찰 순위에만 들고"} 낙찰받은 공고가 없습니다.` : ""}</p>;
   return (
     <div className="space-y-6">
       <section className="card p-6">
         <h2 className="text-xl font-extrabold">{name ? `${name} · ` : ""}낙찰 {p.n.toLocaleString()}건</h2>
-        <p className="mt-1 text-sm text-ink-500">{from ? `${from} 이후 ` : ""}나라장터 낙찰 기준입니다.<br />떨어진 입찰은 공개 자료에 없어 넣지 않았습니다.{p.firstShare !== undefined ? ` 개찰 순위를 아는 낙찰 중 1위로 낙찰받은 비율 ${Math.round(p.firstShare * 100)}%.` : ""}</p>
+        <p className="mt-1 text-sm text-ink-500">{from ? `${from} 이후 ` : ""}{label} 낙찰 기준입니다.<br />{other ? "낙찰받은 공고만 모았습니다." : "떨어진 입찰은 공개 자료에 없어 넣지 않았습니다."}{p.firstShare !== undefined && !isApt ? ` 개찰 순위를 아는 낙찰 중 1위로 낙찰받은 비율 ${Math.round(p.firstShare * 100)}%.` : ""}</p>
         {mine && <CorpIndustryLine list={inds} />}
         <YearChart years={p.years.slice(-10).map(([y, n, a]) => [y, n, a])} title="연도별 낙찰" />
-        <Link href={`/contracts?corp=${bizno}`} className="btn-ghost btn-sm mt-4 inline-flex">이 업체의 최근 2주 계약 보기</Link>
+        <Link href={other ? `/contracts?src=${src}&corp=${encodeURIComponent(name)}` : `/contracts?corp=${bizno}`} className="btn-ghost btn-sm mt-4 inline-flex">{other ? "이 업체의 최근 계약 보기" : "이 업체의 최근 2주 계약 보기"}</Link>
       </section>
       <section className="card p-6">
         <h3 className="font-bold">계약방법별 투찰</h3>
         <div className="mt-3 overflow-x-auto">
           <table className="table-x min-w-[460px]">
-            <thead className="text-xs text-ink-500"><tr><th className="py-1.5">업무·계약방법</th><th>낙찰</th><th>낙찰률 가운데</th><th>하한율 위 폭</th><th>참가업체</th></tr></thead>
+            <thead className="text-xs text-ink-500"><tr><th className="py-1.5">업무·계약방법</th><th>낙찰</th><th>{other ? "투찰률 가운데" : "낙찰률 가운데"}</th><th>하한율 위 폭</th><th>참가업체</th></tr></thead>
             <tbody className="divide-y divide-ink-100">
               {(groupsAll ? p.groups : p.groups.slice(0, 6)).map((g) => (
                 <tr key={g.label}>
@@ -325,22 +359,22 @@ function RivalDetail({ wins, bizno, from, mine, onPick }: { wins: AwardWin[]; bi
               <p className="mt-1 text-xs text-ink-400">최근 낙찰일수록 무겁게(2년마다 절반) 셉니다.<br />공고 상세의 사정율(발주처 예정가격 ÷ 기초금액)과 달리, 이 업체가 투찰할 때 고른 값입니다.</p>
             </div>
           </>
-        ) : <p className="mt-3 text-sm text-ink-500">기초금액·하한율이 공개된 가격 경쟁 낙찰이 적어 분포를 만들지 못했습니다.</p>}
+        ) : <p className="mt-3 text-sm text-ink-500">{other ? `${label}는 기초금액·낙찰하한율을 공개하지 않아 이 업체가 쓴 사정율을 계산할 수 없습니다.` : "기초금액·하한율이 공개된 가격 경쟁 낙찰이 적어 분포를 만들지 못했습니다."}</p>}
       </section>
       <section className="card p-6">
         <h3 className="font-bold">주요 발주처</h3>
         <MoreBars rows={p.agencies.map(([n, c, a]) => ({ label: n, value: c, text: `${c}건 · ${won(a)}` }))} numbered findId="rv-ag-q" findPlaceholder="발주처 이름으로 찾기" />
-        <NameCountLine label="이 업체가 낙찰받을 때 개찰 1~5위에 함께 든 업체" items={p.rivals} show={8} />
+        <NameCountLine label={isApt ? "이 업체가 낙찰받을 때 함께 응찰한 업체" : "이 업체가 낙찰받을 때 개찰 1~5위에 함께 든 업체"} items={p.rivals} show={8} />
       </section>
-      <RivalNetwork p={p} name={name || "이 업체"} onPick={onPick} mine={mine} />
+      <RivalNetwork p={p} name={name || "이 업체"} onPick={onPick} mine={mine} src={src} />
       {mine && <Diagnosis p={p} st={st} />}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="card p-6">
-          <h3 className="font-bold">지역별 낙찰 <span className="text-sm font-normal text-ink-400">공고 참가 지역 기준</span></h3>
+        {(!other || isApt) && <section className="card p-6">
+          <h3 className="font-bold">지역별 낙찰 <span className="text-sm font-normal text-ink-400">{isApt ? "단지 지역 기준" : "공고 참가 지역 기준"}</span></h3>
           <MoreBars rows={p.regions.map(([n, c, a]) => ({ label: n === "전국" ? "지역 제한 없음" : n, value: c, text: `${c}건 · ${won(a)}` }))} findId="rv-rg-q" findPlaceholder="지역으로 찾기" />
-        </section>
+        </section>}
         <section className="card p-6">
-          <h3 className="font-bold">금액 구간별 낙찰 <span className="text-sm font-normal text-ink-400">기초금액 기준</span></h3>
+          <h3 className="font-bold">금액 구간별 낙찰 <span className="text-sm font-normal text-ink-400">{other ? "낙찰금액 기준" : "기초금액 기준"}</span></h3>
           <HBarList rows={p.bands.map(([n, c, r]) => ({ label: n, value: c, text: `${c}건${r ? ` · 낙찰률 가운데 ${pct(r)}` : ""}` }))} />
         </section>
       </div>
@@ -350,7 +384,7 @@ function RivalDetail({ wins, bizno, from, mine, onPick }: { wins: AwardWin[]; bi
           {recentWins.slice(0, recentN).map((w) => (
             <li key={`${w.bidNtceNo}-${w.bidNtceOrd}`} className="py-2 text-sm">
               <p className="font-semibold">{w.title}</p>
-              <p className="text-xs text-ink-500">{[w.date, w.agency, `낙찰금액 ${won(w.amount)}${w.rate ? ` (낙찰률 ${pct(w.rate)})` : ""}`, w.lwlt ? `하한율 ${pct(w.lwlt)}` : "", w.bidders ? `${w.bidders}곳` : ""].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs text-ink-500">{[w.date, w.agency, `낙찰금액 ${won(w.amount)}${w.rate ? ` (${other ? "투찰률" : "낙찰률"} ${pct(w.rate)})` : ""}`, w.lwlt ? `하한율 ${pct(w.lwlt)}` : "", w.bidders ? `${w.bidders}곳` : ""].filter(Boolean).join(" · ")}</p>
             </li>
           ))}
         </ul>
@@ -393,10 +427,19 @@ async function loadBrief(no: string): Promise<CorpBrief> {
   const recent = j.wins.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
   return { n: p.n, amount: p.years.reduce((t, y) => t + y[2], 0), last1y: p.trend.last, main: p.groups[0]?.label.trim() || undefined, agencies: p.agencies.slice(0, 3).map(([a, c]) => `${a} ${c}건`), recent, from: j.meta?.from };
 }
+/** 다른 출처 업체 요약 (관계도 말풍선) */
+async function srcBrief(src: OtherSrc, id: string): Promise<CorpBrief> {
+  const wins = await srcCorpWins(src, id);
+  const p = rivalProfile(wins, id);
+  const recent = wins.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+  return { n: p.n, amount: p.years.reduce((t, y) => t + y[2], 0), last1y: p.trend.last, main: p.groups[0]?.label.trim() || undefined, agencies: p.agencies.slice(0, 3).map(([a, c]) => `${a} ${c}건`), recent };
+}
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 /** 관계도: 이 업체 ― 주요 발주처 ― 그 기관 공고에서 개찰 1~5위에 함께 든 업체 */
-function RivalNetwork({ p, name, onPick, mine }: { p: RivalProfile; name: string; onPick: (bizno: string) => void; mine?: boolean }) {
+function RivalNetwork({ p, name, onPick, mine, src = "g2b" }: { p: RivalProfile; name: string; onPick: (bizno: string) => void; mine?: boolean; src?: Src }) {
+  const other = isOther(src);
+  const met = src === "apt" ? "함께 응찰한" : "개찰 1~5위에 함께 든";
   const [, bump] = useState(0);
   const g = useMemo(() => {
     const agencies = p.agencies.slice(0, 8);
@@ -421,9 +464,11 @@ function RivalNetwork({ p, name, onPick, mine }: { p: RivalProfile; name: string
   const infoOf = (n: NetNode) => (n.id.startsWith("r:") ? p.rivalInfo[n.id.slice(2)] : undefined);
   const focusNode = (n: NetNode) => {
     const no = infoOf(n)?.bizno;
-    if (!no || !API || briefCache.has(no)) return;
-    briefCache.set(no, "loading");
-    loadBrief(no).then((b) => briefCache.set(no, b), () => briefCache.set(no, "error")).finally(() => bump((v) => v + 1));
+    if (!no) return;
+    const bk = other ? `${src}:${no}` : no;
+    if ((!API && !other) || briefCache.has(bk)) return;
+    briefCache.set(bk, "loading");
+    (other ? srcBrief(src as OtherSrc, no) : loadBrief(no)).then((b) => briefCache.set(bk, b), () => briefCache.set(bk, "error")).finally(() => bump((v) => v + 1));
   };
   const tipOf = (n: NetNode, touch: boolean): string[] => {
     const m = infoOf(n);
@@ -432,17 +477,17 @@ function RivalNetwork({ p, name, onPick, mine }: { p: RivalProfile; name: string
     const rank = m.n ? Math.round((m.rankSum / m.n) * 10) / 10 : 0;
     const rate = m.rates.length ? quantile([...m.rates].sort((a, b) => a - b), 0.5) : 0;
     lines.push(`## ${cut(name, 14)} 낙찰 공고에서`);
-    lines.push(`개찰 1~5위에 함께 든 횟수 ${m.n}회${rank ? ` · 평균 ${rank}위` : ""}`);
+    lines.push(src === "apt" ? `함께 응찰한 횟수 ${m.n}회` : `개찰 1~5위에 함께 든 횟수 ${m.n}회${rank ? ` · 평균 ${rank}위` : ""}`);
     if (rate) lines.push(`그때 쓴 투찰률 가운데 ${pct(rate)}`);
     if (m.last) lines.push(`마지막으로 함께 든 날 ${m.last}`);
     const ags = p.links.filter(([r]) => r === n.label).sort((a, b) => b[2] - a[2]).slice(0, 2);
     if (ags.length) lines.push(`만난 기관: ${ags.map(([, a, k]) => `${cut(a, 12)} ${k}회`).join(", ")}`);
-    const b = m.bizno ? briefCache.get(m.bizno) : undefined;
+    const b = m.bizno ? briefCache.get(other ? `${src}:${m.bizno}` : m.bizno) : undefined;
     if (!m.bizno) lines.push("사업자번호가 없어 자세한 낙찰 정보를 볼 수 없습니다.");
-    else if (b === "loading" || b === undefined) lines.push("이 업체의 10년 낙찰을 불러오는 중…");
+    else if (b === "loading" || b === undefined) lines.push(other ? "이 업체의 낙찰을 불러오는 중…" : "이 업체의 10년 낙찰을 불러오는 중…");
     else if (b === "error") lines.push("이 업체의 낙찰 정보를 불러오지 못했습니다.");
     else {
-      lines.push(`## 이 업체의 낙찰 (${b.from ? `${b.from.slice(0, 4)}년 이후` : "나라장터"})`);
+      lines.push(`## 이 업체의 낙찰 (${b.from ? `${b.from.slice(0, 4)}년 이후` : srcLabel(src)})`);
       lines.push(`${b.n.toLocaleString()}건 · ${won(b.amount)}`);
       lines.push(`최근 1년 ${b.last1y}건${b.main ? ` · 주력 ${b.main}` : ""}`);
       if (b.agencies.length) lines.push(`주요 발주처: ${b.agencies.map((a) => cut(a, 14)).join(", ")}`);
@@ -457,11 +502,11 @@ function RivalNetwork({ p, name, onPick, mine }: { p: RivalProfile; name: string
       <h3 className="font-bold">발주처·경쟁 업체 관계도 <span className="text-sm font-normal text-ink-400">원 크기 = 건수, 선 굵기 = 함께 나온 횟수</span></h3>
       <NetworkGraph
         nodes={g.nodes} edges={g.edges} centerId="me" ariaLabel="발주처와 경쟁 업체 관계도"
-        groups={[{ key: "agency", label: "주요 발주처 (낙찰 건수)", color: CHART.cat[0] }, { key: "rival", label: "개찰 1~5위에 함께 든 업체 (횟수)", color: CHART.cat[1] }]}
+        groups={[{ key: "agency", label: "주요 발주처 (낙찰 건수)", color: CHART.cat[0] }, { key: "rival", label: `${met} 업체 (횟수)`, color: CHART.cat[1] }]}
         tipOf={tipOf} tipWidth={260} onFocusNode={focusNode}
         canOpen={(n) => !!infoOf(n)?.bizno} onOpen={(n) => onPick(infoOf(n)!.bizno)} openLabel="이 기업 기준으로 보기"
       />
-      <p className="mt-2 text-xs leading-relaxed text-ink-500">업체와 기관을 잇는 선은 그 기관 공고에서 이 업체가 낙찰받을 때 그 업체가 개찰 1~5위에 함께 든 경우입니다.<br />개찰 순위는 받아 둔 공고만 셉니다.<br />업체 원에 마우스를 올리면 그 업체의 낙찰 정보가 보이고, 누르면 그 업체를 기준으로 관계도를 다시 그립니다.<br />휴대폰에서는 한 번 눌러 정보를 보고 아래 버튼으로 넘어갑니다.</p>
+      <p className="mt-2 text-xs leading-relaxed text-ink-500">업체와 기관을 잇는 선은 그 기관 공고에서 이 업체가 낙찰받을 때 그 업체가 {met} 경우입니다.<br />{src === "apt" ? "응찰 업체는 조회해 둔 공고만 셉니다." : "개찰 순위는 받아 둔 공고만 셉니다."}<br />업체 원에 마우스를 올리면 그 업체의 낙찰 정보가 보이고, 누르면 그 업체를 기준으로 관계도를 다시 그립니다.<br />휴대폰에서는 한 번 눌러 정보를 보고 아래 버튼으로 넘어갑니다.</p>
     </section>
   );
 }

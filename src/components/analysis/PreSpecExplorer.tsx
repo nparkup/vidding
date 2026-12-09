@@ -1,5 +1,7 @@
 "use client";
 
+import { useAnalysisSrc } from "./SourcePicker";
+import { isOther, srcLabel, type OtherSrc } from "@/lib/srcFiles";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { won } from "@/lib/format";
@@ -23,6 +25,30 @@ const ddays = (iso?: string) => (iso ? Math.ceil((new Date(iso).getTime() - Date
 
 /** 사전규격 미리보기: 최근 2주 공개된 사전규격을 찾고, 관심 조건을 저장해 새로 올라온 건을 표시한다 */
 export function PreSpecExplorer() {
+  const src = useAnalysisSrc();
+  if (isOther(src)) return <SrcNoPrespec src={src} />;
+  return <G2bPreSpecExplorer />;
+}
+
+/** 다른 출처: 사전규격 자료가 없는 까닭 */
+function SrcNoPrespec({ src }: { src: OtherSrc }) {
+  const why: Record<OtherSrc, string> = {
+    apt: "공동주택 입찰은 「주택관리업자 및 사업자 선정지침」에 따라 입주자대표회의·관리주체가 바로 입찰공고를 냅니다. 본공고 전에 규격을 미리 공개하는 사전규격 절차가 없어 K-apt에도 사전규격 자료가 없습니다.",
+    d2b: "공공데이터포털에서 받는 방위사업청 국방전자조달 자료는 입찰공고·개찰결과·계약정보뿐이고 사전규격은 들어 있지 않습니다. 그래서 국방전자조달 사전규격은 모을 수 없습니다.",
+    nuri: "누리장터는 민간(기업·조합·법인)이 내는 입찰이라 국가계약법의 사전규격 공개 절차가 없고, 공공데이터포털에도 누리장터 사전규격 자료가 없습니다.",
+  };
+  return (
+    <div className="container-x py-8">
+      <div className="card p-6 text-sm leading-relaxed text-ink-500 sm:p-8">
+        <p className="font-semibold text-ink">{srcLabel(src)}에는 사전규격 자료가 없습니다.</p>
+        <p className="mt-2">{why[src]}</p>
+        <p className="mt-2">나라장터 사전규격은 위 출처 선택에서 나라장터를 고르면 볼 수 있습니다.</p>
+      </div>
+    </div>
+  );
+}
+
+function G2bPreSpecExplorer() {
   const [list, setList] = useState<PreSpec[] | null>(null);
   const { bids } = useBids();
   const [q, setQ] = useListState("prespec.q", "");

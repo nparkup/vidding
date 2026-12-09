@@ -20,6 +20,19 @@ import { AGENCY_KINDS, agencyKind, type AgencyKind } from "@/lib/agencyKind";
 import { AGENCY_TOP, RECENT, industryId, periodLabel, type FirmStat, type IndustryAgencyRow, type IndustryIndexRow, type IndustryPeriodData, type IndustrySummary } from "@/lib/awards/industry";
 import { won } from "@/lib/format";
 import { useBids } from "@/lib/useBids";
+import { useAnalysisSrc } from "./SourcePicker";
+import { isOther, srcIndustry, srcJson, srcLabel, useSrcBids, type OtherSrc } from "@/lib/srcFiles";
+import type { Src } from "@/lib/srcAnalysis";
+
+const SRC_LIST: Record<OtherSrc, string> = { apt: "/apt-bids", d2b: "/d2b-bids", nuri: "/nuri-bids" };
+/** 업종 기간 자료 (나라장터 /industry-period/{id}-{기간}[-ag|-firms].json, 다른 출처는 업종 파일 하나에 기간별로 들어 있다) */
+async function periodJson<T>(src: Src, id: string, period: string, part: "" | "ag" | "firms"): Promise<T | null> {
+  if (!isOther(src)) return loadJson<T>(`/industry-period/${id}-${period}${part ? `-${part}` : ""}.json`);
+  const f = await srcIndustry(src, id);
+  const d = f?.periods.periods[period];
+  if (!d) return null;
+  return (part === "ag" ? d.list : part === "firms" ? d.firmList ?? d.winners : d) as T;
+}
 import { CATEGORIES, CATEGORY_GROUPS, type Bid, type ServiceCategory } from "@/lib/types";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
@@ -39,23 +52,28 @@ export function IndustryExplorer() {
   const router = useRouter();
   const raw = sp.get("cat") ?? "";
   const cat = (CATEGORIES as string[]).includes(raw) ? (raw as ServiceCategory) : "";
-  const { bids } = useBids();
+  const src = useAnalysisSrc();
+  const other = isOther(src);
+  const { bids: g2bBids } = useBids(!other);
+  const { bids: srcBids, hrefOf } = useSrcBids(src);
+  const bids = other ? srcBids : g2bBids;
   const [list, setList] = useState<IndustryIndexRow[] | null>(null);
   const [agencyIds, setAgencyIds] = useState<Map<string, string>>(new Map());
   const [sum, setSum] = useState<IndustrySummary | null | undefined>();
 
   useEffect(() => {
-    loadJson<IndustryIndexRow[]>("/industry-data/index.json").then((l) => setList(l ?? [])).catch(() => setList([]));
+    (other ? srcJson<IndustryIndexRow[]>(src as OtherSrc, "ind") : loadJson<IndustryIndexRow[]>("/industry-data/index.json")).then((l) => setList(l ?? [])).catch(() => setList([]));
     // 주요 발주기관 이름에서 발주처 분석으로 바로 가기 (지금 공고가 있는 기관만 발주처 분석이 있다)
-    loadJson<[string, string, number][]>("/agency-data/index.json").then((l) => setAgencyIds(new Map((l ?? []).map(([n, id]) => [n, id])))).catch(() => undefined);
-  }, []);
+    (other ? srcJson<[string, string, number][]>(src as OtherSrc, "agencies") : loadJson<[string, string, number][]>("/agency-data/index.json"))
+      .then((l) => setAgencyIds(new Map((l ?? []).map(([n, id]) => [n, id])))).catch(() => undefined);
+  }, [other, src]);
   useEffect(() => {
     if (!cat) { setSum(undefined); return; }
     let alive = true;
     setSum(undefined);
-    loadJson<IndustrySummary>(`/industry-data/${industryId(cat)}.json`).then((s) => alive && setSum(s && { ...s, agencies: s.agencies.filter(([a]) => !isVagueAgency(a)) })).catch(() => alive && setSum(null));
+    (other ? srcIndustry(src as OtherSrc, industryId(cat)).then((f) => f?.summary ?? null) : loadJson<IndustrySummary>(`/industry-data/${industryId(cat)}.json`)).then((s) => alive && setSum(s && { ...s, agencies: s.agencies.filter(([a]) => !isVagueAgency(a)) })).catch(() => alive && setSum(null));
     return () => { alive = false; };
-  }, [cat]);
+  }, [cat, other, src]);
 
   const open = useMemo(() => (bids ?? []).filter((b) => daysLeft(b.closeAt) > 0), [bids]);
   const openCount = useMemo(() => {
@@ -75,7 +93,7 @@ export function IndustryExplorer() {
   return (
     <div className="container-x py-8">
       <CategoryTiles value={cat} counts={openCount} onPick={pick} />
-      <p className="mt-2 text-xs text-ink-500">타일 숫자는 지금 마감 전인 나라장터 공고 수입니다. 낙찰은 공고명과 투찰 가능 업종으로 공고 검색과 같은 규칙에 따라 업종을 나눴습니다.</p>
+      <p className="mt-2 text-xs text-ink-500">타일 숫자는 지금 마감 전인 {srcLabel(src)} 공고 수입니다. 낙찰은 공고명과 투찰 가능 업종으로 공고 검색과 같은 규칙에 따라 업종을 나눴습니다.</p>
 
       {!cat ? (
         <section className="card mt-6 overflow-hidden" aria-label="업종 목록">
@@ -84,7 +102,7 @@ export function IndustryExplorer() {
             <p className="mt-0.5 text-xs text-ink-500">업종을 누르면 그 업종의 낙찰 분석을 봅니다. 낙찰률·참가업체는 최근 해 적격심사 공고의 가운데 값입니다.</p>
           </div>
           <div className="hidden grid-cols-[1fr_5rem_6rem_7rem_12rem_7rem_5rem] gap-3 border-b border-ink-100 bg-paper px-4 py-2 text-xs font-semibold text-ink-500 lg:grid">
-            <span>업종</span><span>업무</span><span className="text-right">지금 공고</span><span className="text-right">낙찰 (10년)</span><span className="text-right">{periodLabel(RECENT)} 낙찰금액</span><span className="text-right">낙찰률</span><span className="text-right">참가업체</span>
+            <span>업종</span><span>업무</span><span className="text-right">지금 공고</span><span className="text-right">{other ? "낙찰" : "낙찰 (10년)"}</span><span className="text-right">{periodLabel(RECENT)} 낙찰금액</span><span className="text-right">낙찰률</span><span className="text-right">참가업체</span>
           </div>
           <ul className="divide-y divide-ink-100">
             {CATEGORIES.map((c) => {
@@ -116,7 +134,7 @@ export function IndustryExplorer() {
           <button type="button" className="btn-ghost mb-3 text-sm" onClick={() => pick("")}>업종 목록으로</button>
           {sum === undefined && <p className="card p-6 text-sm text-ink-400">불러오는 중…</p>}
           {sum === null && <p className="card p-6 text-sm text-ink-500">이 업종의 낙찰 분석을 아직 만들지 못했습니다. 다음 정기 갱신 뒤 다시 확인해 주세요.</p>}
-          {sum && <IndustryDetail s={sum} bids={open.filter((b) => b.category === sum.name)} agencyIds={agencyIds} />}
+          {sum && <IndustryDetail s={sum} bids={open.filter((b) => b.category === sum.name)} agencyIds={agencyIds} hrefOf={other ? hrefOf : undefined} />}
         </div>
       )}
     </div>
@@ -124,7 +142,9 @@ export function IndustryExplorer() {
 }
 
 /** 업종 하나의 낙찰 분석. embedded: 다른 화면(우리 회사 진단) 안에 넣을 때 지금 공고·최근 낙찰은 빼고 제목 카드를 생략한다 */
-export function IndustryDetail({ s, bids, agencyIds, embedded }: { s: IndustrySummary; bids: Bid[]; agencyIds: Map<string, string>; embedded?: boolean }) {
+export function IndustryDetail({ s, bids, agencyIds, embedded, hrefOf }: { s: IndustrySummary; bids: Bid[]; agencyIds: Map<string, string>; embedded?: boolean; hrefOf?: (b: Bid) => string }) {
+  const src = useAnalysisSrc();
+  const other = isOther(src);
   const recent4 = s.groups.reduce((a, g) => a + g.n, 0);
   const [bidsN, setBidsN] = useState(12);
   return (
@@ -132,7 +152,7 @@ export function IndustryDetail({ s, bids, agencyIds, embedded }: { s: IndustrySu
       {!embedded && <section className="card p-6">
         <p className="text-xs font-semibold text-ink-400">{GROUP_OF[s.name]}</p>
         <h2 className="mt-0.5 text-2xl font-extrabold tracking-tight">{s.name}</h2>
-        <p className="mt-1 text-sm text-ink-500">나라장터 낙찰 {s.n.toLocaleString()}건 · {s.from} ~ {s.to}</p>
+        <p className="mt-1 text-sm text-ink-500">{srcLabel(src)} 낙찰 {s.n.toLocaleString()}건 · {s.from} ~ {s.to}</p>
         <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Tile k={`${periodLabel(RECENT)} 낙찰`} v={`${recent4.toLocaleString()}건`} />
           <Tile wide k={`${periodLabel(RECENT)} 낙찰금액`} v={won(s.groups.reduce((a, g) => a + g.amount, 0))} />
@@ -154,9 +174,9 @@ export function IndustryDetail({ s, bids, agencyIds, embedded }: { s: IndustrySu
 
       <PeriodSection s={s} agencyIds={agencyIds} />
 
-      <AssessCard s={s} />
+      <AssessCard s={s} none={other ? `${srcLabel(src)}는 기초금액·예정가격을 공개하지 않아 사정율(예정가격 ÷ 기초금액)을 계산할 수 없습니다.` : undefined} />
 
-      <FailCard fail={s.fail} />
+      <FailCard fail={s.fail} src={src} />
 
       <RegionCard s={s} />
 
@@ -166,10 +186,10 @@ export function IndustryDetail({ s, bids, agencyIds, embedded }: { s: IndustrySu
         <section className="card p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-bold">이 업종의 지금 공고 <span className="text-sm font-normal text-ink-400">마감 임박 순</span></h3>
-            <Link href={`/bids?cat=${encodeURIComponent(s.name)}`} className="text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">공고 검색에서 {bids.length.toLocaleString()}건 모두 보기</Link>
+            <Link href={`${other ? SRC_LIST[src as OtherSrc] : "/bids"}?cat=${encodeURIComponent(s.name)}`} className="text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">공고 검색에서 {bids.length.toLocaleString()}건 모두 보기</Link>
           </div>
           <div className="mt-3 space-y-3">
-            {[...bids].sort((a, b) => a.closeAt.localeCompare(b.closeAt)).slice(0, bidsN).map((b) => <BidRow key={b.id} bid={b} />)}
+            {[...bids].sort((a, b) => a.closeAt.localeCompare(b.closeAt)).slice(0, bidsN).map((b) => <BidRow key={b.id} bid={b} href={hrefOf?.(b)} />)}
           </div>
           <MoreButton left={bids.length - bidsN} step={12} unit="건" onClick={() => setBidsN((v) => v + 12)} />
         </section>
@@ -181,7 +201,7 @@ export function IndustryDetail({ s, bids, agencyIds, embedded }: { s: IndustrySu
           {s.recent.map(([no, title, date, biz, m, amount, rate, bidders, winner], i) => (
             <li key={no} className="min-w-0 py-2 text-sm">
               <p className="font-semibold">{title}</p>
-              <p className="text-xs text-ink-500">{[date, s.recentAgency[i], `${biz} ${METHOD_NAME[m]}`, winner, amount > 100 ? `낙찰금액 ${won(amount)}${rate ? ` (낙찰률 ${pct(rate)})` : ""}` : rate ? `낙찰률 ${pct(rate)}` : "", bidders ? `${bidders}곳 참가` : ""].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs text-ink-500">{[date, s.recentAgency[i], `${biz} ${METHOD_NAME[m]}`, winner, amount > 100 ? `낙찰금액 ${won(amount)}${rate ? ` (${other ? "1순위 투찰률" : "낙찰률"} ${pct(rate)})` : ""}` : rate ? `낙찰률 ${pct(rate)}` : "", bidders ? `${bidders}곳 참가` : ""].filter(Boolean).join(" · ")}</p>
             </li>
           ))}
         </ul>
@@ -229,6 +249,7 @@ function TrendCard({ s }: { s: IndustrySummary }) {
 
 /** 기간(최근 기간·전체·연도별)을 골라 자주 낙찰받은 업체와 발주기관별 낙찰 업체를 함께 본다 */
 function PeriodSection({ s, agencyIds }: { s: IndustrySummary; agencyIds: Map<string, string> }) {
+  const src = useAnalysisSrc();
   const [period, setPeriod] = useState(RECENT);
   const [by, setBy] = useState<WinnersBy>("count");
   const [d, setD] = useState<IndustryPeriodData | null | undefined>();
@@ -239,13 +260,13 @@ function PeriodSection({ s, agencyIds }: { s: IndustrySummary; agencyIds: Map<st
   useEffect(() => {
     let alive = true;
     setD(undefined); setFirms(undefined);
-    loadJson<IndustryPeriodData>(`/industry-period/${id}-${period}.json`).then((x) => alive && setD(x && { ...x, agencies: x.agencies.filter(([a]) => !isVagueAgency(a)) })).catch(() => alive && setD(null));
+    periodJson<IndustryPeriodData>(src, id, period, "").then((x) => alive && setD(x && { ...x, agencies: x.agencies.filter(([a]) => !isVagueAgency(a)) })).catch(() => alive && setD(null));
     return () => { alive = false; };
-  }, [id, period]);
+  }, [id, period, src]);
   const loadFirms = () => {
     if (firms !== undefined) return;
     setFirms(null);
-    loadJson<FirmStat[]>(`/industry-period/${id}-${period}-firms.json`).then((l) => setFirms(l ?? [])).catch(() => setFirms([]));
+    periodJson<FirmStat[]>(src, id, period, "firms").then((l) => setFirms(l ?? [])).catch(() => setFirms([]));
   };
   // 기간 자료가 아직 없으면 최근 기간은 업종 요약에 든 값으로 보여 준다
   const fallback: IndustryPeriodData | null = period === RECENT ? {
@@ -283,13 +304,15 @@ function PeriodSection({ s, agencyIds }: { s: IndustrySummary; agencyIds: Map<st
         {period === RECENT && <RankedLine ranked={s.ranked} />}
       </section>
 
-      {data && <AgencyWinners key={`${id}-${period}`} d={data} cat={s.name} listPath={d ? `/industry-period/${id}-${period}-ag.json` : null} agencyIds={agencyIds} />}
+      {data && <AgencyWinners key={`${id}-${period}`} d={data} cat={s.name} listPath={d ? `${id}|${period}` : null} agencyIds={agencyIds} />}
     </>
   );
 }
 
 /** 발주기관별 낙찰 업체: 이 업종 낙찰이 많은 기관(펼치면 낙찰 업체) + 기관 구분·검색·더 보기로 이 업종의 모든 발주기관 */
 function AgencyWinners({ d, cat, listPath, agencyIds }: { d: IndustryPeriodData; cat: ServiceCategory; listPath: string | null; agencyIds: Map<string, string> }) {
+  const src = useAnalysisSrc();
+  const isApt = src === "apt";
   const [open, setOpen] = useState<string | null>(d.agencies[0]?.[0] ?? null);
   const [q, setQ] = useState("");
   const [all, setAll] = useState<IndustryAgencyRow[] | null | undefined>();
@@ -297,7 +320,8 @@ function AgencyWinners({ d, cat, listPath, agencyIds }: { d: IndustryPeriodData;
   const load = () => {
     if (all !== undefined || !listPath) return;
     setAll(null);
-    loadJson<IndustryAgencyRow[]>(listPath).then((l) => setAll((l ?? []).filter((r) => !isVagueAgency(r[0])))).catch(() => setAll([]));
+    const [lid, lp] = listPath.split("|");
+    periodJson<IndustryAgencyRow[]>(src, lid, lp, "ag").then((l) => setAll((l ?? []).filter((r) => !isVagueAgency(r[0])))).catch(() => setAll([]));
   };
   const [kind, setKind] = useState<AgencyKind | "">("");
   const t = q.replace(/\s+/g, "");
@@ -329,7 +353,7 @@ function AgencyWinners({ d, cat, listPath, agencyIds }: { d: IndustryPeriodData;
   return (
     <section className="card p-6">
       <h3 className="font-bold">발주기관별 낙찰 업체 <span className="text-sm font-normal text-ink-400">{periodLabel(d.period)}</span></h3>
-      <div className="mt-3 min-w-0">
+      {!isApt && <div className="mt-3 min-w-0">
         <p className="label">기관으로 구분</p>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="기관으로 구분">
           <button type="button" aria-pressed={!kind} onClick={() => setKind("")} className={chip(!kind)}>
@@ -341,10 +365,10 @@ function AgencyWinners({ d, cat, listPath, agencyIds }: { d: IndustryPeriodData;
             </button>
           ))}
         </div>
-      </div>
+      </div>}
       <div className="mt-3 min-w-0">
-        <label className="label" htmlFor="ind-ag-q">이 업종의 발주기관 검색</label>
-        <input id="ind-ag-q" className="input" placeholder={listPath ? "예: 서울특별시교육청, 한국도로공사" : "기관 검색은 다음 정기 갱신 뒤 쓸 수 있습니다"} disabled={!listPath} value={q} onFocus={load} onChange={(e) => { load(); setQ(e.target.value); }} />
+        <label className="label" htmlFor="ind-ag-q">이 업종의 {isApt ? "단지" : "발주기관"} 검색</label>
+        <input id="ind-ag-q" className="input" placeholder={listPath ? (isApt ? "예: 래미안, 푸르지오" : "예: 서울특별시교육청, 한국도로공사") : "기관 검색은 다음 정기 갱신 뒤 쓸 수 있습니다"} disabled={!listPath} value={q} onFocus={load} onChange={(e) => { load(); setQ(e.target.value); }} />
         <p className="mt-1.5 text-xs text-ink-500">
           {all === null ? "기관 목록을 불러오는 중…"
             : all ? `이 기간 이 업종에 낙찰이 있는 기관 ${all.length.toLocaleString()}곳 중 ${matches.length.toLocaleString()}곳 (낙찰 많은 순)`
@@ -379,12 +403,13 @@ function AgencyWinners({ d, cat, listPath, agencyIds }: { d: IndustryPeriodData;
 
 /** 펼친 기관의 낙찰 업체: 건수·금액 순, 20곳 뒤 더 보기. 담긴 목록보다 업체가 많으면 발주처 분석(같은 업종·기간)으로 이어 준다 */
 function AgencyFirms({ name, w, aid, cat, period }: { name: string; w?: { firms: number; top: FirmStat[] }; aid?: string; cat: ServiceCategory; period: string }) {
+  const src = useAnalysisSrc();
   const [by, setBy] = useState<WinnersBy>("count");
   const sorted = useMemo(() => (w ? sortWinners(w.top, by, w.top.length) : []), [w, by]);
   const m = useMoreList(sorted, (r) => r[0], TOP_WINNERS, by);
   if (!w || !w.top.length) return <div className="mt-3 rounded-xl bg-paper p-3 text-sm text-ink-500 sm:p-4">이 기관의 낙찰 업체는 다음 정기 갱신 뒤 채워집니다.</div>;
   const more = w.firms > w.top.length;
-  const href = aid ? `/analysis/agency?id=${aid}&cat=${encodeURIComponent(cat)}&period=${encodeURIComponent(period)}` : null;
+  const href = aid ? `/analysis/agency?${isOther(src) ? `src=${src}&` : ""}id=${aid}&cat=${encodeURIComponent(cat)}&period=${encodeURIComponent(period)}` : null;
   return (
     <div className="mt-3 rounded-xl bg-paper p-3 sm:p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">

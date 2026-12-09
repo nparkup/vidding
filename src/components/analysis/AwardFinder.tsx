@@ -7,6 +7,9 @@ import { AwardRow } from "./AgencyExplorer";
 import { METHOD_NAME } from "@/lib/awards/analysis";
 import { FIND_RETURN, monthOfId, parseQuery, type FindMeta, type FindQuery, type FindRow } from "@/lib/awards/find";
 import { candidates, collect, findReady, loadMeta } from "@/lib/awards/findClient";
+import { useAnalysisSrc } from "./SourcePicker";
+import { SrcAwardFinder } from "./SrcAwardViews";
+import { isOther } from "@/lib/srcFiles";
 
 const PAGE = 20;
 
@@ -40,8 +43,13 @@ const condQuery = (c: Cond) => {
   return p.toString();
 };
 
-/** 낙찰 공고 찾기: 지난 공고를 공고번호·공고명·발주기관으로 찾아 낙찰 상세로 */
+/** 낙찰 공고 찾기: 지난 공고를 공고번호·공고명·발주기관으로 찾아 낙찰 상세로. 다른 출처는 같은 화면(SrcAwardFinder) */
 export function AwardFinder() {
+  const src = useAnalysisSrc();
+  return isOther(src) ? <SrcAwardFinder src={src} /> : <G2bAwardFinder />;
+}
+
+function G2bAwardFinder() {
   const sp = useSearchParams();
   const router = useRouter();
   const [meta, setMeta] = useState<FindMeta | null | undefined>();

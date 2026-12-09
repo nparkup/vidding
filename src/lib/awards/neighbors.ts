@@ -6,7 +6,7 @@
  * 결과로 쓴다: 지금 공고는 참여 기업을 모르므로 1~4로 가장 가까운 과거 낙찰 30건을 찾고, 그 공고들의 참여 기업을
  * 유사도만큼 더해 참가 예상 기업을 만든다. 특징마다 흔한 정도(idf)로 무게를 매기고 묶음 무게는 모두 1.
  *
- * 공고명 핵심어가 하나도 겹치지 않는 과거 낙찰은 쓰지 않는다 (같은 기관·업종의 다른 사업이 끼지 않게).
+ * 기관 이름 핵심어(IBK기업은행 등)를 뺀 공고명 핵심어 코사인이 CONTENT_MIN 미만인 과거 낙찰은 쓰지 않는다 (같은 기관·업종의 다른 사업이 끼지 않게).
  * 세부품명만 같은 것도 쓰지 않는다: '운영위탁서비스'처럼 넓은 세부품명은 건강검진과 정보시스템 운영을 함께 묶는다.
  *
  * 되짚어 보기(최근 8주 낙찰 2,000건, 2026-12-09): 참가 예상 기업 안에 실제 낙찰자가 든 비율
@@ -53,16 +53,33 @@ type Group = "lic" | "biz" | "agency" | "kw" | "cls" | "gram";
 const GROUPS: Group[] = ["lic", "biz", "agency", "kw", "cls", "gram"];
 /** 이 공고 수보다 흔한 특징으로는 후보를 찾지 않는다 (유사도 계산에는 쓴다) */
 const POST_MAX = 3000;
+/**
+ * 사업 내용이 같다고 볼 공고명 핵심어 코사인 하한 (기관 이름 핵심어 제외).
+ * 사용자 사례 R26BK01872791(IBK기업은행 건강검진): 핵심어 1개 겹침만 보면 'IBK기업은행'·'서비스'만 겹친 같은 은행의
+ * 직원상담·교육·어학 공고 업체가 나왔다. 되짚어 보기 2,000건(2026-12-09): 하한 없음 낙찰자 포함 28.4%·업체 1곳당 적중 8.7%,
+ * 0.2 → 27.2%·8.5%, 0.35 → 26.5%·8.5%, 0.5 → 25.5%·9.2%(빈 목록 5.8%). 관련 없는 업체를 줄이려고 0.5
+ */
+export const CONTENT_MIN = 0.5;
 /** 참가 예상 기업을 모을 비슷한 과거 낙찰 수 */
 export const NEIGHBORS = 30;
 
 export const bizOf = (b?: string) => (b === "공사" || b === "물품" ? b : "용역");
 const licNames = (raw: string) => [...new Set(raw.split(/\s*,\s*/).map((x) => x.replace(/\(.*?\)/g, "").trim()).filter(Boolean))];
 
-export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boolean; title?: "kw" | "gram" | "both" } = {}) {
+/** 기관 이름처럼 보이는 핵심어 (공고명 앞의 'IBK기업은행' 등): 같은 사업 내용인지 볼 때는 세지 않는다 */
+const ORG_KW = /(은행|공사|공단|청|재단|협회|조합|대학교|의료원|위원회|본부|진흥원|연구원|평가원|공제회|군|시|구)$/;
+export function isOrgKeyword(k: string, agency = ""): boolean {
+  const a = agency.replace(/\s+/g, "").toUpperCase();
+  return ORG_KW.test(k) || (!!a && (a.includes(k) || k.includes(a)));
+}
+
+export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boolean; title?: "kw" | "gram" | "both"; orgFree?: boolean; contentMin?: number } = {}) {
   const mode = opt.title ?? "kw";
+  // 기본: 기관 이름 핵심어를 빼고 공고명 핵심어 코사인이 CONTENT_MIN 이상인 과거 낙찰만 쓴다
+  opt = { orgFree: true, contentMin: CONTENT_MIN, ...opt };
   const fid = new Map<string, number>();
-  const id = (k: string) => fid.get(k) ?? (fid.set(k, fid.size), fid.size - 1);
+  const names: string[] = [];
+  const id = (k: string) => fid.get(k) ?? (fid.set(k, fid.size), names.push(k), fid.size - 1);
   const GI: Record<Group, number> = { lic: 0, biz: 1, agency: 2, kw: 3, cls: 4, gram: 5 };
   const featsOf = (x: NeighborTarget): [number, number][] => {
     const out: [number, number][] = [];
@@ -91,11 +108,20 @@ export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boo
   for (let o = 0; o < total; o++) df[fArr[o]]++;
   const idfArr = new Float32Array(fid.size + 1);
   for (let x = 0; x < idfArr.length; x++) idfArr[x] = Math.log((past.length + 1) / (df[x] + 1));
-  const norm = new Float32Array(past.length), bizF = new Uint32Array(past.length);
+  // 기관 이름처럼 보이는 핵심어
+  const org = new Uint8Array(fid.size + 1);
+  for (const [k, x] of fid) if (k.startsWith("k:") && ORG_KW.test(k.slice(2))) org[x] = 1;
+  const norm = new Float32Array(past.length), kwNorm = new Float32Array(past.length), bizF = new Uint32Array(past.length);
   for (let i = 0; i < past.length; i++) {
-    let s = 0;
-    for (let o = start[i]; o < start[i + 1]; o++) { s += idfArr[fArr[o]] ** 2; if (gArr[o] === GI.biz) bizF[i] = fArr[o]; }
+    let s = 0, k = 0;
+    for (let o = start[i]; o < start[i + 1]; o++) {
+      const w2 = idfArr[fArr[o]] ** 2;
+      s += w2;
+      if (gArr[o] === GI.kw && !org[fArr[o]]) k += w2;
+      if (gArr[o] === GI.biz) bizF[i] = fArr[o];
+    }
     norm[i] = Math.sqrt(s);
+    kwNorm[i] = Math.sqrt(k);
   }
   const post = new Map<number, number[]>();
   for (let i = 0; i < past.length; i++) for (let o = start[i]; o < start[i + 1]; o++) {
@@ -104,32 +130,42 @@ export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boo
   }
 
   /** 지금 공고의 참가 예상 기업 후보 (없으면 undefined) */
-  function query(t: NeighborTarget, max = 12): NeighborLikely | undefined {
+  function query(t: NeighborTarget, max = 12, debug?: string[]): NeighborLikely | undefined {
     const tf = featsOf(t);
     const tv = new Map(tf.map(([, x]) => [x, x < idfArr.length ? idfArr[x] : Math.log(past.length + 1)]));
     const tn = Math.sqrt([...tv.values()].reduce((s, w) => s + w * w, 0));
     const tb = tf.find(([g]) => g === GI.biz)![1];
+    // 사업 내용(공고명 핵심어) 유사도: 기관 이름처럼 보이는 핵심어는 뺀다
+    const tAgency = t.agency;
+    const contentKw = new Map<number, number>();
+    for (const [g, x] of tf) if (g === GI.kw && !(opt.orgFree && (org[x] || isOrgKeyword(names[x].slice(2), tAgency)))) contentKw.set(x, tv.get(x)!);
+    const tkn = Math.sqrt([...contentKw.values()].reduce((s, w) => s + w * w, 0));
     const cand = new Set<number>();
     for (const [, x] of tf) for (const i of post.get(x) ?? []) cand.add(i);
     const sc: [number, number][] = [];
     for (const i of cand) {
       if (bizF[i] !== tb) continue;
-      let dot = 0, content = false, grams = 0;
+      let dot = 0, content = false, grams = 0, kdot = 0;
       for (let o = start[i]; o < start[i + 1]; o++) {
         const w = tv.get(fArr[o]);
         if (!w) continue;
         dot += w * idfArr[fArr[o]];
         const g = gArr[o];
-        if (g === GI.kw || (opt.clsContent && g === GI.cls)) content = true;
+        const ck = contentKw.get(fArr[o]);
+        if (ck) { kdot += ck * idfArr[fArr[o]]; content = true; }
+        else if (g === GI.kw && !opt.orgFree) content = true;
+        if (opt.clsContent && g === GI.cls) content = true;
         if (g === GI.gram) grams++;
       }
       if (grams >= 3) content = true;
       if (!dot || !content) continue;
+      if (opt.contentMin && (!tkn || !kwNorm[i] || kdot / (tkn * kwNorm[i]) < opt.contentMin)) continue;
       sc.push([i, dot / (tn * norm[i])]);
     }
     if (!sc.length) return undefined;
     sc.sort((a, b) => b[1] - a[1]);
     const near = sc.slice(0, NEIGHBORS);
+    if (debug) for (const [i, sv] of near.slice(0, 10)) debug.push(`${past[i].title} (${past[i].agency}, ${past[i].winner}, ${sv.toFixed(2)})`);
     const score = new Map<string, { s: number; w: number; t: number }>();
     const add = (name: string, s: number, win: boolean) => {
       const v = score.get(name) ?? score.set(name, { s: 0, w: 0, t: 0 }).get(name)!;

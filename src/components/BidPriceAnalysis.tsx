@@ -254,11 +254,11 @@ function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRest = (x)
             <p className="text-xs text-ink-300">예상 예정가격 (기초금액 × 사정율, 부가세 포함)</p>
             <p className="text-lg font-bold tabular-nums">{calc ? wonFull(calc.plan) : "-"}</p>
           </div>
-          <div>
+          <div className="min-w-0 text-right sm:col-start-2">
             <p className="text-xs text-ink-300">투찰금액 {aVal > 0 ? "((예정가격 − A값) × 하한율 + A값" : "(예정가격 × 하한율"}, 부가세 포함)</p>
             <p className="text-2xl font-extrabold tabular-nums text-gold">{calc ? wonFull(calc.amount) : noFloor ? "하한율 없음" : "하한율을 넣어 주세요"}</p>
             {!calc && (
-              <p className="mt-1 text-xs leading-relaxed text-ink-300">
+              <p className="mt-1 text-left text-xs leading-relaxed text-ink-300">
                 {noFloor
                   ? "최저가낙찰제 공고라 나라장터에 낙찰하한율이 없습니다. 예정가격 이하에서 가장 낮은 금액이 낙찰됩니다. 공고문에 하한율이 따로 적혀 있으면 위에 넣으세요."
                   : "나라장터 공고 정보에 낙찰하한율이 비어 있습니다. 공고문에서 확인해 넣으세요."}

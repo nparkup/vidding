@@ -65,28 +65,29 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
     if (mode === "mine" && l[0]) { setInput(l[0].bizno); look(l[0].bizno); }
     // 다른 화면(최근 낙찰 결과 등)에서 ?bizno= 로 넘어오면 그 업체를 바로 조회한다
     const q = mode === "rival" ? new URLSearchParams(window.location.search).get(other ? "cid" : "bizno") : null;
-    if (q) { setInput(q); look(q); }
+    if (q) { setInput(q); go(q); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, fixed?.bizno, src]);
 
+  /** 다른 출처: 업체 id 로 그 출처 낙찰을 받는다 (마이페이지 고정 조회는 나라장터만 쓴다) */
+  async function lookSrc(no: string, hint?: string) {
+    // 다른 출처: 업체 id 로 그 출처 낙찰을 받는다
+    const cid = no.replace(/[^0-9a-z]/gi, "");
+    setErr(""); setLoading(true); setBizno(cid); setData(null);
+    try {
+      const wins = await srcCorpWins(src as OtherSrc, cid);
+      setData({ ready: true, wins } as AwardLookup);
+      // 관심 업체 목록에는 받은 낙찰 자료의 업체 이름과 그 이름으로 만든 id 만 남긴다 (낙찰이 없으면 남기지 않는다)
+      const name = winnerOf(wins, cid);
+      if (!name) { if (hint && !input) setInput(hint); return; }
+      if (!input) setInput(name);
+      const next = [{ bizno: corpId(name), name }, ...loadSaved(mode).filter((s) => s.bizno !== cid)];
+      save(mode, next); setSaved(next);
+    } catch { setErr("조회 실패"); } finally { setLoading(false); }
+  }
+  const go = (no: string, hint?: string) => (other ? lookSrc(no, hint) : look(no, hint));
+
   async function look(no: string, hint?: string) {
-    if (other) {
-      // 다른 출처: 업체 id 로 그 출처 낙찰을 받는다
-      const cid = no.replace(/[^0-9a-z]/gi, "");
-      setErr(""); setLoading(true); setBizno(cid); setData(null);
-      try {
-        const wins = await srcCorpWins(src as OtherSrc, cid);
-        setData({ ready: true, wins } as AwardLookup);
-        if (fixed) return;
-        // 관심 업체 목록에는 받은 낙찰 자료의 업체 이름과 그 이름으로 만든 id 만 남긴다 (낙찰이 없으면 남기지 않는다)
-        const name = winnerOf(wins, cid);
-        if (!name) { if (hint && !input) setInput(hint); return; }
-        if (!input) setInput(name);
-        const next = [{ bizno: corpId(name), name }, ...loadSaved(mode).filter((s) => s.bizno !== cid)];
-        save(mode, next); setSaved(next);
-      } catch { setErr("조회 실패"); } finally { setLoading(false); }
-      return;
-    }
     const n = normalizeBizno(no);
     if (!validBizno(n)) { setErr("사업자등록번호 10자리를 확인해 주세요."); return; }
     if (!API) { setErr("이 미리보기에서는 낙찰 조회를 쓸 수 없습니다."); return; }
@@ -113,7 +114,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
     if (mode === "mine") { router.push(`/analysis/rival?bizno=${no}`); return; }
     if (no === bizno) return;
     setBack((b) => [...b, { bizno, name: data ? winnerOf(data.wins, bizno) : "" }].slice(-10));
-    setInput(no); look(no);
+    setInput(no); go(no);
     const el = document.getElementById("rival-no")?.closest(".container-x");
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 88, behavior: "smooth" });
   }
@@ -142,7 +143,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
     <div className="container-x grid gap-6 py-8 lg:grid-cols-[320px_1fr]">
       <aside className="min-w-0">
         {other
-          ? <SrcCorpSearch id="rival-no" src={src as OtherSrc} label={`${srcLabel(src)} 경쟁사 기업명`} value={input} onChange={setInput} onPick={(cid, name) => look(cid, name)} busy={loading} />
+          ? <SrcCorpSearch id="rival-no" src={src as OtherSrc} label={`${srcLabel(src)} 경쟁사 기업명`} value={input} onChange={setInput} onPick={(cid, name) => lookSrc(cid, name)} busy={loading} />
           : <CorpSearch id="rival-no" label={mode === "mine" ? "우리 회사 사업자등록번호 또는 기업명" : "경쟁사 사업자등록번호 또는 기업명"}
           value={input} onChange={setInput} onBizno={(no, name) => look(no, name)} busy={loading} />}
         {err && <p className="mt-2 text-sm text-coral">{err}</p>}
@@ -152,7 +153,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
           <ul className="mt-3 divide-y divide-ink-100 overflow-hidden rounded-2xl border border-ink-100 bg-white">
             {saved.map((s) => (
               <li key={s.bizno} className={`flex items-center justify-between gap-2 px-3 py-2 text-sm ${s.bizno === bizno ? "bg-mint-50" : ""}`}>
-                <button type="button" className="min-w-0 text-left font-semibold" onClick={() => { setInput(s.bizno); look(s.bizno); }}>
+                <button type="button" className="min-w-0 text-left font-semibold" onClick={() => { setInput(other ? s.name : s.bizno); go(s.bizno); }}>
                   {s.name || "업체명 없음"} <span className="text-xs font-normal text-ink-500">{fmtNo(src, s.bizno)}</span>
                 </button>
                 <button type="button" className="shrink-0 text-xs text-ink-400 hover:text-coral" onClick={() => remove(s.bizno)}>빼기</button>
@@ -165,7 +166,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
         {!data && !loading && <p className="card p-6 text-sm text-ink-500">{other ? `기업명을 넣으면 그 업체가 ${srcLabel(src)}에서 낙찰받은 공고로 투찰 습관(계약방법별 ${src === "apt" ? "낙찰" : "투찰률"}, 주요 발주처, 자주 맞붙는 업체)을 보여 드립니다.` : "사업자등록번호나 기업명을 넣으면 그 업체가 나라장터에서 낙찰받은 공고로 투찰 습관(사정율, 하한율 위 폭, 주요 발주처, 자주 맞붙는 업체)을 보여 드립니다."}</p>}
         {loading && <p className="card p-6 text-sm text-ink-400">{other ? "낙찰을 찾는 중…" : "10년치 낙찰을 찾는 중…"}</p>}
         {back.length > 0 && !loading && (
-          <button type="button" className="btn-ghost btn-sm mb-3" onClick={() => { const prev = back[back.length - 1]; setBack(back.slice(0, -1)); setInput(prev.bizno); look(prev.bizno); }}>
+          <button type="button" className="btn-ghost btn-sm mb-3" onClick={() => { const prev = back[back.length - 1]; setBack(back.slice(0, -1)); setInput(other ? prev.name : prev.bizno); go(prev.bizno); }}>
             이전 기업으로: {prev(back)}
           </button>
         )}

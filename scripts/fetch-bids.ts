@@ -31,7 +31,8 @@ import type { AwardCount } from "../src/lib/awards/format";
 import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
 import { fetchPreSpecs } from "../src/lib/nara/preSpec";
-import { attachAptFileNames, attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
+import { attachAptFileNames, attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptInfo, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
+import { attachRefBases, refInfoCodes } from "../src/lib/kapt/refBase";
 import { loadEntrants, toEntrants } from "./awards/aptEntrantsStore";
 import { aptAnalysis, d2bAnalysis, nuriAnalysis, type SrcAnalysisData } from "../src/lib/nara/srcAnalysis";
 import { aptChanges } from "../src/lib/kapt/changes";
@@ -94,6 +95,15 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
       console.warn("공동주택 수의계약 건너뜀:", e instanceof Error ? e.message : e);
     }
     priors = attachPriors(items, prev);
+    // 같은 단지 직전 계약이 없는 공고: 같은 지역·비슷한 세대수 단지의 최근 낙찰로 기준 금액 (src/lib/kapt/refBase.ts)
+    try {
+      const info = await fetchAptInfo(refInfoCodes(items, prev));
+      const r = attachRefBases(items, prev, info.map);
+      const hh = [...info.map.values()].filter((v) => v.hh).length;
+      console.log(`공동주택 기준 금액(직전 계약 없음): 공고 ${r.attached.toLocaleString()}건 (세대수 기준 ${r.byHousehold.toLocaleString()}건), 단지 세대수 ${hh.toLocaleString()}곳 (이번 조회 ${info.asked}곳·캐시 ${info.cached}곳${info.failed ? `·실패 ${info.failed}곳 (${info.error})` : ""})`);
+    } catch (e) {
+      console.warn("공동주택 기준 금액 건너뜀:", e instanceof Error ? e.message : e);
+    }
     try {
       const fn = await attachAptFileNames(items);
       console.log(`공동주택 첨부 파일명: 공고 ${fn.named.toLocaleString()}건, 이번 조회 ${fn.asked.toLocaleString()}개·실패 ${fn.failed}개`);

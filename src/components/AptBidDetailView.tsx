@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { BidDetailView } from "@/components/BidDetailView";
 import { aptToBid } from "@/lib/aptBid";
-import { aptDetailUrl, aptFileUrl, type AptBid } from "@/lib/apt";
+import { aptDetailUrl, aptFileUrl, type AptBid, type AptRefBase, aptPeriodRange } from "@/lib/apt";
 import { aptBidHref } from "@/lib/links";
 import { favOfApt } from "@/lib/favorites";
 import { contractMonths, forecastAptPrice, type AptPriceModel } from "@/lib/aptPrice";
@@ -66,9 +65,11 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
   const rateFc = forecast ?? (pricing ? forecastAptPrice(pricing, b.category, b.award, { amount: b.prior?.amount ?? 1 }) : undefined);
   const priorMonths = b.prior ? contractMonths(b.prior.start, b.prior.end) : undefined;
   const priorLabel = b.prior?.via === "수의계약" ? "직전 수의계약" : "직전 낙찰";
+  // 계약기간 변경 팝업의 범위: 공고 내용의 계약기간 → 업종 보통 범위 + 같은 단지 지난 계약기간
+  const periodRange = aptPeriodRange(b, contractMonths);
 
   const cells: (Cell | undefined | false | "")[] = [
-    b.prior ? amountCell(`${priorLabel} 금액`, b.prior.amount, `같은 단지 ${b.category}${priorMonths ? ` · ${priorMonths}개월 계약` : ""}`) : comparable && { k: "직전 계약금액", v: "자료 없음", sub: "최근 3개 연도 같은 단지·업종" },
+    b.prior ? amountCell(`${priorLabel} 금액`, b.prior.amount, `같은 단지 ${b.category}${priorMonths ? ` · ${priorMonths}개월 계약` : ""}`) : b.ref ? amountCell("기준 금액 (비슷한 단지)", b.ref.amount, `같은 단지 직전 계약 없음 · ${b.ref.basis} ${b.ref.n}곳`) : comparable && { k: "직전 계약금액", v: "자료 없음", sub: "최근 3개 연도 같은 단지·업종" },
     { k: "업종", v: b.category, sub: b.classLabel },
     { k: "지역", v: b.region || "-" },
     b.kind && { k: "입찰방법", v: b.kind },
@@ -191,13 +192,30 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
             quant={rateFc ? { low: rateFc.stat.low * 100, mid: rateFc.stat.median * 100, high: rateFc.stat.high * 100, n: rateFc.stat.n, lowLabel: "하위 10%", highLabel: "상위 10%" } : undefined}
             extraStat={rateFc?.check && rateFc.check.n > 0 ? { k: "예상 금액 10% 안", v: `${(rateFc.check.within10 * 100).toFixed(0)}%`, sub: `올해 낙찰 ${rateFc.check.n.toLocaleString()}건으로 확인` } : undefined}
             empty={rateFc ? undefined : "공동주택 낙찰 변화율 자료를 불러오지 못해 입찰금액을 계산하지 않습니다."}
-            calc={{ baseLabel: "직전 계약금액 (같은 단지)", base: b.prior?.amount ?? 0, resultLabel: "예상 낙찰금액" }}
+            calc={{
+              baseLabel: b.prior || !b.ref ? "직전 계약금액 (같은 단지)" : "기준 금액 (비슷한 단지 최근 낙찰)",
+              base: b.prior?.amount ?? b.ref?.amount ?? 0,
+              resultLabel: "예상 낙찰금액",
+              period: {
+                priorMonths,
+                priorLabel: b.prior || !b.ref ? "직전 계약" : "기준 금액",
+                nowRange: [periodRange.min, periodRange.max],
+                // 기준 금액(직전 계약)의 기간을 모를 때는 업종의 보통 범위 안에서만 넣게 한다
+                priorRange: [Math.min(periodRange.min, 6), Math.max(periodRange.max, 36)],
+                nowMonths: periodRange.now,
+                basis: periodRange.basis,
+              },
+            }}
             notes={[
-              b.prior ? "K-apt 낙찰 결과로 계산한 참고값입니다." : "같은 단지 직전 계약 자료가 없습니다. 직전 계약금액을 알면 위 칸에 넣어 계산하세요.",
+              b.prior
+                ? "K-apt 낙찰 결과로 계산한 참고값입니다."
+                : b.ref
+                  ? `같은 단지 직전 계약 자료가 없어 ${refText(b.ref)}을 기준 금액으로 넣었습니다. 직전 계약금액을 알면 위 칸을 고쳐 계산하세요.`
+                  : "같은 단지 직전 계약 자료가 없습니다. 직전 계약금액을 알면 위 칸에 넣어 계산하세요.",
               ...(comparable ? [] : ["공사·물품·기타 용역은 단지마다 과업이 달라 변화율 차이가 큽니다. 참고로만 보세요."]),
               "계약기간·과업 범위가 직전과 다르면 금액도 그만큼 달라지므로 공고서 원문으로 확인하세요.",
             ]}
-            footer={b.prior ? <Link href={predictHref} className="btn-primary mt-4 w-full">계약기간 바꿔 계산하기</Link> : undefined}
+            footer={!b.prior && b.ref ? <RefBaseList r={b.ref} /> : undefined}
           />
         ),
         extra: b.prior ? (
@@ -220,6 +238,32 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
         docs: { groups, chip: docs.length ? "공고 구비서류 기준" : "기본 확인 항목" },
       }}
     />
+  );
+}
+
+/** 기준 금액을 어떻게 정했는지 한 문장 */
+function refText(r: AptRefBase): string {
+  const period = r.from && r.to ? `${r.from.replace("-", ".")}~${r.to.replace("-", ".")} ` : "";
+  return r.how === "세대당"
+    ? `${r.basis} ${r.n}곳의 ${period}최근 낙찰 세대당 금액 가운데 값(${wonFull(r.perHousehold ?? 0)}) × 이 단지 ${r.households?.toLocaleString("ko-KR")}세대`
+    : `${r.basis} ${r.n}곳의 ${period}최근 낙찰금액 가운데 값`;
+}
+
+/** 기준 금액에 쓴 비슷한 단지 (최근순 최대 5곳) */
+function RefBaseList({ r }: { r: AptRefBase }) {
+  if (!r.examples?.length) return null;
+  return (
+    <div className="mt-4 rounded-xl border border-ink-100">
+      <p className="border-b border-ink-100 px-3 py-2 text-sm font-semibold">기준 금액에 쓴 단지 <span className="font-normal text-ink-400">{r.basis} · {r.n}곳 중 최근 {r.examples.length}곳</span></p>
+      <ul className="divide-y divide-ink-100 text-sm">
+        {r.examples.map((e, i) => (
+          <li key={i} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-2">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{e.apt || "단지명 없음"}<span className="ml-2 text-xs text-ink-400">{e.households ? `${e.households.toLocaleString("ko-KR")}세대 · ` : ""}{ymd(e.date)}</span></span>
+            <span className="shrink-0 font-semibold tabular-nums">{wonFull(e.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

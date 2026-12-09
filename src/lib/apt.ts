@@ -25,6 +25,27 @@ export interface AptPrior {
   closedAt?: string;
 }
 
+/** 비슷한 단지 최근 낙찰로 정한 기준 금액 (직전 계약이 없을 때) */
+export interface AptRefBase {
+  /** 기준 금액(원) */
+  amount: number;
+  /** 어떤 묶음을 썼는지 한 줄 (예: "서울 강남구 · 청소 · 450~900세대 단지") */
+  basis: string;
+  /** 비교한 단지 수 */
+  n: number;
+  /** 계산 방법: 세대당 금액 가운데 값 × 이 단지 세대수 / 단지 낙찰금액 가운데 값 */
+  how: "세대당" | "단지";
+  /** 이 단지 세대수 (알 때) */
+  households?: number;
+  /** 세대당 금액 가운데 값 (how 가 세대당일 때) */
+  perHousehold?: number;
+  /** 비교한 낙찰 기간 YYYY-MM ~ YYYY-MM */
+  from?: string;
+  to?: string;
+  /** 비교한 단지 예시 (최근순 최대 5곳) */
+  examples?: { apt: string; amount: number; date: string; households?: number }[];
+}
+
 export interface AptBid {
   /** K-apt 입찰번호 */
   no: string;
@@ -67,6 +88,11 @@ export interface AptBid {
   fileNames?: string[];
   /** 같은 단지·같은 분야의 직전 낙찰 (입찰결과공지) */
   prior?: AptPrior;
+  /**
+   * 같은 단지 직전 계약(prior)이 없을 때 대신 쓰는 기준 금액: 같은 지역·비슷한 세대수·같은 업종 단지의 최근 낙찰.
+   * 빌드 때 src/lib/kapt/refBase.ts 가 붙인다. 화면은 prior 가 있으면 prior 를 먼저 쓴다.
+   */
+  ref?: AptRefBase;
   /** 낙찰 결과로 본 예측 (아파트 예측 화면). 빌드 때 src/lib/kapt/history.ts 가 붙인다 */
   history?: AptHistory;
 }
@@ -127,3 +153,41 @@ export const APT_REGIONS = ["서울", "경기", "인천", "부산", "대구", "�
 export const aptFileUrl = (seq: string) => `https://www.k-apt.go.kr/bid/bidFileDownload.do?file_type=bid&file_num=${encodeURIComponent(seq)}`;
 /** K-apt 입찰공고 상세 */
 export const aptDetailUrl = (no: string) => `https://www.k-apt.go.kr/bid/bidDetail.do?bidNum=${encodeURIComponent(no)}`;
+
+/** 계약기간(개월)을 공고 내용에서 찾는다: "계약기간 2026.01.01 ~ 2027.12.31", "계약기간: 2년", "용역기간 24개월" */
+export function aptNoticeMonths(text?: string): number | undefined {
+  if (!text) return undefined;
+  const re = /(계약\s*기간|용역\s*기간|과업\s*기간|위탁\s*기간|관리\s*기간)([^\n]{0,80})/g;
+  for (const m of text.matchAll(re)) {
+    const t = m[2];
+    const d = t.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?\D{0,6}?(?:~|∼|부터|-)\s*(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+    if (d) {
+      const a = Date.UTC(+d[1], +d[2] - 1, +d[3]), b = Date.UTC(+d[4], +d[5] - 1, +d[6]);
+      const mo = Math.round((b - a + 86_400_000) / (30.437 * 86_400_000));
+      if (mo >= 1 && mo <= 60) return mo;
+    }
+    const mo = t.match(/(\d{1,2})\s*개월/);
+    if (mo && +mo[1] >= 1 && +mo[1] <= 60) return +mo[1];
+    const y = t.match(/(\d)\s*년(?!\s*\d)/);
+    if (y && +y[1] >= 1 && +y[1] <= 5) return +y[1] * 12;
+  }
+  return undefined;
+}
+
+/** 공동주택 용역·위탁 계약의 보통 계약기간 범위(개월). 공동주택 관리 용역은 1~2년, 위탁관리는 2~3년 계약이 대부분이다 */
+const TYPICAL: Partial<Record<AptCategory, [number, number]>> = { "주택관리(위탁)": [12, 36] };
+
+/**
+ * 계약기간 변경 팝업에서 넣을 수 있는 범위. 공고 내용에 계약기간이 있으면 그 값으로 고정하고,
+ * 없으면 업종의 보통 범위(용역 6~36개월, 위탁관리 12~36개월)에 같은 단지 지난 계약기간을 더해 넓힌다.
+ */
+export function aptPeriodRange(b: Pick<AptBid, "category" | "title" | "content" | "history" | "prior">, monthsOf: (s?: string, e?: string) => number | undefined): { min: number; max: number; now?: number; basis: string } {
+  const now = aptNoticeMonths(`${b.title}\n${b.content ?? ""}`);
+  if (now) return { min: now, max: now, now, basis: `공고 내용의 계약기간 ${now}개월` };
+  let [min, max] = TYPICAL[b.category] ?? [6, 36];
+  const past = [b.prior && monthsOf(b.prior.start, b.prior.end), ...(b.history?.same ?? []).map((d) => monthsOf(d.start, d.end))].filter((x): x is number => !!x);
+  const [t0, t1] = [min, max];
+  for (const m of past) { min = Math.min(min, m); max = Math.max(max, m); }
+  const wide = min !== t0 || max !== t1;
+  return { min, max, basis: `${b.category} 계약의 보통 기간 ${t0}~${t1}개월${wide ? `, 같은 단지 지난 계약기간을 더해 ${min}~${max}개월` : ""}` };
+}

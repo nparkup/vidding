@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "@/lib/account";
 import { wonFull } from "@/lib/format";
 import { PriceAnalysisLocked } from "@/components/BidPriceAnalysis";
@@ -40,6 +40,21 @@ export interface SrcPriceProps {
     /** 낙찰하한율이 있으면 사정율 계산기: 예정가격 = 기초 × 사정율, 투찰금액 = 예정가격 × 하한율 */
     lower?: number;
     assessRange?: [number, number];
+    /**
+     * 계약기간 변경 (공동주택): 계산기 제목 줄 오른쪽 '계약기간 변경' 버튼을 누르면 기준 금액의 계약기간과 이번 계약기간(개월)을 넣어
+     * 기준 금액을 기간 비율로 환산한다. priorMonths 는 기준 금액의 계약기간을 알 때 미리 채운다.
+     */
+    period?: {
+      priorMonths?: number;
+      priorLabel?: string;
+      /** 넣을 수 있는 범위 (개월). 이번 계약기간은 공고에 맞춰, 기준 금액 계약기간은 알면 그 값으로 고정 */
+      nowRange: [number, number];
+      priorRange: [number, number];
+      /** 공고 내용에서 찾은 이번 계약기간 */
+      nowMonths?: number;
+      /** 범위를 잡은 근거 한 줄 */
+      basis: string;
+    };
   };
   notes: string[];
   footer?: ReactNode;
@@ -153,14 +168,22 @@ function Body({ title, chip, intro, explain, metric, samples, quant: qv, extraSt
   const [val, setValSet] = useState<number | null>(null);
   const v = val ?? sliderDefault;
   const [lower, setLower] = useState(calc.lower ?? 0);
+  // 계약기간 변경 (팝업에서 정해 적용): 기준 금액 × (이번 개월 ÷ 기준 개월)
+  const [periodPop, setPeriodPop] = useState(false);
+  const [period, setPeriod] = useState<[number, number] | null>(null);
+  useEffect(() => { setPeriod(null); setPeriodPop(false); }, [calc.period?.priorMonths, calc.base]);
+  const [pm, nm] = period ?? [0, 0];
+  const periodK = period && pm > 0 && nm > 0 ? nm / pm : 1;
+  const baseEff = Math.round(base * periodK);
   useEffect(() => { setBase(calc.base); setLower(calc.lower ?? 0); }, [calc.base, calc.lower]);
   useEffect(() => { setValSet(null); }, [sliderDefault]);
-  const dirty = (val !== null && Math.abs(val - sliderDefault) > 0.0005) || base !== calc.base || lower !== (calc.lower ?? 0);
-  const reset = () => { setValSet(null); setBase(calc.base); setLower(calc.lower ?? 0); };
+  const dirty = (val !== null && Math.abs(val - sliderDefault) > 0.0005) || base !== calc.base || lower !== (calc.lower ?? 0) || periodK !== 1;
+  const reset = () => { setValSet(null); setBase(calc.base); setLower(calc.lower ?? 0); setPeriod(null); };
 
   const plan = assess && base > 0 ? Math.round((base * v) / 100) : 0;
-  const amount = base > 0 ? (assess ? (lower > 0 ? Math.ceil((plan * lower) / 100) : 0) : Math.round((base * v) / 100)) : 0;
-  const rateAmount = (r: number) => (base > 0 ? Math.round((base * r) / 100) : 0);
+  const amount = base > 0 ? (assess ? (lower > 0 ? Math.ceil((plan * lower) / 100) : 0) : Math.round((baseEff * v) / 100)) : 0;
+  const rateAmount = (r: number) => (base > 0 ? Math.round((baseEff * r) / 100) : 0);
+  const baseName = calc.baseLabel.split(" (")[0];
 
   return (
     <section id="price" className="card scroll-mt-24 p-5">
@@ -234,7 +257,14 @@ function Body({ title, chip, intro, explain, metric, samples, quant: qv, extraSt
 
         {/* 계산기 */}
         <div className="mt-5 rounded-2xl bg-ink p-4 text-white sm:p-5">
-          <p className="text-sm font-semibold">{calc.resultLabel} 계산</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold">{calc.resultLabel} 계산</p>
+            {calc.period && !assess && (
+              <button type="button" onClick={() => setPeriodPop(true)} aria-haspopup="dialog" className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${periodK !== 1 ? "border-mint bg-mint text-white hover:bg-mint/80" : "border-white/30 text-white hover:bg-white/10"}`}>
+                계약기간 변경
+              </button>
+            )}
+          </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Field label={calc.baseLabel} suffix="원">
               <input inputMode="numeric" value={base ? base.toLocaleString("ko-KR") : ""} onChange={(e) => setBase(Number(e.target.value.replace(/\D/g, "")) || 0)} className="calc-input" />
@@ -248,6 +278,12 @@ function Body({ title, chip, intro, explain, metric, samples, quant: qv, extraSt
               </Field>
             )}
           </div>
+          {periodK !== 1 && base > 0 && (
+            <p className="mt-3 rounded-xl bg-white/5 px-3 py-2 text-xs tabular-nums text-ink-200">
+              계약기간 {pm}개월 → {nm}개월 적용: 기간 환산 {baseName} <b className="text-white">{wonFull(baseEff)}</b>
+              <button type="button" onClick={() => setPeriod(null)} className="ml-2 underline underline-offset-2 hover:text-white">해제</button>
+            </p>
+          )}
           <Slider range={range} value={v} onChange={setValSet} base={sliderDefault} baseNote={baseNote} onReset={reset} dirty={dirty} />
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {assess && (
@@ -257,7 +293,7 @@ function Body({ title, chip, intro, explain, metric, samples, quant: qv, extraSt
               </div>
             )}
             <div>
-              <p className="text-xs text-ink-300">{calc.resultLabel} ({assess ? "예정가격 × 하한율" : `${calc.baseLabel.split(" (")[0]} × ${metric}`})</p>
+              <p className="text-xs text-ink-300">{calc.resultLabel} ({assess ? "예정가격 × 하한율" : `${baseName}${periodK !== 1 ? " × 기간 비율" : ""} × ${metric}`})</p>
               <p className="text-2xl font-extrabold tabular-nums text-gold">{amount ? wonFull(amount) : assess ? "하한율을 넣어 주세요" : "금액을 넣어 주세요"}</p>
             </div>
           </div>
@@ -267,7 +303,79 @@ function Body({ title, chip, intro, explain, metric, samples, quant: qv, extraSt
         </p>
         {footer}
       </>)}
+      {periodPop && calc.period && (
+        <PeriodDialog
+          base={base}
+          baseName={baseName}
+          priorLabel={calc.period.priorLabel ?? baseName}
+          period={calc.period}
+          initial={period ?? [calc.period.priorMonths ?? clampTo(12, calc.period.priorRange), calc.period.nowMonths ?? clampTo(calc.period.priorMonths ?? 12, calc.period.nowRange)]}
+          onClose={() => setPeriodPop(false)}
+          onApply={(p) => { setPeriod(p && p[0] !== p[1] ? p : null); setPeriodPop(false); }}
+        />
+      )}
     </section>
+  );
+}
+
+const MONTH_PRESETS = [6, 12, 24, 36];
+const clampTo = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
+
+/** 계약기간 변경 팝업: 기준 금액의 계약기간과 이번 계약기간(개월)을 정해 적용한다 */
+function PeriodDialog({ base, baseName, priorLabel, period: P, initial, onClose, onApply }: { base: number; baseName: string; priorLabel: string; period: NonNullable<SrcPriceProps["calc"]["period"]>; initial: [number, number]; onClose: () => void; onApply: (p: [number, number] | null) => void }) {
+  const priorKnown = !!P.priorMonths;
+  const priorRange: [number, number] = P.priorMonths ? [P.priorMonths, P.priorMonths] : P.priorRange;
+  const [pm, setPm] = useState(initial[0]);
+  const [nm, setNm] = useState(initial[1]);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const inR = (v: number, [lo, hi]: [number, number]) => v >= lo && v <= hi;
+  const ok = inR(pm, priorRange) && inR(nm, P.nowRange);
+  const k = ok ? nm / pm : 1;
+  const num = (v: string) => Math.min(60, Number(v.replace(/\D/g, "")) || 0);
+  const row = (label: string, v: number, set: (n: number) => void, [lo, hi]: [number, number], note: string, ref?: Ref<HTMLInputElement>) => (
+    <div>
+      <label className="block">
+        <span className="label">{label} <span className="font-normal text-ink-400">{lo === hi ? `${lo}개월 고정` : `${lo}~${hi}개월`}</span></span>
+        <span className="mt-1 flex items-center gap-2">
+          <input ref={ref} type="number" inputMode="numeric" min={lo} max={hi} value={v || ""} disabled={lo === hi} onChange={(e) => set(num(e.target.value))} onBlur={() => set(clampTo(v || lo, [lo, hi]))} className="input disabled:bg-paper disabled:text-ink-500" />
+          <span className="shrink-0 text-sm text-ink-500">개월</span>
+        </span>
+      </label>
+      {v > 0 && !inR(v, [lo, hi]) && <p className="mt-1 text-xs text-coral">{lo}~{hi}개월 안으로 넣어 주세요.</p>}
+      <p className="mt-1 text-xs text-ink-400">{note}</p>
+      {lo !== hi && <div className="mt-2 flex flex-wrap gap-1.5">
+        {[...new Set([lo, ...MONTH_PRESETS, hi])].filter((m) => m >= lo && m <= hi).sort((a, b) => a - b).map((m) => (
+          <button key={m} type="button" onClick={() => set(m)} className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${v === m ? "border-mint bg-mint text-white" : "border-ink-100 text-ink-600 hover:bg-paper"}`}>{m}개월</button>
+        ))}
+      </div>}
+    </div>
+  );
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-ink-900/40 px-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="period-q" className="card w-full max-w-md p-6 text-ink shadow-lift">
+        <p id="period-q" className="text-lg font-bold">계약기간 변경</p>
+        <p className="mt-1 text-sm leading-relaxed text-ink-500">공고서의 이번 계약기간이 {priorLabel}과 다르면 기간을 넣어 주세요. {baseName}을 기간 비율로 환산해 계산합니다.</p>
+        <div className="mt-4 space-y-4">
+          {row(priorLabel.endsWith("계약") ? `${priorLabel}기간` : `${priorLabel} 계약기간`, pm, setPm, priorRange, priorKnown ? `${priorLabel}의 계약기간 자료 기준입니다.` : `${priorLabel}의 계약기간 자료가 없어 12개월로 두었습니다. 알고 있으면 고쳐 넣으세요.`, first)}
+          {row("이번 계약기간", nm, setNm, P.nowRange, `범위 근거: ${P.basis}`)}
+        </div>
+        <p className="mt-3 rounded-xl bg-paper px-3 py-2 text-sm tabular-nums">
+          {ok && base > 0
+            ? <>기간 환산 {baseName} <b>{wonFull(Math.round(base * k))}</b> <span className="text-ink-400">({k === 1 ? "같음" : `${(Math.round(k * 1000) / 1000).toLocaleString("ko-KR")}배`})</span></>
+            : ok ? `${baseName}을 넣으면 환산 금액이 나옵니다.` : "두 기간을 모두 넣어 주세요."}
+        </p>
+        <div className="mt-5 grid grid-cols-2 gap-2">
+          <button type="button" onClick={onClose} className="btn-ghost">취소</button>
+          <button type="button" onClick={() => onApply(ok ? [pm, nm] : null)} disabled={!ok} className="btn-mint">적용</button>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -211,10 +211,12 @@ function AptRow({ bid: b, onPick, note }: { bid: AptBid; onPick?: (b: AptBid) =>
         <div className="sm:text-right">
           {b.prior ? (
             <p className="text-lg font-bold tabular-nums">{won(b.prior.amount)}</p>
+          ) : COMPARABLE.has(b.category) && b.ref ? (
+            <p className="text-lg font-bold tabular-nums text-ink-500">{won(b.ref.amount)}</p>
           ) : COMPARABLE.has(b.category) ? (
             <p className="whitespace-nowrap text-sm text-ink-300">직전 계약 자료 없음</p>
           ) : null}
-          <p className="whitespace-nowrap text-xs text-ink-300">마감 {shortDate(b.closeAt)}{b.prior ? ` · ${b.prior.via === "수의계약" ? "직전 수의계약" : "직전 낙찰"}` : ""}</p>
+          <p className="whitespace-nowrap text-xs text-ink-300">마감 {shortDate(b.closeAt)}{b.prior ? ` · ${b.prior.via === "수의계약" ? "직전 수의계약" : "직전 낙찰"}` : COMPARABLE.has(b.category) && b.ref ? " · 비슷한 단지 기준" : ""}</p>
         </div>
         {!onPick && !closed && <PredictHelpButton />}
       </div>

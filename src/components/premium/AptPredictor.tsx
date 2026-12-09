@@ -36,7 +36,7 @@ const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const signed = (r: number) => `${r >= 1 ? "+" : ""}${((r - 1) * 100).toFixed(1)}%`;
 const digits = (v: string) => Number(v.replace(/[^\d]/g, "")) || 0;
 const round = (x: number) => Math.round(x / 1000) * 1000;
-const priorLabel = (b: AptBid) => (b.prior ? `직전 ${b.prior.via === "수의계약" ? "수의계약" : "낙찰"} ${won(b.prior.amount)}` : "직전 계약 자료 없음");
+const priorLabel = (b: AptBid) => (b.prior ? `직전 ${b.prior.via === "수의계약" ? "수의계약" : "낙찰"} ${won(b.prior.amount)}` : b.ref ? `기준 금액 ${won(b.ref.amount)} (비슷한 단지)` : "직전 계약 자료 없음");
 
 const SCALES = [
   { v: "1", t: "직전과 같음" },
@@ -181,7 +181,9 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
     setSaved({ k: predKey, s: null });
   };
   const manual = digits(manualAmount) > 0;
-  const prior = manual ? { amount: digits(manualAmount) } : bid?.prior;
+  // 같은 단지 직전 계약이 없으면 비슷한 단지 최근 낙찰로 정한 기준 금액을 쓴다 (빌드 때 refBase.ts)
+  const ref = !manual && !bid?.prior ? bid?.ref : undefined;
+  const prior = manual ? { amount: digits(manualAmount) } : bid?.prior ?? (ref ? { amount: ref.amount } : undefined);
   const priorMonths = !manual && bid?.prior ? contractMonths(bid.prior.start, bid.prior.end) : undefined;
   const want = Math.min(60, digits(months));
   // 직전 계약기간을 알면 이번 개월 수로, 모르면 규모 배율로 맞춘다
@@ -308,13 +310,13 @@ null
   const comp = bid.history?.competition;
   const tiles: SummaryTile[] = [
     f
-      ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `직전 계약${f.scale !== 1 ? " 환산" : ""} 대비 ${signed(f.stat.median)}` }
+      ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `${ref ? "기준 금액" : "직전 계약"}${f.scale !== 1 ? " 환산" : ""} 대비 ${signed(f.stat.median)}` }
       : { label: "예상 낙찰금액", value: "예측하지 않음", tone: "muted", sub: PRICEABLE.has(bid.category) ? `직전 계약금액을 ${flow ? "3-1" : "2번"}에 넣으면 계산합니다.` : `${bid.category} 공고는 예측 대상이 아닙니다.` },
     f
       ? { label: "예상 구간 (과거 낙찰 10~90%)", value: <span className="text-base">{wonFull(round(f.low))} ~ {wonFull(round(f.high))}</span>, tone: "ink", sub: `${signed(f.stat.low)} ~ ${signed(f.stat.high)}` }
       : { label: "예상 구간", value: "-", tone: "muted" },
     prior
-      ? { label: manual ? "직접 넣은 직전 계약" : `직전 ${bid.prior?.via === "수의계약" ? "수의계약" : "낙찰"}`, value: wonFull(prior.amount), tone: "ink", sub: manual ? `${flow ? "3-1" : "2번"}에 넣은 금액` : [bid.prior?.closedAt, bid.prior?.company ?? (bid.prior?.via === "낙찰" ? bid.history?.same?.find((d) => d.amount === bid.prior?.amount)?.winner : undefined), priorMonths ? `${priorMonths}개월 계약` : ""].filter(Boolean).join(" · ") || undefined }
+      ? { label: manual ? "직접 넣은 직전 계약" : ref ? "기준 금액 (비슷한 단지)" : `직전 ${bid.prior?.via === "수의계약" ? "수의계약" : "낙찰"}`, value: wonFull(prior.amount), tone: "ink", sub: ref ? `${ref.basis} ${ref.n}곳` : manual ? `${flow ? "3-1" : "2번"}에 넣은 금액` : [bid.prior?.closedAt, bid.prior?.company ?? (bid.prior?.via === "낙찰" ? bid.history?.same?.find((d) => d.amount === bid.prior?.amount)?.winner : undefined), priorMonths ? `${priorMonths}개월 계약` : ""].filter(Boolean).join(" · ") || undefined }
       : { label: "직전 계약", value: "자료 없음", tone: "muted", sub: "같은 단지·같은 업종 계약을 찾지 못했습니다." },
     comp
       ? { label: "경쟁 강도", value: comp.level, tone: "ink", sub: `응찰 업체 수 가운데값 ${comp.median}곳 (${comp.n}건 기준)` }
@@ -327,10 +329,12 @@ null
             <div className="mt-4">
               {!PRICEABLE.has(bid.category) && <p className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">{bid.category} 공고는 단지마다 일의 범위가 달라 금액을 예측하지 않습니다.</p>}
               {PRICEABLE.has(bid.category) && (
-                <p className={`rounded-xl px-3 py-2 text-sm ${bid.prior ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
+                <p className={`rounded-xl px-3 py-2 text-sm ${bid.prior || bid.ref ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
                   {bid.prior
                     ? `같은 단지의 직전 ${bid.category} ${bid.prior.via === "수의계약" ? "수의계약" : "낙찰"}을 찾았습니다. 그 금액과 과거 낙찰 변화율로 계산합니다.`
-                    : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-1" : "2번"}에 입력해 주세요.`}
+                    : bid.ref
+                      ? `같은 단지의 직전 ${bid.category} 계약을 찾지 못해 ${bid.ref.basis} ${bid.ref.n}곳의 최근 낙찰로 기준 금액을 정했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-1" : "2번"}에 입력해 주세요.`
+                      : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-1" : "2번"}에 입력해 주세요.`}
                 </p>
               )}
               <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
@@ -397,10 +401,12 @@ null
             <div className="mt-4 border-t border-ink-100 pt-4">
               {!PRICEABLE.has(bid.category) && <p className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">{bid.category} 공고는 단지마다 일의 범위가 달라 금액을 예측하지 않습니다.</p>}
               {PRICEABLE.has(bid.category) && (
-                <p className={`rounded-xl px-3 py-2 text-sm ${bid.prior ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
+                <p className={`rounded-xl px-3 py-2 text-sm ${bid.prior || bid.ref ? "bg-mint-50 text-mint-700" : "bg-paper text-ink-500"}`}>
                   {bid.prior
                     ? `같은 단지의 직전 ${bid.category} ${bid.prior.via === "수의계약" ? "수의계약" : "낙찰"}을 찾았습니다. 그 금액과 과거 낙찰 변화율로 계산합니다.`
-                    : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-1" : "2번"}에 입력해 주세요.`}
+                    : bid.ref
+                      ? `같은 단지의 직전 ${bid.category} 계약을 찾지 못해 ${bid.ref.basis} ${bid.ref.n}곳의 최근 낙찰로 기준 금액을 정했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-1" : "2번"}에 입력해 주세요.`
+                      : `같은 단지의 직전 ${bid.category} 계약을 찾지 못했습니다. 직전 계약금액을 알고 있으면 아래 ${flow ? "3-1" : "2번"}에 입력해 주세요.`}
                 </p>
               )}
               <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
@@ -423,6 +429,21 @@ null
           {PRICEABLE.has(bid.category) && (
             <section id="prior" className="card scroll-mt-24 p-6">
               <Step n={flow ? "3-1" : 2} title="직전 계약과 이번 계약 규모" />
+              {ref && (
+                <div className="mt-4 rounded-2xl bg-paper p-4 text-sm">
+                  <p className="text-xs text-ink-500">같은 단지 직전 계약 없음 · 비슷한 단지 최근 낙찰로 정한 기준 금액</p>
+                  <p className="mt-1 tabular-nums"><b>{wonFull(ref.amount)}</b></p>
+                  <p className="mt-1 leading-relaxed text-ink-500 [overflow-wrap:anywhere]">
+                    {ref.basis} {ref.n}곳{ref.from && ref.to ? ` (${ref.from} ~ ${ref.to} 낙찰)` : ""}
+                    {ref.how === "세대당" ? `의 세대당 금액 가운데 값 ${wonFull(ref.perHousehold ?? 0)} × 이 단지 ${ref.households?.toLocaleString("ko-KR")}세대` : "의 낙찰금액 가운데 값"}
+                  </p>
+                  {!!ref.examples?.length && (
+                    <ul className="mt-2 space-y-0.5 text-xs text-ink-500">
+                      {ref.examples.map((e, i) => <li key={i} className="flex justify-between gap-2"><span className="min-w-0 [overflow-wrap:anywhere]">{e.apt}{e.households ? ` · ${e.households.toLocaleString("ko-KR")}세대` : ""} · {e.date}</span><span className="shrink-0 tabular-nums">{wonFull(e.amount)}</span></li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
               {bid.prior && !manual && (
                 <div className="mt-4 rounded-2xl bg-paper p-4 text-sm">
                   <p className="text-xs text-ink-500">같은 단지 직전 {bid.category} {bid.prior.via === "수의계약" ? "수의계약" : "낙찰"}{bid.prior.closedAt ? ` · ${bid.prior.closedAt}` : ""}</p>
@@ -433,7 +454,7 @@ null
               )}
               <div className="mt-4 grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2">
                 <label className="min-w-0">
-                  <span className="label">{bid.prior ? "다른 직전 계약금액으로 계산 (선택)" : "직전 계약금액 (원)"}</span>
+                  <span className="label">{bid.prior || bid.ref ? "다른 직전 계약금액으로 계산 (선택)" : "직전 계약금액 (원)"}</span>
                   <input inputMode="numeric" value={manualAmount ? digits(manualAmount).toLocaleString() : ""} onChange={(e) => setManualAmount(e.target.value)} placeholder="예: 36,000,000" className="input" />
                 </label>
                 {priorMonths ? (

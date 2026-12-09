@@ -17,7 +17,7 @@ export type RateKind = "qual" | "nego" | "other";
  * 투찰률은 예정가격 대비. 금액 = A값 + (예상 예정가격 − A값) × 투찰률, 예상 예정가격 = 기초금액 × 예상 사정율
  */
 export function BidRateGuide({
-  kind, base, baseLabel, info, pre, floor, window, suggest, bidRate, onBidRate, rivalRate, onRivalRate, rivalHint, bidHint, firstMean, winRate, chanceAt, hideGuide,
+  kind, base, baseLabel, info, pre, floor, window, suggest, bidRate, onBidRate, rivalRate, rivalHint, bidHint, firstMean, winRate, chanceAt, hideGuide,
 }: {
   kind: RateKind;
   base: number;
@@ -34,7 +34,6 @@ export function BidRateGuide({
   bidRate: number;
   onBidRate: (v: number) => void;
   rivalRate: number;
-  onRivalRate: (v: number) => void;
   rivalHint?: string;
   bidHint?: string;
   /** 비슷한 공고 개찰 1위 평균 투찰률 */
@@ -83,9 +82,10 @@ export function BidRateGuide({
 
   const tiers = hideGuide ? undefined : recommendTiers({ kind, floor, window, suggest, rivalRate, firstMean, winRate });
 
-  const marks: { rate: number; label: string; tone: "coral" | "ink" }[] = [];
+  const marks: Mark[] = [];
   if (!hideGuide && kind === "qual" && floor !== undefined) marks.push({ rate: floor, label: "하한선", tone: "coral" });
-  if (nego) marks.push({ rate: rivalRate, label: "최저 경쟁", tone: "ink" });
+  // 협상: 예상 최저 경쟁 투찰금액은 따로 조절바를 두지 않고 내 투찰금액 조절바 위에 금액과 함께 표시 (사용자 요청)
+  if (nego) marks.push({ rate: rivalRate, label: "최저 경쟁 투찰금액", sub: plan > 0 ? wonFull(amt(rivalRate)) : pct(rivalRate), tone: "ink" });
   const band = !hideGuide && kind === "qual" ? (window ? { lo: window.low, hi: window.high, label: "통과 구간" } : suggest ? { lo: suggest.low, hi: suggest.high, label: "과거 낙찰 구간" } : undefined) : undefined;
 
   return (
@@ -159,10 +159,6 @@ export function BidRateGuide({
       {/* 내 투찰금액 */}
       <Slider label="내 투찰금액" rate={bidRate} amount={plan > 0 ? amt(bidRate) : undefined} onChange={onBidRate} min={min} max={max} marks={marks} band={band}
         status={status} hint={bidHint} />
-      {nego && (
-        <Slider label="예상 최저 경쟁 투찰금액" rate={rivalRate} amount={plan > 0 ? amt(rivalRate) : undefined} onChange={onRivalRate} min={min} max={max} marks={[]}
-          hint="다른 업체가 쓸 가장 낮은 금액을 바꿔 보면 가격 점수가 어떻게 달라지는지 볼 수 있습니다." />
-      )}
       <p className="text-xs text-ink-500">투찰률은 예정가격 대비 비율입니다. 예정가격은 개찰 때 정해지므로 금액은 예상 예정가격 기준 참고값입니다.</p>
     </div>
   );
@@ -182,9 +178,11 @@ function Fact({ label, value, rate, note, tone }: { label: string; value: string
   );
 }
 
+type Mark = { rate: number; label: string; sub?: string; tone: "coral" | "ink" };
+
 function Slider({ label, rate, amount, onChange, min, max, marks, band, status, hint }: {
   label: string; rate: number; amount?: number; onChange: (v: number) => void; min: number; max: number;
-  marks: { rate: number; label: string; tone: "coral" | "ink" }[]; band?: { lo: number; hi: number; label: string };
+  marks: Mark[]; band?: { lo: number; hi: number; label: string };
   status?: { tone: "mint" | "coral" | "ink"; text: string }; hint?: string;
 }) {
   const x = (r: number) => `${Math.min(100, Math.max(0, ((r - min) / (max - min)) * 100))}%`;
@@ -199,15 +197,23 @@ function Slider({ label, rate, amount, onChange, min, max, marks, band, status, 
             : <b className="text-sm">{rate.toFixed(2)}%</b>}
         </span>
       </div>
-      <div className="relative mt-5">
+      <div className={`relative ${marks.some((m) => m.sub) ? "mt-12" : "mt-5"}`}>
         {/* 기준선·구간 표시 */}
         <div className="pointer-events-none absolute inset-x-0 top-1/2 h-0">
           {band && <span className="absolute -top-1.5 h-3 rounded bg-mint/25" style={{ left: x(band.lo), width: `calc(${x(band.hi)} - ${x(band.lo)})` }} />}
-          {marks.map((m) => (
-            <span key={m.label} className="absolute -top-4 h-8 w-0.5 -translate-x-1/2" style={{ left: x(m.rate), background: m.tone === "coral" ? "#EF5A43" : "#012060" }}>
-              <span className={`absolute -top-4 whitespace-nowrap ${(m.rate - min) / (max - min) < 0.1 ? "left-0" : (m.rate - min) / (max - min) > 0.9 ? "right-0" : "left-1/2 -translate-x-1/2"} text-[10px] font-semibold ${m.tone === "coral" ? "text-coral" : "text-ink"}`}>{m.label}</span>
-            </span>
-          ))}
+          {marks.map((m) => {
+            const pos = (m.rate - min) / (max - min);
+            // 금액까지 붙은 긴 이름표는 막대 끝에서 잘리지 않게 가장자리 쪽이면 선 한쪽으로 붙인다
+            const edge = m.sub ? 0.2 : 0.1;
+            return (
+              <span key={m.label} className="absolute -top-4 h-8 w-0.5 -translate-x-1/2" style={{ left: x(m.rate), background: m.tone === "coral" ? "#EF5A43" : "#012060" }}>
+                <span className={`absolute bottom-full mb-0.5 whitespace-nowrap leading-tight ${pos < edge ? "left-0 text-left" : pos > 1 - edge ? "right-0 text-right" : "left-1/2 -translate-x-1/2 text-center"} text-[10px] font-semibold ${m.tone === "coral" ? "text-coral" : "text-ink"}`}>
+                  {m.label}
+                  {m.sub && <b className="block text-[11px] font-bold tabular-nums">{m.sub}</b>}
+                </span>
+              </span>
+            );
+          })}
         </div>
         <input type="range" min={min} max={max} step={0.01} value={rate} onChange={(e) => onChange(Number(e.target.value))} className="relative w-full accent-[#2372D9]" aria-label={label} />
       </div>

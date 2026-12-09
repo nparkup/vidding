@@ -1325,7 +1325,6 @@ null
           bidRate={co.bidRate}
           onBidRate={(v) => set("bidRate", v)}
           rivalRate={co.rivalRate}
-          onRivalRate={(v) => set("rivalRate", v)}
           firstMean={!PRIV && analysis?.similar?.stat?.ranks && analysis.similar.stat.ranks.mean[0] > 50 ? { value: analysis.similar.stat.ranks.mean[0], n: analysis.similar.stat.ranks.n } : undefined}
           winRate={fc.winRate}
           chanceAt={chanceAt}

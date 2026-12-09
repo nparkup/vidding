@@ -70,7 +70,7 @@ export interface DetailSource {
   origin2?: { label: string; href: string };
   /** 예측 버튼 이름 (기본 입찰점수 예측) */
   predictLabel?: string;
-  /** 위쪽 버튼 줄 왼쪽에 더할 버튼 (예: 지난 1순위 투찰률) */
+  /** 위쪽 버튼 줄 오른쪽 분석 묶음에 더할 버튼 (예: 지난 1순위 투찰률) */
   actions?: ReactNode;
   /** 즐겨찾기 항목 (없으면 버튼 없음) */
   fav?: FavItem;
@@ -166,21 +166,23 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
             {src?.agencyLine ?? <>{bid.agency}{bid.demandAgency !== bid.agency && ` · 수요기관 ${bid.demandAgency}`}</>}
           </p>
         </div>
-        {/* 버튼 줄: 발주처·업종별 분석·입찰점수 예측·준비 도움 (왼쪽), 즐겨찾기·공유 (오른쪽 끝) */}
+        {/* 버튼 줄: 원문보기·즐겨찾기·공유 (왼쪽), 발주처·업종별 분석·입찰점수 예측·준비 도움 (오른쪽 끝) */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {src ? src.agencyHref && <Link href={src.agencyHref} className="btn-ghost btn-sm">발주처 분석</Link> : !isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
-          {src ? src.industryHref && <Link href={src.industryHref} className="btn-ghost btn-sm">업종별 분석</Link> : <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>}
-          {src?.actions}
-          {src && !src.predictHref ? null : closed ? (
-            <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
-          ) : (
-            <DetailCtaButtons predictHref={src?.predictHref ?? `/premium?bid=${encodeURIComponent(bid.id)}#predict`} predictLabel={src?.predictLabel} />
-          )}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <a href={src?.originHref ?? bid.detailUrl} target="_blank" rel="noreferrer" title={`${src?.originLabel ?? "나라장터"} 원문 공고 열기`} className="btn-ghost btn-sm">원문보기</a>
             {src?.origin2 && <a href={src.origin2.href} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">{src.origin2.label}</a>}
             {(!src || src.fav) && <FavoriteButton item={src?.fav ?? favOfBid(bid)} />}
             <ShareButton href={src?.shareHref ?? bidHref(bid.id)} title={bid.title} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto sm:justify-end">
+            {src ? src.agencyHref && <Link href={src.agencyHref} className="btn-ghost btn-sm">발주처 분석</Link> : !isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
+            {src ? src.industryHref && <Link href={src.industryHref} className="btn-ghost btn-sm">업종별 분석</Link> : <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>}
+            {src?.actions}
+            {src && !src.predictHref ? null : closed ? (
+              <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
+            ) : (
+              <DetailCtaButtons predictHref={src?.predictHref ?? `/premium?bid=${encodeURIComponent(bid.id)}#predict`} predictLabel={src?.predictLabel} />
+            )}
           </div>
         </div>
       </header>

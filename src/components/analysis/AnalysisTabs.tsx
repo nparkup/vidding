@@ -12,7 +12,7 @@ const TABS = [
   { href: "/analysis/agency", key: "agency", label: "발주처 분석", src: true },
   { href: "/analysis/industry", key: "industry", label: "업종별 분석", src: true },
   { href: "/analysis/rival", key: "rival", label: "경쟁사 투찰 성향", src: true },
-  { href: "/prespecs", key: "prespec", label: "사전규격 미리보기", src: false },
+  { href: "/prespecs", key: "prespec", label: "사전규격 미리보기", src: true },
   { href: "/contracts", key: "contract", label: "계약현황", src: true },
 ];
 
@@ -32,7 +32,7 @@ function WithSrc({ active }: { active: string }) {
   return <Tabs active={active} src={srcOf(useSearchParams().get("src"))} />;
 }
 
-/** 입찰 분석 메뉴의 하위 탭. 고른 자료 출처(?src=)는 다른 탭으로 옮겨도 유지한다 (사전규격은 나라장터만) */
+/** 입찰 분석 메뉴의 하위 탭. 고른 자료 출처(?src=)는 다른 탭으로 옮겨도 유지한다 (사전규격은 나라장터에만 자료가 있어 다른 출처는 안내만 보인다) */
 export function AnalysisTabs({ active }: { active: string }) {
   return (
     <Suspense fallback={<Tabs active={active} src="g2b" />}>

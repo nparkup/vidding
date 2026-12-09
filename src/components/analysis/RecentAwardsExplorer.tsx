@@ -9,6 +9,10 @@ import { failHref } from "@/lib/awards/failLink";
 import { assessRate, methodGroup, priceRatio, type RecentAwardRow, type RecentAwardsFile, type RecentFailRow } from "@/lib/recentAwards";
 import { useListState, hasListState, useRestored } from "@/lib/useListState";
 import { SortButtons } from "@/components/SortButtons";
+import { useAnalysisSrc } from "./SourcePicker";
+import { isOther, srcHome, srcJson, srcLabel, type OtherSrc } from "@/lib/srcFiles";
+import { aptDetailUrl } from "@/lib/apt";
+import type { Src } from "@/lib/srcAnalysis";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const BASE = STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : "";
@@ -21,10 +25,18 @@ interface Saved { biz: string; period: Period; method: string; sort: Sort; view?
 const pct = (n: number, d = 3) => `${n.toFixed(d).replace(/\.?0+$/, "")}%`;
 const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() + 9 * 3600e3 - (n - 1) * 86400e3).toISOString().slice(0, 10);
+const SRC_FOOT: Record<OtherSrc, string> = {
+  apt: "공동주택관리정보시스템(K-apt) 입찰결과를 매일 모아 최근 한 달 치를 보여 줍니다. 응찰 업체는 조회해 둔 공고만 나오며, 업체별 입찰가격·순위는 공개되지 않습니다.",
+  d2b: "국방전자조달 개찰 결과를 매일 모아 최근 한 달 치를 보여 줍니다. 낙찰금액·투찰률은 1순위 업체 값이며 개찰 순위는 상위 5위까지입니다.",
+  nuri: "누리장터 개찰 결과를 매일 모아 최근 한 달 치를 보여 줍니다. 낙찰금액은 1순위 투찰금액, 투찰률은 1순위 금액 ÷ 기준금액이며 개찰 순위는 상위 5위까지입니다.",
+};
 const g2bUrl = (no: string, ord: string) => `https://www.g2b.go.kr/link/PNPE027_01/single/?bidPbancNo=${no}&bidPbancOrd=${ord}`;
 
 /** 최근 낙찰 결과 목록: 최근 한 달 나라장터 최종낙찰을 업무·기간·금액·계약방법으로 찾는다 */
 export function RecentAwardsExplorer() {
+  const src = useAnalysisSrc();
+  const other = isOther(src);
+  const label = srcLabel(src);
   const [data, setData] = useState<RecentAwardsFile | null | undefined>();
   const [q, setQ] = useListState("awards.q", "");
   const [biz, setBiz] = useListState("awards.biz", "");
@@ -38,14 +50,15 @@ export function RecentAwardsExplorer() {
   const restored = useRestored();
 
   useEffect(() => {
-    fetch(`${BASE}/recent-awards.json`).then((r) => (r.ok ? r.json() : null)).then((d: RecentAwardsFile | null) => setData(d?.rows?.length ? d : null)).catch(() => setData(null));
+    (other ? srcJson<RecentAwardsFile>(src as OtherSrc, "recent") : fetch(`${BASE}/recent-awards.json`).then((r) => (r.ok ? r.json() : null)))
+      .then((d: RecentAwardsFile | null) => setData(d?.rows?.length ? d : null)).catch(() => setData(null));
     try {
-      const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
+      const s = JSON.parse(localStorage.getItem(KEY + (other ? `.${src}` : "")) ?? "null") as Saved | null;
       if (s && !hasListState("awards")) { setBiz(s.biz); setPeriod(s.period); setMethod(s.method); setSort(s.sort); if (s.view) setView(s.view); }
     } catch { /* 저장된 조건이 없어도 화면은 그대로 */ }
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify({ biz, period, method, sort, view } satisfies Saved)); } catch { /* 무시 */ }
+    try { localStorage.setItem(KEY + (other ? `.${src}` : ""), JSON.stringify({ biz, period, method, sort, view } satisfies Saved)); } catch { /* 무시 */ }
   }, [biz, period, method, sort, view]);
   useEffect(() => { if (restored.current) setLimit(50); }, [q, biz, period, method, min, max, sort, view, restored, setLimit]);
 
@@ -94,7 +107,7 @@ export function RecentAwardsExplorer() {
   if (data === null) {
     return (
       <div className="container-x py-10">
-        <div className="card p-6 text-sm text-ink-500">최근 낙찰 결과를 아직 만들지 못했습니다. 다음 사이트 갱신(영업일 06:40·11:40·16:40) 뒤에 다시 확인해 주세요.</div>
+        <div className="card p-6 text-sm text-ink-500">{other ? `${label} ` : ""}최근 낙찰 결과를 아직 만들지 못했습니다. 다음 사이트 갱신(영업일 06:40·11:40·16:40) 뒤에 다시 확인해 주세요.</div>
       </div>
     );
   }
@@ -110,7 +123,7 @@ export function RecentAwardsExplorer() {
         <label className="min-w-0">
           <span className="label">업무</span>
           <select className="input" value={biz} onChange={(e) => setBiz(e.target.value)}>
-            <option value="">전체</option><option>공사</option><option>용역</option><option>물품</option><option>외자</option>
+            <option value="">전체</option><option>공사</option><option>용역</option><option>물품</option>{!other && <option>외자</option>}
           </select>
         </label>
         <label className="min-w-0">
@@ -120,11 +133,11 @@ export function RecentAwardsExplorer() {
           </select>
         </label>
         <label className="min-w-0">
-          <span className="label">기초금액 (만원 이상)</span>
+          <span className="label">{other ? "낙찰금액" : "기초금액"} (만원 이상)</span>
           <input className="input" inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ""))} />
         </label>
         <label className="min-w-0">
-          <span className="label">기초금액 (만원 이하)</span>
+          <span className="label">{other ? "낙찰금액" : "기초금액"} (만원 이하)</span>
           <input className="input" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ""))} />
         </label>
         <div className="col-span-2 flex flex-wrap items-center gap-2 lg:col-span-6">
@@ -145,24 +158,24 @@ export function RecentAwardsExplorer() {
         </div>
       </div>
 
-      {view === "fail" && data.fails ? <FailList rows={failShown} reasons={failReasons} limit={limit} more={() => setLimit((l) => l + 50)} opened={data.opened} total={data.fails.length} from={data.from} to={data.to} /> : <>
+      {view === "fail" && data.fails ? <FailList src={src} rows={failShown} reasons={failReasons} limit={limit} more={() => setLimit((l) => l + 50)} opened={data.opened} total={data.fails.length} from={data.from} to={data.to} /> : <>
       <p className="mt-3 text-sm text-ink-500">
-        {data.from}~{data.to} 최종낙찰 {data.rows.length.toLocaleString()}건 중 {shown.length.toLocaleString()}건
-        {summary && ` · 낙찰금액 합계 ${won(summary.total)} · 낙찰률 중앙값 ${pct(summary.medRate)} · 평균 참가 ${summary.avgBidders.toLocaleString()}곳`}
+        {data.from}~{data.to} {other ? `${label} 낙찰` : "최종낙찰"} {data.rows.length.toLocaleString()}건 중 {shown.length.toLocaleString()}건
+        {summary && ` · 낙찰금액 합계 ${won(summary.total)}${summary.medRate ? ` · ${other ? "1순위 투찰률" : "낙찰률"} 중앙값 ${pct(summary.medRate)}` : ""}${summary.avgBidders ? ` · 평균 참가 ${summary.avgBidders.toLocaleString()}곳` : ""}`}
       </p>
 
-      <AwardsCharts rows={shown} />
+      <AwardsCharts rows={shown} {...(other ? { rate: { title: "1순위 투찰률 분포", note: src === "nuri" ? "기준금액 대비" : "예정가격 대비" }, noRate: src === "apt" ? "공동주택은 업체별 입찰가격과 예정가격이 공개되지 않아 투찰률 분포를 만들 수 없습니다." : undefined } : {})} />
 
       <ul className="mt-3 space-y-3">
-        {shown.slice(0, limit).map((r) => <AwardCard key={`${r[0]}-${r[1]}-${r[3]}-${r[8]}`} r={r} />)}
+        {shown.slice(0, limit).map((r) => <AwardCard key={`${r[0]}-${r[1]}-${r[3]}-${r[8]}`} r={r} src={src} />)}
       </ul>
       {shown.length > limit && <button type="button" onClick={() => setLimit((l) => l + 50)} className="btn-ghost mt-4 w-full">더 보기 ({(shown.length - limit).toLocaleString()}건 남음)</button>}
       {!shown.length && <div className="card mt-3 p-6 text-sm text-ink-500">조건에 맞는 낙찰이 없습니다. 기간을 늘리거나 검색어를 줄여 보세요.</div>}
       </>}
-      <p className="mt-6 text-xs leading-relaxed text-ink-400">
+      {other ? <p className="mt-6 text-xs leading-relaxed text-ink-400">{SRC_FOOT[src as OtherSrc]}<br />기초금액·예정가격·낙찰하한율·복수예비가격(사정율)은 {label}가 개찰 결과로 공개하지 않아 나라장터와 달리 보여 드릴 수 없습니다.</p> : <p className="mt-6 text-xs leading-relaxed text-ink-400">
         나라장터 낙찰정보를 매일 아침 모아 최근 한 달 치를 보여 줍니다 (오늘 {kstToday()} 기준). 낙찰률은 예정가격 대비, 사정율은 예정가격 ÷ 기초금액입니다.
         재입찰·분류가 여럿인 공고는 건마다 따로 나옵니다.<br />개찰 순위·비고·평가점수·복수예비가격은 받아 둔 공고만 나옵니다. 낙찰업체 소재지는 시·도와 시·군·구까지만 보여 줍니다.
-      </p>
+      </p>}
     </div>
   );
 }
@@ -215,7 +228,7 @@ function PriceDraw({ prices, drawn, base }: { prices: number[]; drawn: number[];
 }
 
 /** 유찰 목록: 최근 기간 개찰에서 유찰로 끝난 공고와 사유 */
-function FailList({ rows, reasons, limit, more, opened, total, from, to }: { rows: RecentFailRow[]; reasons: [string, number][]; limit: number; more: () => void; opened?: number; total: number; from: string; to: string }) {
+function FailList({ src, rows, reasons, limit, more, opened, total, from, to }: { src: Src; rows: RecentFailRow[]; reasons: [string, number][]; limit: number; more: () => void; opened?: number; total: number; from: string; to: string }) {
   return (
     <>
       <p className="mt-3 text-sm text-ink-500">
@@ -244,12 +257,12 @@ function FailList({ rows, reasons, limit, more, opened, total, from, to }: { row
               <span className="chip">개찰 {r[5]}</span>
               {r[9] && r[9] !== "000" && <span className="chip">재입찰 {Number(r[9])}회차</span>}
             </div>
-            <h3 className="mt-2 font-bold leading-snug"><Link href={failHref({ no: r[0], ord: r[1], biz: r[2], title: r[3], date: r[5], reason: r[7], text: r[8], bidders: r[6], agency: r[4], rbid: r[9] })} className="hover:text-mint-700">{r[3]}</Link></h3>
+            <h3 className="mt-2 font-bold leading-snug">{isOther(src) ? r[3] : <Link href={failHref({ no: r[0], ord: r[1], biz: r[2], title: r[3], date: r[5], reason: r[7], text: r[8], bidders: r[6], agency: r[4], rbid: r[9] })} className="hover:text-mint-700">{r[3]}</Link>}</h3>
             <p className="mt-1 text-sm text-ink-500">{r[4]} · 공고번호 {r[0]}-{r[1]} · 참가 {r[6].toLocaleString()}곳</p>
             {r[8] && r[8] !== r[7] && <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">개찰 결과: {r[8]}</p>}
-            <div className="mt-3 flex flex-wrap gap-2">
+            {!isOther(src) && <div className="mt-3 flex flex-wrap gap-2">
               <Link href={failHref({ no: r[0], ord: r[1], biz: r[2], title: r[3], date: r[5], reason: r[7], text: r[8], bidders: r[6], agency: r[4], rbid: r[9] })} className="btn-primary btn-sm">유찰 상세 보기</Link>
-            </div>
+            </div>}
           </li>
         ))}
       </ul>
@@ -259,13 +272,17 @@ function FailList({ rows, reasons, limit, more, opened, total, from, to }: { row
   );
 }
 
-function AwardCard({ r }: { r: RecentAwardRow }) {
+function AwardCard({ r, src }: { r: RecentAwardRow; src: Src }) {
+  const other = isOther(src);
   const [no, ord, biz, title, agency, date, bidders, winner, bizno, amount, rate, base, plnprc, method, lwlt, top, wrg, basis, prices, drawn, notes] = r;
   const ranked = top.filter((x) => x[0] > 0);
   const unranked = top.filter((x) => x[0] === 0);
   const scored = top.some((x) => (x[7] ?? 0) > 0 || (x[8] ?? 0) > 0);
   const ar = assessRate(r);
-  const cells: [string, string, string?][] = [
+  const cells: [string, string, string?][] = other ? [
+    ["낙찰금액", amount ? won(amount) : "-", rate ? `1순위 투찰률 ${pct(rate)}` : src === "apt" ? "예정가격 비공개" : undefined],
+    ["참가업체", bidders ? `${bidders.toLocaleString()}곳` : "-", src === "apt" && !bidders ? "응찰 업체 조회 전" : undefined],
+  ] : [
     ["낙찰금액", won(amount), rate ? `낙찰률 ${pct(rate)}` : undefined],
     ["기초금액", base ? won(base) : "-", undefined],
     ["예정가격", plnprc ? won(plnprc) : "-", ar ? `사정율 ${pct(ar, 4)}` : undefined],
@@ -281,7 +298,7 @@ function AwardCard({ r }: { r: RecentAwardRow }) {
         {basis && <span className="chip">적격심사 기준 {basis}</span>}
       </div>
       <h3 className="mt-2 font-bold leading-snug">{title}</h3>
-      <p className="mt-1 text-sm text-ink-500">{agency} · 공고번호 {no}-{ord}</p>
+      <p className="mt-1 text-sm text-ink-500">{agency} · 공고번호 {no}{ord ? `-${ord}` : ""}</p>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
         {cells.map(([k, v, sub]) => (
           <div key={k} className="min-w-0">
@@ -292,18 +309,21 @@ function AwardCard({ r }: { r: RecentAwardRow }) {
         ))}
       </dl>
       <div className="mt-3 rounded-xl bg-paper px-3 py-2.5 text-sm">
-        <p className="min-w-0"><span className="text-ink-400">낙찰업체</span> <span className="font-semibold">{winner}</span>{wrg && <span className="ml-1.5 text-xs text-ink-400">소재지 {wrg}</span>}</p>
+        <p className="min-w-0"><span className="text-ink-400">낙찰업체</span> <span className="font-semibold">{winner || "-"}</span>{wrg && <span className="ml-1.5 text-xs text-ink-400">소재지 {wrg}</span>}</p>
         {ranked.length > 0 && (
           <ol className="mt-1.5 space-y-0.5 text-xs text-ink-500">
             {ranked.map((x) => <TopLine key={`${x[0]}-${x[1]}`} x={x} scored={scored} />)}
           </ol>
         )}
-        {unranked.length > 0 && (
+        {unranked.length > 0 && src === "apt" && (
+          <p className="mt-1.5 text-xs text-ink-500">함께 응찰한 업체 {unranked.length.toLocaleString()}곳: {unranked.map((x) => x[1]).join(", ")} <span className="text-ink-400">(입찰가격 비공개)</span></p>
+        )}
+        {unranked.length > 0 && src !== "apt" && (
           <ol className="mt-1.5 space-y-0.5 border-t border-ink-100 pt-1.5 text-xs text-ink-500" aria-label="순위 없이 끝난 업체">
             {unranked.map((x) => <TopLine key={`0-${x[1]}`} x={x} scored={scored} />)}
           </ol>
         )}
-        {notes && notes[0] > 0 && (notes[1] + notes[2] + notes[3] > 0) && (
+        {!!notes && notes[0] > 0 && (notes[1] + notes[2] + notes[3] > 0) && (
           <p className="mt-1.5 text-xs text-ink-500">
             참가 {notes[0].toLocaleString()}곳 중
             {notes[1] > 0 && ` 낙찰하한선 미달 ${notes[1].toLocaleString()}곳`}
@@ -314,8 +334,8 @@ function AwardCard({ r }: { r: RecentAwardRow }) {
       </div>
       {prices && prices.length > 0 && <PriceDraw prices={prices} drawn={drawn ?? []} base={base} />}
       <div className="mt-3 flex flex-wrap gap-2">
-        {bizno && <Link href={`/analysis/rival?bizno=${bizno}`} className="btn-ghost btn-sm">이 업체 투찰 성향</Link>}
-        <a href={g2bUrl(no, ord)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터에서 보기</a>
+        {bizno && <Link href={other ? `/analysis/rival?src=${src}&cid=${bizno}` : `/analysis/rival?bizno=${bizno}`} className="btn-ghost btn-sm">이 업체 투찰 성향</Link>}
+        <a href={src === "apt" ? aptDetailUrl(no) : other ? srcHome[src as OtherSrc] : g2bUrl(no, ord)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">{srcLabel(src)}에서 보기</a>
       </div>
     </li>
   );

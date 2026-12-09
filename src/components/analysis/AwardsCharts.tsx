@@ -8,7 +8,8 @@ import { won, wonAxis } from "@/lib/format";
 import type { RecentAwardRow } from "@/lib/recentAwards";
 
 /** 최근 낙찰 결과: 지금 조건에 맞는 낙찰의 날짜별 건수·금액, 낙찰률 분포, 수요기관·낙찰업체 관계도 */
-export function AwardsCharts({ rows }: { rows: RecentAwardRow[] }) {
+/** rate: 오른쪽 분포 제목·설명 (다른 출처는 1순위 투찰률), noRate: 투찰률이 없는 출처의 안내 문장 */
+export function AwardsCharts({ rows, rate = { title: "낙찰률 분포", note: "예정가격 대비" }, noRate }: { rows: RecentAwardRow[]; rate?: { title: string; note: string }; noRate?: string }) {
   const [m, setM] = useState<"n" | "amt">("n");
   const [net, setNet] = useState(false);
   const days = useMemo(() => {
@@ -44,12 +45,12 @@ export function AwardsCharts({ rows }: { rows: RecentAwardRow[] }) {
           />
         </div>
         <div className="min-w-0">
-          <p className="text-sm font-semibold">낙찰률 분포 <span className="font-normal text-ink-400">예정가격 대비, 1%p 구간 · {rated.toLocaleString()}건{hist.under ? ` (80% 미만 ${hist.under.toLocaleString()}건 제외)` : ""}</span></p>
-          <ColumnChart
-            ariaLabel="낙찰률 분포" height={170}
+          <p className="text-sm font-semibold">{rate.title} <span className="font-normal text-ink-400">{rate.note}, 1%p 구간 · {rated.toLocaleString()}건{hist.under ? ` (80% 미만 ${hist.under.toLocaleString()}건 제외)` : ""}</span></p>
+          {noRate ? <p className="mt-3 rounded-xl bg-paper px-3 py-6 text-center text-sm text-ink-500">{noRate}</p> : <ColumnChart
+            ariaLabel={rate.title} height={170}
             fmt={(v) => `${Math.round(v).toLocaleString()}건`}
             cols={hist.bins.map((b) => ({ key: String(b.lo), label: `${b.lo}%`, value: b.n, tip: [`낙찰률 ${b.lo}% ~ ${b.lo + 1}% 미만`, `${b.n.toLocaleString()}건 (${rated ? Math.round((b.n / rated) * 100) : 0}%)`] }))}
-          />
+          />}
         </div>
       </div>
       <div className="mt-4 border-t border-ink-100 pt-3">

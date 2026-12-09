@@ -299,3 +299,34 @@ export const SRC_NOTE: Record<Exclude<Src, "g2b">, string> = {
   d2b: "국방전자조달은 개찰 순위와 업체별 투찰금액·투찰률을 공개합니다. 최근 5년 개찰 결과로 분석합니다.",
   nuri: "누리장터는 개찰 순위와 업체별 투찰금액을 공개합니다. 투찰률은 1순위 투찰금액을 공고의 기준금액(없으면 배정예산)으로 나눠 계산했습니다.",
 };
+
+/* ---------- 나라장터와 같은 화면용 파일 (src/lib/nara/srcNara.ts 가 만들고 src/lib/srcFiles.ts 가 읽는다) ---------- */
+
+/** 업체 id (주소·조회 건수 키): 법인 형태를 뺀 이름의 해시 */
+export const corpId = (name: string) => shortId(corpKey(name));
+
+/** 수요기관·업체 파일을 나누는 수 */
+export const SA_SHARDS = 64;
+export function saShard(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) % SA_SHARDS;
+}
+
+/** 수요기관 한 곳 (/src-analysis/{src}-ag{n}.json 의 값) */
+export interface SaAgencyPack {
+  name: string;
+  /** 지역 (공동주택) */
+  rg?: string;
+  /** 낙찰 줄 (나라장터 수요기관 색인 모양, src/lib/awards/analysis.ts AgencyRow) */
+  rows: import("./awards/analysis").AgencyRow[];
+  /** 공고번호 → 응찰 업체 이름 (공동주택) */
+  en?: Record<string, string[]>;
+  fail?: import("./awards/fail").FailStat;
+}
+
+/** 업체 찾기 줄: [이름, id, 낙찰 건수, 순위·응찰에 든 공고 수, 사업자번호(국방전자조달)] */
+export type SaCorpRow = [string, string, number, number, string];
+
+/** 낙찰 공고 찾기 줄: [공고번호, 공고명, 발주기관, 기관 id, 개찰일, 업무, 계약방법, 낙찰금액, 투찰률, 참가 수, 낙찰 업체, 유찰 사유] */
+export type SaFindRow = [string, string, string, string, string, string, string, number, number, number, string, string];

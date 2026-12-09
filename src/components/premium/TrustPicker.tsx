@@ -40,7 +40,7 @@ export function TrustPicker({ rule, selected, onChange, score, auto = {}, checke
   return (
     <div className="min-w-0 sm:col-span-3">
       {!hideTitle && <span className="label">신뢰도 가감점(신인도) 해당 항목</span>}
-      <div className={hideTitle ? "" : "rounded-2xl border border-ink-100 bg-white/60 p-3"}>
+      <div>
         {note && <p className="mb-1 text-xs text-mint-700">{note}</p>}
         <p className="text-xs text-ink-500">
           {settings ? "해당하는 항목을 체크해 저장하면 입찰점수 예측에서 이 회사를 조회할 때 자동으로 체크됩니다. 항목별 점수는 공고의 평가 기준표에 따라 예측 화면에서 계산합니다." : rule ? <>기준: {rule.name}. 가점 상한 +{rule.plusCap}, 감점 하한 △{rule.minusCap}.</> : "공고를 고르면 평가 기준표의 항목별 점수를 보여 드립니다."}

@@ -17,4 +17,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm }
       - run: npm ci
-      - run: npx tsx scripts/_simtest.ts all
+      - run: npx tsx --conditions=react-server scripts/_simtest.ts all

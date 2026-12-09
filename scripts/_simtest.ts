@@ -116,8 +116,58 @@ async function probe() {
   }
 }
 
+
+type RRow = { no: string; title: string; agency: string; openedAt: string; kind: string; award: string; rate: number };
+async function srcRates(name: string, file: string, kindOf: (r: Record<string, unknown>) => string, nuri: boolean) {
+  const j = await fetch(`${SITE}/${file}`).then((r) => r.json()) as { results: (Record<string, unknown> & { no: string; title: string; agency: string; openedAt: string; ranks: { rate?: number }[] })[] };
+  const rows: RRow[] = j.results.filter((r) => r.ranks?.[0]?.rate && r.ranks[0].rate! > 50 && r.ranks[0].rate! < 120)
+    .map((r) => ({ no: r.no, title: r.title, agency: (r.agency ?? "").replace(/\s/g, ""), openedAt: r.openedAt, kind: kindOf(r), award: String(r.award ?? ""), rate: r.ranks[0].rate! }));
+  rows.sort((a, b) => a.openedAt.localeCompare(b.openedAt));
+  const tf = new TfIdf(new Set(rows.map((r) => titleKey(r.title))));
+  const vec = new Map(rows.map((r) => [r.no, tf.vec(titleKey(r.title))]));
+  const last = rows[rows.length - 1]?.openedAt ?? "";
+  const from = new Date(new Date(last).getTime() - 30 * 864e5).toISOString();
+  const targets = rows.filter((r) => r.openedAt >= from);
+  console.log(`${name} 개찰 ${rows.length} · 시험 ${targets.length} (최근 30일)`);
+  const curTier = (t: RRow, pool: RRow[]) => {
+    const mine = pool.filter((r) => r.agency === t.agency);
+    const tiers = nuri ? [mine.filter((r) => r.kind === t.kind), mine, pool.filter((r) => r.kind === t.kind && r.award === t.award), pool.filter((r) => r.kind === t.kind), pool] : [mine.filter((r) => r.kind === t.kind), mine, pool.filter((r) => r.kind === t.kind), pool];
+    return tiers.find((x) => x.length >= 5) ?? tiers.find((x) => x.length > 0) ?? [];
+  };
+  const variants: Record<string, (t: RRow, pool: RRow[]) => RRow[]> = { "지금(기관·구분 단계)": curTier };
+  for (const th of [0.4, 0.5, 0.6]) for (const k of [5, 10]) {
+    variants[`비슷한 공고명 cos${th} 상위${k} 먼저`] = (t, pool) => {
+      const v = vec.get(t.no)!;
+      const sim = pool.filter((r) => r.kind === t.kind).map((r) => ({ r, s: cosine(v, vec.get(r.no)!) })).filter((x) => x.s >= th).sort((a, b) => b.s - a.s).slice(0, k).map((x) => x.r);
+      return sim.length >= 3 ? sim : curTier(t, pool);
+    };
+    variants[`dice${th} 상위${k} 먼저`] = (t, pool) => {
+      const kk = titleKey(t.title);
+      const sim = pool.filter((r) => r.kind === t.kind).map((r) => ({ r, s: similarity(kk, titleKey(r.title)) })).filter((x) => x.s >= th).sort((a, b) => b.s - a.s).slice(0, k).map((x) => x.r);
+      return sim.length >= 3 ? sim : curTier(t, pool);
+    };
+  }
+  for (const [vn, f] of Object.entries(variants)) {
+    const errs: number[] = [];
+    let used = 0;
+    for (const t of targets) {
+      const pool = rows.filter((r) => r.openedAt < t.openedAt && r.no !== t.no);
+      const s = f(t, pool);
+      if (!s.length) continue;
+      if (s !== curTier(t, pool)) used++;
+      errs.push(Math.abs(med(s.map((r) => r.rate)) - t.rate));
+    }
+    const within = (x: number) => (errs.filter((e) => e <= x).length / errs.length * 100).toFixed(1);
+    console.log(`${name} ${vn.padEnd(26)} n=${errs.length} 오차 중앙 ${med(errs).toFixed(3)} 평균 ${mean(errs).toFixed(3)} 0.5%p안 ${within(0.5)}% 1%p안 ${within(1)}%`);
+  }
+}
+
 (async () => {
   if (part === "all" || part === "probe") await probe().catch((e) => console.log("PROBE 실패", e));
   if (part === "all" || part === "plans") await plans().catch((e) => console.log("PLAN 실패", e));
+  if (part === "all" || part === "src") {
+    await srcRates("NURI", "nuri-bids-data.json", (r) => String(r.biz ?? ""), true).catch((e) => console.log("NURI 실패", e));
+    await srcRates("D2B", "d2b-bids-data.json", (r) => String(r.kind ?? ""), false).catch((e) => console.log("D2B 실패", e));
+  }
   if (part === "all" || part === "prior") await prior().catch((e) => console.log("PRIOR 실패", e));
 })();

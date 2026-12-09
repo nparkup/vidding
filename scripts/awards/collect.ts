@@ -1306,7 +1306,7 @@ function neighborTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
     if (!x[1]) continue;
     past.push({ biz: x[4], title: x[5], agency: x[6], lic: x[19], cls: x[13], winner: x[1], top: x[25].slice(0, 5).map((y) => y[2]).filter(Boolean) });
   }
-  const variants = { "핵심어 겹침 필수": buildNeighborIndex(past), "핵심어 또는 세부품명 겹침": buildNeighborIndex(past, { clsContent: true }) };
+  const variants = { "낱말(핵심어)": buildNeighborIndex(past), "글자 2개 묶음": buildNeighborIndex(past, { title: "gram" }), "낱말+글자 묶음": buildNeighborIndex(past, { title: "both" }) };
   const acc = new Map<string, { n: number; names: number; win: number; top: number; topNames: number }>();
   const put = (k: string, list: string[], winner: string, tops: Set<string>) => {
     const x = acc.get(k) ?? acc.set(k, { n: 0, names: 0, win: 0, top: 0, topNames: 0 }).get(k)!;

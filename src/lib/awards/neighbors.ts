@@ -16,7 +16,7 @@
  * 계산은 낙찰 수집(scripts/awards/collect.ts)이 지금 사이트 공고마다 미리 해 R2 idx/neighbors.json.gz 에 두고,
  * 사이트 빌드가 공고 분석(AwardAnalysis.neighbors)에 붙인다. 화면에서는 계산하지 않는다.
  */
-import { keywords } from "./analysis";
+import { keywords, titleKey } from "./analysis";
 
 /** 공고 하나의 참가 예상 기업 후보: [업체명, 비슷한 낙찰에서 낙찰 횟수, 1~5위 횟수] (점수 높은 순) */
 export type NeighborCorp = [name: string, wins: number, top: number];
@@ -48,8 +48,8 @@ export interface NeighborPast {
 /** 지금 공고 */
 export interface NeighborTarget { biz: string; title: string; agency: string; lic: string; cls: string }
 
-type Group = "lic" | "biz" | "agency" | "kw" | "cls";
-const GROUPS: Group[] = ["lic", "biz", "agency", "kw", "cls"];
+type Group = "lic" | "biz" | "agency" | "kw" | "cls" | "gram";
+const GROUPS: Group[] = ["lic", "biz", "agency", "kw", "cls", "gram"];
 /** 이 공고 수보다 흔한 특징으로는 후보를 찾지 않는다 (유사도 계산에는 쓴다) */
 const POST_MAX = 3000;
 /** 참가 예상 기업을 모을 비슷한 과거 낙찰 수 */
@@ -58,7 +58,8 @@ export const NEIGHBORS = 30;
 export const bizOf = (b?: string) => (b === "공사" || b === "물품" ? b : "용역");
 const licNames = (raw: string) => [...new Set(raw.split(/\s*,\s*/).map((x) => x.replace(/\(.*?\)/g, "").trim()).filter(Boolean))];
 
-export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boolean } = {}) {
+export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boolean; title?: "kw" | "gram" | "both" } = {}) {
+  const mode = opt.title ?? "kw";
   const fid = new Map<string, number>();
   const id = (k: string) => fid.get(k) ?? (fid.set(k, fid.size), fid.size - 1);
   const featsOf = (x: NeighborTarget): [Group, number][] => {
@@ -66,7 +67,12 @@ export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boo
     for (const l of licNames(x.lic)) out.push(["lic", id(`l:${l}`)]);
     out.push(["biz", id(`b:${bizOf(x.biz)}`)]);
     if (x.agency) out.push(["agency", id(`a:${x.agency}`)]);
-    for (const k of keywords(x.title).slice(0, 10)) out.push(["kw", id(`k:${k}`)]);
+    if (mode !== "gram") for (const k of keywords(x.title).slice(0, 10)) out.push(["kw", id(`k:${k}`)]);
+    if (mode !== "kw") {
+      // 공고명 글자 2개 묶음 (붙여 쓴 말도 나뉜다: 청사청소 → 청사·사청·청소)
+      const t = titleKey(x.title).replace(/[^가-힣A-Za-z]/g, "");
+      for (const g of new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)))) out.push(["gram", id(`g:${g}`)]);
+    }
     if (x.cls) out.push(["cls", id(`c:${x.cls}`)]);
     return out;
   };
@@ -90,8 +96,9 @@ export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boo
     const sc: [number, number][] = [];
     for (const i of cand) {
       if (bizF[i] !== tb) continue;
-      let dot = 0, content = false;
-      for (const [g, x] of feats[i]) { const v = tv.get(x); if (v) { dot += v.w * idf(x); if (g === "kw" || (opt.clsContent && g === "cls")) content = true; } }
+      let dot = 0, content = false, grams = 0;
+      for (const [g, x] of feats[i]) { const v = tv.get(x); if (v) { dot += v.w * idf(x); if (g === "kw" || (opt.clsContent && g === "cls")) content = true; if (g === "gram") grams++; } }
+      if (grams >= 3) content = true;
       if (!dot || !content) continue;
       sc.push([i, dot / (tn * norm[i])]);
     }

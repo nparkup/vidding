@@ -1332,14 +1332,23 @@ async function neighborTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
   try { const j = await (await fetch(`${(process.env.SITE_URL ?? "").replace(/\/$/, "")}/bids-data.json`)).json(); site = Array.isArray(j) ? j : j.items ?? []; } catch { /* 없음 */ }
   const checks = (process.env.NEIGHBOR_CHECK ?? "").split(",").filter(Boolean).map((no) => site.find((b) => b.bidNtceNo === no)).filter(Boolean) as { bidNtceNo: string; title: string; demandAgency: string; bizType: string; licenseRaw?: string; licenses?: string[]; cls?: { no?: string } }[];
   const variants: [string, Parameters<typeof buildNeighborIndex>[1]][] = [
-    ["1 지금(업체 거르기 없음)", { corpMode: "none" }],
     ["2 업체 주된 일 코사인 0.1", { corpMode: "cos", corpMin: 0.1 }],
-    ["3 업체 주된 일 코사인 0.2", { corpMode: "cos", corpMin: 0.2 }],
-    ["4 업체 주된 일 코사인 0.3", { corpMode: "cos", corpMin: 0.3 }],
-    ["5 같은 일 비율 0.1", { corpMode: "share", corpMin: 0.1 }],
-    ["6 같은 일 비율 0.2", { corpMode: "share", corpMin: 0.2 }],
-    ["7 같은 일 비율 0.35", { corpMode: "share", corpMin: 0.35 }],
+    ["3 업체 주된 일 코사인 0.15", { corpMode: "cos", corpMin: 0.15 }],
   ];
+  {
+    // 지금 사이트 공고(최근 3년 전체 과거): 거르기 전·후 빠지는 업체
+    const all: NeighborPast[] = [];
+    for (const x of ix.rows) { if (x[9] < from3) break; if (x[1]) all.push({ biz: x[4], title: x[5], agency: x[6], lic: x[19], cls: x[13], winner: x[1], top: x[25].slice(0, 5).map((y) => y[2]).filter(Boolean) }); }
+    const v = buildNeighborIndex(all, { corpMode: "none" });
+    const t = (b: { bizType: string; title: string; demandAgency: string; licenseRaw?: string; licenses?: string[]; cls?: { no?: string } }) => ({ biz: b.bizType, title: b.title, agency: b.demandAgency, lic: b.licenseRaw ?? (b.licenses ?? []).join(", "), cls: b.cls?.no ?? "" });
+    const sample = [...checks, ...(site as typeof checks).filter((b) => b.bizType === "용역" && /운영|복지|교육|관리|청소|유지/.test(b.title)).slice(0, 400).filter((_, i) => i % 20 === 0)];
+    for (const b of sample) {
+      const dbg: string[] = [];
+      v.query(t(b), 12, dbg);
+      console.log(`NEIGHBOR_FIT ${b.bidNtceNo} ${b.title} | ${dbg.filter((x) => x.startsWith("[업체]")).map((x) => x.slice(5)).join(", ")}`);
+    }
+  }
+
 
   for (const [k, o] of variants) {
     const v = buildNeighborIndex(past, o);

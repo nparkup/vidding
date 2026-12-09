@@ -4,23 +4,24 @@ import { EngineName } from "@/components/EngineName";
 import { bidPriceGuide, type MatchResult } from "@/lib/analysis";
 import { won } from "@/lib/format";
 
-/** 비드아틀라스(입찰 분석 엔진): 실제 평가 로직(가중치)과 대표 공고의 평가 과정을 그대로 보여준다 */
+/** 비드아틀라스(입찰 분석 엔진): 평가 항목과 대표 공고의 평가 결과를 보여준다. 배점·계산식·수집 방법은 경쟁사가 따라 할 수 있어 밝히지 않는다 (사용자 요청 2026-12-09) */
 
-const WEIGHTS = [
-  { k: "면허 요건", w: 30, hard: true, d: "투찰가능업종과 보유 면허 대조" },
-  { k: "참가 지역", w: 20, hard: true, d: "공고 지역제한과 소재지 대조" },
-  { k: "사업 규모", w: 15, hard: true, d: "기초금액과 수행 가능 범위, 공동도급 여부" },
-  { k: "경쟁 강도", w: 15, hard: false, d: "유사 공고 평균 참여업체 수" },
-  { k: "실적·신용", w: 10, hard: false, d: "기초금액 대비 유사실적 비율" },
-  { k: "준비 기간", w: 10, hard: false, d: "마감까지 남은 일수" },
+/** 평가 항목 (배점·계산 방법은 밝히지 않는다) */
+const ITEMS = [
+  { k: "면허 요건", hard: true, d: "귀사 면허로 참가할 수 있는지" },
+  { k: "참가 지역", hard: true, d: "공고 지역 조건에 맞는지" },
+  { k: "사업 규모", hard: true, d: "귀사가 수행할 수 있는 규모인지" },
+  { k: "경쟁 강도", hard: false, d: "얼마나 많은 업체가 몰릴지" },
+  { k: "실적·신용", hard: false, d: "귀사 실적이 공고에 맞는지" },
+  { k: "준비 기간", hard: false, d: "마감까지 준비할 시간이 충분한지" },
 ];
 
 const PIPELINE = [
-  ["수집", "나라장터 공고 원문을 공공데이터포털에서 영업일 3회 받습니다."],
-  ["구조화", "면허·지역·기초금액·계약방법·마감일을 항목별 데이터로 나눕니다."],
-  ["필수 조건 판정", "면허·지역·규모 3개 조건 중 하나라도 맞지 않으면 즉시 제외합니다."],
-  ["가중 평가", "항목별 점수를 가중치대로 더해 100점 만점 점수를 냅니다."],
-  ["정리·투찰 가이드", "참가 가능한 공고를 먼저 추리고, 공고 상세에 투찰 금액 계산 근거를 함께 보여 드립니다."],
+  ["수집", "여러 출처의 입찰공고를 매일 자동으로 모읍니다."],
+  ["정리", "공고마다 참가 조건과 일정, 금액을 한눈에 보이게 정리합니다."],
+  ["참가 조건 확인", "귀사 조건으로 참가할 수 있는 공고인지 확인합니다."],
+  ["항목별 평가", "항목별로 평가해 100점 만점으로 정리합니다."],
+  ["정리·투찰 가이드", "참가 가능한 공고를 먼저 추리고, 공고 상세에 투찰 금액 가이드를 함께 보여 드립니다."],
 ];
 
 export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; total: number }) {
@@ -36,37 +37,27 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
             <p className="text-sm font-bold tracking-wide text-gold">비드아틀라스 엔진으로 입찰 특화 분석</p>
             <h2 className="h-section mt-3"><EngineName id="atlas" dark /> 엔진으로<br />모든 입찰 공고를<br className="sm:hidden" /> 정밀 분석합니다.</h2>
             <p className="mt-5 text-base leading-relaxed text-ink-300 sm:text-lg">
-              <Brand tail="아틀라스" dark />는 면허·지역·규모 3개 필수 조건을 먼저 판정하고, 통과한 공고만 경쟁 강도·실적·준비 기간을 가중해 100점 만점으로 평가합니다.
+              <Brand tail="아틀라스" dark />는 참가 조건부터 경쟁 상황, 귀사 실적까지 공고를 여러 항목으로 평가해 100점 만점으로 정리합니다.
               평가 결과로 참가 가능한 공고를 먼저 추리고, 항목별 근거를 함께 남깁니다.
             </p>
           </div>
 
           <div className="mt-14 grid gap-5 lg:grid-cols-[1fr_1.15fr]">
-            {/* 가중치 */}
+            {/* 평가 항목 */}
             <div className="glass rounded-3xl p-6 sm:p-7">
-              <div className="flex items-baseline justify-between">
-                <p className="font-bold">평가 가중치</p>
-                <p className="text-xs tabular-nums text-ink-300">합계 100점</p>
-              </div>
-              <ul className="mt-5 space-y-4">
-                {WEIGHTS.map((x) => (
-                  <li key={x.k}>
-                    <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className="flex items-center gap-2 font-semibold">
-                        {x.k}
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${x.hard ? "bg-coral/20 text-coral-100" : "bg-white/10 text-ink-200"}`}>{x.hard ? "필수" : "가중"}</span>
-                      </span>
-                      <span className="font-bold tabular-nums text-gold">{x.w}점</span>
-                    </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10">
-                      <div className={`h-full rounded-full ${x.hard ? "bg-mint" : "bg-sky"}`} style={{ width: `${(x.w / 30) * 100}%` }} />
-                    </div>
+              <p className="font-bold">평가 항목</p>
+              <ul className="mt-5 divide-y divide-white/10">
+                {ITEMS.map((x) => (
+                  <li key={x.k} className="py-3">
+                    <span className="flex items-center gap-2 text-sm font-semibold">
+                      {x.k}
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${x.hard ? "bg-coral/20 text-coral-100" : "bg-white/10 text-ink-200"}`}>{x.hard ? "참가 조건" : "평가"}</span>
+                    </span>
                     <p className="mt-1 text-xs text-ink-300">{x.d}</p>
                   </li>
                 ))}
               </ul>
-
-              <p className="mt-6 text-xs leading-relaxed text-ink-300">필수 조건을 하나라도 충족하지 못한 공고는 점수가 39점으로 제한되고 참가 가능 공고에서 제외됩니다.</p>
+              <p className="mt-4 text-xs leading-relaxed text-ink-300">참가 조건이 맞지 않는 공고는 참가 가능 공고에서 제외됩니다.</p>
             </div>
 
             {/* 대표 공고 평가 과정 */}
@@ -85,13 +76,9 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
                     <span className="tabular-nums text-ink-400">0{i + 1}</span>
                     <span className="min-w-0">
                       <span className="block font-sans font-semibold">{f.label}</span>
-                      <span className="block font-sans text-xs text-ink-300">{f.note}</span>
+                      {i < 3 && <span className="block font-sans text-xs text-ink-300">{f.note}</span>}
                     </span>
-                    <span className="text-right tabular-nums">
-                      <span className={f.ok ? "text-gold" : "text-coral"}>{String(f.score).padStart(2, " ")}</span>
-                      <span className="text-ink-400">/{f.max}</span>
-                      <span className={`ml-2 font-sans text-[11px] font-bold ${f.ok ? "text-gold" : "text-coral"}`}>{i < 3 ? (f.ok ? "통과" : "미달") : f.ok ? "양호" : "주의"}</span>
-                    </span>
+                    <span className={`text-right font-sans text-[11px] font-bold ${f.ok ? "text-gold" : "text-coral"}`}>{i < 3 ? (f.ok ? "통과" : "미달") : f.ok ? "양호" : "주의"}</span>
                   </li>
                 ))}
               </ol>
@@ -103,10 +90,7 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
                 </p>
               </div>
               <div className="border-t border-white/10 px-5 py-4">
-                <p className="text-xs font-semibold text-ink-300">투찰 금액 가이드 계산식</p>
-                <p className="mt-1.5 font-mono text-[12px] leading-relaxed text-ink-200">
-                  기초금액 {won(bid.baseAmount)} × 예정가격 ±2% × 낙찰하한율 {price.rate.toFixed(3).replace(/\.?0+$/, "")}%
-                </p>
+                <p className="text-xs font-semibold text-ink-300">투찰 금액 가이드 · 기초금액 {won(bid.baseAmount)}</p>
                 <p className="mt-1 text-sm font-bold text-gold">
                   {won(price.low)} ~ {won(price.high)}
                 </p>

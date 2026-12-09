@@ -14,72 +14,64 @@ type Menu = { t: string; href: string; d: string };
 /** 엔진마다 메뉴 (상단 메뉴와 같은 이름·주소·설명) */
 const MENUS: Record<EngineId, Menu[]> = {
   finder: [
-    { t: "나라장터 입찰 공고", href: "/bids", d: "용역·공사·물품 전 업종, 참가자격 판정" },
+    { t: "나라장터 입찰 공고", href: "/bids", d: "용역·공사·물품 전 업종 공고" },
     { t: "공동주택 입찰 공고 K-apt", href: "/apt-bids", d: "아파트 청소·경비·위탁관리·보수공사" },
-    { t: "누리장터 입찰 공고", href: "/nuri-bids", d: "민간 기업·조합·법인 입찰과 첨부 배점표" },
+    { t: "누리장터 입찰 공고", href: "/nuri-bids", d: "민간 기업·조합·법인 입찰" },
     { t: "국방전자조달 입찰 공고", href: "/d2b-bids", d: "방위사업청·각 군 물품·용역·시설공사" },
-    { t: "정정·취소 공고", href: "/changes", d: "바뀐 항목만 골라 이전 값과 나란히" },
+    { t: "정정·취소 공고", href: "/changes", d: "바뀌거나 취소된 공고" },
     { t: "발주계획", href: "/plans", d: "기관이 미리 올린 발주 예정 사업" },
     { t: "입찰 달력", href: "/calendar", d: "마감·개찰·현장설명 일정을 날짜별로" },
   ],
   atlas: [
-    { t: "최근 낙찰 결과", href: "/awards", d: "최종낙찰과 개찰 순위, 투찰금액" },
-    { t: "낙찰 공고 찾기", href: "/awards/find", d: "공고번호·공고명·발주기관으로 지난 낙찰" },
-    { t: "발주처 분석", href: "/analysis/agency", d: "기관별 낙찰률·사정율 분포·자주 낙찰받은 업체" },
-    { t: "업종별 분석", href: "/analysis/industry", d: "업종별 낙찰률 추이·주요 발주기관·낙찰 업체" },
-    { t: "경쟁사 투찰 성향", href: "/analysis/rival", d: "경쟁사 사정율·투찰률·주요 발주처" },
-    { t: "사전규격 미리보기", href: "/prespecs", d: "본공고 전에 공개된 규격과 일정" },
-    { t: "계약현황", href: "/contracts", d: "다른 기관의 계약 업체·금액·기간" },
+    { t: "최근 낙찰 결과", href: "/awards", d: "최근 낙찰 업체와 낙찰금액" },
+    { t: "낙찰 공고 찾기", href: "/awards/find", d: "지난 공고의 낙찰 결과" },
+    { t: "발주처 분석", href: "/analysis/agency", d: "기관별 낙찰 흐름과 주요 낙찰 업체" },
+    { t: "업종별 분석", href: "/analysis/industry", d: "업종별 낙찰 흐름과 주요 발주기관" },
+    { t: "경쟁사 투찰 성향", href: "/analysis/rival", d: "경쟁사의 낙찰 이력과 주요 발주처" },
+    { t: "사전규격 미리보기", href: "/prespecs", d: "본공고 전에 공개된 규격" },
+    { t: "계약현황", href: "/contracts", d: "다른 기관의 계약 업체와 금액" },
   ],
   insight: [
-    { t: "나라장터 입찰 예측", href: "/premium", d: "적격심사·협상 예상 평가점수와 투찰금액" },
-    { t: "공동주택 입찰 예측", href: "/premium/apt", d: "같은 단지 직전 계약으로 본 예상 낙찰금액" },
-    { t: "누리장터 입찰 예측", href: "/premium/nuri", d: "첨부 배점표로 본 예상 평가점수" },
-    { t: "국방전자조달 입찰 예측", href: "/premium/d2b", d: "지난 개찰 결과로 본 투찰금액" },
-    { t: "예측 성적표", href: "/accuracy", d: "예측과 실제 개찰 결과를 매일 비교" },
+    { t: "나라장터 입찰 예측", href: "/premium", d: "예상 평가점수와 투찰금액" },
+    { t: "공동주택 입찰 예측", href: "/premium/apt", d: "아파트 관리·공사 공고의 예상 낙찰금액" },
+    { t: "누리장터 입찰 예측", href: "/premium/nuri", d: "누리장터 공고의 예상 평가점수" },
+    { t: "국방전자조달 입찰 예측", href: "/premium/d2b", d: "국방 공고의 예상 투찰금액" },
+    { t: "예측 성적표", href: "/accuracy", d: "예측과 실제 결과 비교" },
   ],
 };
 
 const LEAD: Record<EngineId, { h: string; p: string }> = {
   finder: {
     h: "네 곳의 공고를 한 목록에서, 참가 가능 여부까지.",
-    p: "공고를 2시간마다 새로 받아 한 목록에 모읍니다. 나라장터 공고는 귀사 면허·지역·금액 조건을 입력하면 공고마다 참가 가능 여부를 판정하고, 참가 가능한 공고만 따로 볼 수 있습니다. 정렬은 최신 공고순·마감 임박순·금액순으로 바꾸고, 관심 공고는 즐겨찾기와 공유로 함께 봅니다.",
+    p: "흩어져 있는 입찰공고를 매일 새로 모아 한 목록에서 봅니다. 귀사 면허·지역·금액 조건을 입력하면 참가 가능 여부를 함께 확인할 수 있고, 관심 공고는 즐겨찾기와 공유로 함께 봅니다.",
   },
   atlas: {
     h: "10년간의 낙찰 기록으로 발주처와 경쟁사를 봅니다.",
-    p: "입찰 분석 일곱 화면은 나라장터·공동주택·누리장터·국방전자조달 네 출처 모두 같은 구성입니다. 출처를 바꿔도 같은 자리에서 낙찰률, 자주 낙찰받은 업체, 계약 금액을 비교합니다.",
+    p: "네 출처의 지난 낙찰 결과를 발주처·업종·경쟁사별로 정리해, 누가 어떤 공고를 얼마에 낙찰받는지 한 화면에서 봅니다.",
   },
   insight: {
-    h: "공고 첨부를 모두 읽고, 세 단계로 입찰 점수를 예측합니다.",
-    p: "사업자정보설정에 저장한 기업 정보로 참가할 수 있는 공고를 고르면, 평가표와 참가자격을 공고 원문 기준으로 정리하고 예상 평가점수와 투찰금액을 계산합니다.",
+    h: "세 단계로 입찰 점수와 투찰금액을 예측합니다.",
+    p: "귀사 정보와 공고를 고르면, 그 공고의 예상 평가점수와 투찰금액, 경쟁 상황을 한 화면에 정리해 드립니다.",
   },
 };
 
 const STEPS = [
-  { n: "1", t: "입찰 기업 조회", d: "사업자정보설정에 저장한 업종·실적·재무·신뢰도 가감점 항목을 불러옵니다." },
-  { n: "2", t: "입찰 공고 선택", d: "참가할 수 있는 공고를 고르면 첨부 파일을 모두 읽어 평가표와 참가자격을 정리합니다." },
-  { n: "3", t: "입찰 점수 예측", d: "낙찰 결과로 본 예측, 투찰금액 정하기, 항목별 예상 평가점수를 한 화면에서 봅니다." },
+  { n: "1", t: "입찰 기업 조회", d: "마이페이지에 등록한 귀사 정보를 불러옵니다." },
+  { n: "2", t: "입찰 공고 선택", d: "참가할 공고를 고르면 평가 기준과 참가자격을 정리합니다." },
+  { n: "3", t: "입찰 점수 예측", d: "예상 평가점수와 투찰금액을 한 화면에서 확인합니다." },
 ];
 
-/** 하루 동안 자동으로 도는 일 (한국 시간) */
-const DAY = [
-  { at: "매일 2시간마다", t: "네 출처 공고 갱신", d: "짝수 시 40분에 새 공고와 정정·취소 공고를 받아 화면에 반영합니다." },
-  { at: "매일 2시간마다", t: "낙찰·개찰 결과 추가", d: "짝수 시 10분에 새로 나온 낙찰 결과를 낙찰 기록에 쌓습니다." },
-  { at: "매일 00:40", t: "개찰 순위 채우기", d: "공고별 1~5위 업체와 투찰금액을 받아 경쟁사 분석에 씁니다." },
-  { at: "영업일 08:10", t: "맞춤 공고 메일", d: "오늘 게시·낙찰 유사·키워드·업종·지역·마감 임박 묶음으로 보내 드립니다." },
-];
-
-const DATA = [
-  { name: "나라장터", d: "조달청 공고·낙찰·사전규격·계약", since: "낙찰 기록 2016년부터" },
-  { name: "K-apt 공동주택", d: "국토교통부 공동주택 입찰공고·입찰결과", since: "낙찰 기록 2013년부터" },
-  { name: "누리장터", d: "민간 입찰공고·개찰 결과·업종 근거법규", since: "개찰 결과 누적" },
-  { name: "국방전자조달", d: "방위사업청 입찰공고·개찰 결과", since: "개찰 결과 최근 5년" },
+/** 늘 최신 자료로 (방법·시각은 밝히지 않는다) */
+const FRESH = [
+  { t: "매일 자동 갱신", d: "새 공고와 정정·취소 공고, 낙찰 결과를 매일 자동으로 반영합니다." },
+  { t: "영업일 아침 맞춤 공고 메일", d: "등록한 관심 키워드·업종·지역에 맞는 공고를 영업일 아침마다 보내 드립니다." },
+  { t: "네 출처의 낙찰 기록", d: "나라장터·공동주택·누리장터·국방전자조달의 지난 낙찰 결과를 분석에 씁니다." },
 ];
 
 const PRINCIPLES = [
-  { t: "공공데이터 원본 그대로", d: "공공데이터포털로 공개되는 공고·낙찰 데이터를 받아 그대로 씁니다." },
-  { t: "공고 표가 기준", d: "공고서와 첨부 평가표를 먼저 따르고, 추정한 값은 추정이라고 표시합니다." },
-  { t: "결과로 다시 확인", d: "예측값은 개찰 뒤 실제 결과와 비교해 예측 성적표에 공개합니다." },
+  { t: "공개된 자료 그대로", d: "공개된 공고·낙찰 자료를 바꾸지 않고 그대로 씁니다." },
+  { t: "공고 기준이 먼저", d: "공고에 적힌 기준을 먼저 따르고, 추정한 값은 추정이라고 표시합니다." },
+  { t: "결과로 다시 확인", d: "예측이 실제 결과와 얼마나 맞았는지 예측 성적표로 공개합니다." },
   { t: "결정은 귀사가 직접", d: "판단에 필요한 숫자와 근거를 드리고, 참가와 투찰은 귀사가 정합니다." },
 ];
 
@@ -188,8 +180,7 @@ function InsightExample() {
         <div className="min-w-0 rounded-xl bg-mint-50 p-3.5">
           <p className="text-[11px] text-ink-500">예상 예정가격</p>
           <p className="mt-0.5 text-base font-extrabold tabular-nums text-mint-700">2,158,371,600원</p>
-          <p className="mt-0.5 text-[11px] text-ink-500">사정율 100.110%</p>
-        </div>
+                  </div>
       </div>
       <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100 text-sm">
         {[
@@ -318,26 +309,12 @@ export default async function ServicePage() {
 
       <section className="container-x pt-20 sm:pt-24">
         <div className="rounded-[28px] bg-paper p-6 sm:p-10">
-          <h2 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-3xl">공고와 낙찰 기록은 자동으로 새로 받습니다.</h2>
-          <p className="mt-2 text-ink-500">주말에도 공고와 낙찰 결과를 받고, 맞춤 공고 메일은 영업일 아침에 보내 드립니다. 시각은 한국 시간입니다.</p>
-          <ol className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {DAY.map((x) => (
+          <h2 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-3xl">늘 최신 공고와 낙찰 기록으로 분석합니다.</h2>
+          <ul className="mt-6 grid grid-cols-1 gap-3 md:grid-cols-3">
+            {FRESH.map((x) => (
               <li key={x.t} className="min-w-0 rounded-2xl bg-white p-5 shadow-card">
-                <p className="text-sm font-extrabold text-mint-600">{x.at}</p>
-                <p className="mt-1.5 font-extrabold">{x.t}</p>
+                <p className="font-extrabold">{x.t}</p>
                 <p className="mt-1.5 text-sm leading-relaxed text-ink-500">{x.d}</p>
-              </li>
-            ))}
-          </ol>
-          <h3 className="mt-10 text-lg font-extrabold">데이터 출처</h3>
-          <ul className="mt-3 grid grid-cols-1 gap-x-8 sm:grid-cols-2">
-            {DATA.map((x) => (
-              <li key={x.name} className="flex min-w-0 flex-col gap-0.5 border-t border-ink-100 py-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <span className="font-bold">{x.name}</span>
-                  <span className="text-sm font-semibold text-mint-600">{x.since}</span>
-                </div>
-                <span className="text-sm text-ink-500">{x.d}</span>
               </li>
             ))}
           </ul>

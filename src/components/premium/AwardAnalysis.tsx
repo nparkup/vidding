@@ -249,7 +249,7 @@ function Fact({ label, value, note, wide }: { label: string; value: React.ReactN
 
 function likelyText(b: LikelyBidder) {
   if (b.from === "same") return [b.wins ? `낙찰 ${b.wins}회` : "", b.top ? `상위 5위 ${b.top}회` : ""].filter(Boolean).join(" · ") + " (같은 사업)";
-  return [b.simWins ? `낙찰 ${b.simWins}회` : "", b.simTop ? `상위 5위 ${b.simTop}회` : ""].filter(Boolean).join(" · ") + " (비슷한 공고)";
+  return [b.simWins ? `낙찰 ${b.simWins}회` : "", b.simTop ? `상위 5위 ${b.simTop}회` : ""].filter(Boolean).join(" · ") + (b.from === "class" ? " (같은 분류 공고)" : " (비슷한 공고)");
 }
 
 function RankList({ top, winner, plnprc }: { top: PastAward["top"]; winner?: string; plnprc?: number }) {

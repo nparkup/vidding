@@ -601,6 +601,23 @@ export function similarKin(t: AnalyzeTarget, st: SimilarStat | undefined, kw: Kw
   if (!n) return undefined;
   return { n, winners: [...wins].sort((a, b) => b[1] - a[1]).slice(0, 8), ranked: [...ranked].sort((a, b) => b[1] - a[1]).slice(0, 8) };
 }
+/** 세부품명이 이렇게 넓으면(여러 사업이 섞이면) 그 묶음 업체를 참가 예상 기업으로 쓰지 않는다 */
+const BROAD_CLASS = /기타|운영위탁|사업지원|일반|종합|그밖|달리\s*분류/;
+/**
+ * 같은 분류 묶음의 자주 낙찰받은 업체를 참가 예상 기업 끝에 채워도 되는지.
+ * 최근 8주 낙찰 7,589건 되짚어 보기(2026-12-09): 채운 업체 중 실제 낙찰자가 든 비율이
+ * 용역 넓은 세부품명 6.2%·공사 주공종 2.7%로 낮아(물품 17~24%, 용역 좁은 세부품명 13.0%) 이 둘은 뺀다
+ */
+export function classLikelyOk(sim: AwardAnalysis["similar"]): boolean {
+  if (!sim || sim.key.endsWith("|*")) return false;
+  const [biz, , , dim = ""] = sim.key.split("|");
+  if (biz === "공사" && dim.startsWith("w:")) return false;
+  if (biz === "용역" && dim.startsWith("c:")) {
+    const nm = sim.label.match(/세부품명 (.+?)(?: \(금액 전체\))?$/)?.[1] ?? "";
+    if (BROAD_CLASS.test(nm)) return false;
+  }
+  return true;
+}
 export interface SimilarKin { n: number; winners: [string, number][]; ranked: [string, number][] }
 
 function summarizeRelated({ n, tw, top }: NonNullable<ReturnType<typeof relatedRows>>): Related | undefined {
@@ -741,8 +758,8 @@ export interface LikelyBidder {
   /** 과거 같은 사업에서 낙찰 / 개찰 1~5위 횟수 */
   wins: number;
   top: number;
-  /** 같은 사업 이력에서 나왔으면 "same", 비슷한 공고 통계에서 나왔으면 "similar" */
-  from: "same" | "similar";
+  /** 같은 사업 이력이면 "same", 공고명이 같은 종류의 일인 비슷한 공고면 "similar", 같은 분류(세부품명·업종) 묶음이면 "class" */
+  from: "same" | "similar" | "class";
   /** 비슷한 공고에서의 낙찰·상위 횟수 */
   simWins?: number;
   simTop?: number;
@@ -750,8 +767,8 @@ export interface LikelyBidder {
   last?: string;
 }
 
-/** 참가 예상 기업 (최대 n곳) */
-export function likelyBidders(h: PastAward[], st: Pick<SimilarStat, "winners" | "ranked"> | undefined, n = 8): LikelyBidder[] {
+/** 참가 예상 기업 (최대 n곳). st: 비슷한 공고(같은 종류의 일) 업체, cls: 그래도 모자라면 같은 분류 묶음의 자주 낙찰받은 업체 */
+export function likelyBidders(h: PastAward[], st: Pick<SimilarStat, "winners" | "ranked"> | undefined, n = 8, cls?: Pick<SimilarStat, "winners" | "ranked">): LikelyBidder[] {
   const m = new Map<string, LikelyBidder>();
   const get = (name: string, from: LikelyBidder["from"]) => m.get(name) ?? m.set(name, { name, wins: 0, top: 0, from }).get(name)!;
   for (const x of h) {
@@ -768,6 +785,14 @@ export function likelyBidders(h: PastAward[], st: Pick<SimilarStat, "winners" | 
     for (const b of out) { const s = sim.get(b.name); if (s) { b.simWins = s.w; b.simTop = s.t; } }
     const rest = [...sim].filter(([name]) => !m.has(name)).sort((a, b) => b[1].w * 2 + b[1].t - (a[1].w * 2 + a[1].t));
     for (const [name, s] of rest) { if (out.length >= n) break; out.push({ name, wins: 0, top: 0, from: "similar", simWins: s.w, simTop: s.t }); }
+  }
+  if (cls && out.length < n) {
+    const have = new Set(out.map((b) => b.name));
+    const sim = new Map<string, { w: number; t: number }>();
+    for (const [name, c] of cls.winners) sim.set(name, { w: c, t: 0 });
+    for (const [name, c] of cls.ranked ?? []) sim.set(name, { w: sim.get(name)?.w ?? 0, t: c });
+    const rest = [...sim].filter(([name]) => !have.has(name) && !m.has(name)).sort((a, b) => b[1].w * 2 + b[1].t - (a[1].w * 2 + a[1].t));
+    for (const [name, s] of rest) { if (out.length >= n) break; out.push({ name, wins: 0, top: 0, from: "class", simWins: s.w, simTop: s.t }); }
   }
   return out;
 }
@@ -891,10 +916,11 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
     if (count >= 2) out.incumbent = { name, count, total: all.length };
   }
   // 비슷한 공고는 공고명 핵심어로 찾은 낙찰(같은 종류로 확인된 것)만 쓴다.
-  // 업무·계약방법·금액대·세부품명 묶음(similar)은 공고명 핵심어가 같은 낙찰 예의 업체(similarKin)만 쓴다: 세부품명이 '운영위탁서비스'처럼 넓으면
+  // 업무·계약방법·금액대·세부품명 묶음(similar)은 공고명 핵심어가 같은 낙찰 예의 업체(similarKin)를 먼저 쓰고,
+  // 그래도 모자라면 분류가 좁은 묶음일 때만 자주 낙찰받은 업체를 '같은 분류'로 채운다 (classLikelyOk): 세부품명이 '운영위탁서비스'처럼 넓으면
   // 건강검진 공고에 정보시스템·교육 업체가 나오는 식으로 사업 내용이 다른 업체가 섞인다
   const kin = rel ? { winners: rel.winners, ranked: rel.ranked } : a.kindOk ?? a.similarKin;
-  const likely = likelyBidders(all, kin);
+  const likely = likelyBidders(all, kin, 8, !rel && classLikelyOk(a.similar) ? st : undefined);
   if (likely.length) out.likely = likely;
   if (a.parts) {
     const lp = a.parts

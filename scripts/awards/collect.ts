@@ -220,7 +220,7 @@ let manifest: Manifest = { v: 1, raw: {}, files: {} };
 let rankState: RankState = { v: 1, weeks: {}, days: {} };
 let r2Measured = 0;
 
-const rankBytes = () => Object.values(rankState.weeks).reduce((s, w) => s + w.bytes, 0);
+const rankBytes = () => [...Object.values(rankState.weeks), ...Object.values(rankState.parts ?? {})].reduce((s, w) => s + w.bytes, 0);
 const usedBytes = () => Object.values(manifest.files).reduce((s, f) => s + f.bytes, 0) + rankBytes();
 
 class QuotaStop extends Error {}
@@ -332,7 +332,11 @@ interface RankWeek {
   bids: number; rows: number; bytes: number; at: string; calls: number; /** 이 주 낙찰 원자료를 받은 시각. 같으면 다시 볼 필요가 없다. 덜 받았으면 "" */ awardAt: string;
   /** 원자료 형식 버전 (RANK_V). 없으면 1: 비고·평가점수가 없어 최근 주부터 다시 받는다 */ v?: number;
 }
-interface RankState { v: 1; weeks: Record<string, RankWeek>; days: Record<string, number>; updatedAt?: string }
+interface RankState {
+  v: 1; weeks: Record<string, RankWeek>; days: Record<string, number>; updatedAt?: string;
+  /** 참가업체 전체 파일 (raw/part, 최근 PART_YEARS년). bids·rows = 공고·참가 업체 수 */
+  parts?: Record<string, RankWeek>;
+}
 /** 개찰 순위 줄 (src/lib/awards/format.ts RankRawRow) */
 type RankRow = RankRawRow;
 /** [공고번호, 차수, 1~5위(+협상 평가 업체) 줄, 비고별 업체 수] (빈 목록이면 불렀지만 결과가 없던 공고). 넷째 칸이 있으면 RANK_V 2 */
@@ -341,6 +345,15 @@ type RankEntry = RankRawEntry;
 const RANK_SCORED_MAX = 30;
 
 const rankKey = (op: string, w: string) => `raw/rank/${op}/${w}.json.gz`;
+/**
+ * 개찰 참가업체 전체 (사용자 요청 2026-12-09, 참가 예상 기업 정확도): 순위를 받을 때 이미 받아 오는 참가업체 전체를 버리지 않고
+ * 사업자번호만 raw/part/{op}/{주}.json.gz 에 남긴다. 최근 PART_YEARS년만 (3년 약 0.6GB, 한 곳당 약 5B).
+ * 형식 PartFile: names 는 그 주 참가 업체 사업자번호 → 업체명, rows 는 [공고번호, 차수, 사업자번호 10자리를 이어 붙인 글자].
+ * 처음 채울 때는 이미 순위를 받은 주도 최근 주부터 다시 불러 하루 호출 한도 안에서 약 9일에 채운다.
+ */
+const PART_YEARS = 3;
+const partKey = (op: string, w: string) => `raw/part/${op}/${w}.json.gz`;
+export interface PartFile { v: 1; names: Record<string, string>; rows: [no: string, ord: string, biznos: string][] }
 
 async function saveRankState() {
   if (RANK_DRY) return;
@@ -352,7 +365,7 @@ async function saveRankState() {
  * 한 공고의 개찰 순위. 참가업체 전체를 받아(보통 한 번, 999곳 넘으면 최대 3번) 비고별 업체 수를 세고,
  * 1~5위와 협상 공고의 평가점수 있는 업체(순위 없는 협상평가부적격자 포함, 최대 RANK_SCORED_MAX곳)만 남긴다
  */
-async function fetchRanks(no: string, ord: string): Promise<{ rows: RankRow[]; notes: Record<string, number> }> {
+async function fetchRanks(no: string, ord: string): Promise<{ rows: RankRow[]; notes: Record<string, number>; all: Map<string, string> }> {
   const p = { bidNtceNo: no, bidNtceOrd: ord, numOfRows: String(ROWS) };
   const first = await call(RANK_PATH, RANK_OP, { ...p, pageNo: "1" });
   const items = [...first.items];
@@ -369,7 +382,10 @@ async function fetchRanks(no: string, ord: string): Promise<{ rows: RankRow[]; n
   const scored = all.filter((r) => !(r[2] >= 1 && r[2] <= RANK_TOP) && ((r[12] ?? 0) > 0 || (r[13] ?? 0) > 0))
     .sort((a, b) => (a[2] || 999) - (b[2] || 999) || (b[13] ?? 0) - (a[13] ?? 0)).slice(0, Math.max(0, RANK_SCORED_MAX - top.length));
   const uniq = (rows: RankRow[]) => [...new Map(rows.map((r) => [`${r[0]}|${r[1]}|${r[2]}|${r[3]}`, r])).values()];
-  return { rows: uniq([...top, ...scored]), notes };
+  // 참가업체 전체 (분류·재입찰을 합쳐 사업자번호마다 한 번)
+  const everyone = new Map<string, string>();
+  for (const r of all) if (r[3].length === 10 && !everyone.has(r[3])) everyone.set(r[3], r[4]);
+  return { rows: uniq([...top, ...scored]), notes, all: everyone };
 }
 
 async function rankMode() {
@@ -381,14 +397,17 @@ async function rankMode() {
   const today = kstNow();
   const day = ymd(today);
   const weeks = weeksBetween(awardStartWeek(today), mondayOf(today)).reverse();
-  const jobs: { op: string; w: string; awardAt: string }[] = [];
+  const jobs: { op: string; w: string; awardAt: string; rank: boolean; part: boolean }[] = [];
+  const partFrom = addDays(mondayOf(today), -365 * PART_YEARS);
+  rankState.parts ??= {};
   for (const w of weeks) {
     for (const op of AWARD_OPS) {
       const a = manifest.raw[`raw/award/${op}/${w}.json.gz`];
       if (!a) continue;
       const st = rankState.weeks[rankKey(op, w)];
-      if (st?.awardAt === a.at && (st.v ?? 1) >= RANK_V) continue;
-      jobs.push({ op, w, awardAt: a.at });
+      const rank = !(st?.awardAt === a.at && (st.v ?? 1) >= RANK_V);
+      const part = w >= partFrom && rankState.parts[partKey(op, w)]?.awardAt !== a.at;
+      if (rank || part) jobs.push({ op, w, awardAt: a.at, rank, part });
     }
   }
   // 오늘 이미 쓴 호출 + 이번 실행 호출. 동시에 도는 공고끼리 호출 수가 겹쳐 세지지 않게 전체 호출 수로 센다
@@ -397,7 +416,8 @@ async function rankMode() {
   const usedToday = () => dayBase + (calls - callsBase);
   const doneWeeks = Object.values(rankState.weeks).filter((x) => x.awardAt).length;
   const oldWeeks = Object.values(rankState.weeks).filter((x) => (x.v ?? 1) < RANK_V).length;
-  console.log(`개찰 순위: ${doneWeeks}/${weeks.length * AWARD_OPS.length}개 주·업무 완료 (비고·평가점수 없는 예전 형식 ${oldWeeks}개는 최근 주부터 다시 받음), 이번에 볼 것 ${jobs.length}개, 오늘(${day}) 호출 ${usedToday()}/${RANK_DAILY}회${RANK_DRY ? " (시험: R2에 쓰지 않음)" : ""}`);
+  const partDone = Object.values(rankState.parts).filter((x) => x.awardAt).length;
+  console.log(`개찰 순위: ${doneWeeks}/${weeks.length * AWARD_OPS.length}개 주·업무 완료 (비고·평가점수 없는 예전 형식 ${oldWeeks}개는 최근 주부터 다시 받음), 참가업체 전체 ${partDone}개 주·업무 완료, 이번에 볼 것 ${jobs.length}개, 오늘(${day}) 호출 ${usedToday()}/${RANK_DAILY}회${RANK_DRY ? " (시험: R2에 쓰지 않음)" : ""}`);
 
   let stopped: string | undefined;
   let fetched = 0;
@@ -416,7 +436,15 @@ async function rankMode() {
     // 예전 형식(비고 없음) 줄은 다시 받을 때까지 그대로 두고, 받으면 바꾼다
     const byKey = new Map<string, RankEntry>();
     for (const e of rankState.weeks[key] ? ((await readRaw(key)) as RankEntry[]) : []) byKey.set(`${e[0]}|${e[1]}`, e);
-    const todo = [...need.keys()].filter((k) => !byKey.get(k)?.[3]);
+    // 참가업체 전체: 덜 받은 주는 받은 공고를 이어 쓴다
+    const pkey = partKey(job.op, job.w);
+    const partBy = new Map<string, string>();
+    const partNames: Record<string, string> = {};
+    if (job.part && rankState.parts![pkey]) {
+      const b = await r2Get(pkey);
+      if (b) { const f = JSON.parse(gunzipSync(b).toString("utf8")) as PartFile; Object.assign(partNames, f.names); for (const [no, ord, biz] of f.rows) partBy.set(`${no}|${ord}`, biz); }
+    }
+    const todo = [...need.keys()].filter((k) => !byKey.get(k)?.[3] || (job.part && !partBy.has(k)));
     const before = calls;
     let next = 0;
     await Promise.all(Array.from({ length: RANK_CONCURRENCY }, async () => {
@@ -428,6 +456,7 @@ async function rankMode() {
         try {
           const got = await fetchRanks(no, ord);
           byKey.set(k, [no, ord, got.rows, got.notes]);
+          if (job.part) { partBy.set(k, [...got.all.keys()].join("")); for (const [bz, nm] of got.all) partNames[bz] = nm; }
           fetched++;
           if (fetched % 2000 === 0) console.log(`  공고 ${fetched.toLocaleString()}건 받음 (오늘 호출 ${usedToday().toLocaleString()}회, ${Math.round((Date.now() - started) / 60_000)}분)`);
         } catch (e) {
@@ -445,11 +474,13 @@ async function rankMode() {
     if (RANK_DRY) {
       const sample = entries.find((e) => e[2].length >= 3);
       console.log(`  [시험] ${key}: 공고 ${need.size}건 중 ${entries.length}건, 줄 ${entries.reduce((s, e) => s + e[2].length, 0)}개, ${body.length.toLocaleString()}B, 호출 ${calls - before}회`);
+      if (job.part) { const pb = gzipSync(Buffer.from(JSON.stringify({ v: 1, names: partNames, rows: [...partBy].map(([k, biz]) => [...k.split("|"), biz]) })), { level: 9 }); console.log(`  [시험] ${pkey}: 공고 ${partBy.size}건, 참가 ${[...partBy.values()].reduce((s, b) => s + b.length / 10, 0)}곳, ${pb.length.toLocaleString()}B`); }
       if (sample) console.log(`  [시험] 예: ${JSON.stringify(sample)}`);
       if (!stopped) stopped = "시험은 한 주만";
       break;
     }
-    const after = Math.max(usedBytes(), r2Measured) - (rankState.weeks[key]?.bytes ?? 0) + body.length;
+    const pBody = job.part && partBy.size ? gzipSync(Buffer.from(JSON.stringify({ v: 1, names: partNames, rows: [...partBy].map(([k, biz]): PartFile["rows"][number] => { const [no, ord] = k.split("|"); return [no, ord, biz]; }) } satisfies PartFile)), { level: 9 }) : undefined;
+    const after = Math.max(usedBytes(), r2Measured) - (rankState.weeks[key]?.bytes ?? 0) + body.length - (pBody ? rankState.parts![pkey]?.bytes ?? 0 : 0) + (pBody?.length ?? 0);
     if (after > STOP_AT) { stopped = `R2 사용량이 ${fmtGB(after)}가 되어 승인 용량 ${fmtGB(APPROVED)}의 90%를 넘습니다`; break; }
     await r2Put(key, body, "application/gzip");
     writeLocal(key, body);
@@ -458,13 +489,23 @@ async function rankMode() {
       calls: (rankState.weeks[key]?.calls ?? 0) + (calls - before), awardAt: complete ? job.awardAt : "",
       ...(complete ? { v: RANK_V } : {}),
     };
+    if (pBody) {
+      await r2Put(pkey, pBody, "application/gzip");
+      const pComplete = [...need.keys()].every((k) => partBy.has(k));
+      rankState.parts![pkey] = {
+        bids: partBy.size, rows: [...partBy.values()].reduce((s, b) => s + b.length / 10, 0), bytes: pBody.length, at: new Date().toISOString(),
+        calls: 0, awardAt: pComplete ? job.awardAt : "",
+      };
+    }
     if (Date.now() - lastSave > 3 * 60_000 || stopped) { lastSave = Date.now(); await saveRankState(); }
   }
   // 30일 넘은 날짜별 호출 기록은 지운다
   for (const d of Object.keys(rankState.days)) if (d < ymd(new Date(today.getTime() - 30 * 86400e3))) delete rankState.days[d];
   await saveRankState();
   const done = Object.values(rankState.weeks).filter((x) => x.awardAt).length;
-  console.log(`개찰 순위 이번 실행: 공고 ${fetched.toLocaleString()}건, 호출 ${calls.toLocaleString()}회 · 완료 ${done}/${weeks.length * AWARD_OPS.length}개 주·업무 · 순위 파일 ${fmtGB(rankBytes())}${stopped ? ` · 멈춤: ${stopped}` : ""}`);
+  const pDone = Object.values(rankState.parts ?? {}).filter((x) => x.awardAt).length;
+  const pBytes = Object.values(rankState.parts ?? {}).reduce((s, w) => s + w.bytes, 0);
+  console.log(`개찰 순위 이번 실행: 공고 ${fetched.toLocaleString()}건, 호출 ${calls.toLocaleString()}회 · 완료 ${done}/${weeks.length * AWARD_OPS.length}개 주·업무 · 참가업체 전체 ${pDone}개 주·업무 ${fmtGB(pBytes)} · 순위 파일 ${fmtGB(rankBytes())}${stopped ? ` · 멈춤: ${stopped}` : ""}`);
   if (stopped && /승인 용량/.test(stopped)) { console.error(`::error::${stopped}. 사용자 승인 후 저장소 변수 R2_APPROVED_BYTES 를 올려 주세요.`); process.exit(2); }
 }
 

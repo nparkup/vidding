@@ -60,6 +60,17 @@ const POST_MAX = 3000;
  * 0.2 → 27.2%·8.5%, 0.35 → 26.5%·8.5%, 0.5 → 25.5%·9.2%(빈 목록 5.8%). 관련 없는 업체를 줄이려고 0.5
  */
 export const CONTENT_MIN = 0.5;
+/**
+ * 업체가 주로 하는 일과 지금 공고의 유사도 계산 방식·하한. 묶음 공고(복지 운영+건강검진+교육 등)에서 다른 업무로
+ * 낙찰받은 업체를 뺀다 (사용자 사례 R26BK01872791: 고려아카데미컨설팅 0.06). 모든 업종 공통.
+ * 되짚어 보기 2,000건(2026-12-09, 낙찰자 포함·업체 1곳당 낙찰/1~5위 적중): 거르기 없음 25.5%·9.2%,
+ * cos 0.1 25.4%·9.5%, 0.15 25.1%·9.6%, 0.2 24.8%·9.8%, 0.3 24.6%·9.8%; 같은 일 비율(share) 0.1~0.35 23.1~23.5%·9.3~9.4%.
+ * 0.2 이상은 정보시스템 유지보수처럼 공고명 낱말이 다양한 업종의 진짜 업체(0.1~0.2)까지 빠져 0.1.
+ */
+export const CORP_MODE: "cos" | "share" | "none" = "cos";
+export const CORP_MIN = 0.1;
+/** 업체가 주로 하는 일을 볼 때 쓰는 최근 과거 낙찰 수 */
+const CORP_ROWS = 400;
 /** 참가 예상 기업을 모을 비슷한 과거 낙찰 수 */
 export const NEIGHBORS = 30;
 
@@ -73,10 +84,12 @@ export function isOrgKeyword(k: string, agency = ""): boolean {
   return ORG_KW.test(k) || (!!a && (a.includes(k) || k.includes(a)));
 }
 
-export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boolean; title?: "kw" | "gram" | "both"; orgFree?: boolean; contentMin?: number } = {}) {
+export interface NeighborOpt { clsContent?: boolean; title?: "kw" | "gram" | "both"; orgFree?: boolean; contentMin?: number; corpMode?: "cos" | "share" | "none"; corpMin?: number }
+
+export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) {
   const mode = opt.title ?? "kw";
   // 기본: 기관 이름 핵심어를 빼고 공고명 핵심어 코사인이 CONTENT_MIN 이상인 과거 낙찰만 쓴다
-  opt = { orgFree: true, contentMin: CONTENT_MIN, ...opt };
+  opt = { orgFree: true, contentMin: CONTENT_MIN, corpMode: CORP_MODE, corpMin: CORP_MIN, ...opt };
   const fid = new Map<string, number>();
   const names: string[] = [];
   const id = (k: string) => fid.get(k) ?? (fid.set(k, fid.size), names.push(k), fid.size - 1);
@@ -129,6 +142,47 @@ export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boo
     if (gArr[o] !== GI.biz && df[x] <= POST_MAX) (post.get(x) ?? post.set(x, []).get(x)!).push(i);
   }
 
+  // 업체마다 참여한 과거 낙찰(낙찰·1~5위) 줄 번호: 업체가 주로 하는 일을 볼 때 쓴다. past 는 최근 순이라 앞쪽이 최근
+  const corpId = new Map<string, number>();
+  const corpCnt: number[] = [];
+  const corpsOf = (p: NeighborPast) => [...new Set([p.winner, ...p.top].filter(Boolean))];
+  for (const p of past) for (const n of corpsOf(p)) { const c = corpId.get(n) ?? (corpId.set(n, corpId.size), corpCnt.push(0), corpId.size - 1); corpCnt[c]++; }
+  const cStart = new Uint32Array(corpId.size + 1);
+  for (let c = 0; c < corpCnt.length; c++) cStart[c + 1] = cStart[c] + corpCnt[c];
+  const cRows = new Uint32Array(cStart[corpId.size]), cFill = cStart.slice(0, corpId.size);
+  past.forEach((p, i) => { for (const n of corpsOf(p)) cRows[cFill[corpId.get(n)!]++] = i; });
+  corpCnt.length = 0;
+  const rowOrg = (i: number, x: number) => !!org[x] || isOrgKeyword(names[x].slice(2), past[i].agency);
+
+  /**
+   * 업체가 주로 하는 일이 지금 공고와 같은 정도 (0~1).
+   * cos: 업체가 참여한 과거 낙찰(최근 CORP_ROWS건) 공고명 핵심어를 모은 벡터와 지금 공고 핵심어의 코사인.
+   * share: 그 공고들 중 지금 공고와 핵심어 코사인이 contentMin 이상인 비율.
+   */
+  function corpFit(name: string, tk: Map<number, number>, tkn: number): number {
+    const c = corpId.get(name);
+    if (c === undefined || !tkn) return 0;
+    const end = Math.min(cStart[c + 1], cStart[c] + CORP_ROWS);
+    if (opt.corpMode === "share") {
+      let hit = 0;
+      for (let r = cStart[c]; r < end; r++) {
+        const i = cRows[r];
+        let kd = 0;
+        for (let o = start[i]; o < start[i + 1]; o++) { const w = tk.get(fArr[o]); if (w) kd += w * idfArr[fArr[o]]; }
+        if (kwNorm[i] && kd / (tkn * kwNorm[i]) >= (opt.contentMin || CONTENT_MIN)) hit++;
+      }
+      return hit / (end - cStart[c]);
+    }
+    const prof = new Map<number, number>();
+    for (let r = cStart[c]; r < end; r++) {
+      const i = cRows[r];
+      for (let o = start[i]; o < start[i + 1]; o++) if (gArr[o] === GI.kw && !rowOrg(i, fArr[o])) prof.set(fArr[o], (prof.get(fArr[o]) ?? 0) + idfArr[fArr[o]]);
+    }
+    let dot = 0, pn = 0;
+    for (const [x, w] of prof) { pn += w * w; const t = tk.get(x); if (t) dot += t * w; }
+    return pn ? dot / (tkn * Math.sqrt(pn)) : 0;
+  }
+
   /** 지금 공고의 참가 예상 기업 후보 (없으면 undefined) */
   function query(t: NeighborTarget, max = 12, debug?: string[]): NeighborLikely | undefined {
     const tf = featsOf(t);
@@ -177,7 +231,15 @@ export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boo
       if (p.winner) add(p.winner, s, true);
       for (const n of p.top) if (n && n !== p.winner) add(n, s, false);
     }
-    const corps = [...score].sort((a, b) => b[1].s - a[1].s).slice(0, max).map(([name, v]) => [name, v.w, v.t] as NeighborCorp);
+    const all = [...score].sort((a, b) => b[1].s - a[1].s);
+    // 묶음 공고(복지 운영+건강검진+교육 등)에서 다른 업무로 낙찰받은 업체는 뺀다: 업체가 주로 하는 일이 지금 공고와 달라야 빠진다
+    const ranked: typeof all = [];
+    for (const e of all) {
+      if (ranked.length >= max) break;
+      if (opt.corpMode === "none" || !opt.corpMin || corpFit(e[0], contentKw, tkn) >= opt.corpMin) ranked.push(e);
+    }
+    if (debug) for (const [name] of all.slice(0, 15)) debug.push(`[업체] ${name} ${corpFit(name, contentKw, tkn).toFixed(2)}`);
+    const corps = ranked.map(([name, v]) => [name, v.w, v.t] as NeighborCorp);
     return corps.length ? { n: near.length, corps } : undefined;
   }
   return { size: past.length, features: fid.size, query };

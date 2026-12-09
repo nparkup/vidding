@@ -269,6 +269,59 @@ export function bizProfileOf(store: CompanyStore): BizProfile {
   };
 }
 
+/** 저장한 예측 입력값에 사업자정보설정 값을 덮어 쓴 결과 */
+type BizUpdate = Pick<PredMine, "co" | "perfEok" | "manualPerf" | "patentOff" | "patentExtra">;
+
+/**
+ * 저장한 예측 입력값(m)을 사업자정보설정(p) 값으로 바꾼 결과. 바뀌는 값이 없으면 null.
+ * applyBizProfile 과 같은 칸만 바꾼다: 업력·종업원 수(저장 안 했으면 지금 자동 값)·기술인력·신용등급·소기업 여부·신뢰도 가감점·직접 추가 실적·특허
+ */
+function bizUpdateOf(m: PredMine, p: BizProfile, auto: AutoFacts): BizUpdate | null {
+  const autoNum = (f?: AutoFact) => (f && Number.isFinite(Number(f.value)) ? Number(f.value) : null);
+  const co: CompanyInput = {
+    ...m.co,
+    years: p.years ?? autoNum(auto.years) ?? m.co.years,
+    employees: p.employees ?? autoNum(auto.employees) ?? m.co.employees,
+    ...(p.techStaff !== null ? { techStaff: p.techStaff } : {}),
+    ...(p.creditGrade ? { creditGrade: p.creditGrade as CreditGrade | "없음" } : {}),
+    ...(p.smallFirm !== null ? { smallFirm: p.smallFirm } : {}),
+    ...(p.trustItems ? { trustItems: [...p.trustItems] } : {}),
+  };
+  const next: BizUpdate = {
+    co,
+    perfEok: p.perfEok,
+    manualPerf: Math.round((Number(p.perfEok) || 0) * 1e8),
+    patentOff: [...(p.patentOff ?? [])].sort(),
+    patentExtra: p.patentExtra ?? 0,
+  };
+  const sortT = (c: CompanyInput) => ({ ...c, trustItems: [...(c.trustItems ?? [])].sort() });
+  const sig = (x: BizUpdate) => JSON.stringify([sortT(x.co), x.perfEok, x.manualPerf, [...x.patentOff].sort(), x.patentExtra]);
+  const before: BizUpdate = { co: m.co, perfEok: m.perfEok ?? "", manualPerf: m.manualPerf ?? 0, patentOff: m.patentOff ?? [], patentExtra: m.patentExtra ?? 0 };
+  return sig(next) === sig(before) ? null : next;
+}
+
+function BizUpdateDialog({ onCancel, onOk }: { onCancel: () => void; onOk: () => void }) {
+  const ok = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    ok.current?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onCancel]);
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-ink-900/40 px-4">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="biz-up-q" aria-describedby="biz-up-d" className="card w-full max-w-md p-6 shadow-lift">
+        <p id="biz-up-q" className="text-lg font-bold leading-snug">사업자정보가 업데이트되었습니다.<br />업데이트된 내용으로 적용하시겠습니까?</p>
+        <p id="biz-up-d" className="mt-2 text-sm leading-relaxed text-ink-500">이 예측을 저장한 뒤 마이페이지 사업자정보설정이 바뀌었습니다. 확인을 누르면 바뀐 입찰 기업 정보로 점수를 다시 계산해 저장하고, 취소를 누르면 저장한 예측 결과를 그대로 보여 드립니다.</p>
+        <div className="mt-5 grid grid-cols-2 gap-2">
+          <button type="button" onClick={onCancel} className="btn-ghost">취소</button>
+          <button ref={ok} type="button" onClick={onOk} className="btn-mint">확인</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** 증빙 기준: 이 값을 무엇으로 확인하는지 */
 const EVIDENCE: Record<string, string> = {
   years: "사업자등록증 개업일 또는 법인등기부 설립일",
@@ -597,6 +650,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const restored = useRef<string | null>(null);
   const lastSaved = useRef<{ k: string; sig: string; common: boolean } | null>(null);
   const [justSaved, setJustSaved] = useState<{ k: string; at: string } | null>(null);
+  /** 사업자정보설정이 바뀌어 저장한 예측에 새 값을 적용할지 묻는 창 (확인하면 새 값으로 다시 계산하고, 아래 저장 효과가 다시 저장한다) */
+  const [bizAsk, setBizAsk] = useState<BizUpdate | null>(null);
   const restoreReady = !!savedPred && !!bid && !!docs && !analysisLoading;
   useEffect(() => {
     if (!restoreReady || !savedPred || !predKey || !bid || restored.current === predKey) return;
@@ -619,8 +674,21 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     setPatentExtra(m.patentExtra ?? 0);
     setMembers(m.members ?? []);
     lastSaved.current = { k: `${SRC}:${bid.id}`, sig: predSig(m), common: true };
+    // 예측을 저장한 뒤 마이페이지 사업자정보설정을 다시 저장했고 값이 달라졌으면, 새 값으로 바꿀지 묻는다 (사용자 요청 2026-12-09)
+    const own = savedBiz && savedBiz.bizno === (corp?.bizno ?? savedNo) ? savedBiz.biz : undefined;
+    setBizAsk(own && Date.parse(own.savedAt ?? "") > Date.parse(savedPred.savedAt) ? bizUpdateOf(m, own, store.auto) : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoreReady, savedPred, predKey]);
+
+  const applyBizAsk = () => {
+    if (!bizAsk) return;
+    setCo(bizAsk.co);
+    setPerfEok(bizAsk.perfEok);
+    setManualPerf(bizAsk.manualPerf);
+    setPatentOff(new Set(bizAsk.patentOff));
+    setPatentExtra(bizAsk.patentExtra);
+    setBizAsk(null);
+  };
 
   // 점수를 계산하면 저장한다 (로그인 회원). 값을 고치면 2.5초 뒤 다시 저장하고, 공고 공용 결과는 공고마다 처음 한 번만 보낸다.
   // 다른 화면으로 떠날 때는 저장 안내 창을 띄우고 저장을 마친 뒤 이동한다 (lib/predLeave.ts)
@@ -1154,6 +1222,7 @@ null
 
   return (
     <div className="space-y-6">
+    {bizAsk && <BizUpdateDialog onCancel={() => setBizAsk(null)} onOk={applyBizAsk} />}
     {!flow && <StepBar steps={[
       { label: "공고 선택", state: "done" },
       { label: "우리 회사 조회", state: corpDone ? "done" : "now", href: "#corp" },

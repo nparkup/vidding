@@ -9,7 +9,6 @@ import { ConstructionArt, SupplyArt } from "@/components/art/Sectors";
 import { AllIndustries, type Biz, type BizSummary, type SourceKey } from "@/components/home/AllIndustries";
 import { DeskArt } from "@/components/art/Desk";
 import { BidRow } from "@/components/BidRow";
-import { ScoreBar } from "@/components/Badges";
 import { FeatureTabs } from "@/components/home/FeatureTabs";
 import { EngineTrio } from "@/components/home/EngineTrio";
 import type { EngineId } from "@/lib/engines";
@@ -40,7 +39,7 @@ const COMPARE = [
   ["업종 범위", "전 업종 공고를 한 목록에 나열", "전 업종 수집, 입력한 면허로 참가 가능 여부 판정"],
   ["참가 가능 여부", "공고문을 열어 직접 판단", "면허·지역·규모 3개 필수 조건 알고리즘 판정"],
   ["준비 서류", "공고문·규정을 직접 해석", "계약방법별 제출 서류 정리"],
-  ["입찰 판단", "투찰가 분석 위주", "필수 조건 판정 후 항목별 가중 평가"],
+  ["입찰 판단", "투찰가 분석 위주", "참가 조건 확인 후 항목별 평가"],
   ["정정·취소", "공고를 다시 열어 바뀐 곳을 직접 비교", "바뀐 항목만 골라 따로 알림"],
   ["낙찰 분석", "과거 결과를 건마다 직접 검색", "10년치 낙찰 기록으로 사정율·발주처·경쟁사 분석"],
 ];
@@ -232,7 +231,7 @@ export default async function Home() {
       engine: "atlas" as EngineId,
       label: "공고 분석 · 가능성 점수",
       title: <>낙찰 가능성을 알고리즘이<br />항목별로 분석합니다</>,
-      points: [<><b>면허 30·지역 20·규모 15점</b>, 3개 필수 조건을 먼저 판정합니다</>, <>유사 공고 평균 참여업체 수로 <b>경쟁 강도 15점</b>을 계산합니다</>, <><b>실적 10점·준비 기간 10점</b>까지 더해 100점 만점으로 평가합니다</>],
+      points: [<><b>면허·지역·규모</b> 등 참가 조건을 먼저 확인합니다</>, <><b>경쟁 강도</b>와 귀사 <b>실적</b>, 준비 기간을 함께 봅니다</>, <>항목별 근거와 함께 <b>100점 만점</b>으로 정리합니다</>],
       use: ["입찰 담당자가 없는 소프트웨어 업체", "점수와 근거를 보고 대표가 바로 참가 여부를 정합니다. 따로 회의할 필요가 없습니다."],
       visual: (
         <div className="rounded-2xl bg-white p-5 shadow-lift">
@@ -247,13 +246,12 @@ export default async function Home() {
             </div>
           </div>
           <ul className="mt-5 space-y-3">
-            {featuredEval.factors.map((f) => (
+            {featuredEval.factors.map((f, i) => (
               <li key={f.label}>
-                <div className="mb-1 flex justify-between gap-3 text-xs">
-                  <span className="shrink-0 font-semibold">{f.label} <span className="font-normal tabular-nums text-ink-300">{f.score}/{f.max}</span></span>
-                  <span className="min-w-0 text-right text-ink-400">{f.note}</span>
+                <div className="flex justify-between gap-3 text-xs">
+                  <span className="shrink-0 font-semibold">{f.label} <span className={`ml-1 font-bold ${f.ok ? "text-mint-600" : "text-coral"}`}>{f.ok ? "양호" : "주의"}</span></span>
+                  {i < 3 && <span className="min-w-0 text-right text-ink-400">{f.note}</span>}
                 </div>
-                <ScoreBar value={f.score} max={f.max} />
               </li>
             ))}
           </ul>
@@ -329,7 +327,7 @@ export default async function Home() {
       engine: "insight" as EngineId,
       label: "입찰점수 예측",
       title: "적격심사·협상 공고의 예상 점수와 투찰률을 미리 계산합니다",
-      desc: "공고 첨부의 배점표와 공고서 기준을 읽고 귀사 실적·경영상태·신뢰도 가감점을 넣어 항목별 예상 점수를 냅니다. 같은 사업의 과거 낙찰률과 참가 예상 기업까지 함께 봅니다.",
+      desc: "공고의 평가 기준에 귀사 정보를 맞춰 항목별 예상 점수와 투찰금액을 정리합니다. 경쟁 상황과 참가 예상 기업까지 함께 봅니다.",
       href: "/premium",
       cta: "비드프리비전 나라장터 입찰 예측 열기",
       preview: (
@@ -349,7 +347,7 @@ export default async function Home() {
             ))}
           </dl>
           <ol className="mt-4 space-y-1.5 text-sm text-ink-500">
-            {["공고 첨부 배점표·공고서 기준 판독", "실적·경영상태·신뢰도 가감점 입력", "항목별 예상 점수와 투찰률 산출"].map((t, n) => (
+            {["공고 평가 기준 정리", "귀사 정보 불러오기", "예상 점수와 투찰금액 확인"].map((t, n) => (
               <li key={t} className="flex gap-2.5"><span className="font-bold tabular-nums text-mint-600">0{n + 1}</span>{t}</li>
             ))}
           </ol>

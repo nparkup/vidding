@@ -1,43 +1,49 @@
 /**
- * 공고명 TF-IDF 코사인 유사도. 글자 두 개 묶음(바이그램)을 낱말로 보고, 여러 공고에 흔한 묶음('용역'·'관리'·'사업' 등)은
- * 가볍게, 드문 묶음('건강검진'·'승강기' 등)은 무겁게 쳐서 두 공고명이 얼마나 같은 일을 말하는지 0~1로 낸다.
- * 서버·브라우저 공용 (외부 모듈 없음).
+ * 공고명 비교 (서버·브라우저 공용, 외부 모듈 없음). 글자 두 개 묶음(바이그램) 다이스 계수.
+ * 2026-12-09 TF-IDF 코사인과 되짚어 보기로 비교했으나 나라장터 같은 수요기관 낙찰률·국방전자조달·누리장터 투찰률 모두
+ * 다이스 쪽 오차가 작거나 같아 다이스를 쓴다.
  */
-export type Vec = Map<string, number>;
+
+/** 공고명 비교용: 연도·차수·괄호 기호·공백을 빼서 해마다 반복되는 같은 사업이 같은 이름이 되게 한다 */
+export function titleKey(title: string) {
+  return title
+    .replace(/(19|20)\d{2}\s*(년도|년)?/g, "")
+    .replace(/\d{2}\s*(년도|년)/g, "")
+    .replace(/제?\d+\s*(차|회|분기)/g, "")
+    .replace(/[\s()\[\]{}<>「」『』【】〔〕·,.\-_/'"‘’“”]/g, "");
+}
+
+/** 공고명 유사도: 두 글자 묶음(bigram)의 Dice 계수, 0~1 */
+export function similarity(a: string, b: string) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const ga = bigrams(a), gb = bigrams(b);
+  let common = 0;
+  for (const [g, c] of ga) common += Math.min(c, gb.get(g) ?? 0);
+  return (2 * common) / (Math.max(1, a.length - 1) + Math.max(1, b.length - 1));
+}
+
+/**
+ * 지난 개찰 가운데 공고명이 비슷한 것 (titleKey 다이스 0.4 이상, 비슷한 순 상위 top건).
+ * 누리장터·국방전자조달 투찰률 기준 표본에 쓴다(같은 기관 → 출처 전체 순). 2026-12-09 되짚어 보기:
+ * 국방전자조달 최근 30·60일 개찰 540·751건 1순위 낙찰율 오차 가운데값 1.73→1.23%p·1.76→1.58%p,
+ * 누리장터(투찰률 있는 개찰 57건 중 29·35건) 9.87→8.29%p·9.00→7.13%p. TF-IDF 코사인은 같은 조건에서 다이스보다 오차가 컸다.
+ */
+export function similarTitled<T>(title: string, rows: T[], titleOf: (r: T) => string, top = 3, min = 0.4): T[] {
+  const k = titleKey(title);
+  if (k.length < 2) return [];
+  const memo = new Map<string, number>();
+  return rows
+    .map((r) => { const t = titleOf(r); let s = memo.get(t); if (s === undefined) { s = similarity(k, titleKey(t)); memo.set(t, s); } return { r, s }; })
+    .filter((x) => x.s >= min)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, top)
+    .map((x) => x.r);
+}
 
 export function bigrams(s: string): Map<string, number> {
   const m = new Map<string, number>();
   for (let i = 0; i < s.length - 1; i++) { const g = s.slice(i, i + 2); m.set(g, (m.get(g) ?? 0) + 1); }
   if (s.length === 1) m.set(s, 1);
   return m;
-}
-
-export class TfIdf {
-  private df = new Map<string, number>();
-  private n = 0;
-  /** 문서(이미 다듬은 이름)들로 흔한 정도를 센다. 같은 이름은 한 번만 세는 편이 좋다 */
-  constructor(docs: Iterable<string> = []) { for (const d of docs) this.add(d); }
-  add(doc: string) {
-    this.n++;
-    for (const g of bigrams(doc).keys()) this.df.set(g, (this.df.get(g) ?? 0) + 1);
-  }
-  idf(g: string) { return Math.log((this.n + 1) / ((this.df.get(g) ?? 0) + 1)) + 1; }
-  /** 길이 1로 맞춘 가중 벡터 */
-  vec(doc: string): Vec {
-    const v: Vec = new Map();
-    let norm = 0;
-    for (const [g, c] of bigrams(doc)) { const w = c * this.idf(g); v.set(g, w); norm += w * w; }
-    norm = Math.sqrt(norm) || 1;
-    for (const [g, w] of v) v.set(g, w / norm);
-    return v;
-  }
-}
-
-/** 길이 1 벡터 두 개의 코사인 */
-export function cosine(a: Vec, b: Vec): number {
-  if (!a.size || !b.size) return 0;
-  const [s, l] = a.size <= b.size ? [a, b] : [b, a];
-  let dot = 0;
-  for (const [g, w] of s) { const x = l.get(g); if (x) dot += w * x; }
-  return Math.min(1, dot);
 }

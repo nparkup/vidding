@@ -621,6 +621,7 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
     // SCORECARD_ONLY: 색인은 메모리에만 만들고(올리지 않음) 예측 성적표만 계산한다. SCORECARD_DRY 면 성적표도 R2에 쓰지 않는다
     const light = !!process.env.SCORECARD_ONLY;
     const ix = await buildIndexes([...shards.values()].flat(), light ? async () => true : async (key, body) => { await r2Put(key, body, "application/gzip"); writeLocal(key, body); return true; }, { ...ctx, light });
+    if (light && process.env.FEATURE_TRIAL) { featureTrial(ix); return { rows, shards: keys.length, ...counts }; }
     if (light) { await scorecardStep(ix, { force: true, dry: !!process.env.SCORECARD_DRY, direct: true }); return { rows, shards: keys.length, ...counts }; }
     await scorecardStep(ix, { force: true, direct: true }).catch((e) => console.error(`::warning::예측 성적표 실패: ${(e as Error).message}`));
     printSamples(ix);
@@ -1253,6 +1254,113 @@ function experiments(k: string, a: AwardAnalysis, act: Actual, put: (k: string, 
     put(k, "L0 낙찰자포함", has(fc.likely));
     put(k, "L1 핵심어빼고", has(likelyBidders(a.history, a.similar && !a.similar.key.endsWith("|*") ? st : undefined)));
   }
+}
+
+/**
+ * 시험(임시): 공고 특징 다섯 묶음(업종·업무구분·기관명·공고명 핵심어·참여 기업) 코사인으로 비슷한 과거 낙찰을 찾아
+ * 그 공고들의 낙찰·1~5위 업체를 참가 예상 기업으로 쓰면 지금 방식보다 맞는지 최근 8주 낙찰로 되짚어 본다.
+ * 지금 공고는 참여 기업을 모르므로 유사도는 1~4(+세부품명)로 재고, 5)는 결과(참가 예상 기업)로 쓴다.
+ */
+function featureTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
+  const since = iso(addDays(mondayOf(kstNow()), -56));
+  const from3 = iso(addDays(mondayOf(kstNow()), -56 - 365 * 3));
+  const N = Number(process.env.FEATURE_TRIAL) || 3000;
+  const G = ["lic", "biz", "agency", "kw", "cls"] as const;
+  type Gk = (typeof G)[number];
+  const fid = new Map<string, number>();
+  const id = (k: string) => fid.get(k) ?? (fid.set(k, fid.size), fid.size - 1);
+  const featsOf = (biz: string, title: string, agency: string, licRaw: string, cls: string) => {
+    const out: [Gk, number][] = [];
+    for (const l of new Set(licRaw.split(/\s*,\s*/).map((x) => x.replace(/\(.*?\)/g, "").trim()).filter(Boolean))) out.push(["lic", id(`l:${l}`)]);
+    out.push(["biz", id(`b:${biz}`)]);
+    if (agency) out.push(["agency", id(`a:${agency}`)]);
+    for (const k of keywords(title).slice(0, 10)) out.push(["kw", id(`k:${k}`)]);
+    if (cls) out.push(["cls", id(`c:${cls}`)]);
+    return out;
+  };
+  // 과거(되짚어 보는 8주 앞 3년) 낙찰
+  type Past = { f: [Gk, number][]; corps: [string, number][]; S: Record<Gk, number> };
+  const past: Past[] = [];
+  for (const r of ix.rows) {
+    if (r[9] >= since) continue;
+    if (r[9] < from3) break;
+    if (!r[1]) continue;
+    const corps: [string, number][] = [[r[1], 2]];
+    for (const x of r[25].slice(0, 5)) if (x[2] && x[2] !== r[1]) corps.push([x[2], 1]);
+    past.push({ f: featsOf(r[4], r[5], r[6], r[19], r[13]), corps, S: { lic: 0, biz: 0, agency: 0, kw: 0, cls: 0 } });
+  }
+  const df = new Uint32Array(fid.size + 1);
+  for (const p of past) for (const [, f] of p.f) df[f]++;
+  const idf = (f: number) => Math.log((past.length + 1) / ((df[f] ?? 0) + 1));
+  for (const p of past) for (const [g, f] of p.f) p.S[g] += idf(f) ** 2;
+  // 후보 찾기용 역색인 (너무 흔한 특징은 빼고)
+  const post = new Map<number, number[]>();
+  past.forEach((p, i) => { for (const [g, f] of p.f) if (g !== "biz" && df[f] <= 3000) (post.get(f) ?? post.set(f, []).get(f)!).push(i); });
+  console.log(`FEATURE_TRIAL 과거 낙찰 ${past.length.toLocaleString()}건, 특징 ${fid.size.toLocaleString()}개`);
+  const configs: Record<string, Record<Gk, number>> = {
+    "같은무게(업종1·업무1·기관1·핵심어1)": { lic: 1, biz: 1, agency: 1, kw: 1, cls: 0 },
+    "핵심어2·업종1·기관0.5·업무0.5": { lic: 1, biz: 0.5, agency: 0.5, kw: 2, cls: 0 },
+    "핵심어2·업종1·기관1·업무0.5·세부품명1": { lic: 1, biz: 0.5, agency: 1, kw: 2, cls: 1 },
+    "핵심어3·업종0.5·기관0.5·업무0.3·세부품명1": { lic: 0.5, biz: 0.3, agency: 0.5, kw: 3, cls: 1 },
+  };
+  type Acc = { n: number; names: number; win: number; top: number; topN: number; topNames: number };
+  const acc = new Map<string, Acc>();
+  const put = (k: string, list: string[], winner: string, tops: Set<string>) => {
+    const x = acc.get(k) ?? acc.set(k, { n: 0, names: 0, win: 0, top: 0, topN: 0, topNames: 0 }).get(k)!;
+    x.n++; x.names += list.length;
+    if (list.includes(winner)) x.win++;
+    if (tops.size) { x.topN++; x.topNames += list.length; x.top += list.filter((n) => tops.has(n) || n === winner).length; }
+  };
+  const range = { from: "", to: "" };
+  const exLines: string[] = [];
+  let seen = 0;
+  for (const r of ix.rows) {
+    if (r[9] < since) break;
+    if (!r[6] || !r[1] || seen >= N) continue;
+    const m = methodCode(r[11]);
+    if (m === "O") continue;
+    seen++;
+    const target = {
+      id: r[2], bidNtceNo: r[2], title: r[5], demandAgency: r[6], bizType: r[4], contractMethod: METHOD_NAME[m], baseAmount: r[20] || r[12] || r[7],
+      postedAt: `${r[9]}T00:00:00+09:00`, licenseRaw: r[19], cls: { no: r[13] || undefined, nm: r[14] || undefined, work: r[17] || undefined }, regionRaw: r[18],
+    };
+    const rows = ix.buckets[Number(agencyBucket(r[6]))].agencies[r[6]];
+    const a = analyzeBid(target, rows, ix.similar.groups, range, { kw: ix.kw });
+    const tops = new Set(r[25].slice(0, 5).map((x) => x[2]).filter(Boolean));
+    const now = (forecast(a, { contractMethod: target.contractMethod }).likely ?? []).map((b) => b.name);
+    put("지금 방식", now, r[1], tops);
+    const same = likelyBidders(a.history, undefined).map((b) => b.name);
+    const tf = featsOf(r[4], r[5], r[6], r[19], r[13]);
+    const cand = new Set<number>();
+    for (const [, f] of tf) for (const i of post.get(f) ?? []) cand.add(i);
+    const line: string[] = [];
+    for (const [name, w] of Object.entries(configs)) {
+      const tv = new Map(tf.map(([g, f]) => [f, w[g] * idf(f)]));
+      let tn = 0; for (const v of tv.values()) tn += v * v;
+      const sc: [number, number][] = [];
+      for (const i of cand) {
+        const p = past[i];
+        if (p.f[1] && w.biz && !tv.has(p.f.find(([g]) => g === "biz")![1])) continue; // 업무구분이 다르면 뺀다
+        let dot = 0;
+        for (const [g, f] of p.f) { const t = tv.get(f); if (t) dot += t * w[g] * idf(f); }
+        if (!dot) continue;
+        let pn = 0; for (const g of G) pn += w[g] * w[g] * p.S[g];
+        sc.push([i, dot / Math.sqrt(tn * pn)]);
+      }
+      sc.sort((x, y) => y[1] - x[1]);
+      const score = new Map<string, number>();
+      for (const [i, s] of sc.slice(0, 30)) for (const [c, k] of past[i].corps) score.set(c, (score.get(c) ?? 0) + s * k);
+      const cos = [...score].sort((x, y) => y[1] - x[1]).map(([c]) => c);
+      put(`코사인만 ${name}`, cos.slice(0, 8), r[1], tops);
+      const hyb = [...same.slice(0, 8)];
+      for (const c of cos) { if (hyb.length >= 8) break; if (!hyb.includes(c)) hyb.push(c); }
+      put(`같은 사업+코사인 ${name}`, hyb, r[1], tops);
+      if (seen % 150 === 0 && name.startsWith("핵심어2·업종1·기관1")) line.push(`코사인: ${cos.slice(0, 4).join(", ")} (이웃 ${sc.slice(0, 2).map(([i, s]) => s.toFixed(2)).join("/")})`);
+    }
+    if (line.length) exLines.push(`FEATURE_EX ${r[5].slice(0, 50)} (${r[6]}) 낙찰 ${r[1]} | 지금: ${now.slice(0, 4).join(", ")} | ${line.join(" | ")}`);
+  }
+  for (const [k, x] of acc) console.log(`FEATURE_TRIAL ${k} | 표본 ${x.n} | 평균 업체 ${(x.names / x.n).toFixed(2)} | 실제 낙찰자 포함 ${(x.win / x.n * 100).toFixed(1)}% | 업체 1곳당 낙찰·1~5위 적중 ${x.topNames ? (x.top / x.topNames * 100).toFixed(1) : "-"}% (순위 있는 ${x.topN}건)`);
+  for (const l of exLines) console.log(l);
 }
 
 /** 지금 사이트에 있는 공고 몇 건(CHECK_NOTICES)을 고치기 전·후로 분석해 찍는다 */

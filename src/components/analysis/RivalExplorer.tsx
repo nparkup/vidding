@@ -31,14 +31,18 @@ const pct = (n: number, d = 3) => `${(Math.round(n * 10 ** d) / 10 ** d).toFixed
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 interface Saved { bizno: string; name: string }
-/** 저장 키: 다른 출처는 출처마다 따로 (업체 id 가 사업자번호가 아니다) */
-let SAVE_SRC: Src = "g2b";
-const keyOf = (mode: Mode) => KEYS[mode] + (SAVE_SRC === "g2b" ? "" : `.${SAVE_SRC}`);
 function loadSaved(mode: Mode): Saved[] {
-  try { return JSON.parse(localStorage.getItem(keyOf(mode)) ?? "[]") as Saved[]; } catch { return []; }
+  try { return JSON.parse(localStorage.getItem(KEYS[mode]) ?? "[]") as Saved[]; } catch { return []; }
 }
 function save(mode: Mode, list: Saved[]) {
-  try { localStorage.setItem(keyOf(mode), JSON.stringify(list.slice(0, mode === "mine" ? 3 : 20))); } catch { /* 저장 못 해도 화면은 그대로 */ }
+  try { localStorage.setItem(KEYS[mode], JSON.stringify(list.slice(0, mode === "mine" ? 3 : 20))); } catch { /* 저장 못 해도 화면은 그대로 */ }
+}
+/** 다른 출처 관심 업체: 출처마다 따로 (업체 id 가 사업자번호가 아니다). 낙찰 자료의 업체 이름과 id 만 담는다 */
+function loadSavedSrc(src: Src): Saved[] {
+  try { return JSON.parse(localStorage.getItem(`${KEYS.rival}.${src}`) ?? "[]") as Saved[]; } catch { return []; }
+}
+function saveSrc(src: Src, list: Saved[]) {
+  try { localStorage.setItem(`${KEYS.rival}.${src}`, JSON.stringify(list.slice(0, 20).map((x) => ({ bizno: x.bizno, name: x.name })))); } catch { /* 저장 못 해도 화면은 그대로 */ }
 }
 /** 사업자번호 표시 (다른 출처 id 는 그대로 숨긴다) */
 const fmtNo = (src: Src, n: string) => (src === "g2b" ? n.replace(/(\d{3})(\d{2})(\d{5})/, "$1-$2-$3") : "");
@@ -50,7 +54,6 @@ const corpKeyOf = (src: Src, id: string) => (isOther(src) ? `corp:${src}.${id}` 
 export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: Saved }) {
   const src = useAnalysisSrc();
   const other = isOther(src);
-  SAVE_SRC = src;
   const [saved, setSaved] = useState<Saved[]>([]);
   const [input, setInput] = useState("");
   const [bizno, setBizno] = useState("");
@@ -59,7 +62,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
   const [err, setErr] = useState("");
   useEffect(() => {
     if (fixed) { setInput(fixed.bizno); look(fixed.bizno, fixed.name); return; }
-    const l = loadSaved(mode);
+    const l = other ? loadSavedSrc(src) : loadSaved(mode);
     setSaved(l);
     // 우리 회사는 지난번 번호로 바로 조회한다
     if (mode === "mine" && l[0]) { setInput(l[0].bizno); look(l[0].bizno); }
@@ -81,8 +84,8 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
       const name = winnerOf(wins, cid);
       if (!name) { if (hint && !input) setInput(hint); return; }
       if (!input) setInput(name);
-      const next = [{ bizno: corpId(name), name }, ...loadSaved(mode).filter((s) => s.bizno !== cid)];
-      save(mode, next); setSaved(next);
+      const next = [{ bizno: corpId(name), name }, ...loadSavedSrc(src).filter((s) => s.bizno !== cid)];
+      saveSrc(src, next); setSaved(next);
     } catch { setErr("조회 실패"); } finally { setLoading(false); }
   }
   const go = (no: string, hint?: string) => (other ? lookSrc(no, hint) : look(no, hint));
@@ -118,7 +121,10 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
     const el = document.getElementById("rival-no")?.closest(".container-x");
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 88, behavior: "smooth" });
   }
-  const remove = (n: string) => { const next = saved.filter((s) => s.bizno !== n); save(mode, next); setSaved(next); };
+  const remove = (n: string) => {
+    if (other) { const next = loadSavedSrc(src).filter((s) => s.bizno !== n); saveSrc(src, next); setSaved(next); return; }
+    const next = saved.filter((s) => s.bizno !== n); save(mode, next); setSaved(next);
+  };
 
   if (fixed) {
     return (

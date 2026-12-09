@@ -10,7 +10,7 @@
  * 조회 값과 다른 칸만 corpEdit 로 남기고, 다시 조회해도 고친 값이 우선한다 (CorpEditForm, lib/bizProfile applyCorpEdit).
  */
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { accountCall, refreshAccount, useAccount, useAccountRefresh, type AccountMember } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
 import { loadSavedCorp, saveCorp as storeCorp, savedDate } from "@/lib/bizCorp";
@@ -21,6 +21,8 @@ import { CorpCard } from "@/components/premium/NaraPredictFlow";
 import { applyCorpEdit, diffCorpEdit, editedKeys, validIndustries, type CorpEdit } from "@/lib/bizProfile";
 import { CorpEditForm, type CorpEditValues } from "./CorpEditForm";
 import { LoadingBar } from "@/components/premium/LoadingBar";
+import { TrustPicker } from "@/components/premium/TrustPicker";
+import { applyTrustAuto, trustFromCorp } from "@/lib/trustAuto";
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
 const when = (iso: string) => new Date(iso).toLocaleString("ko-KR", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Seoul" });
@@ -99,6 +101,17 @@ export function BusinessSettings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, saved]);
 
+  const lookupCorp = lookup.status === "done" ? lookup.corp : null;
+  /** 신뢰도 가감점 항목 중 공공데이터로 확인되는 것(장애인기업·여성기업) */
+  const trustAuto = useMemo(() => (lookupCorp ? trustFromCorp(lookupCorp) : {}), [lookupCorp]);
+  // 신뢰도 가감점을 저장한 적이 없으면 공공데이터 확인값으로 1차 체크한다
+  const trustSeeded = useRef("");
+  useEffect(() => {
+    if (!lookupCorp || saved?.trustItems || trustSeeded.current === lookupCorp.bizno) return;
+    trustSeeded.current = lookupCorp.bizno;
+    store.setCo((c) => ({ ...c, trustItems: applyTrustAuto(c.trustItems ?? [], trustAuto) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookupCorp, saved?.trustItems, trustAuto]);
   /** 입찰 기업 정보·특허·사업자 정보 수정 값을 한 번에 저장한다 (회원 biz 하나) */
   async function persist(corpEdit: CorpEdit | undefined) {
     const list = shownPatents?.items ?? [];
@@ -216,9 +229,10 @@ export function BusinessSettings() {
                 onExtra={setPatentExtra}
                 onRetry={() => void runPatents(bizno)}
               />
+              <TrustPicker selected={store.co.trustItems ?? []} onChange={(ids) => store.setCo((c) => ({ ...c, trustItems: ids }))} auto={trustAuto} checked={!!corp} settings />
             </div>
             <p className="mt-4 text-xs leading-relaxed text-ink-500">
-              저장한 값은 나라장터·누리장터 입찰 예측에서 이 회사를 조회하면 자동으로 불러옵니다. 특허는 배점표에 특허 항목이 있는 공고에서 씁니다.<br />
+              저장한 값은 나라장터·공동주택·누리장터·국방전자조달 입찰 예측에서 이 회사를 조회하면 자동으로 불러옵니다. 특허는 배점표에 특허 항목이 있는 공고에서 씁니다. 신뢰도 가감점 항목은 공고 화면에서 고치면 그 공고 예측에만 반영됩니다.<br />
               업력·종업원 수는 공공데이터 값과 다르게 고친 경우에만 저장하고, 고치지 않으면 예측할 때마다 최신 공공데이터 값을 씁니다.
             </p>
             {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}

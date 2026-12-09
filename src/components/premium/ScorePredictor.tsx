@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CloseDdayBadge, ScoreBar } from "@/components/Badges";
 import { readDocument, UnsupportedDocError } from "@/lib/docText";
@@ -248,6 +249,7 @@ export function applyBizProfile(store: CompanyStore, p: BizProfile | null | unde
     ...(p.techStaff !== null ? { techStaff: p.techStaff } : {}),
     ...(p.creditGrade ? { creditGrade: p.creditGrade as CreditGrade | "없음" } : {}),
     ...(p.smallFirm !== null ? { smallFirm: p.smallFirm } : {}),
+    ...(p.trustItems ? { trustItems: [...p.trustItems] } : {}),
   }));
   store.setPerfEok(p.perfEok);
   store.setManualPerf(Math.round((Number(p.perfEok) || 0) * 1e8));
@@ -263,6 +265,7 @@ export function bizProfileOf(store: CompanyStore): BizProfile {
     perfEok: store.perfEok,
     creditGrade: co.creditGrade,
     smallFirm: co.smallFirm,
+    trustItems: [...(co.trustItems ?? [])],
   };
 }
 
@@ -757,7 +760,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (savedBiz?.bizno === c.bizno && savedBiz.biz?.patentExtra) setPatentExtra(savedBiz.biz.patentExtra);
     const ta = trustFromCorp(c);
     setTrustAuto(ta);
-    setCo((prev) => ({ ...prev, trustItems: applyTrustAuto(prev.trustItems ?? [], ta) }));
+    // 회원 자기 회사면 사업자정보설정에 저장한 신뢰도 가감점 항목을 그대로 체크한다 (자동 확인과 다르면 '수정됨'으로 보인다)
+    const savedTrust = savedBiz?.bizno === c.bizno ? savedBiz.biz?.trustItems : undefined;
+    setCo((prev) => ({ ...prev, trustItems: savedTrust ? [...savedTrust] : applyTrustAuto(prev.trustItems ?? [], ta) }));
     const filled = [facts.years && "업력", facts.employees && "종업원 수", facts.equityRatio && "자기자본비율", Object.keys(ta).length && "신뢰도 가감점 일부 항목"].filter(Boolean);
     setCorpMsg(c.corpName || c.nts?.registered
       ? filled.length ? `${filled.join("·")}를 공공데이터 조회 결과로 1차로 채웠습니다. 증빙 서류와 다르면 고쳐 주세요.` : "조회 결과에 업력·종업원 수가 없어 직접 입력해 주세요."
@@ -1037,7 +1042,8 @@ null
                 <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">해당 항목 고르기</span><span className="hidden group-open:inline">접기</span></span>
               </summary>
               <div className="border-t border-ink-100 p-4">
-                <TrustPicker rule={result?.trust?.rule ?? active?.trust} selected={co.trustItems ?? []} onChange={(ids) => set("trustItems", ids)} score={result?.trust} auto={trustAuto} checked={!!corp} hideTitle />
+                <TrustPicker rule={result?.trust?.rule ?? active?.trust} selected={co.trustItems ?? []} onChange={(ids) => set("trustItems", ids)} score={result?.trust} auto={trustAuto} checked={!!corp} hideTitle
+                  note={corp && savedBiz?.bizno === corp.bizno && savedBiz.biz?.trustItems ? <>마이페이지 <Link href="/account/business" className="font-semibold underline">사업자정보설정</Link>에 저장한 항목을 불러왔습니다. 여기서 고치면 이 공고 예측에만 반영됩니다.</> : undefined} />
               </div>
             </details>
           </div>

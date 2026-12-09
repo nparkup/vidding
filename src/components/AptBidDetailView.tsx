@@ -126,7 +126,7 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
         listLabel: "공동주택 입찰공고 목록으로",
         originLabel: "K-apt",
         originHref: aptDetailUrl(b.no),
-        origin2: b.link ? { label: `${b.system ?? "입찰 시스템"} 원문`, href: b.link } : undefined,
+        origin2: b.link ? { label: `${b.system ?? "입찰 시스템"} 원문보기`, href: b.link } : undefined,
         predictHref,
         predictLabel: "입찰가격 예측",
         shareHref: aptBidHref(b.no),

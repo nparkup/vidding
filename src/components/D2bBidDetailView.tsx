@@ -11,6 +11,7 @@ import { SrcPriceAnalysis, type RateSample } from "@/components/SrcPriceAnalysis
 import { favOfD2b } from "@/lib/favorites";
 import { shortId } from "@/lib/srcAnalysis";
 import { classify } from "@/lib/classify";
+import { similarTitled } from "@/lib/textSim";
 import type { BizType } from "@/lib/types";
 
 interface Cell { k: string; v: ReactNode; sub?: string; wide?: boolean }
@@ -27,14 +28,19 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
   // 같은 기관·같은 구분 → 같은 기관 전체 → 국방전자조달 같은 구분 → 국방전자조달 전체 순으로 5건 이상인 첫 묶음
   const rated = data.results.filter((r) => r.no !== b.no && r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120);
   const mine = rated.filter((r) => d2bAgencyKey(r.agency) === key);
+  // 공고명이 비슷한 지난 개찰을 먼저 본다 (같은 기관 → 국방전자조달 전체, 같은 구분 안에서 비슷한 순 3건, 2건 이상일 때). lib/textSim.ts similarTitled
+  // 2026-12-09 되짚어 보기(최근 30일 개찰 540건): 1순위 낙찰율 오차 가운데값 1.73 → 1.23%p, 0.5%p 안 29.3 → 37.4%
+  const sameKind = rated.filter((r) => r.kind === b.kind);
   const tiers = [
+    { rows: similarTitled(b.title, mine.filter((r) => r.kind === b.kind), (r) => r.title), label: `같은 기관(${b.agency}) 비슷한 공고명`, chip: `${b.agency} 비슷한 공고명`, min: 2 },
+    { rows: similarTitled(b.title, sameKind, (r) => r.title), label: `국방전자조달 비슷한 공고명(${b.kind})`, chip: `비슷한 공고명 ${b.kind}`, min: 2 },
     { rows: mine.filter((r) => r.kind === b.kind), label: `같은 기관(${b.agency}) ${b.kind}`, chip: `${b.agency} ${b.kind}` },
     { rows: mine, label: `같은 기관(${b.agency})`, chip: b.agency },
-    { rows: rated.filter((r) => r.kind === b.kind), label: `국방전자조달 같은 구분(${b.kind})`, chip: `국방전자조달 ${b.kind}` },
+    { rows: sameKind, label: `국방전자조달 같은 구분(${b.kind})`, chip: `국방전자조달 ${b.kind}` },
     { rows: rated, label: "국방전자조달 전체 평균", chip: "국방전자조달 전체" },
   ];
   // 5건 이상인 묶음이 없으면 자료가 있는 가장 가까운 묶음을 그대로 쓴다 (사용자 요청: 자료가 적어도 투찰금액은 제시)
-  const tier = tiers.find((t) => t.rows.length >= 5) ?? tiers.find((t) => t.rows.length > 0);
+  const tier = tiers.find((t) => t.rows.length >= ("min" in t && t.min ? t.min : 5)) ?? tiers.find((t) => t.rows.length > 0);
   const pool = tier?.rows ?? [];
   const samples: RateSample[] = pool.slice().sort((x, y) => y.openedAt.localeCompare(x.openedAt)).map((r) => [r.openedAt.slice(0, 10), r.ranks[0].rate!] as RateSample);
   const deals = data.contracts.filter((c) => d2bAgencyKey(c.agency) === key).sort((x, y) => (y.date ?? "").localeCompare(x.date ?? ""));

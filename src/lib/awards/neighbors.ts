@@ -60,9 +60,15 @@ const POST_MAX = 3000;
  * 0.2 → 27.2%·8.5%, 0.35 → 26.5%·8.5%, 0.5 → 25.5%·9.2%(빈 목록 5.8%). 관련 없는 업체를 줄이려고 0.5
  */
 export const CONTENT_MIN = 0.5;
-/** 업체가 주로 하는 일과 지금 공고의 유사도 계산 방식·하한 (되짚어 보기로 정함) */
+/**
+ * 업체가 주로 하는 일과 지금 공고의 유사도 계산 방식·하한. 묶음 공고(복지 운영+건강검진+교육 등)에서 다른 업무로
+ * 낙찰받은 업체를 뺀다 (사용자 사례 R26BK01872791: 고려아카데미컨설팅 0.06). 모든 업종 공통.
+ * 되짚어 보기 2,000건(2026-12-09, 낙찰자 포함·업체 1곳당 낙찰/1~5위 적중): 거르기 없음 25.5%·9.2%,
+ * cos 0.1 25.4%·9.5%, 0.15 25.1%·9.6%, 0.2 24.8%·9.8%, 0.3 24.6%·9.8%; 같은 일 비율(share) 0.1~0.35 23.1~23.5%·9.3~9.4%.
+ * 0.2 이상은 정보시스템 유지보수처럼 공고명 낱말이 다양한 업종의 진짜 업체(0.1~0.2)까지 빠져 0.1.
+ */
 export const CORP_MODE: "cos" | "share" | "none" = "cos";
-export const CORP_MIN = 0.2;
+export const CORP_MIN = 0.1;
 /** 업체가 주로 하는 일을 볼 때 쓰는 최근 과거 낙찰 수 */
 const CORP_ROWS = 400;
 /** 참가 예상 기업을 모을 비슷한 과거 낙찰 수 */
@@ -225,11 +231,15 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
       if (p.winner) add(p.winner, s, true);
       for (const n of p.top) if (n && n !== p.winner) add(n, s, false);
     }
-    let ranked = [...score].sort((a, b) => b[1].s - a[1].s);
+    const all = [...score].sort((a, b) => b[1].s - a[1].s);
     // 묶음 공고(복지 운영+건강검진+교육 등)에서 다른 업무로 낙찰받은 업체는 뺀다: 업체가 주로 하는 일이 지금 공고와 달라야 빠진다
-    if (opt.corpMode !== "none" && opt.corpMin) ranked = ranked.filter(([name]) => corpFit(name, contentKw, tkn) >= opt.corpMin!);
-    if (debug) for (const [name] of [...score].sort((a, b) => b[1].s - a[1].s).slice(0, 15)) debug.push(`[업체] ${name} ${corpFit(name, contentKw, tkn).toFixed(2)}`);
-    const corps = ranked.slice(0, max).map(([name, v]) => [name, v.w, v.t] as NeighborCorp);
+    const ranked: typeof all = [];
+    for (const e of all) {
+      if (ranked.length >= max) break;
+      if (opt.corpMode === "none" || !opt.corpMin || corpFit(e[0], contentKw, tkn) >= opt.corpMin) ranked.push(e);
+    }
+    if (debug) for (const [name] of all.slice(0, 15)) debug.push(`[업체] ${name} ${corpFit(name, contentKw, tkn).toFixed(2)}`);
+    const corps = ranked.map(([name, v]) => [name, v.w, v.t] as NeighborCorp);
     return corps.length ? { n: near.length, corps } : undefined;
   }
   return { size: past.length, features: fid.size, query };

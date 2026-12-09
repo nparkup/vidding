@@ -231,7 +231,7 @@ export default async function Home() {
     {
       engine: "atlas" as EngineId,
       label: "공고 분석 · 가능성 점수",
-      title: <>낙찰 가능성을 알고리즘이<br />항목별로 분석합니다.</>,
+      title: <>낙찰 가능성을 알고리즘이<br />항목별로 분석합니다</>,
       points: [<><b>면허 30·지역 20·규모 15점</b>, 3개 필수 조건을 먼저 판정합니다</>, <>유사 공고 평균 참여업체 수로 <b>경쟁 강도 15점</b>을 계산합니다</>, <><b>실적 10점·준비 기간 10점</b>까지 더해 100점 만점으로 평가합니다</>],
       use: ["입찰 담당자가 없는 소프트웨어 업체", "점수와 근거를 보고 대표가 바로 참가 여부를 정합니다. 따로 회의할 필요가 없습니다."],
       visual: (
@@ -263,7 +263,7 @@ export default async function Home() {
     {
       engine: "atlas" as EngineId,
       label: "제출 서류",
-      title: "계약방법에 맞는 제출서류를 빠짐없이 정리합니다",
+      title: <>계약방법에 맞는 제출서류를<br />빠짐없이 정리합니다</>,
       points: [<>적격심사·협상계약 등 <b>계약방법별</b> 서류를 나눠 드립니다</>, <>서류마다 <b>발급처와 유효기간</b> 주의사항을 붙입니다</>, <>입찰 참가 전·제출·낙찰 후 <b>단계별</b>로 나눠 보여 드립니다</>],
       use: ["처음 공공 입찰에 참가하는 업체", "정리된 목록대로 서류를 모으고, 공고문 원문과 한 번 더 맞춰 봅니다."],
       visual: (
@@ -494,7 +494,7 @@ export default async function Home() {
       {/* 비교 */}
       <section className="container-x pt-28">
         <div className="text-center">
-          <h2 className="h-section">입찰정보 사이트는 많은데,<br />왜 여전히 힘들까요?</h2>
+          <h2 className="h-section">입찰정보 사이트는 많은데<br />왜 여전히 힘들까요?</h2>
         </div>
         {/* 데스크톱: 항목별 한 줄 비교 표, 비드매트릭스 열을 강조 */}
         <div className="relative mt-14 hidden lg:block">
@@ -580,7 +580,7 @@ export default async function Home() {
       {/* 이런 업체에 */}
       <section className="container-x pt-28">
         <div className="text-center">
-          <h2 className="h-section">이런 기업에는 <Brand tail="매트릭스" />가 필요해요.</h2>
+          <h2 className="h-section">이런 기업에는 <Brand tail="매트릭스" />가 필요해요</h2>
         </div>
         <div className="mt-12 grid gap-5 md:grid-cols-3">
           {PERSONAS.map((p, i) => (
@@ -620,7 +620,7 @@ export default async function Home() {
           <div className="pointer-events-none absolute -left-32 bottom-0 h-96 w-96 rounded-full bg-mint/25 blur-[120px]" />
           <div className="container-x relative grid items-center gap-6 py-16 sm:py-20 lg:grid-cols-[1.1fr_1fr]">
             <div>
-              <h2 className="text-3xl font-extrabold tracking-[-0.03em] sm:text-5xl sm:leading-[1.15]">입찰 분석,<br />오늘부터 시작해 보세요.</h2>
+              <h2 className="text-3xl font-extrabold tracking-[-0.03em] sm:text-5xl sm:leading-[1.15]">입찰 분석!<br />오늘부터 시작해 보세요</h2>
               <p className="mt-5 max-w-lg text-ink-300">조건을 남겨 주시면 지금 참가 가능한 공고 목록을 바로 보여드리고, 그중 입찰공고 <TrialN />건은 <Brand tail="프리비전" dark />으로 평가점수를 무료 예측해 보실 수 있습니다.</p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link href="/apply" className="btn-gold px-7 text-base">무료 체험 시작하기</Link>

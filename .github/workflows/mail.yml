@@ -6,9 +6,17 @@ name: 맞춤 공고 메일
 # 메일 발송 Secrets: SMTP_HOST, SMTP_PORT(기본 587, 465면 SSL), SMTP_USER, SMTP_PASS, MAIL_FROM(예: 비드매트릭스 <hello@bidmatrix.kr>)
 #   SMTP_HOST 가 없으면 보내지 않고 대상 회원·건수만 기록한다
 # 지난 메일 때 본 공고 목록은 Actions 캐시(mail-seen-*)에 둔다. 캐시가 없으면 최근 하루 사이 공고만 보낸다
+# GitHub 정기 실행은 몇 시간씩 늦거나 빠지는 일이 잦아(2026-12-07·08 실측 5~9시간 지연) 여러 번 걸어 두고,
+# 정기 배포가 끝날 때도 실행한다. 손으로 돌린 실행이 아니면 하루 한 번만 보낸다 (scripts/mail/daily.ts ONCE_A_DAY)
 on:
   schedule:
     - cron: "10 23 * * 0-4"   # 월~금 08:10 KST (06:40 정기 배포가 공고를 새로 받은 뒤)
+    - cron: "40 23 * * 0-4"   # 08:40 (앞 실행이 빠졌을 때)
+    - cron: "25 0 * * 1-5"    # 09:25
+    - cron: "25 1 * * 1-5"    # 10:25
+  workflow_run:
+    workflows: ["GitHub Pages 배포"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -25,6 +33,7 @@ concurrency:
 
 jobs:
   send:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -65,6 +74,7 @@ jobs:
           CORP_API_URL: ${{ steps.api.outputs.url }}
           MAIL_KEY: ${{ steps.api.outputs.key }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+          ONCE_A_DAY: ${{ github.event_name != 'workflow_dispatch' && '1' || '' }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}

@@ -31,19 +31,8 @@ import { aptBidHref, bidHref } from "@/lib/links";
 
 export const revalidate = 600;
 
-/** 공동주택 입찰공고 업종을 나라장터 업종 기준에 맞춘다. 나라장터에 없는 아파트 업무는 그 이름 그대로 둔다 */
-const APT_TO_BIZ: Record<string, [Biz, string]> = {
-  청소: ["용역", "청소"],
-  경비: ["용역", "경비"],
-  소독: ["용역", "방역·소독"],
-  승강기유지: ["용역", "승강기유지"],
-  전기안전관리: ["용역", "전기안전관리"],
-  "정화조·저수조": ["용역", "정화조·저수조"],
-  "기타 용역": ["용역", "기타 용역"],
-  "주택관리(위탁)": ["용역", "주택관리(위탁)"],
-  공사: ["공사", "공동주택 보수공사"],
-  "물품·기타": ["물품", "기타 물품"],
-};
+/** 공동주택 입찰공고 업종의 업무 구분 (공사·물품 외에는 용역) */
+const APT_BIZ: Record<string, Biz> = { 공사: "공사", "물품·기타": "물품" };
 
 const COMPARE = [
   ["공고 탐색", "직접 키워드 검색, 수백 건 확인", "조건에 맞는 공고만 매일 배달"],
@@ -169,41 +158,21 @@ export default async function Home() {
     // 기관이 적으면 띠 한 바퀴가 화면보다 짧아 빈 곳이 보이므로 같은 목록을 이어 붙여 24칸 이상으로 만든다
     return list.length ? Array.from({ length: Math.ceil(24 / list.length) }, () => list).flat() : [];
   })();
-  // 업무 구분·업종별 진행 중 공고 수: 나라장터·공동주택·누리장터·국방전자조달을 같은 업종 기준으로 합친다 (외자는 물품)
+  // 업무 구분별 진행 중 공고 수: 나라장터·공동주택·누리장터·국방전자조달을 같은 기준으로 합친다 (외자는 물품)
   const d2bOpen = (await getD2bBids()).items.filter((b) => new Date(b.closeAt).getTime() > builtAt);
   const nuriOpen = (await getNuriBids()).items.filter((b) => new Date(b.closeAt).getTime() > builtAt);
   const naraOpen = bids.filter((b) => new Date(b.closeAt).getTime() > builtAt);
   const groupOf = (c: string): Biz | undefined => (Object.keys(CATEGORY_GROUPS) as Biz[]).find((g) => (CATEGORY_GROUPS[g] as readonly string[]).includes(c));
-  const tally = new Map<Biz, { by: Record<SourceKey, number>; cats: Map<string, number> }>(
-    (["용역", "공사", "물품"] as Biz[]).map((g) => [g, { by: { g2b: 0, apt: 0, nuri: 0, d2b: 0 }, cats: new Map() }]),
-  );
-  const add = (g: Biz, src: SourceKey, c: string) => {
-    const t = tally.get(g)!;
-    t.by[src]++;
-    t.cats.set(c, (t.cats.get(c) ?? 0) + 1);
-  };
+  const tally = new Map<Biz, Record<SourceKey, number>>((["용역", "공사", "물품"] as Biz[]).map((g) => [g, { g2b: 0, apt: 0, nuri: 0, d2b: 0 }]));
+  const add = (g: Biz, src: SourceKey) => { tally.get(g)![src]++; };
   for (const b of naraOpen) {
     const t: BizType = b.bizType ?? "용역";
-    add(t === "외자" ? "물품" : t, "g2b", b.category);
+    add(t === "외자" ? "물품" : t, "g2b");
   }
-  for (const b of aptOpen) {
-    const [g, c] = APT_TO_BIZ[b.category] ?? ["용역", "기타 용역"];
-    add(g, "apt", c);
-  }
-  for (const b of nuriOpen) {
-    const g = groupOf(b.category) ?? (b.biz === "공사" ? "공사" : b.biz === "물품" ? "물품" : "용역");
-    add(g, "nuri", groupOf(b.category) ? b.category : g === "공사" ? "기타 공사" : g === "물품" ? "기타 물품" : "기타 용역");
-  }
-  for (const b of d2bOpen) {
-    const g: Biz = b.kind === "시설공사" ? "공사" : b.kind === "물품" ? "물품" : groupOf(b.category) ?? "용역";
-    add(g, "d2b", groupOf(b.category) === g ? b.category : g === "공사" ? "기타 공사" : g === "물품" ? "기타 물품" : "기타 용역");
-  }
-  const byBiz: BizSummary[] = [...tally].map(([biz, t]) => ({
-    biz,
-    by: t.by,
-    n: t.by.g2b + t.by.apt + t.by.nuri + t.by.d2b,
-    cats: [...t.cats].map(([c, n]) => ({ c, n })).sort((x, y) => y.n - x.n),
-  }));
+  for (const b of aptOpen) add(APT_BIZ[b.category] ?? "용역", "apt");
+  for (const b of nuriOpen) add(groupOf(b.category) ?? (b.biz === "공사" ? "공사" : b.biz === "물품" ? "물품" : "용역"), "nuri");
+  for (const b of d2bOpen) add(b.kind === "시설공사" ? "공사" : b.kind === "물품" ? "물품" : groupOf(b.category) ?? "용역", "d2b");
+  const byBiz: BizSummary[] = [...tally].map(([biz, by]) => ({ biz, by, n: by.g2b + by.apt + by.nuri + by.d2b }));
   const allBy: Record<SourceKey, number> = { g2b: naraOpen.length, apt: aptOpen.length, nuri: nuriOpen.length, d2b: d2bOpen.length };
   const allTotal = allBy.g2b + allBy.apt + allBy.nuri + allBy.d2b;
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useShowMore } from "@/components/ShowMore";
 import type { AptBid, AptHistory, AptPastDeal } from "@/lib/apt";
 import type { AptPriceForecast } from "@/lib/aptPrice";
 import { contractMonths } from "@/lib/aptPrice";
@@ -239,6 +240,12 @@ function TrendCard({ same }: { same: AptPastDeal[] }) {
       </Box>
     );
   }
+  return <TrendBody same={same} />;
+}
+
+function TrendBody({ same }: { same: AptPastDeal[] }) {
+  // 최근 3건만 먼저, 나머지는 더 보기 (사용자 요청 2026-12-09, 네 출처 공통)
+  const more = useShowMore(same);
   return (
     <Box title="같은 단지 계약 추이" sub={`최근 ${same.length}건, 최근순`}>
       <ColumnChart
@@ -250,7 +257,7 @@ function TrendCard({ same }: { same: AptPastDeal[] }) {
         }))}
       />
       <ul className="mt-3 divide-y divide-ink-100 rounded-xl border border-ink-100 text-sm">
-        {same.map((d, i) => {
+        {more.visible.map((d, i) => {
           const older = same[i + 1];
           return (
             <li key={d.no} className="min-w-0 px-3 py-2">
@@ -264,12 +271,14 @@ function TrendCard({ same }: { same: AptPastDeal[] }) {
           );
         })}
       </ul>
+      {more.button}
       <p className="mt-2 text-xs text-ink-300">계약 기간이 다르면(1년·2년) 금액이 크게 달라 보일 수 있습니다.</p>
     </Box>
   );
 }
 
 function SimilarCard({ similar, region, category }: { similar: AptPastDeal[]; region: string; category: string }) {
+  const more = useShowMore(similar);
   const counted = similar.filter((d) => d.bidders);
   return (
     <Box title={`${region || "같은 지역"} ${category} 비슷한 규모 최근 낙찰`} sub={counted.length ? `응찰 업체 평균 ${(counted.reduce((a, d) => a + (d.bidders ?? 0), 0) / counted.length).toFixed(1)}곳 (${counted.length}건)` : "같은 단지 제외, 최근순"}>
@@ -279,7 +288,7 @@ function SimilarCard({ similar, region, category }: { similar: AptPastDeal[]; re
         <>
         {/* 휴대폰: 표를 가로로 밀지 않고 한 건씩 카드로 */}
         <ul className="divide-y divide-ink-100 sm:hidden">
-          {similar.map((d) => (
+          {more.visible.map((d) => (
             <li key={d.no} className="py-2.5">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{d.apt}</span>
@@ -304,7 +313,7 @@ function SimilarCard({ similar, region, category }: { similar: AptPastDeal[]; re
               </tr>
             </thead>
             <tbody>
-              {similar.map((d) => (
+              {more.visible.map((d) => (
                 <tr key={d.no} className="border-b border-ink-100/70 align-top">
                   <td className="whitespace-nowrap py-2 pr-3 tabular-nums text-ink-500">{d.date}</td>
                   <td className="py-2 pr-3"><span className="font-semibold">{d.apt}</span><span className="block text-xs text-ink-500">{d.title}</span></td>
@@ -316,6 +325,7 @@ function SimilarCard({ similar, region, category }: { similar: AptPastDeal[]; re
             </tbody>
           </table>
         </div>
+        {more.button}
         </>
       )}
     </Box>

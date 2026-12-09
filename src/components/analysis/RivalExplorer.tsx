@@ -77,6 +77,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
       try {
         const wins = await srcCorpWins(src as OtherSrc, cid);
         setData({ ready: true, wins } as AwardLookup);
+        if (fixed) return;
         const name = winnerOf(wins, cid) || hint || loadSaved(mode).find((s) => s.bizno === cid)?.name || "";
         if (name && !input) setInput(name);
         const next = [{ bizno: cid, name }, ...loadSaved(mode).filter((s) => s.bizno !== cid)];

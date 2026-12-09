@@ -37,7 +37,7 @@ const APT_BIZ: Record<string, Biz> = { 공사: "공사", "물품·기타": "물�
 const COMPARE = [
   ["공고 탐색", "직접 키워드 검색, 수백 건 확인", "조건에 맞는 공고만 매일 배달"],
   ["공고 범위", "나라장터와 공동주택 입찰공고를 사이트마다 따로 확인", "나라장터 전 업종과 아파트 관리 입찰을 한 곳에서"],
-  ["업종 범위", "전 업종 공고를 한 목록에 나열", "전 업종 수집 후 귀사 면허에 맞는 공고만"],
+  ["업종 범위", "전 업종 공고를 한 목록에 나열", "전 업종 수집, 입력한 면허로 참가 가능 여부 판정"],
   ["참가 가능 여부", "공고문을 열어 직접 판단", "면허·지역·규모 3개 필수 조건 알고리즘 판정"],
   ["준비 서류", "공고문·규정을 직접 해석", "계약방법별 제출 서류 정리"],
   ["입찰 판단", "투찰가 분석 위주", "필수 조건 판정 후 항목별 가중 평가"],
@@ -139,10 +139,10 @@ export default async function Home() {
   const eligible = rank(bids, buildClient).filter((r) => r.eligible);
   const clientEligible = rank(bids, client).filter((r) => r.eligible);
   const funnel = [
-    ["오늘 수집한 전 업종 공고", bids.length],
-    ["보유 면허로 참가 가능", okAt(1)],
-    ["영업 지역 참가 가능", okAt(2)],
-    ["규모까지 맞는 최종 추천", eligible.length],
+    ["나라장터 전 업종 공고", bids.length],
+    ["면허 조건이 맞는 공고", okAt(1)],
+    ["지역 조건까지 맞는 공고", okAt(2)],
+    ["규모까지 맞아 참가 가능", eligible.length],
   ] as const;
   const cut = bids.length ? Math.round((1 - eligible.length / bids.length) * 100) : 0;
 
@@ -206,18 +206,18 @@ export default async function Home() {
     {
       engine: "finder" as EngineId,
       label: "면허·지역·규모 1차 선별",
-      title: <>참가할 수 없는 공고는<br />알아서 자동으로 걸러줍니다</>,
-      points: [<>보유 <b>면허</b>가 맞지 않는 공고를 먼저 제외합니다</>, <>공고문의 <b>지역제한</b>을 읽어 참가 가능 지역만 남깁니다</>, <>수행 가능한 <b>용역 규모</b>를 벗어난 공고를 거릅니다</>],
-      use: ["실내건축 공사 업체", "하루 2천 건 넘는 전국 공고를 훑던 시간을 줄이고, 남은 몇 건만 꼼꼼히 검토합니다."],
+      title: <>면허·지역·규모를 입력하면<br />참가 가능 여부를 판정합니다</>,
+      points: [<>입력한 <b>보유 면허</b>와 공고의 투찰가능업종을 비교합니다</>, <>공고의 <b>지역제한</b>과 영업 지역을 비교해 참가 가능 여부를 표시합니다</>, <>정한 <b>금액 범위</b>를 벗어난 공고를 구분하고, 참가 가능한 공고만 볼 수 있습니다</>],
+      use: ["실내건축 공사 업체", "나라장터 공고 화면에 조건을 한 번 입력하고, 참가 가능으로 표시된 공고만 꼼꼼히 검토합니다. 입찰점수 예측에서는 사업자정보설정에 저장한 업종·지역으로 참가할 수 없는 공고를 빼고 보여 줍니다."],
       visual: (
         <div className="rounded-2xl bg-white p-5 shadow-lift">
-          <p className="text-xs font-semibold text-ink-400">예시 고객사 조건으로 오늘 공고를 거른 결과</p>
+          <p className="text-xs font-semibold text-ink-400">예시 조건(실내건축 공사 업체)을 입력했을 때 나라장터 공고 판정 결과</p>
           <ul className="mt-4 space-y-2.5">
             {funnel.map(([k, v], i) => (
               <li key={k}>
                 <div className="mb-1 flex justify-between text-sm">
                   <span className={i === 3 ? "font-bold text-mint-700" : "text-ink-500"}>{k}</span>
-                  <span className="font-bold tabular-nums">{v}건</span>
+                  <span className="font-bold tabular-nums">{v.toLocaleString("ko-KR")}건</span>
                 </div>
                 <div className="h-3 overflow-hidden rounded-full bg-paper">
                   <div className={`h-full rounded-full ${i === 3 ? "bg-mint" : "bg-ink-200"}`} style={{ width: `${bids.length ? Math.max(4, (v / bids.length) * 100) : 0}%` }} />

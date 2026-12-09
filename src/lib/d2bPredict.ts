@@ -12,12 +12,14 @@ import { d2bAgencyKey, d2bPredId, type D2bBid, type D2bBidsFile, type D2bKind, t
 import type { Bid, BidAttachment, BizType, ContractMethod, License, Region, ServiceCategory } from "./types";
 import { REGIONS } from "./types";
 import { loadSiteJson } from "./useSiteJson";
+import { nearestOpenings } from "./textSim";
+import { wquant } from "./rateStats";
 
 export interface D2bPredictDocs { files: BidAttachment[]; qual: BidQual }
 
 export interface D2bRateStat {
-  /** 같은 기관(5건 이상) 또는 같은 구분 전체 */
-  scope: "agency" | "kind";
+  /** near: 같은 구분 가운데 공고명·금액·기관이 가까운 지난 개찰(최근 가중), agency·kind: 예전 저장 결과 */
+  scope: "near" | "agency" | "kind";
   n: number;
   p25: number;
   p50: number;
@@ -103,20 +105,30 @@ export function d2bQual(b: D2bBid): BidQual {
   };
 }
 
-const q = (xs: number[], p: number) => { const s = [...xs].sort((a, b) => a - b); const i = (s.length - 1) * p; const lo = Math.floor(i); return +(s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo)).toFixed(3); };
 
-/** 같은 기관(5건 이상이면) 또는 같은 구분 공고의 개찰 1순위 투찰률 분포 */
-export function d2bRateOf(results: D2bResult[], b?: D2bBid): D2bRateStat | undefined {
+/**
+ * 같은 구분 지난 개찰 가운데 공고명·금액·기관이 가까운 20건의 1순위 투찰률 분포. 최근 개찰일수록 무겁게(90일마다 절반).
+ * 공고 상세(D2bBidDetailView)와 같은 표본·같은 가중이다. 2026-12-09 되짚어 보기는 lib/textSim.ts nearestOpenings 참고
+ */
+export const D2B_NEAR_N = 20;
+export const D2B_HALF_LIFE = 90;
+export const d2bBaseOf = (r: D2bResult) => (r.ranks[0]?.amount && r.ranks[0].rate ? r.ranks[0].amount / (r.ranks[0].rate / 100) : undefined);
+
+export function d2bNear(results: D2bResult[], b: D2bBid): D2bResult[] {
+  const ok = (r: D2bResult) => r.no !== b.no && !!r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120 && (r.ranks[0].amount ?? 0) > 0;
+  return nearestOpenings({ title: b.title, agency: d2bAgencyKey(b.agency), base: b.base ?? b.budget ?? b.estPrice }, results.filter((r) => r.kind === b.kind && ok(r)), {
+    title: (r) => r.title, agency: (r) => d2bAgencyKey(r.agency), base: d2bBaseOf,
+  }, D2B_NEAR_N);
+}
+
+export function d2bRateOf(results: D2bResult[], b?: D2bBid, now = Date.now()): D2bRateStat | undefined {
   if (!b) return undefined;
-  const ok = (r: D2bResult) => r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120;
-  const kind = results.filter((r) => r.kind === b.kind && ok(r));
-  const key = d2bAgencyKey(b.agency);
-  const agency = kind.filter((r) => d2bAgencyKey(r.agency) === key);
-  const [scope, pool] = agency.length >= 5 ? ["agency", agency] as const : ["kind", kind] as const;
+  const pool = d2bNear(results, b);
   if (pool.length < 5) return undefined;
-  const rates = pool.map((r) => r.ranks[0].rate!);
+  const ws = pool.map((r) => ({ v: r.ranks[0].rate!, w: Math.pow(0.5, Math.max(0, now - Date.parse(r.openedAt)) / (D2B_HALF_LIFE * 86400e3)) }));
+  const q = (p: number) => +wquant(ws, p).toFixed(3);
   const bs = pool.map((r) => r.bidders ?? 0).filter((n) => n > 0);
-  return { scope, n: pool.length, p25: q(rates, 0.25), p50: q(rates, 0.5), p75: q(rates, 0.75), bidders: bs.length ? Math.round(bs.reduce((a, c) => a + c, 0) / bs.length) : 0 };
+  return { scope: "near", n: pool.length, p25: q(0.25), p50: q(0.5), p75: q(0.75), bidders: bs.length ? Math.round(bs.reduce((a, c) => a + c, 0) / bs.length) : 0 };
 }
 
 /** 같은 기관의 지난 개찰 (최근 순) */

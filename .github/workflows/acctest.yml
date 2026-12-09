@@ -2,12 +2,11 @@ name: acctest (임시)
 on:
   push:
     branches: [claude/project-thread-2u0fax]
-    paths: [scripts/_acc.ts, .github/workflows/acctest.yml]
+    paths: [scripts/_acc.ts, .github/workflows/acctest.yml, src/lib/**]
 jobs:
   t:
     runs-on: ubuntu-latest
     timeout-minutes: 50
-    strategy: { matrix: { part: [src, nara] }, fail-fast: false }
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -17,4 +16,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm }
       - run: npm ci
-      - run: npx tsx --conditions=react-server scripts/_acc.ts ${{ matrix.part }}
+      - run: npx tsx --conditions=react-server scripts/_acc.ts

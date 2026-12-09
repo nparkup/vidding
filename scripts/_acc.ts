@@ -1,127 +1,87 @@
-/* 임시 측정: 최근 가중·비슷한 개찰 k건·참가 업체 수·분위 범위. 머지하지 않는다 */
+/* 임시 측정 2: 실제 적용 함수로 확인 + 공동주택 변화율 최근 가중. 머지하지 않는다 */
 import { gunzipSync } from "node:zlib";
 import { r2Get } from "./awards/r2";
-import { similarTitled, similarity, titleKey } from "../src/lib/textSim";
-import { rateStats, rateDefault, type RateSample } from "../src/lib/rateStats";
-import { assessSamples, assessStats, assessHit } from "../src/lib/awards/assess";
-import type { AgencyIndexFile, AgencyRow } from "../src/lib/awards/analysis";
+import { similarity, titleKey } from "../src/lib/textSim";
+import { rateStats, rateDefault, wquant, type RateSample } from "../src/lib/rateStats";
+import { d2bNear, d2bRateOf } from "../src/lib/d2bPredict";
+import type { D2bBid, D2bResult } from "../src/lib/d2b";
 
 const SITE = "https://nparkup.github.io/vidding";
-const part = process.argv[2] ?? "src";
 const med = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : NaN; };
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const pct = (a: number, n: number) => `${(a / n * 100).toFixed(1)}%`;
-type R = { no: string; title: string; agency: string; at: string; kind: string; award: string; rate: number; base: number; bidders: number };
+const line = (k: string, e: number[]) => console.log(`${k} n=${e.length} 오차중앙 ${med(e).toFixed(3)} 평균 ${mean(e).toFixed(3)} 0.5안 ${pct(e.filter((x) => x <= 0.5).length, e.length)} 1안 ${pct(e.filter((x) => x <= 1).length, e.length)}`);
 
-function evalSrc(name: string, rows: R[], nuri: boolean) {
-  rows.sort((a, b) => a.at.localeCompare(b.at));
-  const last = rows[rows.length - 1].at;
-  const from = new Date(new Date(last).getTime() - Number(process.env.DAYS || 60) * 864e5).toISOString();
-  const T = rows.filter((r) => r.at >= from);
-  const old = (t: R, pool: R[]) => { const mine = pool.filter((r) => r.agency === t.agency); const tiers = nuri ? [mine.filter((r) => r.kind === t.kind), mine, pool.filter((r) => r.kind === t.kind && r.award === t.award), pool.filter((r) => r.kind === t.kind), pool] : [mine.filter((r) => r.kind === t.kind), mine, pool.filter((r) => r.kind === t.kind), pool]; return tiers.find((x) => x.length >= 5) ?? tiers.find((x) => x.length) ?? []; };
-  const now = (t: R, pool: R[]) => { const k = pool.filter((r) => r.kind === t.kind); const a = similarTitled(t.title, k.filter((r) => r.agency === t.agency), (r) => r.title); if (a.length >= 2) return a; const b = similarTitled(t.title, k, (r) => r.title); return b.length >= 2 ? b : old(t, pool); };
-  const knn = (k: number) => (t: R, pool: R[]) => {
-    const c = pool.filter((r) => r.kind === t.kind); if (!c.length) return old(t, pool);
-    const lb = Math.log10(t.base), tk = titleKey(t.title);
-    return c.map((r) => ({ r, d: Math.abs(Math.log10(r.base) - lb) / 0.5 - (r.agency === t.agency ? 0.5 : 0) + (1 - similarity(tk, titleKey(r.title))) * 1.5 })).sort((a, b) => a.d - b.d).slice(0, k).map((x) => x.r);
-  };
-  const pools: Record<string, (t: R, p: R[]) => R[]> = { "예전": old, "지금(PR412)": now, knn3: knn(3), knn5: knn(5), knn10: knn(10), knn20: knn(20) };
-  pools["지금, 이름 비슷한 것 없으면 knn10"] = (t, p) => { const k = p.filter((r) => r.kind === t.kind); const a = similarTitled(t.title, k.filter((r) => r.agency === t.agency), (r) => r.title); if (a.length >= 2) return a; const b = similarTitled(t.title, k, (r) => r.title); return b.length >= 2 ? b : knn(10)(t, p); };
-  const hls = [0, 365, 180, 90, 60, 30];
-  // 표본별 무게 가운데 값 (표본 1~4건)
-  const wmed = (xs: R[], at: string, hl: number) => { if (!hl) return med(xs.map((r) => r.rate)); const ws = xs.map((r) => ({ v: r.rate, w: Math.pow(0.5, (Date.parse(at) - Date.parse(r.at)) / 864e5 / hl) })).sort((a, b) => a.v - b.v); const tot = ws.reduce((a, b) => a + b.w, 0); let c = 0; for (const x of ws) { c += x.w; if (c >= tot / 2) return x.v; } return ws[ws.length - 1].v; };
-  console.log(`${name} 개찰 ${rows.length} · 시험 ${T.length}`);
-  const prior = T.map((t) => rows.filter((r) => r.at < t.at && r.no !== t.no));
-  for (const [pn, pf] of Object.entries(pools)) {
-    const picks = T.map((t, i) => pf(t, prior[i]));
-    for (const hl of hls) {
-      const e: number[] = []; let cov = 0, covN = 0, pin = 0;
-      T.forEach((t, i) => {
-        const s = picks[i]; if (!s.length) return;
-        const samples: RateSample[] = s.slice().sort((a, b) => b.at.localeCompare(a.at)).map((r) => [r.at.slice(0, 10), r.rate]);
-        const st = rateStats(samples, { halfLifeDays: hl || undefined, asOf: t.at });
-        const pred = st ? rateDefault(st) : wmed(s, t.at, hl);
-        e.push(Math.abs(pred - t.rate));
-        if (st) { covN++; if (t.rate >= st.q[0] && t.rate <= st.q[4]) cov++; const L = (q: number, p: number) => (t.rate - q) * (p - (t.rate < q ? 1 : 0)); pin += L(st.q[0], 0.1) + L(st.q[4], 0.9); }
-      });
-      console.log(`${name} ${pn.padEnd(22)} 반감 ${String(hl || "-").padStart(3)} n=${e.length} 오차중앙 ${med(e).toFixed(3)} 평균 ${mean(e).toFixed(3)} 0.5안 ${pct(e.filter((x) => x <= 0.5).length, e.length)} 1안 ${pct(e.filter((x) => x <= 1).length, e.length)} | 10~90% 범위 적중 ${covN ? pct(cov, covN) : "-"} (n=${covN}) 핀볼 ${covN ? (pin / covN).toFixed(3) : "-"}`);
-    }
-  }
-  // 3) 물품 참가 업체 수: 같은 구분 지난 개찰로 낙찰율 ~ log(참가수) 기울기, 예상 참가수(같은 기관·구분 지난 가운데값)로 보정
-  const goods = (k: string) => nuri ? k === "물품" : k === "물품";
-  for (const mode of ["예상 참가수", "실제 참가수(상한)"]) {
-    for (const hl of [0, 90]) {
-      const e0: number[] = [], e1: number[] = [];
-      T.forEach((t, i) => {
-        if (!goods(t.kind) || !(t.bidders > 0)) return;
-        const p = prior[i].filter((r) => r.kind === t.kind && r.bidders > 0); if (p.length < 30) return;
-        const x = p.map((r) => Math.log(r.bidders)), y = p.map((r) => r.rate); const mx = mean(x), my = mean(y);
-        const slope = x.reduce((a, v, j) => a + (v - mx) * (y[j] - my), 0) / x.reduce((a, v) => a + (v - mx) ** 2, 0);
-        const s = now(t, prior[i]); if (!s.length) return;
-        const samples: RateSample[] = s.slice().sort((a, b) => b.at.localeCompare(a.at)).map((r) => [r.at.slice(0, 10), r.rate]);
-        const st = rateStats(samples, { halfLifeDays: hl || undefined, asOf: t.at });
-        const base = st ? rateDefault(st) : wmed(s, t.at, hl);
-        const sb = s.filter((r) => r.bidders > 0); if (!sb.length) return;
-        const poolLog = mean(sb.map((r) => Math.log(r.bidders)));
-        const ag = prior[i].filter((r) => r.agency === t.agency && r.kind === t.kind && r.bidders > 0);
-        const est = mode.startsWith("실제") ? Math.log(t.bidders) : ag.length >= 3 ? Math.log(med(ag.map((r) => r.bidders))) : poolLog;
-        e0.push(Math.abs(base - t.rate)); e1.push(Math.abs(base + slope * (est - poolLog) - t.rate));
-      });
-      if (e0.length) console.log(`${name} 물품 ${mode} 반감 ${hl || "-"} n=${e0.length} 보정 전 오차중앙 ${med(e0).toFixed(3)} 평균 ${mean(e0).toFixed(3)} → 보정 후 ${med(e1).toFixed(3)} 평균 ${mean(e1).toFixed(3)}`);
-    }
-  }
-}
-
-async function src() {
+async function d2b() {
   const d = await fetch(`${SITE}/d2b-bids-data.json`).then((r) => r.json());
-  evalSrc("D2B", (d.results as any[]).filter((r) => r.ranks?.[0]?.rate > 50 && r.ranks[0].rate < 120 && r.ranks[0].amount > 0)
-    .map((r) => ({ no: r.no, title: r.title, agency: (r.agency ?? "").replace(/\s/g, ""), at: r.openedAt, kind: r.kind, award: r.award ?? "", rate: r.ranks[0].rate, base: r.ranks[0].amount / (r.ranks[0].rate / 100), bidders: r.bidders ?? 0 })), false);
-  const n = await fetch(`${SITE}/nuri-bids-data.json`).then((r) => r.json());
-  evalSrc("NURI", (n.results as any[]).filter((r) => r.state === "개찰완료" && r.ranks?.[0]?.rate > 50 && r.ranks[0].rate < 120)
-    .map((r) => ({ no: `${r.no}-${r.ord}`, title: r.title, agency: (r.agency ?? "").replace(/\s/g, ""), at: r.openedAt, kind: r.biz ?? "", award: r.award ?? "", rate: r.ranks[0].rate, base: r.base || (r.ranks[0].amount ? r.ranks[0].amount / (r.ranks[0].rate / 100) : 1e8), bidders: r.bidders ?? 0 })), true);
+  const res = (d.results as D2bResult[]).slice().sort((a, b) => a.openedAt.localeCompare(b.openedAt));
+  const ok = (r: D2bResult) => !!r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120 && (r.ranks[0].amount ?? 0) > 0;
+  const last = res[res.length - 1].openedAt;
+  const from = new Date(Date.parse(last) - 60 * 864e5).toISOString();
+  const T = res.filter((r) => r.openedAt >= from && ok(r));
+  const eDetail: number[] = [], eRate: number[] = []; let cov = 0, covN = 0;
+  for (const t of T) {
+    const pool = res.filter((r) => r.openedAt < t.openedAt);
+    const b = { no: t.no, title: t.title, agency: t.agency, kind: t.kind, base: t.ranks[0].amount! / (t.ranks[0].rate! / 100) } as unknown as D2bBid;
+    const near = d2bNear(pool, b);
+    const samples: RateSample[] = near.slice().sort((x, y) => y.openedAt.localeCompare(x.openedAt)).map((r) => [r.openedAt.slice(0, 10), r.ranks[0].rate!]);
+    const st = rateStats(samples, { halfLifeDays: 90, asOf: t.openedAt });
+    if (st) { eDetail.push(Math.abs(rateDefault(st) - t.ranks[0].rate!)); covN++; if (t.ranks[0].rate! >= st.q[0] && t.ranks[0].rate! <= st.q[4]) cov++; }
+    const rs = d2bRateOf(pool, b, Date.parse(t.openedAt));
+    if (rs) eRate.push(Math.abs(rs.p50 - t.ranks[0].rate!));
+  }
+  line("CHK D2B 상세 기본값(가까운 20건+90일)", eDetail);
+  console.log(`CHK D2B 상세 10~90% 범위 적중 ${pct(cov, covN)}`);
+  line("CHK D2B 예측 화면 p50(가까운 20건+90일)", eRate);
 }
 
-async function nara() {
-  const rows: AgencyRow[][] = [];
-  for (let i = 0; i < 64; i += 4) {
-    const gz = await r2Get(`idx/agency/${String(i).padStart(2, "0")}.json.gz`); if (!gz) continue;
-    const f = JSON.parse(gunzipSync(gz).toString("utf8")) as AgencyIndexFile;
-    for (const rs of Object.values(f.agencies)) rows.push(rs);
+async function naraPrior() {
+  const gz = await r2Get("stats/agency.json.gz");
+  const agency = JSON.parse(gunzipSync(gz!).toString("utf8")) as Record<string, [string, string, number, "Q" | "N", string][]>;
+  let maxD = ""; for (const rows of Object.values(agency)) for (const r of rows) if (r[4] > maxD) maxD = r[4];
+  const since = new Date(Date.parse(maxD.slice(0, 10)) - 56 * 864e5).toISOString().slice(0, 10);
+  const e0: number[] = [], e1: number[] = []; let n = 0;
+  for (const rows of Object.values(agency)) for (const t of rows) {
+    if (t[4] < since || !(t[2] > 50 && t[2] <= 110) || n >= 8000) continue;
+    const key = titleKey(t[1]);
+    const all = rows.filter((a) => a[4] < t[4] && a[0] !== t[0]).map((a) => ({ a, s: similarity(key, titleKey(a[1])) })).filter((x) => x.s >= 0.6);
+    if (!all.length) continue; n++;
+    const top3 = [...all].sort((x, y) => y.s - x.s || y.a[4].localeCompare(x.a[4])).slice(0, 3);
+    e0.push(Math.abs(mean(top3.map((x) => x.a[2])) - t[2]));
+    const ok = all.filter((x) => x.a[2] > 50 && x.a[2] <= 110);
+    if (!ok.length) { e1.push(e0[e0.length - 1]); continue; }
+    const ws = ok.map((x) => ({ v: x.a[2], w: x.s * Math.pow(0.5, Math.max(0, Date.parse(t[4].slice(0, 10)) - Date.parse(x.a[4].slice(0, 10))) / (90 * 864e5)) }));
+    const tot = ws.reduce((a, b) => a + b.w, 0);
+    e1.push(Math.abs((tot > 0 ? ws.reduce((a, b) => a + b.v * b.w, 0) / tot : mean(top3.map((x) => x.a[2]))) - t[2]));
   }
-  let maxD = ""; for (const rs of rows) for (const r of rs) if (r[2] > maxD) maxD = r[2];
-  const since = new Date(Date.parse(maxD) - 56 * 864e5).toISOString().slice(0, 10);
-  console.log(`NARA 기관 ${rows.length} · 최신 ${maxD} · 시험 시작 ${since}`);
-  // 사정율 추천 구간
-  const hls = [730, 365, 180, 90];
-  const acc = new Map<number, { n: number; t1: number; t3: number; err: number[] }>(hls.map((h) => [h, { n: 0, t1: 0, t3: 0, err: [] }]));
-  // 같은 수요기관 비슷한 공고 낙찰률
-  const pr = new Map<string, number[]>();
-  const add = (k: string, v: number) => (pr.get(k) ?? pr.set(k, []).get(k)!).push(v);
-  let seen = 0;
-  for (const rs of rows) for (const r of rs) {
-    const [no, title, date, biz, , rate, , method, , base, plnprc] = r;
-    if (date < since) continue;
-    if (base > 0 && plnprc > 0 && method !== "N") {
-      const actual = (plnprc / base) * 100;
-      if (actual > 90 && actual < 110) {
-        const data = assessSamples(rs, biz, no, date);
-        for (const h of hls) { const st = assessStats(data, undefined, date, 5, h); if (!st) continue; const a = acc.get(h)!; const hit = assessHit(st, actual); a.n++; if (hit.top1) a.t1++; if (hit.top3) a.t3++; a.err.push(Math.abs((st.windows[0] ? (st.windows[0].lo + st.windows[0].hi) / 2 : st.q[2]) - actual)); }
-      }
-    }
-    if (rate > 50 && rate <= 110 && seen < 8000) {
-      const key = titleKey(title);
-      const cand = rs.filter((x) => x[2] < date && x[0] !== no && x[5] > 50 && x[5] <= 110 && x[3] === biz).map((x) => ({ x, s: similarity(key, titleKey(x[1])) })).filter((c) => c.s >= 0.6);
-      if (!cand.length) continue;
-      seen++;
-      const top3 = [...cand].sort((a, b) => b.s - a.s || b.x[2].localeCompare(a.x[2])).slice(0, 3);
-      add("지금 top3 평균", Math.abs(mean(top3.map((c) => c.x[5])) - rate));
-      add("최근 3건 평균", Math.abs(mean([...cand].sort((a, b) => b.x[2].localeCompare(a.x[2])).slice(0, 3).map((c) => c.x[5])) - rate));
-      add("최근 1건", Math.abs([...cand].sort((a, b) => b.x[2].localeCompare(a.x[2]))[0].x[5] - rate));
-      for (const h of [365, 180, 90]) { const ws = cand.map((c) => ({ v: c.x[5], w: c.s * Math.pow(0.5, (Date.parse(date) - Date.parse(c.x[2])) / 864e5 / h) })); const tot = ws.reduce((a, b) => a + b.w, 0); add(`전체 가중평균 반감${h}`, Math.abs(ws.reduce((a, b) => a + b.v * b.w, 0) / tot - rate)); }
-    }
-  }
-  for (const [h, a] of acc) console.log(`NARA 사정율 반감 ${h}일 n=${a.n} 1순위 구간 ${pct(a.t1, a.n)} 3구간 ${pct(a.t3, a.n)} 기본값 오차중앙 ${med(a.err).toFixed(3)}`);
-  for (const [k, v] of pr) console.log(`NARA 낙찰률 ${k.padEnd(16)} n=${v.length} 오차중앙 ${med(v).toFixed(3)} 평균 ${mean(v).toFixed(3)} 0.5안 ${pct(v.filter((x) => x <= 0.5).length, v.length)}`);
+  line("CHK NARA 낙찰률 지금 top3 평균", e0);
+  line("CHK NARA 낙찰률 유사도×최근 가중(90일)", e1);
 }
 
-(async () => { if (part === "src") await src(); else await nara(); })();
+async function apt() {
+  type Row = [string, string, string, string, string, string, string, number, string, string, string];
+  const rows: Row[] = [];
+  for (let y = 2016; y <= 2026; y++) { const gz = await r2Get(`apt/award/${y}.json.gz`).catch(() => null); if (gz) rows.push(...(JSON.parse(gunzipSync(gz).toString("utf8")) as Row[])); }
+  console.log(`APT 낙찰 ${rows.length}`);
+  const months = (a: string, b: string) => { if (!a || !b) return 0; const m = (Date.parse(b) - Date.parse(a)) / (30.44 * 864e5); return m > 1 && m < 61 ? Math.round(m) : 0; };
+  const by = new Map<string, Row[]>();
+  for (const r of rows) { if (!(r[7] > 0) || !r[10] || !r[1]) continue; const k = `${r[1]}|${r[3]}${r[4]}${r[5]}`; (by.get(k) ?? by.set(k, []).get(k)!).push(r); }
+  type P = { cat: string; aw: string; ratio: number; at: string };
+  const pairs: P[] = [];
+  for (const [k, l] of by) { l.sort((a, b) => a[10].localeCompare(b[10])); for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i]; if (Date.parse(b[10]) - Date.parse(a[10]) < 120 * 864e5) continue; const ma = months(a[8], a[9]), mb = months(b[8], b[9]); pairs.push({ cat: k.split("|")[1], aw: b[6], ratio: (b[7] / a[7]) * (ma && mb ? ma / mb : 1), at: b[10] }); } }
+  const same = (r: number) => r >= 0.75 && r <= 1.33;
+  const cutoff = "2026-01-01";
+  const train = pairs.filter((p) => p.at < cutoff && same(p.ratio)), test = pairs.filter((p) => p.at >= cutoff && same(p.ratio));
+  console.log(`APT 짝 ${pairs.length} · 학습 ${train.length} · 시험 ${test.length}`);
+  for (const hl of [0, 1460, 730, 365, 180]) {
+    const w = (p: P) => (hl ? Math.pow(0.5, (Date.parse(cutoff) - Date.parse(p.at)) / 864e5 / hl) : 1);
+    const statOf = (ps: P[]) => { const xs = ps.map((p) => ({ v: p.ratio, w: w(p) })); return { n: ps.length, med: wquant(xs, 0.5), lo: wquant(xs, 0.1), hi: wquant(xs, 0.9) }; };
+    const g = (f: (p: P) => string) => { const m = new Map<string, P[]>(); for (const p of train) (m.get(f(p)) ?? m.set(f(p), []).get(f(p))!).push(p); return new Map([...m].map(([k, v]) => [k, statOf(v)])); };
+    const ca = g((p) => `${p.cat}|${p.aw}`), c = g((p) => p.cat), all = statOf(train);
+    const e: number[] = []; let w10 = 0, inR = 0;
+    for (const t of test) { const s = (ca.get(`${t.cat}|${t.aw}`)?.n ?? 0) >= 30 ? ca.get(`${t.cat}|${t.aw}`)! : (c.get(t.cat)?.n ?? 0) >= 30 ? c.get(t.cat)! : all; const err = Math.abs(s.med / t.ratio - 1); e.push(err); if (err <= 0.1) w10++; if (t.ratio >= s.lo && t.ratio <= s.hi) inR++; }
+    console.log(`APT 반감 ${hl || "-"} 오차율 가운데 ${(med(e) * 100).toFixed(2)}% · 10% 안 ${pct(w10, e.length)} · 10~90% 범위 적중 ${pct(inR, e.length)}`);
+  }
+}
+
+(async () => { await d2b().catch((e) => console.log("D2B 실패", e)); await naraPrior().catch((e) => console.log("NARA 실패", e)); await apt().catch((e) => console.log("APT 실패", e)); })();

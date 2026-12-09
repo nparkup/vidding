@@ -3,7 +3,7 @@
 import { useShowMore } from "@/components/ShowMore";
 import type { ReactNode } from "react";
 import { BidDetailView } from "@/components/BidDetailView";
-import { d2bQual, d2bToBid } from "@/lib/d2bPredict";
+import { D2B_HALF_LIFE, d2bNear, d2bQual, d2bToBid } from "@/lib/d2bPredict";
 import { D2B_HOME, d2bAgencyKey, d2bPredId, type D2bBid, type D2bBidsFile, type D2bContract, type D2bResult } from "@/lib/d2b";
 import { d2bBidHref } from "@/lib/links";
 import { won } from "@/lib/format";
@@ -11,7 +11,7 @@ import { SrcPriceAnalysis, type RateSample } from "@/components/SrcPriceAnalysis
 import { favOfD2b } from "@/lib/favorites";
 import { shortId } from "@/lib/srcAnalysis";
 import { classify } from "@/lib/classify";
-import { similarTitled } from "@/lib/textSim";
+
 import type { BizType } from "@/lib/types";
 
 interface Cell { k: string; v: ReactNode; sub?: string; wide?: boolean }
@@ -24,16 +24,16 @@ const pct = (n: number) => `${n.toFixed(3).replace(/\.?0+$/, "")}%`;
 export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsFile }) {
   const key = d2bAgencyKey(b.agency);
   const past = data.results.filter((r) => d2bAgencyKey(r.agency) === key && r.no !== b.no).sort((x, y) => y.openedAt.localeCompare(x.openedAt));
-  // 투찰금액 기준값: 같은 기관 지난 개찰을 먼저 본다 (사용자 지적 2026-12-08, SFC0006-2).
-  // 같은 기관·같은 구분 → 같은 기관 전체 → 국방전자조달 같은 구분 → 국방전자조달 전체 순으로 5건 이상인 첫 묶음
+  // 투찰금액 기준값: 같은 기관 지난 개찰을 무겁게 본다 (사용자 지적 2026-12-08, SFC0006-2). 가까운 개찰 거리에 같은 기관 가산이 들어 있고,
+  // 가까운 개찰이 없을 때만 같은 기관·같은 구분 → 같은 기관 전체 → 국방전자조달 같은 구분 → 국방전자조달 전체 순으로 5건 이상인 첫 묶음
   const rated = data.results.filter((r) => r.no !== b.no && r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120);
   const mine = rated.filter((r) => d2bAgencyKey(r.agency) === key);
-  // 공고명이 비슷한 지난 개찰을 먼저 본다 (같은 기관 → 국방전자조달 전체, 같은 구분 안에서 비슷한 순 3건, 2건 이상일 때). lib/textSim.ts similarTitled
-  // 2026-12-09 되짚어 보기(최근 30일 개찰 540건): 1순위 낙찰율 오차 가운데값 1.73 → 1.23%p, 0.5%p 안 29.3 → 37.4%
+  // 같은 구분 지난 개찰 가운데 공고명·금액·기관이 가까운 20건을 먼저 보고, 최근 개찰일수록 무겁게 본다(90일마다 절반). lib/textSim.ts nearestOpenings
+  // 2026-12-09 되짚어 보기(최근 60일 개찰 762건): 1순위 낙찰율 오차 가운데값 1.52 → 0.26%p, 0.5%p 안 36 → 63%, 10~90% 범위 적중 63 → 71%
   const sameKind = rated.filter((r) => r.kind === b.kind);
+  const near = d2bNear(data.results, b);
   const tiers = [
-    { rows: similarTitled(b.title, mine.filter((r) => r.kind === b.kind), (r) => r.title), label: `같은 기관(${b.agency}) 비슷한 공고명`, chip: `${b.agency} 비슷한 공고명`, min: 2 },
-    { rows: similarTitled(b.title, sameKind, (r) => r.title), label: `국방전자조달 비슷한 공고명(${b.kind})`, chip: `비슷한 공고명 ${b.kind}`, min: 2 },
+    { rows: near, label: `공고명·금액·기관이 가까운 국방전자조달 ${b.kind} 지난 개찰`, chip: `가까운 개찰 ${b.kind}`, min: 2 },
     { rows: mine.filter((r) => r.kind === b.kind), label: `같은 기관(${b.agency}) ${b.kind}`, chip: `${b.agency} ${b.kind}` },
     { rows: mine, label: `같은 기관(${b.agency})`, chip: b.agency },
     { rows: sameKind, label: `국방전자조달 같은 구분(${b.kind})`, chip: `국방전자조달 ${b.kind}` },
@@ -146,9 +146,11 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
               "사정율 = 예정가격 ÷ 기초예비가격. 국방전자조달도 기초예비가격의 공고 범위 안에서 복수예비가격을 추첨해 예정가격을 정하므로 개찰 전까지 알 수 없습니다.",
               "국방전자조달 개찰 결과에는 지난 공고의 기초예비가격이 없어 과거 사정율 분포는 보여 드리지 않습니다. 사정율은 예비가격 범위 가운데(100%)에서 시작합니다.",
               "투찰금액 하한선 = 예정가격 × 낙찰하한율. 하한율에 못 미치면 탈락합니다.",
+              "낙찰율 표본은 같은 구분의 지난 개찰 가운데 공고명·금액·발주기관이 가까운 20건이고, 최근 개찰일수록 무겁게 봅니다(90일 지날 때마다 절반).",
             ] }}
             metric="1순위 낙찰율"
             samples={samples}
+            halfLifeDays={D2B_HALF_LIFE}
             empty={!tier && !assess ? "국방전자조달에 1순위 낙찰율이 공개된 지난 개찰 결과가 없어 낙찰율 분석과 투찰금액 계산을 하지 않습니다." : !assess && !(amount && amount > 0) ? "공고 금액이 공개되지 않아 투찰금액을 계산하지 않습니다. 원문 공고의 기초예비가격을 확인하세요." : undefined}
             calc={assess
               ? { baseLabel: "기초예비가격", base: b.base!, resultLabel: "투찰금액", lower: b.lowerLimit, assessRange: b.assess }

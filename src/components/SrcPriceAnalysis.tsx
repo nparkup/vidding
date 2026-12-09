@@ -28,6 +28,8 @@ export interface SrcPriceProps {
   /** 지표 이름 (예: 1순위 투찰률) */
   metric: string;
   samples: RateSample[];
+  /** 주면 최근 표본일수록 무겁게 본다(이 날수마다 절반). 분위수·많이 몰린 구간·계산기 기본값에 쓴다 */
+  halfLifeDays?: number;
   /** 표본 없이 분위수만 있을 때 (공동주택 변화율, 누리장터 묶음 통계) */
   quant?: { low: number; mid: number; high: number; n: number; lowLabel?: string; highLabel?: string };
   /** 네 번째 통계 칸 */
@@ -92,8 +94,8 @@ export function SrcPriceAnalysis(input: SrcPriceProps & { seed: string }) {
   return <Body {...fake} locked wrapRest={(rest) => <PriceAnalysisLocked loading={loading}>{rest}</PriceAnalysisLocked>} />;
 }
 
-function Body({ title, chip, intro, explain, metric, samples, quant: qv, extraStat, empty, calc, notes, footer, locked = false, wrapRest = (x) => x }: SrcPriceProps & { locked?: boolean; wrapRest?: (x: ReactNode) => ReactNode }) {
-  const st = useMemo(() => statsOf(samples), [samples]);
+function Body({ title, chip, intro, explain, metric, samples, halfLifeDays, quant: qv, extraStat, empty, calc, notes, footer, locked = false, wrapRest = (x) => x }: SrcPriceProps & { locked?: boolean; wrapRest?: (x: ReactNode) => ReactNode }) {
+  const st = useMemo(() => statsOf(samples, { halfLifeDays }), [samples, halfLifeDays]);
   const assess = !!calc.lower;
   // 사정율 계산기 범위는 공고의 예비가격 범위, 투찰률 계산기 범위는 그래프 범위(표본이 없으면 분위수 주변)
   const range: [number, number] = assess

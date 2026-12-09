@@ -22,7 +22,7 @@ export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }
         <StepTitle n={step}>지난 개찰 결과</StepTitle>
         <span className="chip">방위사업청 입찰결과{from ? ` · ${from}부터` : ""}</span>
       </div>
-      <p className="mt-1 text-sm text-ink-500">{stat?.scope === "agency" ? `${agency} ${kind} 공고` : `국방전자조달 ${kind} 공고 전체`}의 개찰 1순위</p>
+      <p className="mt-1 text-sm text-ink-500">{stat?.scope === "near" ? `공고명·금액·기관이 가까운 국방전자조달 ${kind} 지난 개찰 ${stat.n}건(최근 개찰일수록 무겁게)` : stat?.scope === "agency" ? `${agency} ${kind} 공고` : `국방전자조달 ${kind} 공고 전체`}의 개찰 1순위</p>
       {stat ? (
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl bg-paper p-4 sm:col-span-2">

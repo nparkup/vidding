@@ -2,7 +2,7 @@ name: simtest (임시)
 on:
   push:
     branches: [claude/project-thread-2u0fax]
-    paths: [scripts/_simtest.ts, .github/workflows/simtest.yml, src/lib/textSim.ts]
+    paths: [src/lib/orderPlans.ts, scripts/_simtest.ts, .github/workflows/simtest.yml, src/lib/textSim.ts]
 jobs:
   t:
     runs-on: ubuntu-latest
@@ -17,7 +17,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm }
       - run: npm ci
-      - run: |
-          npx tsx --conditions=react-server scripts/_simtest.ts plancheck
-          npx tsx --conditions=react-server scripts/_simtest.ts src
-          DAYS=60 npx tsx --conditions=react-server scripts/_simtest.ts src
+      - run: npx tsx --conditions=react-server scripts/_simtest.ts plansim

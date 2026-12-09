@@ -2,7 +2,7 @@
 import { gunzipSync } from "node:zlib";
 import { r2Get } from "./awards/r2";
 import { similarity, titleKey } from "../src/lib/nara/awardStats";
-import { planKey, type OrderPlan } from "../src/lib/orderPlans";
+import { linkPlansToBids, planKey, type OrderPlan } from "../src/lib/orderPlans";
 import { TfIdf, cosine } from "../src/lib/textSim";
 
 const SITE = "https://nparkup.github.io/vidding";
@@ -126,6 +126,43 @@ async function planCheck() {
   console.log(`PLANCHECK 지금 이름 연결 표본 ${sample.length}: 계획번호 일치 ${ok} · 다른 계획 ${wrong} · 공고에 번호 없음 ${none}\n${wrongEx.join("\n")}`);
 }
 
+async function planSim() {
+  const key = process.env.DATA_GO_KR_SERVICE_KEY!;
+  const [pl, bids] = await Promise.all([
+    fetch(`${SITE}/order-plans-data.json`).then((r) => r.json()) as Promise<OrderPlan[]>,
+    fetch(`${SITE}/bids-data.json`).then((r) => r.json()) as Promise<{ id: string; title: string; agency: string; demandAgency: string }[]>,
+  ]);
+  const ids = new Set(bids.map((b) => b.id));
+  const planNoOf = new Map<string, string>();
+  const titles = new Map<string, string>();
+  for (let d = 0; d < 14; d++) {
+    const day = new Date(Date.now() + 9 * 3600e3 - d * 864e5).toISOString().slice(0, 10).replace(/-/g, "");
+    for (const op of ["getBidPblancListInfoServc02", "getBidPblancListInfoCnstwk02", "getBidPblancListInfoThng02"]) {
+      for (let page = 1; page <= 5; page++) {
+        const u = `https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/${op}?serviceKey=${encodeURIComponent(key)}&pageNo=${page}&numOfRows=999&type=json&inqryDiv=1&inqryBgnDt=${day}0000&inqryEndDt=${day}2359`;
+        const j = await fetch(u).then((r) => r.json()).catch(() => null);
+        const items = j?.response?.body?.items; const it = (Array.isArray(items) ? items : items?.item ?? []) as Record<string, string>[];
+        for (const x of it) { const id = `${x.bidNtceNo}-${x.bidNtceOrd ?? "000"}`; if (ids.has(id) && x.orderPlanUntyNo) { planNoOf.set(id, x.orderPlanUntyNo); titles.set(id, x.bidNtceNm); } }
+        if (it.length < 999) break;
+      }
+    }
+  }
+  const planNos = new Set(pl.map((p) => p.no));
+  const inList = [...planNoOf.values()].filter((n) => planNos.has(n)).length;
+  console.log(`PLANSIM 최근 14일 진행 공고 중 계획번호 있는 공고 ${planNoOf.size} · 그 번호가 발주계획 목록에 있는 것 ${inList}`);
+  const before = pl.filter((p) => p.bidIds?.length).length;
+  const copy = pl.map((p) => ({ ...p, bidIds: undefined as string[] | undefined }));
+  const r = linkPlansToBids(copy, bids, planNoOf);
+  console.log(`PLANSIM 지금 연결 ${before} → 새 방식 ${r.linked} (번호 ${r.byNo} · 이름 ${r.byName})`);
+  const byId = new Map(bids.map((b) => [b.id, b.title]));
+  const ex = copy.filter((p) => p.bidIds?.length && planNoOf.get(p.bidIds[0]) === p.no).slice(0, 15).map((p) => `  [${p.title}] → [${byId.get(p.bidIds![0])}]`);
+  console.log("PLANSIM 번호 연결 예:\n" + ex.join("\n"));
+  // 계획 목록에 같은 이름 계획이 두 번 있는지 (번호 다른 같은 사업)
+  const dupName = new Map<string, number>();
+  for (const p of pl) { const k = `${p.agency}|${planKey(p.title)}`; dupName.set(k, (dupName.get(k) ?? 0) + 1); }
+  console.log(`PLANSIM 같은 기관·같은 이름 계획이 2건 이상인 묶음 ${[...dupName.values()].filter((v) => v > 1).length}`);
+}
+
 async function probe() {
   const key = process.env.DATA_GO_KR_SERVICE_KEY;
   if (!key) return console.log("PROBE 키 없음");
@@ -193,6 +230,7 @@ async function srcRates(name: string, file: string, kindOf: (r: Record<string, u
 }
 
 (async () => {
+  if (part === "plansim") await planSim().catch((e) => console.log("PLANSIM 실패", e));
   if (part === "plancheck") await planCheck().catch((e) => console.log("PLANCHECK 실패", e));
   if (part === "all" || part === "probe") await probe().catch((e) => console.log("PROBE 실패", e));
   if (part === "all" || part === "plans") await plans().catch((e) => console.log("PLAN 실패", e));

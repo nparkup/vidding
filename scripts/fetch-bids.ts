@@ -370,8 +370,10 @@ async function main() {
   let orderPlans;
   try {
     orderPlans = await fetchOrderPlans();
-    const linked = linkPlansToBids(orderPlans, items);
-    console.log(`발주계획: ${orderPlans.length.toLocaleString()}건 (진행 중 공고와 이어진 것 ${linked.toLocaleString()}건)`);
+    const planNoOf = new Map<string, string>();
+    for (const [id, v] of listItems) if (v.item.orderPlanUntyNo?.trim()) planNoOf.set(id, v.item.orderPlanUntyNo.trim());
+    const linked = linkPlansToBids(orderPlans, items, planNoOf);
+    console.log(`발주계획: ${orderPlans.length.toLocaleString()}건 (진행 중 공고와 이어진 것 ${linked.linked.toLocaleString()}건: 발주계획 번호 ${linked.byNo.toLocaleString()} · 이름 ${linked.byName.toLocaleString()}, 번호 있는 공고 ${planNoOf.size.toLocaleString()}건)`);
   } catch (e) {
     console.warn("발주계획 건너뜀:", e instanceof Error ? e.message : e);
   }

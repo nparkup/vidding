@@ -1,0 +1,123 @@
+/* 임시 측정: 공고명 비교를 다이스(지금)와 TF-IDF 코사인으로 비교. PR 전에 지운다 */
+import { gunzipSync } from "node:zlib";
+import { r2Get } from "./awards/r2";
+import { similarity, titleKey } from "../src/lib/nara/awardStats";
+import { planKey, type OrderPlan } from "../src/lib/orderPlans";
+import { TfIdf, cosine } from "../src/lib/textSim";
+
+const SITE = "https://nparkup.github.io/vidding";
+const part = process.argv[2] ?? "all";
+
+function rng(seed: number) { return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648); }
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const med = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+async function prior() {
+  const gz = await r2Get("stats/agency.json.gz");
+  if (!gz) throw new Error("agency.json.gz 없음");
+  const agency = JSON.parse(gunzipSync(gz).toString("utf8")) as Record<string, [string, string, number, "Q" | "N", string][]>;
+  const keys = new Map<string, string>();
+  const keyOf = (t: string) => keys.get(t) ?? (keys.set(t, titleKey(t)), keys.get(t)!);
+  let maxDate = "";
+  const uniq = new Set<string>();
+  for (const rows of Object.values(agency)) for (const r of rows) { if (r[4] > maxDate) maxDate = r[4]; uniq.add(keyOf(r[1])); }
+  const tf = new TfIdf(uniq);
+  console.log(`PRIOR 기관 ${Object.keys(agency).length} · 고유 공고명 ${uniq.size} · 최신 ${maxDate}`);
+  const from = new Date(new Date(maxDate.slice(0, 10)).getTime() - 56 * 864e5).toISOString().slice(0, 10);
+  const targets: [string, [string, string, number, "Q" | "N", string]][] = [];
+  for (const [ag, rows] of Object.entries(agency)) for (const r of rows) if (r[4] >= from) targets.push([ag, r]);
+  const rand = rng(7);
+  targets.sort(() => rand() - 0.5);
+  const sample = targets.slice(0, 6000);
+  const vecMemo = new Map<string, Map<string, number>>();
+  const vec = (k: string) => vecMemo.get(k) ?? (vecMemo.set(k, tf.vec(k)), vecMemo.get(k)!);
+
+  type M = { name: string; score: (a: string, b: string) => number; t: number };
+  const methods: M[] = [
+    { name: "dice0.6(지금)", score: similarity, t: 0.6 },
+    { name: "dice0.7", score: similarity, t: 0.7 },
+    ...[0.5, 0.6, 0.7, 0.8].map((t) => ({ name: `cos${t}`, score: (a: string, b: string) => cosine(vec(a), vec(b)), t })),
+  ];
+  const res = new Map<string, { hit: number; e3: number[]; e1: number[]; per: Map<string, number> }>();
+  for (const m of methods) res.set(m.name, { hit: 0, e3: [], e1: [], per: new Map() });
+  const base: number[] = [];
+  const showDiff: string[] = [];
+  for (const [ag, t] of sample) {
+    const pool = agency[ag].filter((a) => a[4] < t[4] && a[0] !== t[0]);
+    const k = keyOf(t[1]);
+    if (pool.length) { const same = pool.filter((a) => a[3] === t[3]).map((a) => a[2]); if (same.length) base.push(Math.abs(med(same) - t[2])); }
+    const picks: Record<string, string[]> = {};
+    for (const m of methods) {
+      const hits = pool.map((a) => ({ a, s: m.score(k, keyOf(a[1])) })).filter((x) => x.s >= m.t)
+        .sort((x, y) => y.s - x.s || y.a[4].localeCompare(x.a[4])).slice(0, 3);
+      picks[m.name] = hits.map((h) => h.a[1]);
+      if (!hits.length) continue;
+      const r = res.get(m.name)!;
+      r.hit++;
+      const e = Math.abs(mean(hits.map((h) => h.a[2])) - t[2]);
+      r.e3.push(e); r.e1.push(Math.abs(hits[0].a[2] - t[2])); r.per.set(t[0], e);
+    }
+    if (showDiff.length < 40 && (picks["dice0.6(지금)"][0] ?? "") !== (picks["cos0.6"][0] ?? "")) {
+      showDiff.push(`  [${t[1]}] rate ${t[2]}\n     dice: ${picks["dice0.6(지금)"].slice(0, 2).join(" | ") || "-"}\n     cos : ${picks["cos0.6"].slice(0, 2).join(" | ") || "-"}`);
+    }
+  }
+  console.log(`PRIOR 표본 ${sample.length}건 (최근 8주 낙찰, 공고일 이전 같은 수요기관 낙찰만 후보). 같은 기관·같은 방식 가운데값 기준 오차 중앙값 ${med(base).toFixed(3)}%p (n=${base.length})`);
+  const cur = res.get("dice0.6(지금)")!;
+  for (const m of methods) {
+    const r = res.get(m.name)!;
+    // 둘 다 찾은 공고만 놓고 비교
+    const both = [...r.per.keys()].filter((no) => cur.per.has(no));
+    const ea = both.map((no) => r.per.get(no)!), eb = both.map((no) => cur.per.get(no)!);
+    console.log(`PRIOR ${m.name.padEnd(14)} 찾음 ${r.hit} (${(r.hit / sample.length * 100).toFixed(1)}%) 오차 중앙 top3 ${med(r.e3).toFixed(3)} 평균 ${mean(r.e3).toFixed(3)} top1 중앙 ${med(r.e1).toFixed(3)} | 지금과 공통 ${both.length}건: 이 방식 평균 ${mean(ea).toFixed(3)} vs 지금 ${mean(eb).toFixed(3)}`);
+  }
+  console.log("PRIOR 1순위가 다른 예:\n" + showDiff.join("\n"));
+}
+
+async function plans() {
+  const [pl, bids] = await Promise.all([
+    fetch(`${SITE}/order-plans-data.json`).then((r) => r.json()) as Promise<OrderPlan[]>,
+    fetch(`${SITE}/bids-data.json`).then((r) => r.json()) as Promise<{ id: string; title: string; agency: string; demandAgency: string }[]>,
+  ]);
+  console.log(`PLAN 계획 ${pl.length} · 공고 ${bids.length} · 지금 연결 ${pl.filter((p) => p.bidIds?.length).length}`);
+  const tf = new TfIdf(new Set([...pl.map((p) => planKey(p.title)), ...bids.map((b) => planKey(b.title))]));
+  const byAg = new Map<string, { id: string; title: string; key: string }[]>();
+  for (const b of bids) for (const a of new Set([b.agency, b.demandAgency])) if (a) (byAg.get(a) ?? byAg.set(a, []).get(a)!).push({ id: b.id, title: b.title, key: planKey(b.title) });
+  const rand = rng(3);
+  for (const t of [0.6, 0.7, 0.8]) {
+    let n = 0, gained = 0, lost = 0;
+    const ex: string[] = [], lostEx: string[] = [];
+    for (const p of pl) {
+      const k = planKey(p.title);
+      if (k.length < 4) continue;
+      const v = tf.vec(k);
+      const cand = byAg.get(p.agency) ?? [];
+      const hits = cand.map((b) => ({ b, s: cosine(v, tf.vec(b.key)) })).filter((x) => x.s >= t).sort((x, y) => y.s - x.s);
+      if (hits.length) n++;
+      const had = !!p.bidIds?.length;
+      if (hits.length && !had) { gained++; if (rand() < 0.3 && ex.length < 25) ex.push(`  ${hits[0].s.toFixed(2)} [${p.title}] → [${hits[0].b.title}]`); }
+      if (!hits.length && had) { lost++; if (lostEx.length < 10) lostEx.push(`  [${p.title}] → [${cand.find((b) => p.bidIds!.includes(b.id))?.title}]`); }
+    }
+    console.log(`PLAN cos${t}: 연결 ${n} (새로 ${gained}, 빠짐 ${lost})\n 새로 붙은 예:\n${ex.join("\n")}\n 빠진 예:\n${lostEx.join("\n")}`);
+  }
+}
+
+async function probe() {
+  const key = process.env.DATA_GO_KR_SERVICE_KEY;
+  if (!key) return console.log("PROBE 키 없음");
+  for (const op of ["getBidPblancListInfoServc02", "getBidPblancListInfoCnstwk02"]) {
+    const u = `https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/${op}?serviceKey=${encodeURIComponent(key)}&pageNo=1&numOfRows=50&type=json&inqryDiv=1&inqryBgnDt=202612010000&inqryEndDt=202612032359`;
+    const j = await fetch(u).then((r) => r.json()).catch((e) => ({ e: String(e) }));
+    const items = j?.response?.body?.items ?? [];
+    const it = Array.isArray(items) ? items : items.item ?? [];
+    const keys = Object.keys(it[0] ?? {});
+    console.log(`PROBE ${op} 항목 ${it.length} · 키 ${keys.filter((k) => /plan|Plan|bfSpec|oder|order/i.test(k)).join(",") || "(없음)"}`);
+    const filled = it.filter((x: Record<string, string>) => Object.entries(x).some(([k, v]) => /orderPlan|oderPlan/i.test(k) && v));
+    console.log(`PROBE ${op} 발주계획번호 채워진 공고 ${filled.length}/${it.length}`, filled.slice(0, 2).map((x: Record<string, string>) => Object.fromEntries(Object.entries(x).filter(([k]) => /plan|bidNtceNm|bidNtceNo/i.test(k)))));
+  }
+}
+
+(async () => {
+  if (part === "all" || part === "probe") await probe().catch((e) => console.log("PROBE 실패", e));
+  if (part === "all" || part === "plans") await plans().catch((e) => console.log("PLAN 실패", e));
+  if (part === "all" || part === "prior") await prior().catch((e) => console.log("PRIOR 실패", e));
+})();

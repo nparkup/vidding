@@ -18,6 +18,7 @@ jobs:
       - run: npm ci
       - env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}
           NODE_OPTIONS: --max-old-space-size=6144
         run: npx tsx --conditions=react-server scripts/score/src-sheet-dump.ts
       - uses: actions/upload-artifact@v4

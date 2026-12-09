@@ -33,6 +33,8 @@ export const ASSESS_MONTHS = 48;
 export const ASSESS_MIN = 20;
 /** 화면에 넘기는 최대 표본 수 */
 export const ASSESS_MAX = 120;
+/** 추천 구간을 고를 때 표본 무게가 절반이 되는 기간(일) */
+export const ASSESS_HALF_LIFE = 730;
 /** 추천 구간 폭(%p) */
 export const WINDOW = 0.2;
 
@@ -136,13 +138,13 @@ export function ratioRange(baseRange: [number, number] | undefined, samples: Ass
 /**
  * 표본과 범위로 사정율 통계와 추천 구간을 만든다. asOf(YYYY-MM-DD)에 가까운 표본일수록 무겁게 본다 (2년마다 절반)
  */
-export function assessStats(data: AssessData | undefined, baseRange: [number, number] | undefined, asOf?: string, minN = ASSESS_FEW): AssessStats | undefined {
+export function assessStats(data: AssessData | undefined, baseRange: [number, number] | undefined, asOf?: string, minN = ASSESS_FEW, halfLifeDays = ASSESS_HALF_LIFE): AssessStats | undefined {
   if (!data?.samples.length) return undefined;
   const range = ratioRange(baseRange, data.samples);
   const xs = data.samples.filter((s) => s[1] >= range[0] - 0.005 && s[1] <= range[1] + 0.005);
   if (xs.length < Math.max(1, minN)) return undefined;
   const now = Date.parse(`${asOf ?? xs[0][0]}T00:00:00Z`);
-  const w = xs.map((s) => Math.pow(0.5, Math.max(0, now - Date.parse(`${s[0]}T00:00:00Z`)) / (730 * 86400e3)));
+  const w = xs.map((s) => Math.pow(0.5, Math.max(0, now - Date.parse(`${s[0]}T00:00:00Z`)) / (halfLifeDays * 86400e3)));
   const total = w.reduce((a, b) => a + b, 0);
   const sorted = xs.map((s) => s[1]).sort((a, b) => a - b);
   const binWidth = WINDOW;

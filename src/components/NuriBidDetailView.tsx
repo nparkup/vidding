@@ -12,6 +12,7 @@ import { dateTime, won } from "@/lib/format";
 import { SrcPriceAnalysis, type RateSample } from "@/components/SrcPriceAnalysis";
 import { shortId } from "@/lib/srcAnalysis";
 import { classify } from "@/lib/classify";
+import { similarTitled } from "@/lib/textSim";
 import type { BizType } from "@/lib/types";
 
 interface Cell { k: string; v: ReactNode; sub?: string; wide?: boolean }
@@ -42,16 +43,20 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
     .filter((r) => !(r.no === b.no && r.ord === b.ord) && r.state === "개찰완료" && r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120)
     .sort((x, y) => y.openedAt.localeCompare(x.openedAt));
   const mine = rated.filter((r) => agencyKey(r.agency) === key);
+  // 공고명이 비슷한 지난 개찰을 먼저 본다 (같은 기관 → 누리장터 전체, 같은 업무 안에서 비슷한 순 3건, 2건 이상일 때). lib/textSim.ts similarTitled
+  const sameBiz = rated.filter((r) => r.biz === b.biz);
   const tiers = [
+    { rows: similarTitled(b.title, mine.filter((r) => r.biz === b.biz), (r) => r.title), label: `같은 기관(${b.agency}) 비슷한 공고명`, min: 2 },
+    { rows: similarTitled(b.title, sameBiz, (r) => r.title), label: `누리장터 비슷한 공고명(${b.biz})`, min: 2 },
     { rows: mine.filter((r) => r.biz === b.biz), label: `같은 기관(${b.agency}) ${b.biz}` },
     { rows: mine, label: `같은 기관(${b.agency})` },
     { rows: rated.filter((r) => r.biz === b.biz && r.award === b.award), label: `누리장터 같은 업무·낙찰방법(${b.biz} · ${nuriAwardLabel(b.award) ?? "낙찰방법"})` },
-    { rows: rated.filter((r) => r.biz === b.biz), label: `누리장터 같은 업무(${b.biz})` },
+    { rows: sameBiz, label: `누리장터 같은 업무(${b.biz})` },
     { rows: rated, label: "누리장터 전체 평균" },
   ];
   // 5건 이상인 묶음이 없으면 자료가 있는 가장 가까운 묶음을 그대로 쓴다 (사용자 요청: 자료가 적어도 투찰금액은 제시)
-  const tier = tiers.find((t) => t.rows.length >= 5) ?? tiers.find((t) => t.rows.length > 0);
-  const samples: RateSample[] = (tier?.rows ?? []).map((r) => [r.openedAt.slice(0, 10), r.ranks[0].rate!] as RateSample);
+  const tier = tiers.find((t) => t.rows.length >= ("min" in t && t.min ? t.min : 5)) ?? tiers.find((t) => t.rows.length > 0);
+  const samples: RateSample[] = (tier?.rows ?? []).slice().sort((x, y) => y.openedAt.localeCompare(x.openedAt)).map((r) => [r.openedAt.slice(0, 10), r.ranks[0].rate!] as RateSample);
   const bizType: BizType = b.biz === "공사" ? "공사" : b.biz === "물품" ? "물품" : "용역";
 
   const cells: (Cell | undefined | false | "" | 0)[] = [

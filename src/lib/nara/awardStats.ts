@@ -4,6 +4,9 @@ import { join } from "path";
 import { call } from "./client";
 import { BANDS, bandOf, statKey, type AwardStats, type PriorMatch, type RateStat, type StatBiz, type StatMethod } from "../rivalRate";
 import type { Bid } from "../types";
+// 공고명 비교 함수는 브라우저에서도 쓰도록 lib/textSim.ts 로 옮겼다
+import { similarity, titleKey } from "../textSim";
+export { similarity, titleKey };
 
 export type PriorTarget = Pick<Bid, "id" | "title" | "demandAgency" | "bizType">;
 
@@ -179,26 +182,6 @@ export function aggregate(dir: string, year: number, targets: PriorTarget[] = []
       noticeDays: Math.min(...cover.map((c) => c.days)),
       totalNoticeDays: noticeDays(year).length,
     }, strata, prior, builtAt: new Date().toISOString() };
-}
-
-/** 공고명 비교용: 연도·차수·괄호 기호·공백을 빼서 해마다 반복되는 같은 사업이 같은 이름이 되게 한다 */
-export function titleKey(title: string) {
-  return title
-    .replace(/(19|20)\d{2}\s*(년도|년)?/g, "")
-    .replace(/\d{2}\s*(년도|년)/g, "")
-    .replace(/제?\d+\s*(차|회|분기)/g, "")
-    .replace(/[\s()\[\]{}<>「」『』【】〔〕·,.\-_/'"‘’“”]/g, "");
-}
-
-/** 공고명 유사도: 두 글자 묶음(bigram)의 Dice 계수, 0~1 */
-export function similarity(a: string, b: string) {
-  if (!a || !b) return 0;
-  if (a === b) return 1;
-  const grams = (s: string) => { const m = new Map<string, number>(); for (let i = 0; i < s.length - 1; i++) { const g = s.slice(i, i + 2); m.set(g, (m.get(g) ?? 0) + 1); } return m; };
-  const ga = grams(a), gb = grams(b);
-  let common = 0;
-  for (const [g, c] of ga) common += Math.min(c, gb.get(g) ?? 0);
-  return (2 * common) / (Math.max(1, a.length - 1) + Math.max(1, b.length - 1));
 }
 
 /** 이 이상 비슷해야 같은 사업의 전년도 공고로 본다 */

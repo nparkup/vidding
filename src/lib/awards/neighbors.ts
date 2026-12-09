@@ -6,7 +6,7 @@
  * 결과로 쓴다: 지금 공고는 참여 기업을 모르므로 1~4로 가장 가까운 과거 낙찰 30건을 찾고, 그 공고들의 참여 기업을
  * 유사도만큼 더해 참가 예상 기업을 만든다. 특징마다 흔한 정도(idf)로 무게를 매기고 묶음 무게는 모두 1.
  *
- * 공고명 핵심어가 하나도 겹치지 않는 과거 낙찰은 쓰지 않는다 (같은 기관·업종의 다른 사업이 끼지 않게).
+ * 기관 이름 핵심어(IBK기업은행 등)를 뺀 공고명 핵심어 코사인이 CONTENT_MIN 미만인 과거 낙찰은 쓰지 않는다 (같은 기관·업종의 다른 사업이 끼지 않게).
  * 세부품명만 같은 것도 쓰지 않는다: '운영위탁서비스'처럼 넓은 세부품명은 건강검진과 정보시스템 운영을 함께 묶는다.
  *
  * 되짚어 보기(최근 8주 낙찰 2,000건, 2026-12-09): 참가 예상 기업 안에 실제 낙찰자가 든 비율
@@ -53,6 +53,13 @@ type Group = "lic" | "biz" | "agency" | "kw" | "cls" | "gram";
 const GROUPS: Group[] = ["lic", "biz", "agency", "kw", "cls", "gram"];
 /** 이 공고 수보다 흔한 특징으로는 후보를 찾지 않는다 (유사도 계산에는 쓴다) */
 const POST_MAX = 3000;
+/**
+ * 사업 내용이 같다고 볼 공고명 핵심어 코사인 하한 (기관 이름 핵심어 제외).
+ * 사용자 사례 R26BK01872791(IBK기업은행 건강검진): 핵심어 1개 겹침만 보면 'IBK기업은행'·'서비스'만 겹친 같은 은행의
+ * 직원상담·교육·어학 공고 업체가 나왔다. 되짚어 보기 2,000건(2026-12-09): 하한 없음 낙찰자 포함 28.4%·업체 1곳당 적중 8.7%,
+ * 0.2 → 27.2%·8.5%, 0.35 → 26.5%·8.5%, 0.5 → 25.5%·9.2%(빈 목록 5.8%). 관련 없는 업체를 줄이려고 0.5
+ */
+export const CONTENT_MIN = 0.5;
 /** 참가 예상 기업을 모을 비슷한 과거 낙찰 수 */
 export const NEIGHBORS = 30;
 
@@ -68,6 +75,8 @@ export function isOrgKeyword(k: string, agency = ""): boolean {
 
 export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boolean; title?: "kw" | "gram" | "both"; orgFree?: boolean; contentMin?: number } = {}) {
   const mode = opt.title ?? "kw";
+  // 기본: 기관 이름 핵심어를 빼고 공고명 핵심어 코사인이 CONTENT_MIN 이상인 과거 낙찰만 쓴다
+  opt = { orgFree: true, contentMin: CONTENT_MIN, ...opt };
   const fid = new Map<string, number>();
   const names: string[] = [];
   const id = (k: string) => fid.get(k) ?? (fid.set(k, fid.size), names.push(k), fid.size - 1);

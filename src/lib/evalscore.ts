@@ -415,6 +415,8 @@ interface Scan { found: EvalItem[]; lineOf: Map<EvalItem, number>; inline: Map<E
 /** 배점표 머리글 ("평가항목 … 배점", "구분 … 배점한도") */
 const TABLE_HEAD_RE = /배\s*점/;
 const TABLE_HEAD_COL_RE = /(평가\s*항목|평가\s*요소|구\s*분|심사\s*항목|심사\s*분야|평가\s*분야)/;
+/** 배점 뒤에 구간 조건 열이 이어지는 줄: 이름 · 배점 · (5억원이상 | 7인이상 | S등급 | 1위업체 | 매우 우수 …) */
+const BAND_COLS_RE = /^([^\d].{1,40}?)\s+(\d{1,2}(?:\.\d{1,2})?)\s+(?=\S{0,12}?(?:이상|이하|미만|초과|위\s*업체|[1-9]\s*위|등급|매우\s*우수|우수|양호))\S.*$/;
 /** 배점표 끝 (합계 100) */
 const TABLE_END_RE = /^(?:[^\d]{0,12})?(?:합\s*계|총\s*계|총\s*점|계)\s*[:：]?\s*\(?\s*(100|1000)\s*(?:점)?\s*\)?/;
 
@@ -439,7 +441,7 @@ function scanItems(lines: string[], from: number, to: number, window: boolean): 
     let label = cleanLabel(rawLabel).replace(/\(\s+/g, "(").replace(/\s+\)/g, ")");
     // 표의 첫 열(구분)이 같은 줄에 붙어 오면 그룹 이름으로 떼어 낸다
     let group: string | undefined;
-    const g = label.match(/^((?:정량|정성|기술|가격|신인도)\s*(?:적\s*)?(?:평가)?(?:\s*\(\s*\d+\s*\))?|수행\s*능력|경영\s*상태)\s+(.{2,})$/);
+    const g = label.match(/^((?:정량|정성|기술|가격|신인도)\s*(?:적\s*)?(?:평가)?(?:\s*\(\s*\d+\s*\))?|(?:실적|입찰\s*가격)\s*평가|수행\s*능력|경영\s*상태)\s+(.{2,})$/);
     if (g) { group = g[1].replace(/\s|\(\d+\)/g, ""); label = g[2]; curGroup = group; }
     else if (window) group = curGroup;
     label = label.replace(/^[○●◦·•▪\-]\s*/, "").trim();
@@ -467,12 +469,23 @@ function scanItems(lines: string[], from: number, to: number, window: boolean): 
     if (TABLE_HEAD_RE.test(line) && TABLE_HEAD_COL_RE.test(line)) { inTable = true; continue; }
     if (SKIP_RE.test(line) && /\d/.test(line)) { lastLabel = ""; continue; }
 
+    // 배점표 안: "자본금 10 5억원이상 4억원이상 …", "입찰가격 (최저가업체) 30 1위업체 2위업체 … 각-3점" 처럼
+    // 배점 바로 뒤에 점수 구간 머리(조건)가 이어지는 줄은 첫 숫자가 배점이다 (구간 점수는 다음 줄)
+    if (window) {
+      const bc = line.match(BAND_COLS_RE);
+      if (bc && !/\d/.test(bc[1].replace(/\([^)]*\)/g, "")) && !/점/.test(bc[1]) && !SKIP_RE.test(bc[1])) {
+        const before = found.length;
+        push(bc[1], Number(bc[2]), line);
+        if (found.length > before) { lastLabel = ""; continue; }
+      }
+    }
     const pts = [...line.matchAll(POINT_RE)];
     if (pts.length === 1) {
       const m = pts[0];
       const before = line.slice(0, m.index).trim();
       const label = before || lastLabel;
-      if (label && (kindOf(label) !== "other" || /평가|심사|능력|실적|점수|특\s*허|지식\s*재산/.test(label))) push(label, Number(m[1]), line);
+      // 배점표 안에서는 "관련면허보유현황 (20점) 4종목 20" 처럼 종류를 모르는 이름도 항목이다
+      if (label && (window || kindOf(label) !== "other" || /평가|심사|능력|실적|점수|특\s*허|지식\s*재산/.test(label))) push(label, Number(m[1]), line);
       lastLabel = "";
       continue;
     }
@@ -542,6 +555,57 @@ function scanItems(lines: string[], from: number, to: number, window: boolean): 
   return { found, lineOf, inline, display };
 }
 
+/**
+ * 표에서 읽은 항목 줄에 묶음 머리글("기업 평가 (50점)")과 그 아래 세부 항목이 함께 있을 때, 합계가 target 이 되는 짜임을 찾는다.
+ * 줄마다 고를 수 있는 것: 그대로 항목 / 머리글로 보고 바로 뒤 항목들(합이 머리글 배점과 같음)을 세부 항목으로 / 머리글만 남기고
+ * 바로 뒤 세부 항목(합이 머리글 배점 이하, 구간·산식 줄 등)을 버림 / 표 밖 감점·가점 줄은 뺌.
+ * 합계가 target 과 정확히 맞는 짜임 가운데 항목이 가장 많은 것을 쓴다. 맞는 짜임이 없으면 undefined (표를 지어내지 않는다).
+ */
+export function resolveGroups(found: EvalItem[], target: number): EvalItem[] | undefined {
+  const n = found.length;
+  if (n < 2 || n > 60) return undefined;
+  const key = (v: number) => Math.round(v * 100);
+  const want = key(target);
+  type Opt = { items: [EvalItem, string?][]; dropped: number };
+  const memo = new Map<number, Map<number, Opt>>();
+  const groupy = (it: EvalItem) => /(평가|항목|부문|분야|능력|현황|구분)\s*(\(\s*\d+(?:\.\d+)?\s*점?\s*\))?$/.test(it.label) || it.kind === "price";
+  const better = (a: Opt | undefined, b: Opt) => !a || b.items.length > a.items.length || (b.items.length === a.items.length && b.dropped < a.dropped);
+  const add = (m: Map<number, Opt>, sum: number, o: Opt) => { if (sum <= want && better(m.get(sum), o)) m.set(sum, o); };
+  const go = (i: number): Map<number, Opt> => {
+    const hit = memo.get(i);
+    if (hit) return hit;
+    const m = new Map<number, Opt>();
+    if (i >= n) { m.set(0, { items: [], dropped: 0 }); memo.set(i, m); return m; }
+    const it = found[i];
+    const head = key(it.max);
+    // 1. 그대로 항목
+    for (const [s, o] of go(i + 1)) add(m, s + head, { items: [[it], ...o.items], dropped: o.dropped });
+    // 2. 표 밖 감점·가점 줄은 합계에서 뺀다
+    if (/^(감\s*점|가\s*점|가\s*감\s*점)/.test(it.label)) for (const [s, o] of go(i + 1)) add(m, s, { items: o.items, dropped: o.dropped + 1 });
+    // 3·4. 머리글: 바로 뒤 항목들의 합으로 판단
+    let acc = 0;
+    for (let j = i + 1; j < n; j++) {
+      if (found[j].max > it.max + 0.001) break;
+      acc += key(found[j].max);
+      if (acc > head) break;
+      const kids = found.slice(i + 1, j + 1);
+      // 3. 세부 항목으로 펼침 (합이 머리글과 같을 때. 가격 머리글 아래 줄은 구간·산식이라 펼치지 않는다)
+      if (acc === head && it.kind !== "price") {
+        const group = it.label.replace(/\s*\(.*$/, "").replace(/^\d+\s*[.)]\s*/, "").trim();
+        for (const [s, o] of go(j + 1)) add(m, s + head, { items: [...kids.map((k): [EvalItem, string?] => [k, k.group && k.group !== GROUP_OF[k.kind] ? k.group : group]), ...o.items], dropped: o.dropped + 1 });
+      }
+      // 4. 머리글만 남김 (뒤 줄이 구간·산식·세부 배점이라 합이 머리글 이하)
+      if (groupy(it)) for (const [s, o] of go(j + 1)) add(m, s + head, { items: [[it], ...o.items], dropped: o.dropped + kids.length });
+    }
+    memo.set(i, m);
+    return m;
+  };
+  const best = go(0).get(want);
+  if (!best || best.items.length < 2 || best.items.filter(([i]) => i.kind === "price").length > 1) return undefined;
+  for (const [it, g] of best.items) if (g) it.group = g;
+  return best.items.map(([it]) => it);
+}
+
 /** 고른 표의 항목 이름·묶음을 화면용으로 다듬는다 (항목 고르기·합계 판단이 끝난 뒤) */
 function polish(s: Scan): EvalItem[] {
   for (const it of s.found) {
@@ -601,6 +665,12 @@ export function extractSheet(text: string, fallback?: EvalSheet): EvalSheet | un
     const off = Math.abs(sum - 100);
     return (off <= 0.5 ? 1000 : off <= 2 ? 500 : 0) - off + Math.min(s.found.length, 12) * 2 + (s.found.some((i) => i.kind === "price") ? 5 : 0);
   };
+  // 배점표 안에서 읽은 표는 묶음 머리글(대분류 배점)과 세부 항목이 함께 잡혀 합계가 넘칠 수 있다: 표 구조로 100점을 맞춰 본다
+  for (const c of [...cands.slice(1)]) {
+    if (Math.abs(sumOf(c) - 100) <= 0.5) continue;
+    const r = resolveGroups(c.found, 100);
+    if (r) cands.push({ ...c, found: r });
+  }
   const chosen = cands.reduce((a, b) => (fit(b) > fit(a) ? b : a));
   const { found, lineOf, inline } = chosen;
 

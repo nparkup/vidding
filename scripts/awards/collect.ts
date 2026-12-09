@@ -622,7 +622,6 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
     // SCORECARD_ONLY: 색인은 메모리에만 만들고(올리지 않음) 예측 성적표만 계산한다. SCORECARD_DRY 면 성적표도 R2에 쓰지 않는다
     const light = !!process.env.SCORECARD_ONLY;
     const ix = await buildIndexes([...shards.values()].flat(), light ? async () => true : async (key, body) => { await r2Put(key, body, "application/gzip"); writeLocal(key, body); return true; }, { ...ctx, light });
-    if (light && process.env.NEIGHBOR_TRIAL) { neighborTrial(ix); return { rows, shards: keys.length, ...counts }; }
     if (light) { await scorecardStep(ix, { force: true, dry: !!process.env.SCORECARD_DRY, direct: true }); return { rows, shards: keys.length, ...counts }; }
     await scorecardStep(ix, { force: true, direct: true }).catch((e) => console.error(`::warning::예측 성적표 실패: ${(e as Error).message}`));
     printSamples(ix);
@@ -1293,50 +1292,6 @@ function experiments(k: string, a: AwardAnalysis, act: Actual, put: (k: string, 
     put(k, "L0 낙찰자포함", has(fc.likely));
     put(k, "L1 핵심어빼고", has(likelyBidders(a.history, a.similar && !a.similar.key.endsWith("|*") ? st : undefined)));
   }
-}
-
-/** 시험(임시): 공고 특징 코사인 참가 예상 기업을 최근 8주 낙찰로 되짚어 본다 (neighbors.ts 그대로) */
-function neighborTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
-  const since = iso(addDays(mondayOf(kstNow()), -56));
-  const from3 = iso(addDays(mondayOf(kstNow()), -56 - 365 * 3));
-  const past: NeighborPast[] = [];
-  for (const x of ix.rows) {
-    if (x[9] >= since) continue;
-    if (x[9] < from3) break;
-    if (!x[1]) continue;
-    past.push({ biz: x[4], title: x[5], agency: x[6], lic: x[19], cls: x[13], winner: x[1], top: x[25].slice(0, 5).map((y) => y[2]).filter(Boolean) });
-  }
-  const acc = new Map<string, { n: number; names: number; win: number; top: number; topNames: number }>();
-  const put = (k: string, list: string[], winner: string, tops: Set<string>) => {
-    const x = acc.get(k) ?? acc.set(k, { n: 0, names: 0, win: 0, top: 0, topNames: 0 }).get(k)!;
-    x.n++; x.names += list.length; if (list.includes(winner)) x.win++;
-    if (tops.size) { x.topNames += list.length; x.top += list.filter((n) => tops.has(n) || n === winner).length; }
-  };
-  const range = { from: "", to: "" };
-  const cases: { r: ShardRow; a: AwardAnalysis; cm: string; tops: Set<string> }[] = [];
-  for (const r of ix.rows) {
-    if (r[9] < since) break;
-    if (!r[6] || !r[1] || cases.length >= 2000) continue;
-    const m = methodCode(r[11]);
-    if (m === "O") continue;
-    const target = {
-      id: r[2], bidNtceNo: r[2], title: r[5], demandAgency: r[6], bizType: r[4], contractMethod: METHOD_NAME[m], baseAmount: r[20] || r[12] || r[7],
-      postedAt: `${r[9]}T00:00:00+09:00`, licenseRaw: r[19], cls: { no: r[13] || undefined, nm: r[14] || undefined, work: r[17] || undefined }, regionRaw: r[18],
-    };
-    const a = analyzeBid(target, ix.buckets[Number(agencyBucket(r[6]))].agencies[r[6]], ix.similar.groups, range, { kw: ix.kw });
-    const tops = new Set(r[25].slice(0, 5).map((x) => x[2]).filter(Boolean));
-    cases.push({ r, a, cm: target.contractMethod, tops });
-    put("지금 방식", (forecast(a, { contractMethod: target.contractMethod }).likely ?? []).map((b) => b.name), r[1], tops);
-  }
-  for (const [k, title] of [["낱말(핵심어)", "kw"], ["글자 2개 묶음", "gram"], ["낱말+글자 묶음", "both"]] as const) {
-    const v = buildNeighborIndex(past, { title });
-    console.log(`NEIGHBOR_TRIAL ${k} 특징 ${v.features.toLocaleString()}개`);
-    for (const { r, a, cm, tops } of cases) {
-      const nb = v.query({ biz: r[4], title: r[5], agency: r[6], lic: r[19], cls: r[13] });
-      put(k, (forecast({ ...a, neighbors: nb }, { contractMethod: cm }).likely ?? []).map((b) => b.name), r[1], tops);
-    }
-  }
-  for (const [k, x] of acc) console.log(`NEIGHBOR_TRIAL ${k} | 표본 ${x.n} | 평균 업체 ${(x.names / x.n).toFixed(2)} | 실제 낙찰자 포함 ${(x.win / x.n * 100).toFixed(1)}% | 업체 1곳당 낙찰·1~5위 적중 ${x.topNames ? (x.top / x.topNames * 100).toFixed(1) : "-"}%`);
 }
 
 /** 지금 사이트에 있는 공고 몇 건(CHECK_NOTICES)을 고치기 전·후로 분석해 찍는다 */

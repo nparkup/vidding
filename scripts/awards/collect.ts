@@ -1312,9 +1312,11 @@ function featureTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
   past.forEach((p, i) => { for (const [g, f] of p.f) if (g !== "biz" && df[f] <= 3000) (post.get(f) ?? post.set(f, []).get(f)!).push(i); });
   console.log(`FEATURE_TRIAL 과거 낙찰 ${past.length.toLocaleString()}건, 특징 ${fid.size.toLocaleString()}개`);
   const configs: Record<string, Record<Gk, number>> = {
-    "같은무게": { lic: 1, biz: 1, agency: 1, kw: 1, cls: 0 },
     "같은무게+세부품명": { lic: 1, biz: 1, agency: 1, kw: 1, cls: 1 },
+    "같은무게+세부품명·내용 겹침 필수": { lic: 1, biz: 1, agency: 1, kw: 1, cls: 1 },
+    "핵심어·세부품명1.5 기관0.7·내용 겹침 필수": { lic: 1, biz: 1, agency: 0.7, kw: 1.5, cls: 1.5 },
   };
+
 
   type Acc = { n: number; names: number; win: number; top: number; topN: number; topNames: number };
   const acc = new Map<string, Acc>();
@@ -1354,9 +1356,9 @@ function featureTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
       for (const i of cand) {
         const p = past[i];
         if (p.f[1] && w.biz && !tv.has(p.f.find(([g]) => g === "biz")![1])) continue; // 업무구분이 다르면 뺀다
-        let dot = 0;
-        for (const [g, f] of p.f) { const t = tv.get(f); if (t) dot += t * w[g] * idf(f); }
-        if (!dot) continue;
+        let dot = 0, content = false;
+        for (const [g, f] of p.f) { const t = tv.get(f); if (t) { dot += t * w[g] * idf(f); if (g === "kw" || g === "cls") content = true; } }
+        if (!dot || (name.includes("내용 겹침") && !content)) continue;
         let pn = 0; for (const g of G) pn += w[g] * w[g] * p.S[g];
         sc.push([i, dot / Math.sqrt(tn * pn)]);
       }
@@ -1392,7 +1394,7 @@ function featureTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
       seeds.forEach((c, j) => { for (const [d, v] of coOf(c)) co.set(d, (co.get(d) ?? 0) + v / (j + 1)); });
       const coList = [...co].sort((x, y) => y[1] - x[1]).map(([d]) => d);
       put(`D 같은 사업+코사인 5곳+함께 참여 기업 ${name}`, fill(seeds, coList), r[1], tops);
-      if (seen % 150 === 0 && name === "같은무게") line.push(`코사인: ${cos.slice(0, 4).join(", ")} (이웃 ${sc.slice(0, 2).map(([i, s]) => s.toFixed(2)).join("/")})`);
+      if (seen % 150 === 0 && name.startsWith("같은무게+세부품명·내용")) line.push(`코사인: ${cos.slice(0, 4).join(", ")} (이웃 ${sc.slice(0, 2).map(([i, s]) => s.toFixed(2)).join("/")})`);
     }
     if (line.length) exLines.push(`FEATURE_EX ${r[5].slice(0, 50)} (${r[6]}) 낙찰 ${r[1]} | 지금: ${now.slice(0, 4).join(", ")} | ${line.join(" | ")}`);
   }

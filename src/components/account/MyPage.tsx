@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollRow } from "@/components/ScrollRow";
+import { BuyCallout } from "@/components/checkout/BuyNudge";
 import { MyBox } from "@/components/MyBox";
 import { UsageCard } from "@/components/account/AccountView";
 import { accountCall, useAccount, useAccountRefresh } from "@/lib/account";
@@ -81,8 +82,9 @@ export function MemberOnly({ next, children }: { next: string; children: ReactNo
 export function PageTitle({ title, lead }: { title: string; lead?: string }) {
   return (
     <div className="mb-5">
-      <h2 className="text-xl font-extrabold sm:text-2xl">{title}</h2>
+      <h2 className="text-xl font-extrabold sm:text-2xl lg:leading-9">{title}</h2>
       {lead && <p className="mt-1 text-sm text-ink-500">{lead}</p>}
+      <BuyCallout always className="mt-4" />
     </div>
   );
 }

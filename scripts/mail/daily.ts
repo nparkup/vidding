@@ -15,7 +15,7 @@ import { dirname } from "path";
 import type { Bid } from "../../src/lib/types";
 import type { AptBidsFile } from "../../src/lib/apt";
 import type { NuriBidsFile } from "../../src/lib/nuri";
-import { fromApt, fromNara, fromNuri, mailHtml, mailSubject, mailText, matchMail, type MailBid, type MailPrefs, type MailSource } from "../../src/lib/mailing";
+import { fromApt, fromNara, fromNuri, mailHtml, mailSubject, mailText, matchMail, type MailBid, type MailPrefs, type MailSource, type MailWin } from "../../src/lib/mailing";
 
 const SITE = (process.env.SITE_URL || "https://nparkup.github.io/vidding").replace(/\/$/, "");
 const API = process.env.CORP_API_URL || "";
@@ -26,7 +26,7 @@ const DRY = process.env.DRY_RUN === "1" || !process.env.SMTP_HOST;
 const MAX_AGE_MS = 10 * 86400_000;
 
 interface State { at: string; keys: Record<MailSource, string[]> }
-interface Recipient extends MailPrefs { id: string; email: string; name: string; company: string; unsub: string }
+interface Recipient extends MailPrefs { id: string; email: string; bizno?: string; name: string; company: string; unsub: string }
 
 const mask = (e: string) => e.replace(/^(.).*?(@.).*$/, "$1***$2***");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -100,7 +100,7 @@ function pickFresh(all: Record<MailSource, MailBid[] | null>, prev: State | null
 async function recipients(): Promise<Recipient[]> {
   if (!API || !MAIL_KEY) throw new Error("중계 서버 주소나 메일 작업 키가 없습니다 (CORP_API_URL·ADMIN_PASSWORD)");
   const j = await getJson<{ members: Recipient[]; agreed: number; total: number }>(`${API}?mailing=list`, { headers: { "X-Mail-Key": MAIL_KEY } });
-  console.log(`회원 ${j.total}명 중 수신 동의 ${j.agreed}명, 관심 키워드·업종 등록 ${j.members.length}명`);
+  console.log(`회원 ${j.total}명 중 수신 동의 ${j.agreed}명 (메일 주소 있는 ${j.members.length}명)`);
   return j.members;
 }
 
@@ -119,6 +119,23 @@ function skipToday(prev: State | null, now: number): string {
   return "";
 }
 
+/** 낙찰 유사 공고에 쓰는 기간: 최근 5년 낙찰 */
+const WIN_YEARS = 5;
+
+/** 회원 사업자의 나라장터 낙찰 (중계 서버 ?awards=, 낙찰 저장소 10년치). 못 받으면 null */
+async function winsOf(bizno: string | undefined, now: number): Promise<MailWin[] | null> {
+  if (!bizno || !/^\d{10}$/.test(bizno)) return [];
+  try {
+    const j = await getJson<{ ready?: boolean; wins?: { title: string; agency: string; date: string; amount: number; cls?: { clsfcNo?: string; clsfcNm?: string; lic?: string } }[] }>(`${API}?awards=${bizno}`);
+    if (j.ready === false) return null;
+    const from = new Date(now - WIN_YEARS * 365.25 * 86400_000).toISOString().slice(0, 10);
+    return (j.wins ?? []).filter((w) => (w.date ?? "") >= from).map((w) => ({
+      title: w.title, agency: w.agency, date: w.date, amount: w.amount,
+      clsNo: w.cls?.clsfcNo, clsNm: w.cls?.clsfcNm, lic: w.cls?.lic,
+    }));
+  } catch (e) { console.log(`  낙찰 기록을 받지 못함 (${(e as Error).message})`); return null; }
+}
+
 async function main() {
   const now = Date.now();
   const skip = skipToday(readState(), now);
@@ -130,6 +147,8 @@ async function main() {
   const fresh = pickFresh(all, prev, now);
   console.log(`지난 메일(${prev?.at ?? "없음, 최근 하루 기준"}) 이후 새 공고 ${fresh.length}건`);
 
+  // 마감 임박 묶음은 새 공고가 아니어도 싣는다: 받은 출처의 진행 중 공고 전부
+  const open = (Object.values(all).filter(Boolean) as MailBid[][]).flat();
   const list = await recipients();
   let transport: { sendMail(o: Record<string, unknown>): Promise<unknown> } | null = null;
   if (!DRY) {
@@ -144,9 +163,11 @@ async function main() {
   const from = process.env.MAIL_FROM || process.env.SMTP_USER || "";
   let sent = 0, failed = 0, empty = 0;
   for (const r of list) {
-    const m = matchMail(fresh, r, new Date(now));
+    const wins = await winsOf(r.bizno, now);
+    const m = matchMail(fresh, r, wins ?? [], new Date(now), open);
+    console.log(`- ${mask(r.email)}: 낙찰 ${wins?.length ?? "?"}건 기준 · 오늘 ${m.today.length} · 낙찰 유사 ${m.similar.length} · 키워드 ${m.keywords.reduce((a, k) => a + k.bids.length, 0)} · 업종 ${m.industries.length} · 지역 ${m.regions.length} · D-1 ${m.due1.length} · D-7 ${m.due7.length}`);
     if (!m.total) { empty++; continue; }
-    const ctx = { site: SITE, name: r.name, company: r.company, unsub: r.unsub, now: new Date(now), prefs: r };
+    const ctx = { site: SITE, name: r.name, company: r.company, unsub: r.unsub, now: new Date(now), prefs: r, hasWins: wins === null ? undefined : wins.length > 0 };
     if (DRY || !transport) { console.log(`- ${mask(r.email)}: ${m.total}건 (보내지 않음)`); continue; }
     try {
       await transport.sendMail({

@@ -2,7 +2,7 @@
  * 맞춤 공고 메일 (src/lib/mailing.ts, scripts/mail/daily.ts, .github/workflows/mail.yml).
  *
  * - ?mailing=list  : 메일을 받을 회원 목록. 관리자 비밀번호에서 만든 키(X-Mail-Key)가 있어야 답한다 (메일 작업만 부른다).
- *                    수신 동의(agreeMail)했고, 관심 키워드나 관심 업종을 하나 이상 등록한 회원만. 이메일·회원명·사업자명·설정과 수신 거부 주소만 돌려준다
+ *                    수신 동의(agreeMail)한 회원. 이메일·사업자번호(낙찰 유사 공고용)·회원명·사업자명·설정과 수신 거부 주소만 돌려준다
  * - ?mailoff=회원ID.서명 : 메일 아래 '수신 거부' 링크. 열면 확인 화면, 버튼(POST)을 누르면 로그인 없이 그 회원의 수신 동의만 끈다 (동의 철회 시각을 남김)
  */
 import { mailOffSig, memberId, MEMBER_ID, type AccountEnv } from "./account";
@@ -78,10 +78,9 @@ export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASS
       agreed++;
       const keywords = parseKeywords(String(m.keywords ?? ""));
       const industries = cleanIndustries(m.industries);
-      if (!keywords.some((x) => !x.startsWith("-")) && !industries.length) return null;
       const id = memberId(m);
       return {
-        id, email,
+        id, email, bizno: String(m.bizno ?? ""),
         name: String(m.name ?? ""), company: String(m.company ?? ""),
         keywords, industries, regions: cleanRegions(m.mailRegions),
         unsub: `${base}?mailoff=${id}.${await mailOffSig(env, bucket, id)}`,

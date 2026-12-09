@@ -48,7 +48,8 @@ import { classify } from "../../src/lib/classify";
 import { CATEGORIES, type ServiceCategory } from "../../src/lib/types";
 import { CORP_BUCKETS, corpBucket, corpNameKeys, type CorpEntry, type CorpIndexFile } from "../../src/lib/awards/corps";
 import { failStat, type FailIndexFile, type FailStat } from "../../src/lib/awards/fail";
-import { buildNeighborIndex, type NeighborFile, type NeighborPast } from "../../src/lib/awards/neighbors";
+import { type NeighborFile } from "../../src/lib/awards/neighbors";
+import { buildLikelyModel } from "./likelyModel";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 import { buildFindIndex } from "./findIndex";
 import { CUTOFF_DAYS, computeScorecard, scorecardWindow, shiftDay } from "./scorecard";
@@ -926,34 +927,36 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
 }
 
 /**
- * 지금 사이트 공고(SITE_URL/bids-data.json)마다 비슷한 과거 낙찰(최근 3년)의 참여 기업을 구해 idx/neighbors.json.gz 로 올린다.
- * 사이트 빌드(scripts/awards/forBuild.ts)가 공고 분석에 붙인다. 계산 방법·되짚어 보기 결과는 src/lib/awards/neighbors.ts
+ * 지금 사이트 공고(SITE_URL/bids-data.json)마다 참가 예상 기업을 구해 idx/neighbors.json.gz 로 올린다.
+ * 업체 쪽 예측(scripts/awards/likelyModel.ts: 후보 업체 특징 + 최근 8주로 학습한 로지스틱 회귀)이고, 후보에는 공고 특징 코사인(neighbors.ts) 업체도 들어간다.
+ * 사이트 빌드(scripts/awards/forBuild.ts)가 공고 분석에 붙이고, 화면은 같은 사업 업체 다음에 이 순서로 채운다.
+ * LIKELY_CHECK 가 있으면 그 앞 8주로 학습해 최근 8주를 되짚어 본 결과도 찍는다.
  */
 async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buffer) => Promise<boolean>) {
   const site = process.env.SITE_URL;
-  if (!site) { console.log("비슷한 과거 낙찰: SITE_URL 없음, 건너뜀"); return; }
+  if (!site) { console.log("참가 예상 기업: SITE_URL 없음, 건너뜀"); return; }
   const t0 = Date.now();
   const r = await fetch(`${site.replace(/\/$/, "")}/bids-data.json`);
   if (!r.ok) throw new Error(`사이트 공고 ${r.status}`);
   const j = (await r.json()) as Record<string, unknown>[] | { items: Record<string, unknown>[] };
-  const items = (Array.isArray(j) ? j : j.items ?? []) as { bidNtceNo?: string; title?: string; demandAgency?: string; bizType?: string; licenseRaw?: string; licenses?: string[]; cls?: { no?: string }; source?: string }[];
-  const from3 = iso(addDays(ymd(kstNow()), -365 * 3));
-  const past: NeighborPast[] = [];
-  for (const x of rows) {
-    if (x[9] < from3) break;
-    if (!x[1]) continue;
-    past.push({ biz: x[4], title: x[5], agency: x[6], lic: x[19], cls: x[13], winner: x[1], top: x[25].slice(0, 5).map((y) => y[2]).filter(Boolean) });
-  }
-  const ix = buildNeighborIndex(past);
+  const items = (Array.isArray(j) ? j : j.items ?? []) as {
+    bidNtceNo?: string; title?: string; demandAgency?: string; bizType?: string; licenseRaw?: string; licenses?: string[]; cls?: { no?: string };
+    source?: string; region?: string; regions?: string[]; regionRaw?: string; baseAmount?: number; postedAt?: string;
+  }[];
+  const today = iso(ymd(kstNow()));
+  const model = buildLikelyModel(rows, today, { check: !!process.env.LIKELY_CHECK });
   const out: NeighborFile = { v: 1, builtAt: new Date().toISOString(), items: {} };
   for (const b of items) {
     if (!b.bidNtceNo || !b.title || out.items[b.bidNtceNo] || b.source === "apt") continue;
-    const q = ix.query({ biz: b.bizType ?? "", title: b.title, agency: b.demandAgency ?? "", lic: b.licenseRaw ?? (b.licenses ?? []).join(", "), cls: b.cls?.no ?? "" });
+    const q = model.query({
+      biz: b.bizType ?? "", title: b.title, agency: b.demandAgency ?? "", lic: b.licenseRaw ?? (b.licenses ?? []).join(", "), cls: b.cls?.no ?? "",
+      region: b.regionRaw ?? (b.regions?.length ? b.regions.join(",") : b.region ?? ""), amount: b.baseAmount ?? 0, date: (b.postedAt ?? today).slice(0, 10),
+    });
     if (q) out.items[b.bidNtceNo] = q;
   }
   const body = gzipSync(Buffer.from(JSON.stringify(out)));
   await upload("idx/neighbors.json.gz", body);
-  console.log(`비슷한 과거 낙찰: 과거 ${past.length.toLocaleString()}건·특징 ${ix.features.toLocaleString()}개, 사이트 공고 ${items.length.toLocaleString()}건 중 ${Object.keys(out.items).length.toLocaleString()}건 (${(body.length / 1e6).toFixed(1)}MB, ${Math.round((Date.now() - t0) / 1000)}초)`);
+  console.log(`참가 예상 기업: 과거 ${model.size.toLocaleString()}건, 사이트 공고 ${items.length.toLocaleString()}건 중 ${Object.keys(out.items).length.toLocaleString()}건 (${(body.length / 1e6).toFixed(1)}MB, ${Math.round((Date.now() - t0) / 1000)}초)`);
 }
 
 /**

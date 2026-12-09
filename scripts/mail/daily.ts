@@ -104,8 +104,25 @@ async function recipients(): Promise<Recipient[]> {
   return j.members;
 }
 
+/**
+ * 정기·배포 뒤 실행(ONCE_A_DAY=1)은 한국 시각 영업일 7시 이후 하루 한 번만 보낸다.
+ * 오늘 이미 보냈으면(지난 메일 기록이 오늘 7시 이후) 건너뛴다. 손으로 돌린 실행은 늘 보낸다
+ */
+function skipToday(prev: State | null, now: number): string {
+  if (process.env.ONCE_A_DAY !== "1") return "";
+  const k = new Date(now + 9 * 3600_000);
+  const day = k.getUTCDay();
+  if (day === 0 || day === 6) return "주말";
+  if (k.getUTCHours() < 7) return "한국 시각 7시 전";
+  const today7 = Date.parse(`${k.toISOString().slice(0, 10)}T07:00:00+09:00`);
+  if (prev && Date.parse(prev.at) >= today7) return `오늘 이미 보냄 (${prev.at})`;
+  return "";
+}
+
 async function main() {
   const now = Date.now();
+  const skip = skipToday(readState(), now);
+  if (skip) { console.log(`건너뜀: ${skip}`); return; }
   const all = await loadBids();
   for (const s of ["g2b", "apt", "nuri"] as MailSource[]) console.log(`${s}: 진행 중 공고 ${all[s]?.length ?? "받지 못함"}건`);
   if (!all.g2b && !all.apt && !all.nuri) throw new Error("공고 파일을 하나도 받지 못했습니다");

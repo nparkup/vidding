@@ -11,22 +11,20 @@ export interface BizSummary {
   n: number;
   /** 출처별 진행 중 공고 수 */
   by: Record<SourceKey, number>;
-  /** 모든 출처를 합친 업종별 공고 수 (많은 순) */
-  cats: { c: string; n: number }[];
 }
 
 /** 출처 표기·색 (나라장터 진한 남색, 공동주택 민트, 누리장터 하늘색, 국방전자조달 노랑) */
-export const SOURCES: { key: SourceKey; label: string; desc: string; href: string; dot: string }[] = [
-  { key: "g2b", label: "나라장터 공고", desc: "관공서·공공기관", href: "/bids", dot: "bg-ink-700" },
-  { key: "apt", label: "공동주택 입찰 공고 K-apt", desc: "아파트 관리주체·입주자대표회의", href: "/apt-bids", dot: "bg-mint" },
-  { key: "nuri", label: "누리장터 공고", desc: "민간 기업·조합·법인", href: "/nuri-bids", dot: "bg-sky-400" },
-  { key: "d2b", label: "국방전자조달 공고", desc: "방위사업청·각 군", href: "/d2b-bids", dot: "bg-gold" },
+export const SOURCES: { key: SourceKey; label: string; short: string; desc: string; href: string; dot: string }[] = [
+  { key: "g2b", label: "나라장터 공고", short: "나라장터", desc: "관공서·공공기관", href: "/bids", dot: "bg-ink-700" },
+  { key: "apt", label: "공동주택 입찰 공고 K-apt", short: "공동주택", desc: "아파트 관리주체·입주자대표회의", href: "/apt-bids", dot: "bg-mint" },
+  { key: "nuri", label: "누리장터 공고", short: "누리장터", desc: "민간 기업·조합·법인", href: "/nuri-bids", dot: "bg-sky-400" },
+  { key: "d2b", label: "국방전자조달 공고", short: "국방전자조달", desc: "방위사업청·각 군", href: "/d2b-bids", dot: "bg-gold" },
 ];
 
 const BIZ_INFO: Record<Biz, { d: string; tone: string; Art: typeof ITArt }> = {
-  용역: { d: "청소·경비·시설관리, 아파트 위탁관리, IT, 설계·감리, 연구, 행사 등", tone: "from-mint-50", Art: ITArt },
-  공사: { d: "건축·토목, 전기·통신, 소방·기계설비, 조경, 공동주택 보수 공사", tone: "from-sky-100", Art: ConstructionArt },
-  물품: { d: "의료·의약품, 급식 식자재, 전산장비, 관급자재 등 구매", tone: "from-amber-100", Art: SupplyArt },
+  용역: { d: "관공서·공동주택·민간·군의 청소·경비·시설관리, 아파트 위탁관리, IT, 설계·감리, 연구, 행사 등", tone: "from-mint-50", Art: ITArt },
+  공사: { d: "관공서·공동주택·민간·군의 건축·토목, 전기·통신, 소방·기계설비, 조경, 보수 공사", tone: "from-sky-100", Art: ConstructionArt },
+  물품: { d: "관공서·공동주택·민간·군의 의료·의약품, 급식 식자재, 전산장비, 관급자재 등 구매", tone: "from-amber-100", Art: SupplyArt },
 };
 
 /** 출처별 비율 막대 */
@@ -81,7 +79,7 @@ export function AllIndustries({ total, by, groups, aptWithPrior }: { total: numb
 
       {/* 업무 구분별 */}
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
-        {groups.map(({ biz, n, by: b, cats }) => {
+        {groups.map(({ biz, n, by: b }) => {
           const { Art, d, tone } = BIZ_INFO[biz];
           return (
             <div key={biz} className={`card flex min-w-0 flex-col overflow-hidden bg-gradient-to-b ${tone} to-white to-40% p-5 sm:p-6`}>
@@ -92,22 +90,15 @@ export function AllIndustries({ total, by, groups, aptWithPrior }: { total: numb
               </div>
               <p className="mt-1.5 text-sm text-ink-500 lg:min-h-10">{d}</p>
               <SplitBar by={b} total={n} className="mt-4" />
-              <dl className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-500">
+              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-ink-500">
                 {SOURCES.map((s) => (
                   <div key={s.key} className="flex items-center gap-1.5">
                     <span className={`h-2 w-2 rounded-full ${s.dot}`} aria-hidden />
-                    <dt>{s.key === "g2b" ? "나라장터" : s.key === "apt" ? "공동주택" : "누리장터"}</dt>
+                    <dt>{s.short}</dt>
                     <dd className="font-bold tabular-nums text-ink-700">{b[s.key].toLocaleString()}</dd>
                   </div>
                 ))}
               </dl>
-              <ul className="mt-5 flex flex-wrap gap-1.5">
-                {cats.map(({ c, n: cn }) => (
-                  <li key={c} className="inline-flex items-center gap-1.5 rounded-full border border-ink-100 bg-white px-3 py-1.5 text-sm text-ink-700">
-                    {c}<span className="text-xs font-bold tabular-nums text-ink-300">{cn.toLocaleString()}</span>
-                  </li>
-                ))}
-              </ul>
             </div>
           );
         })}
@@ -115,7 +106,7 @@ export function AllIndustries({ total, by, groups, aptWithPrior }: { total: numb
 
       <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-ink-500">
-          공동주택 입찰공고 중 <b className="tabular-nums text-ink">{aptWithPrior.toLocaleString()}건</b>에는 같은 단지의 직전 낙찰·수의계약 금액을 함께 붙여 드립니다.
+          나라장터·공동주택·누리장터·국방전자조달 공고 모두 지난 낙찰 기록으로 투찰금액 기준을 함께 드리고, 공동주택 입찰공고 중 <b className="tabular-nums text-ink">{aptWithPrior.toLocaleString()}건</b>에는 같은 단지의 직전 낙찰·수의계약 금액도 붙여 드립니다.
         </p>
         <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row">
           <Link href="/bids" className="btn-primary">공고 검색</Link>

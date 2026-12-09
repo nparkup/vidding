@@ -62,42 +62,66 @@ export function buildNeighborIndex(past: NeighborPast[], opt: { clsContent?: boo
   const mode = opt.title ?? "kw";
   const fid = new Map<string, number>();
   const id = (k: string) => fid.get(k) ?? (fid.set(k, fid.size), fid.size - 1);
-  const featsOf = (x: NeighborTarget): [Group, number][] => {
-    const out: [Group, number][] = [];
-    for (const l of licNames(x.lic)) out.push(["lic", id(`l:${l}`)]);
-    out.push(["biz", id(`b:${bizOf(x.biz)}`)]);
-    if (x.agency) out.push(["agency", id(`a:${x.agency}`)]);
-    if (mode !== "gram") for (const k of keywords(x.title).slice(0, 10)) out.push(["kw", id(`k:${k}`)]);
+  const GI: Record<Group, number> = { lic: 0, biz: 1, agency: 2, kw: 3, cls: 4, gram: 5 };
+  const featsOf = (x: NeighborTarget): [number, number][] => {
+    const out: [number, number][] = [];
+    for (const l of licNames(x.lic)) out.push([GI.lic, id(`l:${l}`)]);
+    out.push([GI.biz, id(`b:${bizOf(x.biz)}`)]);
+    if (x.agency) out.push([GI.agency, id(`a:${x.agency}`)]);
+    if (mode !== "gram") for (const k of keywords(x.title).slice(0, 10)) out.push([GI.kw, id(`k:${k}`)]);
     if (mode !== "kw") {
       // 공고명 글자 2개 묶음 (붙여 쓴 말도 나뉜다: 청사청소 → 청사·사청·청소)
       const t = titleKey(x.title).replace(/[^가-힣A-Za-z]/g, "");
-      for (const g of new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)))) out.push(["gram", id(`g:${g}`)]);
+      for (const g of new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)))) out.push([GI.gram, id(`g:${g}`)]);
     }
-    if (x.cls) out.push(["cls", id(`c:${x.cls}`)]);
+    if (x.cls) out.push([GI.cls, id(`c:${x.cls}`)]);
     return out;
   };
-  const feats = past.map(featsOf);
-  const df = new Map<number, number>();
-  for (const f of feats) for (const [, x] of f) df.set(x, (df.get(x) ?? 0) + 1);
-  const idf = (x: number) => Math.log((past.length + 1) / ((df.get(x) ?? 0) + 1));
-  const norm = feats.map((f) => Math.sqrt(f.reduce((s, [, x]) => s + idf(x) ** 2, 0)));
-  const bizF = feats.map((f) => f.find(([g]) => g === "biz")![1]);
+  // 메모리를 아끼려고 과거 낙찰 특징은 한 줄짜리 배열에 이어 둔다 (start[i] ~ start[i+1])
+  const start = new Uint32Array(past.length + 1);
+  const chunks: [number, number][][] = [];
+  let total = 0;
+  past.forEach((p, i) => { const f = featsOf(p); start[i] = total; total += f.length; chunks.push(f); });
+  start[past.length] = total;
+  const fArr = new Uint32Array(total), gArr = new Uint8Array(total);
+  chunks.forEach((f, i) => { let o = start[i]; for (const [g, x] of f) { fArr[o] = x; gArr[o] = g; o++; } });
+  chunks.length = 0;
+  const df = new Uint32Array(fid.size + 1);
+  for (let o = 0; o < total; o++) df[fArr[o]]++;
+  const idfArr = new Float32Array(fid.size + 1);
+  for (let x = 0; x < idfArr.length; x++) idfArr[x] = Math.log((past.length + 1) / (df[x] + 1));
+  const norm = new Float32Array(past.length), bizF = new Uint32Array(past.length);
+  for (let i = 0; i < past.length; i++) {
+    let s = 0;
+    for (let o = start[i]; o < start[i + 1]; o++) { s += idfArr[fArr[o]] ** 2; if (gArr[o] === GI.biz) bizF[i] = fArr[o]; }
+    norm[i] = Math.sqrt(s);
+  }
   const post = new Map<number, number[]>();
-  feats.forEach((f, i) => { for (const [g, x] of f) if (g !== "biz" && (df.get(x) ?? 0) <= POST_MAX) (post.get(x) ?? post.set(x, []).get(x)!).push(i); });
+  for (let i = 0; i < past.length; i++) for (let o = start[i]; o < start[i + 1]; o++) {
+    const x = fArr[o];
+    if (gArr[o] !== GI.biz && df[x] <= POST_MAX) (post.get(x) ?? post.set(x, []).get(x)!).push(i);
+  }
 
   /** 지금 공고의 참가 예상 기업 후보 (없으면 undefined) */
   function query(t: NeighborTarget, max = 12): NeighborLikely | undefined {
     const tf = featsOf(t);
-    const tv = new Map(tf.map(([g, x]) => [x, { g, w: idf(x) }]));
-    const tn = Math.sqrt([...tv.values()].reduce((s, v) => s + v.w ** 2, 0));
-    const tb = tf.find(([g]) => g === "biz")![1];
+    const tv = new Map(tf.map(([, x]) => [x, x < idfArr.length ? idfArr[x] : Math.log(past.length + 1)]));
+    const tn = Math.sqrt([...tv.values()].reduce((s, w) => s + w * w, 0));
+    const tb = tf.find(([g]) => g === GI.biz)![1];
     const cand = new Set<number>();
     for (const [, x] of tf) for (const i of post.get(x) ?? []) cand.add(i);
     const sc: [number, number][] = [];
     for (const i of cand) {
       if (bizF[i] !== tb) continue;
       let dot = 0, content = false, grams = 0;
-      for (const [g, x] of feats[i]) { const v = tv.get(x); if (v) { dot += v.w * idf(x); if (g === "kw" || (opt.clsContent && g === "cls")) content = true; if (g === "gram") grams++; } }
+      for (let o = start[i]; o < start[i + 1]; o++) {
+        const w = tv.get(fArr[o]);
+        if (!w) continue;
+        dot += w * idfArr[fArr[o]];
+        const g = gArr[o];
+        if (g === GI.kw || (opt.clsContent && g === GI.cls)) content = true;
+        if (g === GI.gram) grams++;
+      }
       if (grams >= 3) content = true;
       if (!dot || !content) continue;
       sc.push([i, dot / (tn * norm[i])]);

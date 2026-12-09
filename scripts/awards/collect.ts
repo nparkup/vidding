@@ -1269,7 +1269,8 @@ function likelyTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
   const kwDice: Gate = (a, b, w) => { const A = kwVec(a, w), B = kwVec(b, w); let c = 0, s = 0; for (const [k, x] of A) { s += x; if (B.has(k)) c += x; } for (const x of B.values()) s += x; return s > 0 && (2 * c) / s >= 0.35; };
   const kwCos = (th: number): Gate => (a, b, w) => { const A = kwVec(a, w), B = kwVec(b, w); let c = 0, sa = 0, sb = 0; for (const [k, x] of A) { sa += x * x; if (B.has(k)) c += x * x; } for (const x of B.values()) sb += x * x; return sa > 0 && sb > 0 && c / Math.sqrt(sa * sb) >= th; };
   const bg = (th: number): Gate => (a, b) => similarity(titleKey(a), titleKey(b)) >= th;
-  const gates: Record<string, Gate | null> = { "전(묶음 전체)": null, "핵심어Dice0.35": kwDice, "핵심어코사인0.3": kwCos(0.3), "핵심어코사인0.4": kwCos(0.4), "글자Dice0.3": bg(0.3), "글자Dice0.4": bg(0.4) };
+  const gates: Record<string, Gate | null> = { "전(묶음 전체)": null, "핵심어Dice0.35": kwDice, "핵심어코사인0.3": kwCos(0.3) };
+  const GENERIC = /기타|운영위탁|사업지원|일반|종합|그밖|달리 분류/;
   type Acc = { n: number; filled: number; names: number; win: number; top: number; topN: number; topNames: number };
   const acc = new Map<string, Acc>();
   const put = (g: string, f: (x: Acc) => void) => f(acc.get(g) ?? acc.set(g, { n: 0, filled: 0, names: 0, win: 0, top: 0, topN: 0, topNames: 0 }).get(g)!);
@@ -1313,16 +1314,19 @@ function likelyTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
       }
       const all = likelyBidders(a.history, stat);
       const added = all.slice(same.length);
-      put(g, (x) => {
+      const dim = a.similar.key.split("|")[3] ?? "";
+      const nm = a.similar.label.split(" · ").pop() ?? "";
+      const dk = `${g} / ${r[4]} ${dim.startsWith("c:") ? (GENERIC.test(nm) ? "세부품명(넓은)" : "세부품명(좁은)") : dim.startsWith("w:") ? "주공종" : dim.startsWith("l:") ? "업종" : "기타"}`;
+      for (const key of [g, dk]) put(key, (x) => {
         x.n++; if (added.length) x.filled++; x.names += added.length;
         if (added.some((b) => b.name === r[1])) x.win++;
         if (actualTop.size) { x.topN++; x.topNames += added.length; x.top += added.filter((b) => actualTop.has(b.name) || b.name === r[1]).length; }
       });
-      if (exLines.length < 60 && seen % 40 === 0) line.push(`${g}: ${added.slice(0, 4).map((b) => b.name).join(", ") || "-"}`);
+      if (exLines.length < 0 && seen % 40 === 0) line.push(`${g}: ${added.slice(0, 4).map((b) => b.name).join(", ") || "-"}`);
     }
     if (line.length) exLines.push(`LIKELY_EX ${r[5].slice(0, 50)} [${a.similar.label}] 낙찰 ${r[1]} | ${line.join(" | ")}`);
   }
-  for (const [g, x] of acc) console.log(`LIKELY_TRIAL ${g} | 표본 ${x.n} | 채운 비율 ${(x.filled / x.n * 100).toFixed(1)}% | 평균 채운 업체 ${(x.names / x.n).toFixed(2)} | 채운 업체 중 실제 낙찰자 ${(x.win / x.n * 100).toFixed(1)}% | 채운 업체 1곳당 실제 낙찰·1~5위 적중 ${x.topNames ? (x.top / x.topNames * 100).toFixed(1) : "-"}% (순위 있는 ${x.topN}건)`);
+  for (const [g, x] of [...acc].sort((p, q) => p[0].localeCompare(q[0]))) console.log(`LIKELY_TRIAL ${g} | 표본 ${x.n} | 채운 비율 ${(x.filled / x.n * 100).toFixed(1)}% | 평균 채운 업체 ${(x.names / x.n).toFixed(2)} | 채운 업체 중 실제 낙찰자 ${(x.win / x.n * 100).toFixed(1)}% | 채운 업체 1곳당 실제 낙찰·1~5위 적중 ${x.topNames ? (x.top / x.topNames * 100).toFixed(1) : "-"}% (순위 있는 ${x.topN}건)`);
   for (const l of exLines) console.log(l);
 }
 

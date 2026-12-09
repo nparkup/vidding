@@ -13,6 +13,7 @@
  */
 import type { AwardBiz } from "./format";
 import { ASSESS_FEW, assessSamples, usesAssess, type AssessData } from "./assess";
+import type { NeighborLikely } from "./neighbors";
 
 /* ---------- 색인 형식 ---------- */
 
@@ -247,6 +248,8 @@ export interface AwardAnalysis {
   related?: Related;
   /** 핵심어 낙찰 중 같은 종류로 확인된 것이 3건이 안 되어 related 를 지웠을 때, 그 확인된 낙찰의 업체 (참가 예상 기업에만 쓴다) */
   kindOk?: Pick<Related, "winners" | "ranked">;
+  /** 공고 특징(업종·업무구분·기관명·공고명 핵심어·세부품명) 코사인으로 찾은 비슷한 과거 낙찰의 참여 기업 (neighbors.ts, 낙찰 수집이 미리 계산) */
+  neighbors?: NeighborLikely;
   /** 비슷한 공고 묶음 낙찰 예 중 공고명 핵심어가 같은 종류의 일인 것의 업체 (참가 예상 기업 예비용) */
   similarKin?: SimilarKin;
   /** 애매한 후보 확인용 지금 공고 정보 */
@@ -797,6 +800,19 @@ export function likelyBidders(h: PastAward[], st: Pick<SimilarStat, "winners" | 
   return out;
 }
 
+/** 참가 예상 기업: 같은 사업 업체 다음에 공고 특징 코사인으로 찾은 비슷한 과거 낙찰의 업체 (최대 n곳) */
+export function likelyFromNeighbors(h: PastAward[], nb: NeighborLikely, n = 8): LikelyBidder[] {
+  const out = likelyBidders(h, undefined, n);
+  const have = new Map(out.map((b) => [b.name, b]));
+  for (const [name, w, t] of nb.corps) {
+    const b = have.get(name);
+    if (b) { b.simWins = w; b.simTop = t; continue; }
+    if (out.length >= n) continue;
+    out.push({ name, wins: 0, top: 0, from: "similar", simWins: w, simTop: t });
+  }
+  return out;
+}
+
 const fmt = (n: number, d = 3) => String(Math.round(n * 10 ** d) / 10 ** d);
 
 /** 분석 결과에서 공고 하나의 경쟁·가격 예측값을 만든다 (입력값과 상관없는 부분) */
@@ -920,7 +936,8 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
   // 그래도 모자라면 분류가 좁은 묶음일 때만 자주 낙찰받은 업체를 '같은 분류'로 채운다 (classLikelyOk): 세부품명이 '운영위탁서비스'처럼 넓으면
   // 건강검진 공고에 정보시스템·교육 업체가 나오는 식으로 사업 내용이 다른 업체가 섞인다
   const kin = rel ? { winners: rel.winners, ranked: rel.ranked } : a.kindOk ?? a.similarKin;
-  const likely = likelyBidders(all, kin, 8, !rel && classLikelyOk(a.similar) ? st : undefined);
+  // 공고 특징 코사인 결과가 있으면 같은 사업 다음을 그것으로 채운다 (되짚어 보기에서 낙찰자 포함 25.3% → 28.7%)
+  const likely = a.neighbors?.corps.length ? likelyFromNeighbors(all, a.neighbors) : likelyBidders(all, kin, 8, !rel && classLikelyOk(a.similar) ? st : undefined);
   if (likely.length) out.likely = likely;
   if (a.parts) {
     const lp = a.parts

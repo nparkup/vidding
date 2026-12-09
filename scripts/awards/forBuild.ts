@@ -19,6 +19,7 @@ import { agencySummary, isVagueAgency, type AgencySummary } from "../../src/lib/
 import type { IndustrySummary } from "../../src/lib/awards/industry";
 import { agencyBucket, analyzeBid, keywords, kwBucket, type AgencyIndexFile, type AwardAnalysis, type KwIndexFile, type KwLookup, type SimilarIndexFile } from "../../src/lib/awards/analysis";
 import { ASSESS_FEW, assessSamples, usesAssess } from "../../src/lib/awards/assess";
+import type { NeighborFile } from "../../src/lib/awards/neighbors";
 
 const canUse = () => !!process.env.R2_LOCAL_DIR || (!!process.env.CLOUDFLARE_API_TOKEN && !!process.env.CLOUDFLARE_ACCOUNT_ID);
 
@@ -134,6 +135,10 @@ export async function awardAnalysesFromR2(items: Bid[]): Promise<Record<string, 
   }
   const anyKw = [...kwFiles.values()][0];
   const kw: KwLookup | undefined = anyKw ? { n: anyKw.n, get: (k) => kwFiles.get(kwBucket(k))?.kw[k] } : undefined;
+  // 공고 특징 코사인으로 미리 구한 비슷한 과거 낙찰의 참여 기업 (낙찰 수집이 만든다. 없으면 예전 방식)
+  const nbGz = await r2Get("idx/neighbors.json.gz").catch(() => null);
+  const nb = nbGz ? (JSON.parse(gunzipSync(nbGz).toString("utf8")) as NeighborFile).items : {};
+  let nbHit = 0;
   const out: Record<string, AwardAnalysis> = {};
   const cov = { total: 0, old4y: 0, wideOk: 0, few: 0, similar: 0, none: 0 };
   for (const [k, bids] of need) {
@@ -142,6 +147,8 @@ export async function awardAnalysesFromR2(items: Bid[]): Promise<Record<string, 
       const rows = file?.agencies[b.demandAgency];
       if (rows?.length && (!range.from || rows[rows.length - 1][2] < range.from)) range.from = rows[rows.length - 1][2];
       out[b.id] = analyzeBid(b, rows, similar.groups, range, { kw });
+      const n = nb[b.bidNtceNo];
+      if (n) { out[b.id].neighbors = n; nbHit++; }
       if (usesAssess(b.contractMethod)) {
         const a = out[b.id], n = a.assess?.samples.length ?? 0;
         const old = assessSamples(rows, b.bizType === "공사" || b.bizType === "물품" ? b.bizType : "용역", b.bidNtceNo, b.postedAt.slice(0, 10))?.samples.length ?? 0;
@@ -154,6 +161,7 @@ export async function awardAnalysesFromR2(items: Bid[]): Promise<Record<string, 
       }
     }
   }
+  console.log(`비슷한 과거 낙찰(공고 특징 코사인): ${items.length}건 중 ${nbHit}건`);
   console.log(`사정율 표본: 가격 경쟁 공고 ${cov.total}건 중 최근 4년 5건 이상 ${cov.old4y}, 기간 넓혀 5건 이상 ${cov.wideOk}, 1~4건 ${cov.few}, 비슷한 공고 참고 ${cov.similar}, 자료 없음(100%) ${cov.none}`);
   return out;
 }

@@ -2,7 +2,7 @@ name: nuri-probe (temp)
 on:
   push:
     branches: [claude/project-thread-koi7ki]
-    paths: [.github/workflows/nuri-probe.yml, scripts/score/nuri-sheet-dump.ts]
+    paths: [scripts/score/nara-sheet-dump.ts]
 permissions:
   contents: read
 jobs:
@@ -19,7 +19,7 @@ jobs:
       - env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           NODE_OPTIONS: --max-old-space-size=6144
-        run: npx tsx --conditions=react-server scripts/score/nuri-sheet-dump.ts
+        run: npx tsx --conditions=react-server scripts/score/nara-sheet-dump.ts
       - uses: actions/upload-artifact@v4
         with:
           name: nuri-dump

@@ -1,3 +1,4 @@
+import { useShowMore } from "@/components/ShowMore";
 import { StepTitle } from "./StepNo";
 import { wonFull } from "@/lib/format";
 import type { D2bResult } from "@/lib/d2b";
@@ -13,6 +14,7 @@ const ymd = (iso: string) => iso.slice(0, 10);
 export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }: { step?: number | string;
   stat?: D2bRateStat; kind: string; agency: string; from?: string; baseAmount: number; past: D2bResult[];
 }) {
+  const more = useShowMore(past);
   const amt = (r: number) => (baseAmount > 0 ? Math.floor((baseAmount * r) / 100) : 0);
   return (
     <section className="card min-w-0 p-6">
@@ -41,7 +43,7 @@ export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }
         <div className="mt-5 border-t border-ink-100 pt-4">
           <p className="text-sm font-bold">같은 기관의 지난 개찰 {past.length}건</p>
           <ul className="mt-3 space-y-3">
-            {past.slice(0, 5).map((r) => (
+            {more.visible.map((r) => (
               <li key={r.id} className="min-w-0 rounded-xl bg-paper p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
                   <span>{ymd(r.openedAt)} 개찰</span>
@@ -63,6 +65,7 @@ export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }
               </li>
             ))}
           </ul>
+          {more.button}
         </div>
       )}
     </section>

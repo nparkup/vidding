@@ -1,5 +1,6 @@
 "use client";
 
+import { useShowMore } from "@/components/ShowMore";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BidDetailView } from "@/components/BidDetailView";
@@ -245,6 +246,7 @@ function SheetCard({ sheet: s, predictHref }: { sheet: NonNullable<NuriBid["shee
 const avgBidders = (xs: NuriResult[]) => (xs.reduce((a, r) => a + r.bidders, 0) / xs.length).toFixed(1).replace(/\.0$/, "");
 
 function PastResults({ rows, agency, from }: { rows: NuriResult[]; agency: string; from?: string }) {
+  const more = useShowMore(rows);
   return (
     <section className="card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -254,8 +256,9 @@ function PastResults({ rows, agency, from }: { rows: NuriResult[]; agency: strin
       {rows.length === 0 ? (
         <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">{from ? `${from}부터` : "최근"} {agency}의 누리장터 개찰 결과가 없습니다.</p>
       ) : (
+        <>
         <ul className="mt-4 space-y-3">
-          {rows.slice(0, 8).map((r) => (
+          {more.visible.map((r) => (
             <li key={`${r.no}-${r.ord}-${r.openedAt}`} className="min-w-0 rounded-xl bg-paper p-3 text-sm sm:p-4">
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
                 <span>{ymd(r.openedAt)} 개찰</span>
@@ -277,6 +280,8 @@ function PastResults({ rows, agency, from }: { rows: NuriResult[]; agency: strin
             </li>
           ))}
         </ul>
+        {more.button}
+        </>
       )}
     </section>
   );

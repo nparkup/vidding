@@ -1,5 +1,6 @@
 "use client";
 
+import { useShowMore } from "@/components/ShowMore";
 import { LineChart } from "@/components/charts/LineChart";
 import { StepTitle } from "./StepNo";
 import { CHART } from "@/components/charts/useWidth";
@@ -298,6 +299,8 @@ function PriorCard({ prior }: { prior?: PastAward }) {
 }
 
 function HistoryCard({ history, fc }: { history: PastAward[]; fc: Forecast }) {
+  // 최근 3건만 먼저, 나머지는 더 보기 (사용자 요청 2026-12-09, 네 출처 공통)
+  const more = useShowMore([...history].sort((a, b) => b.date.localeCompare(a.date)));
   if (history.length < 2) {
     return (
       <Box title="과거 같은 사업 낙찰 추이" sub="같은 수요기관이 해마다 낸 같은 사업">
@@ -326,7 +329,7 @@ function HistoryCard({ history, fc }: { history: PastAward[]; fc: Forecast }) {
         />
       )}
       <ul className="mt-3 space-y-2.5">
-        {[...rows].reverse().map((r) => (
+        {more.visible.map((r) => (
           <li key={r.no} className="min-w-0 text-sm">
             <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
               <span className="min-w-0 max-w-full"><span className="mr-1.5 text-xs text-ink-300 tabular-nums">{short(r.date)}</span>{r.winner}</span>
@@ -335,6 +338,7 @@ function HistoryCard({ history, fc }: { history: PastAward[]; fc: Forecast }) {
           </li>
         ))}
       </ul>
+      {more.button}
       <p className="mt-3 text-xs text-ink-300">점에 마우스를 올리거나 누르면 그 해 낙찰업체·금액이 나옵니다.</p>
     </Box>
   );
@@ -396,11 +400,12 @@ function SimilarCard({ similar, bidRate, floor, isNego, related, base }: { simil
 }
 
 function ExList({ ex, title = "최근 낙찰 예" }: { ex: NonNullable<SimilarStat["ex"]>; title?: string }) {
+  const more = useShowMore(ex);
   return (
     <div className="mt-4">
       <p className="mb-2 text-xs font-semibold text-ink-500">{title}</p>
       <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100 text-sm">
-        {ex.slice(0, 5).map(([no, title, agency, date, amount, rate, bidders, winner, wr, top]) => (
+        {more.visible.map(([no, title, agency, date, amount, rate, bidders, winner, wr, top]) => (
           <li key={no} className="min-w-0 px-3 py-2">
             <p className="font-semibold leading-snug">{title}</p>
             <p className="mt-0.5 text-xs text-ink-500">{[date, agency, amount > 100 ? `낙찰금액 ${wonRate(amount, rate, "낙찰률")}` : rate ? `낙찰률 ${pct(rate)}` : "", `${bidders}곳`, `${winner}${wr ? ` (개찰 ${wr}위)` : ""}`].filter(Boolean).join(" · ")}</p>
@@ -408,6 +413,7 @@ function ExList({ ex, title = "최근 낙찰 예" }: { ex: NonNullable<SimilarSt
           </li>
         ))}
       </ul>
+      {more.button}
     </div>
   );
 }

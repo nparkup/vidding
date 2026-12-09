@@ -1289,6 +1289,20 @@ function featureTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
     for (const x of r[25].slice(0, 5)) if (x[2] && x[2] !== r[1]) corps.push([x[2], 1]);
     past.push({ f: featsOf(r[4], r[5], r[6], r[19], r[13]), corps, S: { lic: 0, biz: 0, agency: 0, kw: 0, cls: 0 } });
   }
+  // 기업별 참여한 과거 낙찰 (함께 참여한 기업 코사인용)
+  const corpPosts = new Map<string, number[]>();
+  past.forEach((p, i) => { for (const [c] of p.corps) (corpPosts.get(c) ?? corpPosts.set(c, []).get(c)!).push(i); });
+  const coCache = new Map<string, [string, number][]>();
+  /** 이 기업과 함께 참여한 기업, 코사인(함께 참여 수 ÷ √(각자 참여 수)) 높은 순 20곳 */
+  const coOf = (c: string): [string, number][] => {
+    const hit = coCache.get(c); if (hit) return hit;
+    const cnt = new Map<string, number>();
+    for (const i of corpPosts.get(c) ?? []) for (const [d] of past[i].corps) if (d !== c) cnt.set(d, (cnt.get(d) ?? 0) + 1);
+    const nc = corpPosts.get(c)?.length ?? 1;
+    const out = [...cnt].map(([d, k]) => [d, k / Math.sqrt(nc * (corpPosts.get(d)?.length ?? 1))] as [string, number]).filter(([, v]) => v >= 0.1).sort((x, y) => y[1] - x[1]).slice(0, 20);
+    if (coCache.size < 200000) coCache.set(c, out);
+    return out;
+  };
   const df = new Uint32Array(fid.size + 1);
   for (const p of past) for (const [, f] of p.f) df[f]++;
   const idf = (f: number) => Math.log((past.length + 1) / ((df[f] ?? 0) + 1));
@@ -1298,11 +1312,10 @@ function featureTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
   past.forEach((p, i) => { for (const [g, f] of p.f) if (g !== "biz" && df[f] <= 3000) (post.get(f) ?? post.set(f, []).get(f)!).push(i); });
   console.log(`FEATURE_TRIAL 과거 낙찰 ${past.length.toLocaleString()}건, 특징 ${fid.size.toLocaleString()}개`);
   const configs: Record<string, Record<Gk, number>> = {
-    "같은무게(업종1·업무1·기관1·핵심어1)": { lic: 1, biz: 1, agency: 1, kw: 1, cls: 0 },
-    "핵심어2·업종1·기관0.5·업무0.5": { lic: 1, biz: 0.5, agency: 0.5, kw: 2, cls: 0 },
-    "핵심어2·업종1·기관1·업무0.5·세부품명1": { lic: 1, biz: 0.5, agency: 1, kw: 2, cls: 1 },
-    "핵심어3·업종0.5·기관0.5·업무0.3·세부품명1": { lic: 0.5, biz: 0.3, agency: 0.5, kw: 3, cls: 1 },
+    "같은무게": { lic: 1, biz: 1, agency: 1, kw: 1, cls: 0 },
+    "같은무게+세부품명": { lic: 1, biz: 1, agency: 1, kw: 1, cls: 1 },
   };
+
   type Acc = { n: number; names: number; win: number; top: number; topN: number; topNames: number };
   const acc = new Map<string, Acc>();
   const put = (k: string, list: string[], winner: string, tops: Set<string>) => {
@@ -1348,14 +1361,38 @@ function featureTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
         sc.push([i, dot / Math.sqrt(tn * pn)]);
       }
       sc.sort((x, y) => y[1] - x[1]);
+      const top30 = sc.slice(0, 30);
       const score = new Map<string, number>();
-      for (const [i, s] of sc.slice(0, 30)) for (const [c, k] of past[i].corps) score.set(c, (score.get(c) ?? 0) + s * k);
+      for (const [i, s] of top30) for (const [c, k] of past[i].corps) score.set(c, (score.get(c) ?? 0) + s * k);
       const cos = [...score].sort((x, y) => y[1] - x[1]).map(([c]) => c);
-      put(`코사인만 ${name}`, cos.slice(0, 8), r[1], tops);
-      const hyb = [...same.slice(0, 8)];
-      for (const c of cos) { if (hyb.length >= 8) break; if (!hyb.includes(c)) hyb.push(c); }
-      put(`같은 사업+코사인 ${name}`, hyb, r[1], tops);
-      if (seen % 150 === 0 && name.startsWith("핵심어2·업종1·기관1")) line.push(`코사인: ${cos.slice(0, 4).join(", ")} (이웃 ${sc.slice(0, 2).map(([i, s]) => s.toFixed(2)).join("/")})`);
+      const fill = (base: string[], more: string[]) => { const o = [...base.slice(0, 8)]; for (const c of more) { if (o.length >= 8) break; if (!o.includes(c)) o.push(c); } return o; };
+      put(`A 같은 사업+코사인 ${name}`, fill(same, cos), r[1], tops);
+      put(`B 지금 방식+코사인 빈자리 ${name}`, fill(now, cos), r[1], tops);
+      // C 두 단계: 이웃 과거 공고를 참여 기업이 겹치는 과거 공고로 넓힌다 (같은 업체들이 참여한 공고 = 같은 종류 사업)
+      const seedCorps = new Set(top30.slice(0, 10).flatMap(([i]) => past[i].corps.map(([c]) => c)));
+      const near = new Map<number, number>();
+      for (const [i, s] of top30) near.set(i, s);
+      const ov = new Map<number, number>();
+      for (const c of seedCorps) for (const i of (corpPosts.get(c) ?? []).slice(0, 300)) if (!near.has(i)) ov.set(i, (ov.get(i) ?? 0) + 1);
+      for (const [i, k] of ov) {
+        if (k < 2) continue;
+        let dot = 0;
+        for (const [g, f] of past[i].f) { const t = tv.get(f); if (t) dot += t * w[g] * idf(f); }
+        let pn = 0; for (const g of G) pn += w[g] * w[g] * past[i].S[g];
+        const s1 = dot / Math.sqrt(tn * pn);
+        const sc2 = 0.5 * s1 + 0.5 * Math.min(1, k / seedCorps.size * 2);
+        near.set(i, sc2);
+      }
+      const two = new Map<string, number>();
+      for (const [i, s] of [...near].sort((x, y) => y[1] - x[1]).slice(0, 30)) for (const [c, k] of past[i].corps) two.set(c, (two.get(c) ?? 0) + s * k);
+      put(`C 같은 사업+두 단계 ${name}`, fill(same, [...two].sort((x, y) => y[1] - x[1]).map(([c]) => c)), r[1], tops);
+      // D 기업끼리 함께 참여 코사인: 같은 사업·코사인 상위 기업과 자주 함께 참여한 기업을 더한다
+      const seeds = fill(same, cos).slice(0, 5);
+      const co = new Map<string, number>();
+      seeds.forEach((c, j) => { for (const [d, v] of coOf(c)) co.set(d, (co.get(d) ?? 0) + v / (j + 1)); });
+      const coList = [...co].sort((x, y) => y[1] - x[1]).map(([d]) => d);
+      put(`D 같은 사업+코사인 5곳+함께 참여 기업 ${name}`, fill(seeds, coList), r[1], tops);
+      if (seen % 150 === 0 && name === "같은무게") line.push(`코사인: ${cos.slice(0, 4).join(", ")} (이웃 ${sc.slice(0, 2).map(([i, s]) => s.toFixed(2)).join("/")})`);
     }
     if (line.length) exLines.push(`FEATURE_EX ${r[5].slice(0, 50)} (${r[6]}) 낙찰 ${r[1]} | 지금: ${now.slice(0, 4).join(", ")} | ${line.join(" | ")}`);
   }

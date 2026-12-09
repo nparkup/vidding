@@ -21,7 +21,7 @@ import { CorpIndustryLine, MineIndustry, corpIndustries } from "@/components/ana
 import { useAnalysisSrc } from "./SourcePicker";
 import { SrcCorpSearch } from "./SrcCorpSearch";
 import { isOther, srcCorpWins, srcLabel, type OtherSrc } from "@/lib/srcFiles";
-import type { Src } from "@/lib/srcAnalysis";
+import { corpId, type Src } from "@/lib/srcAnalysis";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 const API = STATIC ? process.env.NEXT_PUBLIC_CORP_API ?? "" : "/api/premium/perf";
@@ -78,9 +78,11 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
         const wins = await srcCorpWins(src as OtherSrc, cid);
         setData({ ready: true, wins } as AwardLookup);
         if (fixed) return;
-        const name = winnerOf(wins, cid) || hint || loadSaved(mode).find((s) => s.bizno === cid)?.name || "";
-        if (name && !input) setInput(name);
-        const next = [{ bizno: cid, name }, ...loadSaved(mode).filter((s) => s.bizno !== cid)];
+        // 관심 업체 목록에는 받은 낙찰 자료의 업체 이름과 그 이름으로 만든 id 만 남긴다 (낙찰이 없으면 남기지 않는다)
+        const name = winnerOf(wins, cid);
+        if (!name) { if (hint && !input) setInput(hint); return; }
+        if (!input) setInput(name);
+        const next = [{ bizno: corpId(name), name }, ...loadSaved(mode).filter((s) => s.bizno !== cid)];
         save(mode, next); setSaved(next);
       } catch { setErr("조회 실패"); } finally { setLoading(false); }
       return;

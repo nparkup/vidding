@@ -348,11 +348,11 @@ const RANK_SCORED_MAX = 30;
 const rankKey = (op: string, w: string) => `raw/rank/${op}/${w}.json.gz`;
 /**
  * 개찰 참가업체 전체 (사용자 요청 2026-12-09, 참가 예상 기업 정확도): 순위를 받을 때 이미 받아 오는 참가업체 전체를 버리지 않고
- * 사업자번호만 raw/part/{op}/{주}.json.gz 에 남긴다. 최근 PART_YEARS년만 (3년 약 0.6GB, 한 곳당 약 5B).
+ * 사업자번호만 raw/part/{op}/{주}.json.gz 에 남긴다. 최근 PART_YEARS년만 (사용자 2026-12-09: 5년 약 1.0~1.3GB·호출 약 140만 회(하루 한도로 약 15일), 3년 0.6~0.8GB).
  * 형식 PartFile: names 는 그 주 참가 업체 사업자번호 → 업체명, rows 는 [공고번호, 차수, 사업자번호 10자리를 이어 붙인 글자].
- * 처음 채울 때는 이미 순위를 받은 주도 최근 주부터 다시 불러 하루 호출 한도 안에서 약 9일에 채운다.
+ * 처음 채울 때는 이미 순위를 받은 주도 최근 주부터 다시 불러 하루 호출 한도 안에서 채운다 (3년치 약 9일, 5년치 약 15일).
  */
-const PART_YEARS = 3;
+const PART_YEARS = 5;
 const partKey = (op: string, w: string) => `raw/part/${op}/${w}.json.gz`;
 export interface PartFile { v: 1; names: Record<string, string>; rows: [no: string, ord: string, biznos: string][] }
 

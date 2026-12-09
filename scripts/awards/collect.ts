@@ -35,7 +35,7 @@ import {
 } from "../../src/lib/awards/format";
 import { BANDS, bandOf, statKey, type RateStat } from "../../src/lib/rivalRate";
 import {
-  AGENCY_BUCKETS, AGENCY_COLS, SIMILAR_MIN, SIMILAR_YEARS, agencyBucket, analyzeBid, provinceKey, bandOfAmount, firstLic, forecast, likelyBidders, methodCode, METHOD_NAME, quantile, r3, regionalKeys, relatedRows, relatedAwards, similarKey,
+  AGENCY_BUCKETS, AGENCY_COLS, SIMILAR_MIN, SIMILAR_YEARS, agencyBucket, analyzeBid, provinceKey, bandOfAmount, firstLic, forecast, likelyBidders, methodCode, METHOD_NAME, quantile, r3, regionalKeys, relatedRows, relatedAwards, similarKey, kindsDiffer, titleKey, similarity,
   type AnalyzeTarget,
   type AgencyIndexFile,
   KW_MIN_DF, KW_ROWS, keywords, noteCounts, type NoteCounts, kwBucket, type KwIndexFile, type KwLookup, type KwPosting, type KwRow,
@@ -621,6 +621,7 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
     // SCORECARD_ONLY: 색인은 메모리에만 만들고(올리지 않음) 예측 성적표만 계산한다. SCORECARD_DRY 면 성적표도 R2에 쓰지 않는다
     const light = !!process.env.SCORECARD_ONLY;
     const ix = await buildIndexes([...shards.values()].flat(), light ? async () => true : async (key, body) => { await r2Put(key, body, "application/gzip"); writeLocal(key, body); return true; }, { ...ctx, light });
+    if (light && process.env.LIKELY_TRIAL) { likelyTrial(ix); return { rows, shards: keys.length, ...counts }; }
     if (light) { await scorecardStep(ix, { force: true, dry: !!process.env.SCORECARD_DRY, direct: true }); return { rows, shards: keys.length, ...counts }; }
     await scorecardStep(ix, { force: true, direct: true }).catch((e) => console.error(`::warning::예측 성적표 실패: ${(e as Error).message}`));
     printSamples(ix);
@@ -1253,6 +1254,76 @@ function experiments(k: string, a: AwardAnalysis, act: Actual, put: (k: string, 
     put(k, "L0 낙찰자포함", has(fc.likely));
     put(k, "L1 핵심어빼고", has(likelyBidders(a.history, a.similar && !a.similar.key.endsWith("|*") ? st : undefined)));
   }
+}
+
+/**
+ * 시험(임시): 참가 예상 기업 예비 채우기 방법 비교. 최근 8주 낙찰을 그 공고 게시 시점으로 되짚어
+ * 같은 사업 이력·핵심어 낙찰이 모자랄 때 비슷한 공고 묶음에서 채운 업체에 실제 낙찰자·1~5위가 드는지 본다.
+ */
+function likelyTrial(ix: Awaited<ReturnType<typeof buildIndexes>>) {
+  const since = iso(addDays(mondayOf(kstNow()), -56));
+  const range = { from: "", to: "" };
+  const N = Number(process.env.LIKELY_TRIAL) || 6000;
+  type Gate = (t: string, e: string, w: (k: string) => number) => boolean;
+  const kwVec = (title: string, w: (k: string) => number) => new Map(keywords(title).map((k) => [k, w(k)]));
+  const kwDice: Gate = (a, b, w) => { const A = kwVec(a, w), B = kwVec(b, w); let c = 0, s = 0; for (const [k, x] of A) { s += x; if (B.has(k)) c += x; } for (const x of B.values()) s += x; return s > 0 && (2 * c) / s >= 0.35; };
+  const kwCos = (th: number): Gate => (a, b, w) => { const A = kwVec(a, w), B = kwVec(b, w); let c = 0, sa = 0, sb = 0; for (const [k, x] of A) { sa += x * x; if (B.has(k)) c += x * x; } for (const x of B.values()) sb += x * x; return sa > 0 && sb > 0 && c / Math.sqrt(sa * sb) >= th; };
+  const bg = (th: number): Gate => (a, b) => similarity(titleKey(a), titleKey(b)) >= th;
+  const gates: Record<string, Gate | null> = { "전(묶음 전체)": null, "핵심어Dice0.35": kwDice, "핵심어코사인0.3": kwCos(0.3), "핵심어코사인0.4": kwCos(0.4), "글자Dice0.3": bg(0.3), "글자Dice0.4": bg(0.4) };
+  type Acc = { n: number; filled: number; names: number; win: number; top: number; topN: number; topNames: number };
+  const acc = new Map<string, Acc>();
+  const put = (g: string, f: (x: Acc) => void) => f(acc.get(g) ?? acc.set(g, { n: 0, filled: 0, names: 0, win: 0, top: 0, topN: 0, topNames: 0 }).get(g)!);
+  const exLines: string[] = [];
+  let seen = 0;
+  for (const r of ix.rows) {
+    if (r[9] < since) break;
+    if (!r[6] || !r[1] || seen >= N) continue;
+    const m = methodCode(r[11]);
+    if (m === "O") continue;
+    const target = {
+      id: r[2], bidNtceNo: r[2], title: r[5], demandAgency: r[6], bizType: r[4], contractMethod: METHOD_NAME[m], baseAmount: r[20] || r[12] || r[7],
+      postedAt: `${r[9]}T00:00:00+09:00`, licenseRaw: r[19], cls: { no: r[13] || undefined, nm: r[14] || undefined, work: r[17] || undefined }, regionRaw: r[18],
+    };
+    const rows = ix.buckets[Number(agencyBucket(r[6]))].agencies[r[6]];
+    const a = analyzeBid(target, rows, ix.similar.groups, range, { kw: ix.kw });
+    // 같은 사업 이력이 8곳을 채우거나 핵심어 낙찰이 있으면 묶음을 쓰지 않는다
+    if (a.related || !a.similar || a.similar.key.endsWith("|*")) continue;
+    const same = likelyBidders(a.history, undefined);
+    if (same.length >= 8) continue;
+    seen++;
+    const st = ix.similar.groups[a.similar.key];
+    const posted = r[9];
+    const w = (k: string) => { const p = ix.kw.get(k); return p ? Math.log((ix.kw.n + 1) / (p.df + 1)) : Math.log(ix.kw.n + 1); };
+    const actualTop = new Set(r[25].slice(0, 5).map((x) => x[2]).filter(Boolean));
+    const line: string[] = [];
+    for (const [g, gate] of Object.entries(gates)) {
+      let stat: { winners: [string, number][]; ranked: [string, number][] } | undefined;
+      if (!gate) {
+        // 묶음 통계에는 이 낙찰 자신이 들어 있으므로 그만큼 뺀다
+        const sub = (xs: [string, number][], names: Set<string>) => xs.map(([n, c]) => [n, names.has(n) ? c - 1 : c] as [string, number]).filter(([, c]) => c > 0);
+        stat = { winners: sub(st.winners, new Set([r[1]])), ranked: sub(st.ranked ?? [], new Set([...actualTop].filter((n) => n !== r[1]))) };
+      } else {
+        const wins = new Map<string, number>(), ranked = new Map<string, number>();
+        for (const e of st.ex ?? []) {
+          if (e[0] === r[2] || e[3] >= posted || kindsDiffer(r[5], e[1]) || !gate(r[5], e[1], w)) continue;
+          if (e[7]) wins.set(e[7], (wins.get(e[7]) ?? 0) + 1);
+          for (const [nm] of e[9] ?? []) if (nm && nm !== e[7]) ranked.set(nm, (ranked.get(nm) ?? 0) + 1);
+        }
+        stat = { winners: [...wins], ranked: [...ranked] };
+      }
+      const all = likelyBidders(a.history, stat);
+      const added = all.slice(same.length);
+      put(g, (x) => {
+        x.n++; if (added.length) x.filled++; x.names += added.length;
+        if (added.some((b) => b.name === r[1])) x.win++;
+        if (actualTop.size) { x.topN++; x.topNames += added.length; x.top += added.filter((b) => actualTop.has(b.name) || b.name === r[1]).length; }
+      });
+      if (exLines.length < 60 && seen % 40 === 0) line.push(`${g}: ${added.slice(0, 4).map((b) => b.name).join(", ") || "-"}`);
+    }
+    if (line.length) exLines.push(`LIKELY_EX ${r[5].slice(0, 50)} [${a.similar.label}] 낙찰 ${r[1]} | ${line.join(" | ")}`);
+  }
+  for (const [g, x] of acc) console.log(`LIKELY_TRIAL ${g} | 표본 ${x.n} | 채운 비율 ${(x.filled / x.n * 100).toFixed(1)}% | 평균 채운 업체 ${(x.names / x.n).toFixed(2)} | 채운 업체 중 실제 낙찰자 ${(x.win / x.n * 100).toFixed(1)}% | 채운 업체 1곳당 실제 낙찰·1~5위 적중 ${x.topNames ? (x.top / x.topNames * 100).toFixed(1) : "-"}% (순위 있는 ${x.topN}건)`);
+  for (const l of exLines) console.log(l);
 }
 
 /** 지금 사이트에 있는 공고 몇 건(CHECK_NOTICES)을 고치기 전·후로 분석해 찍는다 */

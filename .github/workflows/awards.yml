@@ -108,6 +108,9 @@ jobs:
       # 색인만 다시 만들 때 사이트의 이 공고들을 고치기 전·후로 분석해 찍는다
       CHECK_NOTICES: ${{ inputs.mode == 'index' && 'R26BK01838632' || '' }}
       SITE_URL: https://nparkup.github.io/vidding
+      # 임시 시험(PR 전 삭제): 색인을 R2에 올리지 않고 참가 예상 기업 채우기 방법만 비교
+      SCORECARD_ONLY: ${{ inputs.mode == 'index' && github.ref_name == 'claude/project-thread-h63gmw' && '1' || '' }}
+      LIKELY_TRIAL: ${{ inputs.mode == 'index' && github.ref_name == 'claude/project-thread-h63gmw' && '8000' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

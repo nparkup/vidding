@@ -245,6 +245,10 @@ export interface AwardAnalysis {
   maybe?: PastAward[];
   /** 공고명 핵심어가 같은 다른 낙찰 (기관 무관) */
   related?: Related;
+  /** 핵심어 낙찰 중 같은 종류로 확인된 것이 3건이 안 되어 related 를 지웠을 때, 그 확인된 낙찰의 업체 (참가 예상 기업에만 쓴다) */
+  kindOk?: Pick<Related, "winners" | "ranked">;
+  /** 비슷한 공고 묶음 낙찰 예 중 공고명 핵심어가 같은 종류의 일인 것의 업체 (참가 예상 기업 예비용) */
+  similarKin?: SimilarKin;
   /** 애매한 후보 확인용 지금 공고 정보 */
   subject?: { title: string; agency: string; baseAmount: number; postedAt: string };
   /** 애매한 후보 중 같은 사업으로 확인되어 이력에 넣은 공고번호 */
@@ -531,6 +535,9 @@ export function analyzeBid(t: AnalyzeTarget, agencyRows: AgencyRow[] | undefined
   // 애매한 후보가 있으면 확인용으로 지금 공고 정보를 같이 둔다 (중계 서버가 이 파일만 읽고 묻는다)
   const rel = opts.kw ? relatedAwards(t, opts.kw) : undefined;
   if (rel) out.related = rel;
+  // 화면용으로 거른 예(5건)가 아닌 묶음 색인의 낙찰 예(최대 15건)로 고른다
+  const kin = opts.kw && out.similar ? similarKin(t, groups[out.similar.key], opts.kw) : undefined;
+  if (kin) out.similarKin = kin;
   if (maybe.length) out.maybe = maybe;
   if (maybe.length || rel?.rows?.length) out.subject = { title: t.title, agency: t.demandAgency, baseAmount: t.baseAmount, postedAt: posted };
   return out;
@@ -555,17 +562,46 @@ export function relatedRows(t: AnalyzeTarget, kw: KwLookup): { n: number; tw: Ma
   const tSum = [...tw.values()].reduce((a, b) => a + b, 0);
   const seen = new Map<string, KwRow>();
   for (const k of terms) for (const r of kw.get(k)?.rows ?? []) if (r[4] === biz && r[0] !== t.bidNtceNo && r[3] < posted) seen.set(r[0], r);
-  const scored = [...seen.values()].map((r) => {
-    const rk = keywords(r[1]);
-    let common = 0, rSum = 0;
-    const used: string[] = [];
-    for (const k of rk) { const x = tw.get(k) ?? w(k); rSum += x; if (tw.has(k)) { common += x; used.push(k); } }
-    return { r, s: tSum + rSum > 0 ? (2 * common) / (tSum + rSum) : 0, used };
-  }).filter((x) => x.s >= RELATED_MIN && !kindsDiffer(t.title, x.r[1]));
+  const scored = [...seen.values()].map((r) => ({ r, ...kwScore(tw, tSum, r[1], w) }))
+    .filter((x) => x.s >= RELATED_MIN && !kindsDiffer(t.title, x.r[1]));
   if (scored.length < 3) return undefined;
   scored.sort((a, b) => b.s - a.s || b.r[3].localeCompare(a.r[3]));
   return { n: scored.length, tw, top: scored.slice(0, 30) };
 }
+
+/** 핵심어 가중 유사도: 핵심어마다 흔한 정도(df)로 무게(idf)를 매긴 Dice. 0~1 */
+function kwScore(tw: Map<string, number>, tSum: number, title: string, w: (k: string) => number): { s: number; used: string[] } {
+  let common = 0, rSum = 0;
+  const used: string[] = [];
+  for (const k of keywords(title)) { const x = tw.get(k) ?? w(k); rSum += x; if (tw.has(k)) { common += x; used.push(k); } }
+  return { s: tSum + rSum > 0 ? (2 * common) / (tSum + rSum) : 0, used };
+}
+
+/**
+ * 비슷한 공고 묶음(업무·계약방법·금액대·세부품명)의 낙찰 예 가운데 공고명 핵심어가 같은 종류의 일인 것만 골라 그 업체를 센다.
+ * 세부품명은 '운영위탁서비스'·'기타수리서비스'처럼 넓은 것이 많아 묶음 전체의 자주 낙찰받은 업체를 쓰면
+ * 사업 내용이 다른 업체(건강검진 공고에 정보시스템 업체 등)가 참가 예상 기업에 섞인다
+ */
+export function similarKin(t: AnalyzeTarget, st: SimilarStat | undefined, kw: KwLookup): SimilarKin | undefined {
+  if (!st?.ex?.length) return undefined;
+  const terms = keywords(t.title);
+  if (!terms.length) return undefined;
+  const posted = t.postedAt.slice(0, 10);
+  const w = (k: string) => { const p = kw.get(k); return p ? Math.log((kw.n + 1) / (p.df + 1)) : Math.log(kw.n + 1); };
+  const tw = new Map(terms.map((k) => [k, w(k)]));
+  const tSum = [...tw.values()].reduce((a, b) => a + b, 0);
+  const wins = new Map<string, number>(), ranked = new Map<string, number>();
+  let n = 0;
+  for (const e of st.ex) {
+    if (e[0] === t.bidNtceNo || e[3] >= posted || kindsDiffer(t.title, e[1]) || kwScore(tw, tSum, e[1], w).s < RELATED_MIN) continue;
+    n++;
+    if (e[7]) wins.set(e[7], (wins.get(e[7]) ?? 0) + 1);
+    for (const [name] of e[9] ?? []) if (name && name !== e[7]) ranked.set(name, (ranked.get(name) ?? 0) + 1);
+  }
+  if (!n) return undefined;
+  return { n, winners: [...wins].sort((a, b) => b[1] - a[1]).slice(0, 8), ranked: [...ranked].sort((a, b) => b[1] - a[1]).slice(0, 8) };
+}
+export interface SimilarKin { n: number; winners: [string, number][]; ranked: [string, number][] }
 
 function summarizeRelated({ n, tw, top }: NonNullable<ReturnType<typeof relatedRows>>): Related | undefined {
   const usedT = new Map<string, number>();
@@ -599,7 +635,7 @@ function relatedFromRows(n: number, terms: string[], rows: KwRow[], min = 3): Re
 
 /**
  * 핵심어로 찾은 다른 기관 낙찰 가운데 같은 종류의 일로 확인된 것만 남긴다 (중계 서버 확인 결과).
- * 3건이 안 남으면 핵심어 낙찰은 쓰지 않는다 (참가 예상 기업은 비슷한 공고 묶음으로)
+ * 3건이 안 남으면 핵심어 낙찰은 쓰지 않는다 (참가 예상 기업은 같은 종류로 확인된 낙찰 kindOk, 없으면 similarKin 으로)
  */
 export function withKind(a: AwardAnalysis, nos: string[]): AwardAnalysis {
   const rel = a.related;
@@ -609,7 +645,13 @@ export function withKind(a: AwardAnalysis, nos: string[]): AwardAnalysis {
   if (kept.length === rel.rows.length) return a;
   const next = relatedFromRows(kept.length, rel.terms, kept);
   const out = { ...a };
-  if (next) out.related = next; else delete out.related;
+  if (next) out.related = next;
+  else {
+    delete out.related;
+    // 3건이 안 되어도 같은 종류로 확인된 낙찰의 업체는 참가 예상 기업으로 쓴다
+    const few = relatedFromRows(kept.length, rel.terms, kept, 1);
+    if (few) out.kindOk = { winners: few.winners, ranked: few.ranked };
+  }
   return out;
 }
 /**
@@ -632,7 +674,7 @@ export function withParts(a: AwardAnalysis, parts: string[] | undefined, partOf:
 }
 
 /** 사업 종류만 본다 (다른 기관끼리는 권역·노선 같은 구분어가 달라도 비슷한 공고다) */
-function kindsDiffer(a: string, b: string): boolean {
+export function kindsDiffer(a: string, b: string): boolean {
   for (const [, re] of EXCLUSIVE) if (re.test(a) !== re.test(b)) return true;
   const ka = kinds(a), kb = kinds(b);
   return ka.size > 0 && kb.size > 0 && ![...ka].some((k) => kb.has(k));
@@ -688,7 +730,7 @@ export interface Forecast {
   trend?: { first: number; last: number; years: number; text: string };
   /** 같은 업체가 연속 낙찰한 경우 */
   incumbent?: { name: string; count: number; total: number };
-  /** 참가 예상 기업: 과거 같은 사업에서 낙찰받거나 개찰 1~5위에 든 업체, 모자라면 비슷한 공고에 자주 낙찰·상위에 든 업체 */
+  /** 참가 예상 기업: 과거 같은 사업에서 낙찰받거나 개찰 1~5위에 든 업체, 모자라면 공고명 핵심어가 같은 다른 낙찰(같은 종류의 일)에서 낙찰·상위에 든 업체 */
   likely?: LikelyBidder[];
   /** 묶음 공고: 업무별 참가 예상 기업 */
   likelyParts?: { name: string; likely: LikelyBidder[] }[];
@@ -848,8 +890,11 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
     const [name, count] = [...c].sort((x, y) => y[1] - x[1])[0] ?? ["", 0];
     if (count >= 2) out.incumbent = { name, count, total: all.length };
   }
-  // 비슷한 공고는 공고명 핵심어로 찾은 것 우선. 업무·금액대만 같은 넓은 묶음의 업체는 쓰지 않는다
-  const likely = likelyBidders(all, rel ? { winners: rel.winners, ranked: rel.ranked } : a.similar && !a.similar.key.endsWith("|*") ? st : undefined);
+  // 비슷한 공고는 공고명 핵심어로 찾은 낙찰(같은 종류로 확인된 것)만 쓴다.
+  // 업무·계약방법·금액대·세부품명 묶음(similar)은 공고명 핵심어가 같은 낙찰 예의 업체(similarKin)만 쓴다: 세부품명이 '운영위탁서비스'처럼 넓으면
+  // 건강검진 공고에 정보시스템·교육 업체가 나오는 식으로 사업 내용이 다른 업체가 섞인다
+  const kin = rel ? { winners: rel.winners, ranked: rel.ranked } : a.kindOk ?? a.similarKin;
+  const likely = likelyBidders(all, kin);
   if (likely.length) out.likely = likely;
   if (a.parts) {
     const lp = a.parts

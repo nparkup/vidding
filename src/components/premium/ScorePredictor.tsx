@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CloseDdayBadge, ScoreBar } from "@/components/Badges";
+import { CloseDdayBadge } from "@/components/Badges";
 import { readDocument, UnsupportedDocError } from "@/lib/docText";
 import {
   CREDIT_GRADES, DEFAULT_COMPANY, applyScoreOverrides, findCreditGrade, kindOf, predict, templateSheet, yearsSince,
@@ -1356,7 +1356,7 @@ null
         <Step n={scoreN} title="예상 평가점수" />
         {scoreStage === "score" && <ResetButton onClick={() => setScoreEdits({})} disabled={!result.edited.size} />}
       </div>
-      {scoreStage === "score" && <p className="mt-2 text-sm text-ink-500">항목 점수 칸에 직접 입력해 고칠 수 있습니다. 합계·통과 여부와 맨 위 한눈에 보기에 바로 반영되고, 초기화를 누르면 처음 계산한 점수로 돌아갑니다.</p>}
+      {scoreStage === "score" && <p className="mt-2 text-sm text-ink-500">항목 점수 칸에 입력하거나 막대를 끌어 고칠 수 있습니다. 합계·통과 여부와 맨 위 한눈에 보기에 바로 반영되고, 초기화를 누르면 처음 계산한 점수로 돌아갑니다.</p>}
       <div className="mt-4">
         {scoreStage === "criteria" && <CriteriaPanel sheet={active} passLabel={result.passLabel} />}
         {scoreStage === "checking" && (
@@ -1370,7 +1370,13 @@ null
         {eligibility?.verdict === "확인 필요" && <ReviewNotice result={eligibility} />}
           <div className="overflow-hidden rounded-3xl bg-ink-900 text-white shadow-lift">
             <div className="p-5 sm:p-6">
-              <p className="text-sm text-ink-300">예상 평가점수</p>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-ink-300">예상 평가점수</p>
+                <button type="button" onClick={() => setScoreEdits({})} disabled={!result.edited.size}
+                  className="shrink-0 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent">
+                  초기화
+                </button>
+              </div>
               <div className="mt-2 flex items-end justify-between gap-3">
                 <p className="text-6xl font-extrabold tabular-nums tracking-tight">{result.total}<span className="text-xl text-ink-300">/{result.max}</span></p>
                 {result.passed !== undefined ? (
@@ -1406,7 +1412,8 @@ null
                       <span>공고 평가항목 기준: {i.max > 0 ? `총 ${i.max}점 만점` : "가·감점 항목"}</span>
                     </span>
                   </div>
-                  {i.max > 0 && !i.unknown && <ScoreBar value={Math.max(0, i.score)} max={i.max} />}
+                  {i.max > 0 && <ScoreSlider score={i.unknown ? undefined : i.score} max={i.max} label={`${i.label} 점수 조절`}
+                    onChange={(v) => setScoreEdits((e) => ({ ...e, [i.id]: v }))} />}
                   <p className="mt-1 text-xs text-ink-300">
                     {result.edited.has(i.id) ? <>직접 입력한 점수입니다. <button type="button" className="font-semibold text-mint-300 underline-offset-2 hover:underline" onClick={() => setScoreEdits((e) => { const n = { ...e }; delete n[i.id]; return n; })}>계산값으로 되돌리기</button></> : i.unknown ? `확인 필요: ${i.reason}` : <>{i.max > 0 && i.score >= i.max ? "만점 기준" : "산정 기준"}: {i.reason}{i.max > 0 ? ` ${pct(i.score, i.max)}%` : ""}</>}
                   </p>
@@ -1779,6 +1786,18 @@ function ResetButton({ onClick, disabled }: { onClick: () => void; disabled: boo
       className="shrink-0 rounded-lg border border-ink-100 px-3 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-100/60 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent">
       초기화
     </button>
+  );
+}
+
+/** 예상 평가점수 항목 막대: 끌거나(터치 포함) 방향키로 0~배점 사이 점수를 고친다. 숫자 칸과 같은 값을 쓴다 */
+function ScoreSlider({ score, max, label, onChange }: { score?: number; max: number; label: string; onChange: (v: number) => void }) {
+  const v = Math.min(max, Math.max(0, score ?? 0));
+  const p = v / max;
+  const fill = score === undefined ? "#97A1B7" : p >= 0.7 ? "#2372D9" : p >= 0.4 ? "#F0A63A" : "#EF5A43";
+  return (
+    <input type="range" min={0} max={max} step={max > 10 ? 0.5 : 0.1} value={v} aria-label={label}
+      onChange={(e) => onChange(Math.round(Number(e.target.value) * 10) / 10)}
+      className="score-range" style={{ "--p": p, "--fill": fill } as React.CSSProperties} />
   );
 }
 

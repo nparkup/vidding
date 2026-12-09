@@ -198,9 +198,11 @@ async function srcRates(name: string, file: string, kindOf: (r: Record<string, u
   };
   const variants: Record<string, (t: RRow, pool: RRow[]) => RRow[]> = { "지금(기관·구분 단계)": curTier };
   const diceTop = (t: RRow, pool: RRow[], th: number, k: number) => { const kk = titleKey(t.title); return pool.filter((r) => r.kind === t.kind).map((r) => ({ r, s: similarity(kk, titleKey(r.title)) })).filter((x) => x.s >= th).sort((a, b) => b.s - a.s).slice(0, k).map((x) => x.r); };
-  for (const th of [0.3, 0.4, 0.5]) for (const k of [3, 5, 7]) for (const mn of [2, 3]) {
+  for (const th of [0.4]) for (const k of [3]) for (const mn of [2]) {
     variants[`d${th} 상위${k} 최소${mn}`] = (t, pool) => { const s = diceTop(t, pool, th, k); return s.length >= mn ? s : curTier(t, pool); };
   }
+  variants["같은기관 비슷한 이름 → 전체 비슷한 이름 → 지금"] = (t, pool) => { const a = diceTop(t, pool.filter((r) => r.agency === t.agency), 0.4, 3); if (a.length >= 2) return a; const s = diceTop(t, pool, 0.4, 3); return s.length >= 2 ? s : curTier(t, pool); };
+  variants["같은기관 비슷한 이름 상위5 → 전체 상위3 → 지금"] = (t, pool) => { const a = diceTop(t, pool.filter((r) => r.agency === t.agency), 0.4, 5); if (a.length >= 2) return a; const s = diceTop(t, pool, 0.4, 3); return s.length >= 2 ? s : curTier(t, pool); };
   variants["같은기관5건 먼저, 없으면 d0.4상위5"] = (t, pool) => { const c = curTier(t, pool); const mine = pool.filter((r) => r.agency === t.agency && r.kind === t.kind); if (mine.length >= 5) return c; const s = diceTop(t, pool, 0.4, 5); return s.length >= 3 ? s : c; };
   for (const th of [] as number[]) for (const k of [5, 10]) {
     variants[`비슷한 공고명 cos${th} 상위${k} 먼저`] = (t, pool) => {

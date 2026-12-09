@@ -104,15 +104,9 @@ export function AllIndustries({ total, by, groups, aptWithPrior }: { total: numb
         })}
       </div>
 
-      <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-ink-500">
-          나라장터·공동주택·누리장터·국방전자조달 공고 모두 지난 낙찰 기록으로 투찰금액 기준을 함께 드리고, 공동주택 입찰공고 중 <b className="tabular-nums text-ink">{aptWithPrior.toLocaleString()}건</b>에는 같은 단지의 직전 낙찰·수의계약 금액도 붙여 드립니다.
-        </p>
-        <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row">
-          <Link href="/bids" className="btn-primary">공고 검색</Link>
-          <Link href="/premium" className="btn-ghost">입찰 예측 보기</Link>
-        </div>
-      </div>
+      <p className="mt-6 text-sm text-ink-500">
+        나라장터·공동주택·누리장터·국방전자조달 공고 모두 지난 낙찰 기록으로 투찰금액 기준을 함께 드리고, 공동주택 입찰공고 중 <b className="tabular-nums text-ink">{aptWithPrior.toLocaleString()}건</b>에는 같은 단지의 직전 낙찰·수의계약 금액도 붙여 드립니다.
+      </p>
     </section>
   );
 }

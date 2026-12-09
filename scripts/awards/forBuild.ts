@@ -50,20 +50,30 @@ export async function awardStatsFromR2(targets: PriorTarget[]): Promise<AwardSta
 
   // 지금 공고와 수요기관이 같고 공고명이 비슷한 과거 낙찰 공고 (저장 기간 전체) (비슷한 순, 같으면 최근 순)
   const prior: Record<string, PriorMatch[]> = {};
+  const priorRate: NonNullable<AwardStats["priorRate"]> = {};
+  const now = Date.now();
   const keyMemo = new Map<string, string>();
   const keyOf = (t: string) => keyMemo.get(t) ?? (keyMemo.set(t, titleKey(t)), keyMemo.get(t)!);
   for (const t of targets) {
     const pool = agency[t.demandAgency];
     if (!pool) continue;
     const key = titleKey(t.title);
-    const hits = pool
+    const all = pool
       .filter(([no]) => no !== t.id.split("-")[0])
       .map((a) => ({ a, s: similarity(key, keyOf(a[1])) }))
-      .filter((x) => x.s >= 0.6)
+      .filter((x) => x.s >= 0.6);
+    const hits = [...all]
       .sort((x, y) => y.s - x.s || y.a[4].localeCompare(x.a[4]))
       .slice(0, 3)
       .map(({ a, s }): PriorMatch => ({ no: a[0], title: a[1], rate: a[2], method: a[3] === "N" ? "협상에 의한 계약" : "적격심사", similarity: Math.round(s * 100) / 100 }));
     if (hits.length) prior[t.id] = hits;
+    // 비슷한 공고 전체를 유사도 × 최근 가중(90일마다 절반)으로 평균 (2026-12-09 되짚어 보기 7,679건: 오차 가운데값 0.83 → 0.41%p)
+    const ok = all.filter((x) => x.a[2] > 50 && x.a[2] <= 110);
+    if (ok.length) {
+      const ws = ok.map((x) => ({ v: x.a[2], w: x.s * Math.pow(0.5, Math.max(0, now - Date.parse(x.a[4].slice(0, 10))) / (PRIOR_HALF_LIFE * 864e5)) }));
+      const tot = ws.reduce((a, b) => a + b.w, 0);
+      if (tot > 0) priorRate[t.id] = { rate: Math.round((ws.reduce((a, b) => a + b.v * b.w, 0) / tot) * 1000) / 1000, n: ok.length };
+    }
   }
   const weeks = Math.min(52, meta.weeks);
   return {
@@ -72,9 +82,13 @@ export async function awardStatsFromR2(targets: PriorTarget[]): Promise<AwardSta
     coverage: { weeks, totalWeeks: 52, noticeDays: weeks * 7, totalNoticeDays: 364 },
     strata: r.windows["1y"]?.strata ?? {},
     prior,
+    priorRate,
     builtAt: new Date().toISOString(),
   };
 }
+
+/** 같은 수요기관 비슷한 공고 낙찰률 평균의 최근 가중 반감 기간(일) */
+const PRIOR_HALF_LIFE = 90;
 
 /** 최근 weeks 주 공고 원자료에서 공고번호 → 분류. 저장소가 없으면 빈 맵 */
 export async function recentNoticeClasses(weeks = 10): Promise<Map<string, NonNullable<Bid["cls"]>>> {

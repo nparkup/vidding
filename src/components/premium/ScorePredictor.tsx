@@ -985,7 +985,7 @@ null
   tiles.push(chance && scoreStage === "score"
     ? { label: "낙찰 가능성", value: `${chance.low}~${chance.high}%`, tone: chance.low > 0 ? "ink" : "coral", sub: `${fc.competition ? `경쟁 강도 ${fc.competition.level} · ` : ""}${chance.ifPassed ? `통과 기준을 채우면 ${chance.ifPassed.low}~${chance.ifPassed.high}%` : "같은 조건 과거 낙찰로 낸 범위"}` }
     : D2B
-      ? d2bRate ? { label: "지난 개찰 참가 업체", value: d2bRate.bidders ? `평균 ${d2bRate.bidders}곳` : `${d2bRate.n}건`, tone: "ink", sub: `${d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 개찰 ${d2bRate.n}건 · 1순위 투찰률 가운데 ${d2bRate.p50}%` } : { label: "지난 개찰 결과", value: "자료 부족", tone: "muted", sub: "같은 구분의 국방전자조달 개찰 순위 자료가 적습니다." }
+      ? d2bRate ? { label: "지난 개찰 참가 업체", value: d2bRate.bidders ? `평균 ${d2bRate.bidders}곳` : `${d2bRate.n}건`, tone: "ink", sub: `${d2bRate.scope === "near" ? "가까운" : d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 개찰 ${d2bRate.n}건 · 1순위 투찰률 가운데 ${d2bRate.p50}%` } : { label: "지난 개찰 결과", value: "자료 부족", tone: "muted", sub: "같은 구분의 국방전자조달 개찰 순위 자료가 적습니다." }
     : NURI
       ? nuriRate ? { label: "지난 개찰 참가 업체", value: `평균 ${nuriRate.bidders}곳`, tone: "ink", sub: `같은 업무·낙찰방법 누리장터 공고 ${nuriRate.n}건 · 1순위 투찰률 가운데 ${nuriRate.p50}%` } : { label: "지난 개찰 결과", value: "자료 부족", tone: "muted", sub: "같은 업무·낙찰방법의 민간 개찰 결과가 적습니다." }
     : fc.competition
@@ -1334,7 +1334,7 @@ null
             ? `처음 값 = 과거 낙찰자 투찰률 가운데 값. ${fc.suggestRate.basis}.`
             : !isNego && rivalEst ? `참고: ${rivalBasis(rivalEst)}입니다.` : undefined}
           rivalHint={D2B
-            ? d2bRate ? `${d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 공고 개찰 1순위 투찰률 가운데 값 (${d2bRate.n}건, ${d2bRate.p25}~${d2bRate.p75}%).` : `같은 구분의 국방전자조달 개찰 순위 자료가 적어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
+            ? d2bRate ? `${d2bRate.scope === "near" ? "공고명·금액·기관이 가까운(최근 가중)" : d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 공고 개찰 1순위 투찰률 가운데 값 (${d2bRate.n}건, ${d2bRate.p25}~${d2bRate.p75}%).` : `같은 구분의 국방전자조달 개찰 순위 자료가 적어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
             : NURI
             ? nuriRate ? `같은 업무·낙찰방법 누리장터 공고 개찰 1순위 투찰률 가운데 값 (${nuriRate.n}건, ${nuriRate.p25}~${nuriRate.p75}%).` : `같은 업무·낙찰방법의 민간 개찰 결과가 없어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
             : fc.rival

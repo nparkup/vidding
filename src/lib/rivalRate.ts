@@ -24,6 +24,8 @@ export interface AwardStats {
   strata: Record<string, RateStat>;
   /** 지금 공고 id → 같은 수요기관의 전년도 유사 공고 낙찰 (유사도 높은 순, 최대 3건) */
   prior?: Record<string, PriorMatch[]>;
+  /** 지금 공고 id → 같은 수요기관 비슷한 공고(유사도 0.6 이상) 전체의 유사도 × 최근 가중(90일마다 절반) 평균 낙찰률과 건수 */
+  priorRate?: Record<string, { rate: number; n: number }>;
   builtAt: string;
 }
 
@@ -76,6 +78,8 @@ export function estimateRival(stats: AwardStats | null | undefined, bid: Pick<Bi
   if (bid.contractMethod !== "적격심사" && bid.contractMethod !== "협상에 의한 계약") return undefined;
   const prior = stats.prior?.[bid.id];
   if (prior?.length) {
+    const pr = stats.priorRate?.[bid.id];
+    if (pr) return { rate: pr.rate, n: pr.n, scope: "같은 수요기관의 유사 공고(최근 낙찰일수록 무겁게)", year: stats.year, label: stats.label, prior };
     const rate = Math.round((prior.reduce((a, p) => a + p.rate, 0) / prior.length) * 1000) / 1000;
     return { rate, n: prior.length, scope: "같은 수요기관의 유사 공고", year: stats.year, label: stats.label, prior };
   }

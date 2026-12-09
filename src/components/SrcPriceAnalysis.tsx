@@ -5,6 +5,9 @@ import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "
 import { useAccount } from "@/lib/account";
 import { wonFull } from "@/lib/format";
 import { PriceAnalysisLocked } from "@/components/BidPriceAnalysis";
+import { MIN_N, quant, rateStats as statsOf, type RateSample, type RateStats as Stats } from "@/lib/rateStats";
+
+export type { RateSample };
 
 /**
  * 공동주택·누리장터·국방전자조달 공고 상세의 '분석 · 투찰금액' 카드.
@@ -15,7 +18,6 @@ import { PriceAnalysisLocked } from "@/components/BidPriceAnalysis";
  */
 
 /** [YYYY-MM-DD, 값 %] 최근 순 */
-export type RateSample = [string, number];
 
 export interface SrcPriceProps {
   title: string;
@@ -26,6 +28,8 @@ export interface SrcPriceProps {
   /** 지표 이름 (예: 1순위 투찰률) */
   metric: string;
   samples: RateSample[];
+  /** 주면 최근 표본일수록 무겁게 본다(이 날수마다 절반). 분위수·많이 몰린 구간·계산기 기본값에 쓴다 */
+  halfLifeDays?: number;
   /** 표본 없이 분위수만 있을 때 (공동주택 변화율, 누리장터 묶음 통계) */
   quant?: { low: number; mid: number; high: number; n: number; lowLabel?: string; highLabel?: string };
   /** 네 번째 통계 칸 */
@@ -62,68 +66,6 @@ export interface SrcPriceProps {
 
 const pct = (n: number, d = 3) => `${(Math.round(n * 10 ** d) / 10 ** d).toFixed(d)}%`;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
-function quant(sorted: number[], p: number) {
-  if (!sorted.length) return 0;
-  const i = (sorted.length - 1) * p;
-  const lo = Math.floor(i), hi = Math.ceil(i);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
-}
-
-interface Stats {
-  n: number;
-  from: string;
-  to: string;
-  q: [number, number, number, number, number];
-  recent: number;
-  range: [number, number];
-  bins: number[];
-  binWidth: number;
-  windows: { lo: number; hi: number; n: number; share: number }[];
-}
-
-const MIN_N = 5;
-
-/** 표본 → 통계와 그래프 범위(가운데 90%를 넉넉히), 많이 몰린 구간(그래프 폭의 1/10) 3개 */
-function statsOf(samples: RateSample[]): Stats | undefined {
-  if (samples.length < MIN_N) return undefined;
-  const sorted = samples.map((s) => s[1]).sort((a, b) => a - b);
-  const p5 = quant(sorted, 0.05), p95 = quant(sorted, 0.95);
-  const pad = Math.max(0.5, (p95 - p5) * 0.15);
-  let lo = Math.floor((p5 - pad) * 2) / 2, hi = Math.ceil((p95 + pad) * 2) / 2;
-  if (hi - lo < 2) { lo -= 1; hi += 1; }
-  const xs = samples.filter((s) => s[1] >= lo && s[1] <= hi);
-  const nb = 20;
-  const binWidth = (hi - lo) / nb;
-  const bins = new Array<number>(nb).fill(0);
-  for (const s of xs) bins[Math.min(nb - 1, Math.max(0, Math.floor((s[1] - lo) / binWidth)))]++;
-  const width = (hi - lo) / 10;
-  const cand: Stats["windows"] = [];
-  for (let a = lo; a + width <= hi + 1e-9; a = r3(a + width / 5)) {
-    const b = r3(a + width);
-    const n = xs.filter((x) => x[1] >= a && x[1] < b).length;
-    cand.push({ lo: r3(a), hi: b, n, share: xs.length ? n / xs.length : 0 });
-  }
-  cand.sort((a, b) => b.n - a.n);
-  const windows: Stats["windows"] = [];
-  for (const c of cand) {
-    if (windows.length >= 3 || c.n === 0) break;
-    if (windows.some((x) => c.lo < x.hi && c.hi > x.lo)) continue;
-    windows.push(c);
-  }
-  const recent = samples.slice(0, 10).map((s) => s[1]);
-  return {
-    n: samples.length,
-    from: samples[samples.length - 1][0],
-    to: samples[0][0],
-    q: [0.1, 0.25, 0.5, 0.75, 0.9].map((p) => r3(quant(sorted, p))) as Stats["q"],
-    recent: r3(recent.reduce((a, b) => a + b, 0) / recent.length),
-    range: [lo, hi],
-    bins,
-    binWidth,
-    windows,
-  };
-}
-
 /** 흐린 화면용 예시 표본: 실제 값이 아니다. 시드가 같으면 늘 같은 모양 */
 function fakeSamples(seedText: string, center: number, spread: number): RateSample[] {
   let seed = 0;
@@ -152,8 +94,8 @@ export function SrcPriceAnalysis(input: SrcPriceProps & { seed: string }) {
   return <Body {...fake} locked wrapRest={(rest) => <PriceAnalysisLocked loading={loading}>{rest}</PriceAnalysisLocked>} />;
 }
 
-function Body({ title, chip, intro, explain, metric, samples, quant: qv, extraStat, empty, calc, notes, footer, locked = false, wrapRest = (x) => x }: SrcPriceProps & { locked?: boolean; wrapRest?: (x: ReactNode) => ReactNode }) {
-  const st = useMemo(() => statsOf(samples), [samples]);
+function Body({ title, chip, intro, explain, metric, samples, halfLifeDays, quant: qv, extraStat, empty, calc, notes, footer, locked = false, wrapRest = (x) => x }: SrcPriceProps & { locked?: boolean; wrapRest?: (x: ReactNode) => ReactNode }) {
+  const st = useMemo(() => statsOf(samples, { halfLifeDays }), [samples, halfLifeDays]);
   const assess = !!calc.lower;
   // 사정율 계산기 범위는 공고의 예비가격 범위, 투찰률 계산기 범위는 그래프 범위(표본이 없으면 분위수 주변)
   const range: [number, number] = assess

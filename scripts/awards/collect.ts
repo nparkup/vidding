@@ -48,6 +48,7 @@ import { classify } from "../../src/lib/classify";
 import { CATEGORIES, type ServiceCategory } from "../../src/lib/types";
 import { CORP_BUCKETS, corpBucket, corpNameKeys, type CorpEntry, type CorpIndexFile } from "../../src/lib/awards/corps";
 import { failStat, type FailIndexFile, type FailStat } from "../../src/lib/awards/fail";
+import { buildNeighborIndex, type NeighborFile, type NeighborPast } from "../../src/lib/awards/neighbors";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 import { buildFindIndex } from "./findIndex";
 import { CUTOFF_DAYS, computeScorecard, scorecardWindow, shiftDay } from "./scorecard";
@@ -873,7 +874,45 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
     if (e instanceof QuotaStop) throw e;
     console.error(`::warning::낙찰 공고 찾기 색인 실패: ${(e as Error).message}`);
   }
+  // 지금 사이트 공고마다 공고 특징 코사인으로 비슷한 과거 낙찰의 참여 기업을 미리 계산해 둔다 (참가 예상 기업). 실패해도 다른 색인은 그대로
+  try {
+    await buildNeighbors(rows, upload);
+  } catch (e) {
+    if (e instanceof QuotaStop) throw e;
+    console.error(`::warning::비슷한 과거 낙찰(공고 특징 코사인) 실패: ${(e as Error).message}`);
+  }
   return { rows, buckets, similar: out, kw };
+}
+
+/**
+ * 지금 사이트 공고(SITE_URL/bids-data.json)마다 비슷한 과거 낙찰(최근 3년)의 참여 기업을 구해 idx/neighbors.json.gz 로 올린다.
+ * 사이트 빌드(scripts/awards/forBuild.ts)가 공고 분석에 붙인다. 계산 방법·되짚어 보기 결과는 src/lib/awards/neighbors.ts
+ */
+async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buffer) => Promise<boolean>) {
+  const site = process.env.SITE_URL;
+  if (!site) { console.log("비슷한 과거 낙찰: SITE_URL 없음, 건너뜀"); return; }
+  const t0 = Date.now();
+  const r = await fetch(`${site.replace(/\/$/, "")}/bids-data.json`);
+  if (!r.ok) throw new Error(`사이트 공고 ${r.status}`);
+  const j = (await r.json()) as Record<string, unknown>[] | { items: Record<string, unknown>[] };
+  const items = (Array.isArray(j) ? j : j.items ?? []) as { bidNtceNo?: string; title?: string; demandAgency?: string; bizType?: string; licenseRaw?: string; licenses?: string[]; cls?: { no?: string }; source?: string }[];
+  const from3 = iso(addDays(ymd(kstNow()), -365 * 3));
+  const past: NeighborPast[] = [];
+  for (const x of rows) {
+    if (x[9] < from3) break;
+    if (!x[1]) continue;
+    past.push({ biz: x[4], title: x[5], agency: x[6], lic: x[19], cls: x[13], winner: x[1], top: x[25].slice(0, 5).map((y) => y[2]).filter(Boolean) });
+  }
+  const ix = buildNeighborIndex(past);
+  const out: NeighborFile = { v: 1, builtAt: new Date().toISOString(), items: {} };
+  for (const b of items) {
+    if (!b.bidNtceNo || !b.title || out.items[b.bidNtceNo] || b.source === "apt") continue;
+    const q = ix.query({ biz: b.bizType ?? "", title: b.title, agency: b.demandAgency ?? "", lic: b.licenseRaw ?? (b.licenses ?? []).join(", "), cls: b.cls?.no ?? "" });
+    if (q) out.items[b.bidNtceNo] = q;
+  }
+  const body = gzipSync(Buffer.from(JSON.stringify(out)));
+  await upload("idx/neighbors.json.gz", body);
+  console.log(`비슷한 과거 낙찰: 과거 ${past.length.toLocaleString()}건·특징 ${ix.features.toLocaleString()}개, 사이트 공고 ${items.length.toLocaleString()}건 중 ${Object.keys(out.items).length.toLocaleString()}건 (${(body.length / 1e6).toFixed(1)}MB, ${Math.round((Date.now() - t0) / 1000)}초)`);
 }
 
 /**

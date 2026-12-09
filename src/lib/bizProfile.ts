@@ -5,6 +5,7 @@
  * 제안서 준비 수준은 공고마다 달라 저장하지 않는다. React를 쓰지 않는다.
  */
 import { CREDIT_GRADES } from "./evalscore";
+import { TRUST_ITEMS } from "./trustscore";
 import type { PatentEntry } from "./patents";
 import type { CorpLookup } from "./corpLookup";
 
@@ -46,6 +47,11 @@ export interface BizProfile {
   patentExtra?: number;
   /** 사업자 정보 직접 수정 값 (조회 값과 다른 칸만) */
   corpEdit?: CorpEdit;
+  /**
+   * 신뢰도 가감점(신인도) 해당 항목 (사용자 요청 2026-12-09). trustscore TRUST_ITEMS id.
+   * 저장한 적이 없으면 undefined (예측은 공공데이터 자동 확인값만 쓴다), 저장했으면 빈 목록도 '해당 없음'으로 쓴다
+   */
+  trustItems?: string[];
   savedAt?: string;
 }
 
@@ -67,8 +73,22 @@ export function cleanBizProfile(b: Record<string, unknown>): BizProfile {
     creditGrade: g === "없음" || (CREDIT_GRADES as readonly string[]).includes(g) ? g : null,
     smallFirm: typeof b.smallFirm === "boolean" ? b.smallFirm : null,
     ...cleanPatents(b),
+    ...(Array.isArray(b.trustItems) ? { trustItems: cleanTrustItems(b.trustItems) } : {}),
     ...(() => { const e = cleanCorpEdit(b.corpEdit); return e ? { corpEdit: e } : {}; })(),
   };
+}
+
+/** 신뢰도 가감점 항목 정리: 아는 id 만, 같은 묶음(여성기업 존속기간 등)은 앞의 하나만 */
+export function cleanTrustItems(v: unknown[]): string[] {
+  const out: string[] = [];
+  const groups = new Set<string>();
+  for (const x of v) {
+    const t = TRUST_ITEMS.find((i) => i.id === x);
+    if (!t || out.includes(t.id)) continue;
+    if (t.exclusive) { if (groups.has(t.exclusive)) continue; groups.add(t.exclusive); }
+    out.push(t.id);
+  }
+  return out;
 }
 
 const str = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");

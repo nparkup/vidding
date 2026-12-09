@@ -46,7 +46,7 @@ export function AllIndustries({ total, by, groups, aptWithPrior }: { total: numb
   return (
     <section className="container-x pt-28">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <h2 className="h-section">용역·공사·물품,<br /> 모든 업종을 한 화면에서 봅니다.</h2>
+        <h2 className="h-section">용역·공사·물품<br /> 모든 업종을 한 화면에서 봅니다</h2>
         <p className="max-w-md text-ink-500"><Brand tail="파인더" />가 나라장터, 공동주택 입찰 공고 K-apt, 누리장터 공고, 국방전자조달 공고를 함께 받아 같은 업종 기준으로 나눕니다. 면허·지역·규모를 입력하면 참가할 수 있는 공고를 판정합니다.</p>
       </div>
 

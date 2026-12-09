@@ -19,6 +19,8 @@ const cache: TextCache = { get: (u) => mem.get(u), set: (u, t) => void mem.set(u
     files: b.files.map((f) => ({ name: f.name, url: f.url, text: mem.get(f.url) ?? mem.get(`${f.url}#zip2`) })),
     sheet: b.sheet, aiSheet: b.aiSheet,
   }));
-  writeFileSync("nuri-dump.json.gz", gzipSync(JSON.stringify(out)));
+  const gz = gzipSync(JSON.stringify(out)).toString("base64");
+  writeFileSync("nuri-dump.json.gz", gz);
+  for (let i = 0; i < gz.length; i += 20000) console.log(`DUMP ${i / 20000} ${gz.slice(i, i + 20000)}`);
   console.log("dump", out.length);
 })();

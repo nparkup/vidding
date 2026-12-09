@@ -31,6 +31,8 @@ const BASE = "https://apis.data.go.kr/1613000";
 const NOTICE = "/ApHusBidPblAncInfoOfferServiceV3";
 const RESULT = "/ApHusBidResultNoticeInfoOfferServiceV3";
 const PRIVATE = "/ApHusPrvCntrNoticeInfoOfferServiceV3";
+/** 공동주택 기본 정보제공 서비스 (세대수·법정동코드·주소). 공공데이터포털 15058453 */
+const BASIS = "/AptBasisInfoServiceV5";
 /** 공고 수집 기간 (공고일 기준). 입찰 기간이 보통 1~3주라 이 안에 진행 중 공고가 모두 들어온다 */
 export const APT_NOTICE_DAYS = 45;
 const ROWS = 999;
@@ -54,7 +56,9 @@ async function call(path: string, op: string, params: Record<string, string>): P
       if (auth) throw Object.assign(new Error(`게이트웨이 오류: ${auth.returnAuthMsg ?? auth.errMsg}`), { fatal: !/HTTP|TIMEOUT|LIMITED/i.test(`${auth.errMsg} ${auth.returnAuthMsg}`) });
       const code = json.response?.header?.resultCode;
       if (code && code !== "00") throw Object.assign(new Error(`API 오류(${code}): ${json.response?.header?.resultMsg}`), { fatal: true });
-      const raw = json.response?.body?.items as { item?: Item | Item[] } | Item[] | undefined;
+      // 단지 기본정보처럼 한 건만 돌려주는 조회는 items 없이 body.item 에 바로 담는다
+      const body = json.response?.body as { items?: unknown; item?: Item } | undefined;
+      const raw = (body?.items ?? (body?.item ? { item: body.item } : undefined)) as { item?: Item | Item[] } | Item[] | undefined;
       const items = Array.isArray(raw) ? raw : raw?.item ? (Array.isArray(raw.item) ? raw.item : [raw.item]) : [];
       return { items, total: Number(json.response?.body?.totalCount) || items.length };
     } catch (e) {
@@ -374,4 +378,58 @@ export function attachPriors(bids: AptBid[], awards: AptAward[]): number {
     n++;
   }
   return n;
+}
+
+/** 단지 기본정보 (세대수·시군구). 비슷한 단지를 찾는 데만 쓴다 */
+export interface AptInfo {
+  /** 세대수 */
+  hh?: number;
+  /** 법정동코드 앞 5자리 (시군구) */
+  sgg?: string;
+  /** 시군구 이름 (예: 강남구, 수원시 장안구) */
+  sggName?: string;
+}
+
+/** "서울특별시 강남구 개포동 …" → "강남구", "경기도 수원시 장안구 …" → "수원시 장안구" */
+function sggNameOf(addr: string): string | undefined {
+  const t = addr.split(/\s+/).filter(Boolean);
+  if (t.length < 2) return undefined;
+  if (/(특별자치시|세종)/.test(t[0])) return undefined;
+  return /[시군]$/.test(t[1]) && t[2] && /구$/.test(t[2]) ? `${t[1]} ${t[2]}` : t[1];
+}
+
+/**
+ * 단지 기본정보 (공동주택 기본 정보제공 서비스 getAphusBassInfoV5, kaptCode). 세대수는 거의 바뀌지 않아 180일 캐시.
+ * 서비스 활용 승인이 없으면 첫 호출이 키 오류로 끝나므로 바로 멈추고 빈 값을 돌려준다 (기준 금액은 지역 낙찰로 대신한다).
+ */
+export async function fetchAptInfo(codes: string[], maxCalls = 1200, budgetMs = 2 * 60_000): Promise<{ map: Map<string, AptInfo>; asked: number; cached: number; failed: number; error?: string }> {
+  const map = new Map<string, AptInfo>();
+  const todo: string[] = [];
+  for (const c of [...new Set(codes)].filter(Boolean)) {
+    const v = readCache<AptInfo>(`info/${c}.json`, 180 * DAY);
+    if (v) map.set(c, v); else todo.push(c);
+  }
+  const cached = map.size;
+  const started = Date.now();
+  let asked = 0, failed = 0, error: string | undefined, stop = false;
+  await mapLimit(todo.slice(0, maxCalls), 6, async (code) => {
+    if (stop || Date.now() - started > budgetMs) return;
+    asked++;
+    try {
+      const { items } = await call(BASIS, "getAphusBassInfoV5", { kaptCode: code });
+      const it = items[0];
+      if (!it) { writeCache(`info/${code}.json`, {}); map.set(code, {}); return; }
+      const hh = Number(s(it.kaptdaCnt).replace(/[^\d]/g, "")) || Number(s(it.hoCnt).replace(/[^\d]/g, "")) || undefined;
+      const bjd = s(it.bjdCode);
+      const v: AptInfo = { hh: hh && hh > 0 && hh < 20000 ? hh : undefined, sgg: /^\d{5}/.test(bjd) ? bjd.slice(0, 5) : undefined, sggName: sggNameOf(s(it.kaptAddr) || s(it.doroJuso)) };
+      map.set(code, v);
+      writeCache(`info/${code}.json`, v);
+    } catch (e) {
+      failed++;
+      error ??= e instanceof Error ? e.message : String(e);
+      // 활용 승인이 없는 키 등 다시 해도 안 되는 오류면 남은 조회를 멈춘다
+      if (/등록되지|SERVICE_KEY|NO_OPENAPI|접근거부|API 오류/.test(error) && !map.size) stop = true;
+    }
+  });
+  return { map, asked, cached, failed, error };
 }

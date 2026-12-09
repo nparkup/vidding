@@ -234,7 +234,7 @@ function Body({ title, chip, intro, explain, metric, samples, halfLifeDays, quan
                 <p className="text-lg font-bold tabular-nums">{plan ? wonFull(plan) : "-"}</p>
               </div>
             )}
-            <div>
+            <div className="min-w-0 text-right sm:col-start-2">
               <p className="text-xs text-ink-300">{calc.resultLabel} ({assess ? "예정가격 × 하한율" : `${baseName}${periodK !== 1 ? " × 기간 비율" : ""} × ${metric}`})</p>
               <p className="text-2xl font-extrabold tabular-nums text-gold">{amount ? wonFull(amount) : assess ? "하한율을 넣어 주세요" : "금액을 넣어 주세요"}</p>
             </div>

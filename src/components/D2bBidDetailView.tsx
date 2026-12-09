@@ -1,5 +1,6 @@
 "use client";
 
+import { useShowMore } from "@/components/ShowMore";
 import type { ReactNode } from "react";
 import { BidDetailView } from "@/components/BidDetailView";
 import { d2bQual, d2bToBid } from "@/lib/d2bPredict";
@@ -159,6 +160,7 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
 }
 
 function PastResults({ rows, agency, from }: { rows: D2bResult[]; agency: string; from?: string }) {
+  const more = useShowMore(rows);
   return (
     <section className="card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -168,8 +170,9 @@ function PastResults({ rows, agency, from }: { rows: D2bResult[]; agency: string
       {rows.length === 0 ? (
         <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">{from ? `${ymd(from)}부터` : "최근"} {agency}의 국방전자조달 개찰 결과가 없습니다.</p>
       ) : (
+        <>
         <ul className="mt-4 space-y-3">
-          {rows.slice(0, 8).map((r) => (
+          {more.visible.map((r) => (
             <li key={r.id} className="min-w-0 rounded-xl bg-paper p-3 text-sm sm:p-4">
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
                 <span>{ymd(r.openedAt)} 개찰</span>
@@ -191,6 +194,8 @@ function PastResults({ rows, agency, from }: { rows: D2bResult[]; agency: string
             </li>
           ))}
         </ul>
+        {more.button}
+        </>
       )}
     </section>
   );

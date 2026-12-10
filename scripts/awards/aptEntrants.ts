@@ -6,6 +6,7 @@
  * 업체명·낙찰 여부만 남기고 담당자 이름·전화는 버린다.
  * 실행: npx tsx --conditions=react-server scripts/awards/aptEntrants.ts (DATA_GO_KR_SERVICE_KEY, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, MAX_MINUTES)
  */
+import { appendFileSync } from "node:fs";
 import { askAptEntrants, fetchAptAwards } from "../../src/lib/kapt/client";
 import { canUseR2, loadEntrants, saveEntrants } from "./aptEntrantsStore";
 
@@ -56,6 +57,8 @@ async function main() {
   const have = nos.filter((no) => store[no]).length;
   const withNames = nos.filter((no) => store[no]?.[1].length).length;
   console.log(`끝: ${stop || "모두 물음"} · 이번에 받음 ${done.toLocaleString()}건·실패 ${failed.toLocaleString()}건 · 최근 3개 연도 낙찰 ${nos.length.toLocaleString()}건 중 ${have.toLocaleString()}건 조회됨(응찰 업체 있음 ${withNames.toLocaleString()}건), 남은 ${(nos.length - have).toLocaleString()}건 · 저장 ${(bytes / 1e6).toFixed(1)}MB`);
+  // 워크플로가 남은 것이 많으면 다음 실행을 바로 잇는다 (.github/workflows/apt-entrants.yml)
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `left=${nos.length - have}\nstop=${stop === "시간 한도" ? "time" : "other"}\n`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

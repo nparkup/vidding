@@ -86,7 +86,7 @@ export function computeScorecard(
     if (fc.winRate) {
       const e = Math.abs(fc.winRate.value - r[8]);
       for (const k of ks) acc(k).rate.push(e);
-      if (base > 0) {
+      if (base > 0 && !(r[21] > 0 && r[21] < base * 0.5)) {
         predAmount = Math.round(base * ((fc.pre?.value ?? 100) / 100) * (fc.winRate.value / 100));
         const ae = (Math.abs(predAmount - r[7]) / r[7]) * 100;
         for (const k of ks) acc(k).amt.push(ae);
@@ -153,7 +153,7 @@ export function computeScorecard(
   }
 
   if (process.env.RATE_TRIAL) { console.log(`LWLT_TABLE ${Object.keys(lwTable).length}개 기준, 채운 공고 ${lwFilled}건`); printRateTrial(); }
-  const order = ["전체", ...["공사", "용역", "물품"].flatMap((b) => (["Q", "N", "L"] as const).map((m) => `${b} ${METHOD_NAME[m]}`))];
+  const order = ["전체", ...["공사", "용역", "물품"].flatMap((b) => (["Q", "N", "L", "S"] as const).map((m) => `${b} ${METHOD_NAME[m]}`))];
   const kinds: KindRow[] = order.filter((k) => accs.has(k)).map((key) => {
     const x = accs.get(key)!;
     const amtIn = (lim: number) => x.amt.filter((e) => e <= lim).length;

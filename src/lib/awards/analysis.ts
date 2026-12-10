@@ -18,11 +18,14 @@ import type { NeighborLikely } from "./neighbors";
 /* ---------- 색인 형식 ---------- */
 
 /** 계약방법 약자: Q 적격심사, N 협상에 의한 계약, L 최저가·기타 가격 경쟁, O 그 밖 */
-export type MethodCode = "Q" | "N" | "L" | "O";
-export const METHOD_NAME: Record<MethodCode, string> = { Q: "적격심사", N: "협상에 의한 계약", L: "최저가", O: "기타" };
+export type MethodCode = "Q" | "N" | "L" | "S" | "O";
+export const METHOD_NAME: Record<MethodCode, string> = { Q: "적격심사", N: "협상에 의한 계약", L: "최저가", S: "규격가격동시입찰", O: "기타" };
 export function methodCode(method?: string): MethodCode {
   const m = method ?? "";
   if (/협상/.test(m)) return "N";
+  // 규격가격동시입찰·2단계: 규격(제안) 적격자 중 예정가격 안 최저가. 하한율이 없고 참가가 적어 적격심사와 낙찰률 분포가 다르다.
+  // 낙찰방법명이 "규격가격동시입찰-제안적격자 중 예가 내 최저가 투찰자"라 '적격' 글자로 적격심사에 섞였었다 (2026-12-10 물품 적격의 약 46%)
+  if (/규격\s*가격|규격.*동시|2단계|제안\s*적격자/.test(m)) return "S";
   if (/적격/.test(m)) return "Q";
   if (/최저|제한경쟁|일반경쟁/.test(m)) return "L";
   return "O";

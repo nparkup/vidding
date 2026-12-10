@@ -393,6 +393,8 @@ export interface MailCtx {
   fresh?: Partial<Record<MailSource, number>>;
   /** 사이트 미리보기: 묶음마다 이 건수까지만 (기본 MAIL_SECTION_MAX) */
   max?: number;
+  /** 사이트 미리보기: 남색 요약 카드만 (문서 틀 없이 표 하나) */
+  summaryOnly?: boolean;
 }
 
 function dDays(iso: string, now = new Date()): number | null {
@@ -667,7 +669,15 @@ ${kpi("맞춤 공고", m.total, "건", true).replace("border-left:1px solid #1B3
     { id: "s7", title: "D-7 마감", n: m.due7.length },
   ];
   const smax = Math.max(1, ...S.map((x) => x.n));
-  const secBars = `<table ${T} width="100%" style="margin-top:14px">${S.map((x, i) => hbar(`${String(i + 1).padStart(2, "0")} ${x.title}`, x.n, smax, i >= 5 ? C.gold : C.sky, `${x.n}건`, { dark: true, href: `#${x.id}`, labelW: 92 })).join("")}</table>`;
+  const secBars = `<table ${T} width="100%" style="margin-top:14px">${S.map((x, i) => hbar(`${String(i + 1).padStart(2, "0")} ${x.title}`, x.n, smax, i >= 5 ? C.gold : C.sky, `${x.n}건`, { dark: true, href: c.summaryOnly ? undefined : `#${x.id}`, labelW: 92 })).join("")}</table>`;
+  const summary = `<td style="background:${C.ink};border-radius:20px;padding:26px 22px 20px">
+<div style="font-size:13px;font-weight:600;color:#97A1B7">${esc(who)}께 드리는 영업일 입찰 브리핑</div>
+<div style="margin-top:6px;font-size:24px;font-weight:800;letter-spacing:-0.03em;color:${C.white};line-height:1.35">오늘의 맞춤 공고 <span style="color:${C.gold}">${nf(m.total)}건</span></div>
+<div style="margin-top:8px;font-size:13px;line-height:1.7;color:#CAD2E1">나라장터·공동주택·누리장터·국방전자조달 공고를 귀사의 낙찰 기록과 관심 조건으로 골라, 공고마다 직전 낙찰과 예상 경쟁을 함께 정리했습니다.</div>
+${kpis}
+${secBars}
+</td>`;
+  if (c.summaryOnly) return `<table ${T} width="100%" style="font-family:${FONT};color:${C.ink};word-break:keep-all;border-collapse:separate"><tr>${summary}</tr></table>`;
 
   // 2) 오늘의 공고 분석: 시장 대비 비중, 출처 비중, 마감 일정, 업종·금액 구간
   const freshAll = c.fresh ? MAIL_SOURCES.reduce((a, s) => a + (c.fresh![s] ?? 0), 0) : 0;
@@ -737,13 +747,7 @@ ${withAmt.length ? `${sp(18)}${h3("기초금액 구간", `금액이 공개된 ${
 <td><a href="${c.site}/" style="text-decoration:none">${logo()}</a></td>
 <td align="right" style="font-size:12px;color:${C.muted};white-space:nowrap">${esc(dateText)}</td>
 </tr></table></td></tr>
-<tr><td style="background:${C.ink};border-radius:20px;padding:26px 22px 20px">
-<div style="font-size:13px;font-weight:600;color:#97A1B7">${esc(who)}께 드리는 영업일 입찰 브리핑</div>
-<div style="margin-top:6px;font-size:24px;font-weight:800;letter-spacing:-0.03em;color:${C.white};line-height:1.35">오늘의 맞춤 공고 <span style="color:${C.gold}">${nf(m.total)}건</span></div>
-<div style="margin-top:8px;font-size:13px;line-height:1.7;color:#CAD2E1">나라장터·공동주택·누리장터·국방전자조달 공고를 귀사의 낙찰 기록과 관심 조건으로 골라, 공고마다 직전 낙찰과 예상 경쟁을 함께 정리했습니다.</div>
-${kpis}
-${secBars}
-</td></tr>
+<tr>${summary}</tr>
 ${spotSec}
 ${analysis}
 ${sections.join("\n")}

@@ -1,7 +1,7 @@
 /**
  * 사이트에 보이는 맞춤 공고 메일 미리보기 (메인 기능 소개·마이페이지 맞춤 공고 메일).
  * 빌드 때 실제 진행 중 공고(나라장터·공동주택·누리장터·국방전자조달)와 낙찰 결과 분석으로 예시 회원 메일을 그린다.
- * 발송 메일과 같은 mailHtml 을 쓰므로 디자인이 늘 같다. 낙찰 유사 묶음은 예시 회사 낙찰 기록이 없어 비어 있다.
+ * 발송 메일과 같은 mailHtml 의 남색 요약 카드만 보여 준다(사용자 요청 2026-12-10, 스크롤 창 없이). 낙찰 유사 묶음은 예시 회사 낙찰 기록이 없어 비어 있다.
  */
 import { getAptBids, getAwardAnalyses, getBids, getD2bBids, getNuriBids } from "./store";
 import { fromApt, fromD2b, fromNara, fromNuri, mailHtml, matchMail, shownBids, type MailBid, type MailSource } from "./mailing";
@@ -34,6 +34,5 @@ export async function sampleMailHtml(max = 3): Promise<string> {
     if (b.src === "g2b" && b.ref) b.insight = naraInsight(analyses[b.ref], b);
     if (b.insight?.prior?.winner) b.insight = { ...b.insight, prior: { ...b.insight.prior, winner: maskCompany(b.insight.prior.winner) } };
   }
-  return mailHtml(m, { site: BASE, name: "", company: "예시 회사", unsub: `${BASE}/account/mail`, now: new Date(now), prefs, fresh: freshBy, max })
-    .replace("<head>", `<head><base target="_top">`);
+  return mailHtml(m, { site: BASE, name: "", company: "예시 회사", unsub: `${BASE}/account/mail`, now: new Date(now), prefs, fresh: freshBy, max, summaryOnly: true });
 }

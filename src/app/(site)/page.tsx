@@ -185,7 +185,7 @@ export default async function Home() {
       title: <>나라장터에 접속하지 않아도,<br />오늘 볼 공고와 분석이 먼저 도착합니다</>,
       points: [<><b>영업일 아침</b>, 나라장터·공동주택·누리장터·국방전자조달의 새 공고를 관심 조건과 낙찰 기록으로 골라 보냅니다</>, <>공고마다 <b>직전 낙찰금액·예상 참가 업체 수·경쟁 강도</b>를 함께 적습니다</>, <><b>마감 일정·업종·금액 구간</b>을 그래프로 보여 주고, 먼저 볼 공고 3건을 정리합니다</>],
       use: ["수도권 전기·통신공사 업체", "출근길에 메일만 확인하고, 먼저 볼 공고의 직전 낙찰금액을 보고 투찰 준비를 시작합니다."],
-      visual: <MailFrame html={mailPreview} height={560} />,
+      visual: <MailFrame html={mailPreview} />,
     },
     {
       engine: "finder" as EngineId,

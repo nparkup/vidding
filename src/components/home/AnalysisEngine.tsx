@@ -1,8 +1,7 @@
 import { Brand } from "@/components/BrandText";
 import type { Bid } from "@/lib/types";
 import { EngineName } from "@/components/EngineName";
-import { bidPriceGuide, type MatchResult } from "@/lib/analysis";
-import { won } from "@/lib/format";
+import type { MatchResult } from "@/lib/analysis";
 
 /** 비드아틀라스(입찰 분석 엔진): 평가 항목과 대표 공고의 평가 결과를 보여준다. 배점·계산식·수집 방법은 경쟁사가 따라 할 수 있어 밝히지 않는다 (사용자 요청 2026-12-09) */
 
@@ -25,7 +24,6 @@ const PIPELINE = [
 ];
 
 export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; total: number }) {
-  const price = bidPriceGuide(bid);
   return (
     <section className="px-2 pt-24 sm:px-3">
       <div className="relative overflow-hidden rounded-[28px] bg-ink-950 py-20 text-white sm:rounded-[36px] sm:py-24">
@@ -87,12 +85,6 @@ export function AnalysisEngine({ bid, ev, total }: { bid: Bid; ev: MatchResult; 
                 <p className="text-right">
                   <span className="text-4xl font-extrabold tabular-nums text-gold">{ev.score}</span>
                   <span className="text-sm text-ink-400">/100</span>
-                </p>
-              </div>
-              <div className="border-t border-white/10 px-5 py-4">
-                <p className="text-xs font-semibold text-ink-300">투찰 금액 가이드 · 기초금액 {won(bid.baseAmount)}</p>
-                <p className="mt-1 text-sm font-bold text-gold">
-                  {won(price.low)} ~ {won(price.high)}
                 </p>
               </div>
             </div>

@@ -15,6 +15,7 @@ import type { ShardRow } from "../../src/lib/awards/format";
 import { criteriaSheet, tableCheck, usableLwlt, type EvalBasis } from "../../src/lib/criteria";
 import { predict, DEFAULT_COMPANY } from "../../src/lib/evalscore";
 import { classify } from "../../src/lib/classify";
+import { buildLwltTable, lwltKey, sucsOf } from "../../src/lib/awards/lwltTable";
 import type { ExampleRow, KindRow, Scorecard, WeekRow } from "../../src/lib/scorecard";
 
 /** 예측에 쓰는 자료의 끝: 개찰일보다 이만큼 앞선 낙찰까지 (공고가 나와 개찰까지 보통 2~3주) */
@@ -53,6 +54,10 @@ export function computeScorecard(
   const covered: ExampleRow[] = [];
   const best = { ...DEFAULT_COMPANY, creditGrade: "AAA" as const, pqScore: 100, techGrade: "T1", techStaff: 99, smallFirm: true, equityRatio: 999, currentRatio: 999 };
 
+  // 공고에 하한율 값이 없을 때 쓰는 낙찰방법명별 실제 하한율 (기간 시작 CUTOFF_DAYS 앞까지 180일)
+  const lwUntil = shiftDay(window.from, -CUTOFF_DAYS);
+  const lwTable = process.env.LWLT_OFF ? {} : buildLwltTable(ix.rows, shiftDay(lwUntil, -180), lwUntil);
+  let lwFilled = 0;
   for (const r of ix.rows) {
     const date = r[9];
     if (date > window.to) continue;
@@ -69,7 +74,9 @@ export function computeScorecard(
     };
     const agencyRows = ix.buckets[Number(agencyBucket(r[6]))].agencies[r[6]];
     const a = analyzeBid(target, agencyRows, groups, range, { kw: ix.kw });
-    const fc = forecast(a, { contractMethod: target.contractMethod, lowerLimitRate: r[22] || undefined });
+    const lwFill = !(r[22] > 0) && m === "Q" ? lwTable[lwltKey(biz, sucsOf(r[11]))]?.v : undefined;
+    if (lwFill) lwFilled++;
+    const fc = forecast(a, { contractMethod: target.contractMethod, lowerLimitRate: r[22] || lwFill || undefined });
     const ks = [kind, "전체"];
     for (const k of ks) acc(k).n++;
 
@@ -86,7 +93,10 @@ export function computeScorecard(
         (weeks.get(w) ?? weeks.set(w, []).get(w)!).push(ae);
       }
     }
-    if (process.env.RATE_TRIAL && m === "Q" && r[22] > 0 && fc.winRate && base > 0) rateTrial(kind, r, a, fc, base);
+    if (process.env.RATE_TRIAL && m === "Q" && fc.winRate && base > 0) {
+      const e = (Math.abs(Math.round(base * ((fc.pre?.value ?? 100) / 100) * (fc.winRate.value / 100)) - r[7]) / r[7]) * 100;
+      for (const k of [`${kind}|${r[22] > 0 ? "공고값" : lwFill ? "표로채움" : "없음"}`]) tpush(k, "now", Math.abs(fc.winRate.value - r[8]), e);
+    }
     // 적격심사 추천 투찰률 범위
     if (m === "Q" && fc.suggestRate) for (const k of ks) { const x = acc(k); x.bandN++; if (r[8] >= fc.suggestRate.low - 1e-9 && r[8] <= fc.suggestRate.high + 1e-9) x.band++; }
     // 참가업체 수
@@ -141,7 +151,7 @@ export function computeScorecard(
     }
   }
 
-  if (process.env.RATE_TRIAL) printRateTrial();
+  if (process.env.RATE_TRIAL) { console.log(`LWLT_TABLE ${Object.keys(lwTable).length}개 기준, 채운 공고 ${lwFilled}건`); printRateTrial(); }
   const order = ["전체", ...["공사", "용역", "물품"].flatMap((b) => (["Q", "N", "L"] as const).map((m) => `${b} ${METHOD_NAME[m]}`))];
   const kinds: KindRow[] = order.filter((k) => accs.has(k)).map((key) => {
     const x = accs.get(key)!;

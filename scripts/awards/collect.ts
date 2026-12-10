@@ -50,6 +50,7 @@ import { CORP_BUCKETS, corpBucket, corpNameKeys, type CorpEntry, type CorpIndexF
 import { failStat, type FailIndexFile, type FailStat } from "../../src/lib/awards/fail";
 import { type NeighborFile } from "../../src/lib/awards/neighbors";
 import { buildLikelyModel } from "./likelyModel";
+import { buildPartModel } from "./partModel";
 import { CORP_IND_BUCKETS, corpIndKey, type CorpIndFile } from "./corpInd";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 import { buildFindIndex } from "./findIndex";
@@ -984,13 +985,22 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
   // 확인용: 이 공고들의 참가 예상 기업을 로그에 찍는다 (LIKELY_CASES, 쉼표로 구분)
   const cases = new Set((process.env.LIKELY_CASES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
   const prof = await loadCorpInd(rows);
-  let dropped = 0, checked = 0;
+  // 개찰 참가업체 전체로 학습한 참가 예측 모델 (사용자 선택 2026-12-10: 공고마다 참가 확률 합만큼 보이기). 참가 기록이 모자라거나 후보가 없으면 낙찰 이력 모델
+  const part = await buildPartModel(rows, today, prof.ind).catch((e) => { console.error(`::warning::참가 예측 모델 실패: ${(e as Error).message}`); return undefined; });
+  let dropped = 0, checked = 0, partN = 0, partShow = 0;
   for (const b of items) {
     if (!b.bidNtceNo || !b.title || out.items[b.bidNtceNo] || b.source === "apt") continue;
-    const q = model.query({
+    const tg = {
       biz: b.bizType ?? "", title: b.title, agency: b.demandAgency ?? "", lic: b.licenseRaw ?? (b.licenses ?? []).join(", "), cls: b.cls?.no ?? "",
       region: b.regionRaw ?? (b.regions?.length ? b.regions.join(",") : b.region ?? ""), amount: b.baseAmount ?? 0, date: (b.postedAt ?? today).slice(0, 10),
-    });
+    };
+    const pq = part?.query({ ...tg, licGroups: b.licGroups });
+    if (pq) {
+      out.items[b.bidNtceNo] = pq; partN++; partShow += pq.show ?? 0;
+      if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | 참가 예측 ${pq.show}곳 | ${pq.corps.map((c) => `${c[0]}(${c[3]}%/${c[4]})`).join(", ")}`);
+      continue;
+    }
+    const q = model.query(tg);
     // 업종 제한 공고: 등록 업종이 자격에 맞지 않는 업체는 뺀다 (등록 업종을 아직 받지 못한 업체는 둔다)
     if (q && b.licGroups?.length) {
       const before = q.corps.length;
@@ -1003,6 +1013,7 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
   }
   const body = gzipSync(Buffer.from(JSON.stringify(out)));
   await upload("idx/neighbors.json.gz", body);
+  console.log(`참가 예상 기업: 참가 예측 모델 ${partN.toLocaleString()}건 (평균 ${(partShow / Math.max(1, partN)).toFixed(1)}곳 보임), 나머지는 낙찰 이력 모델`);
   console.log(`참가 예상 기업 자격 거르기: 업종 제한 공고 ${checked.toLocaleString()}건에서 등록 업종이 맞지 않는 업체 ${dropped.toLocaleString()}곳 뺌 (등록 업종 받은 업체 ${prof.ind.size.toLocaleString()}곳)`);
   console.log(`참가 예상 기업: 과거 ${model.size.toLocaleString()}건, 사이트 공고 ${items.length.toLocaleString()}건 중 ${Object.keys(out.items).length.toLocaleString()}건 (${(body.length / 1e6).toFixed(1)}MB, ${Math.round((Date.now() - t0) / 1000)}초)`);
 }

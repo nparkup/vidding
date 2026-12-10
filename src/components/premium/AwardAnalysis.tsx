@@ -134,14 +134,18 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
             <dt className="text-ink-500">참가 예상 기업</dt>
             <dd className="mt-1">
               <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
-                {fc.likely.slice(0, 6).map((b) => (
+                {fc.likely.slice(0, fc.likely.some((b) => b.prob !== undefined) ? 12 : 6).map((b) => (
                   <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
                     <span className="min-w-0 font-semibold">{b.name}</span>
                     <span className="ml-auto text-right text-xs text-ink-500">{likelyText(b)}</span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-xs text-ink-300">과거 같은 사업에서 낙찰받았거나 개찰 1~5위에 든 업체 순서입니다.<br />모자라면 공고명이 비슷한 다른 낙찰에서 자주 낙찰·상위에 든 업체로 채웁니다.<br />개찰 순위는 1~5위까지만 모읍니다.</p>
+              {fc.likely.some((b) => b.prob !== undefined) ? (
+                <p className="mt-1 text-xs text-ink-300">과거 같은 사업에서 낙찰받았거나 개찰 1~5위에 든 업체를 먼저 두고,<br />비슷한 공고의 개찰 참가 기록으로 계산한 참가 확률이 높은 업체로 채웁니다.<br />보여 주는 업체 수는 공고마다 참가 확률 합만큼(1~12곳) 정합니다.</p>
+              ) : (
+                <p className="mt-1 text-xs text-ink-300">과거 같은 사업에서 낙찰받았거나 개찰 1~5위에 든 업체 순서입니다.<br />모자라면 공고명이 비슷한 다른 낙찰에서 자주 낙찰·상위에 든 업체로 채웁니다.<br />개찰 순위는 1~5위까지만 모읍니다.</p>
+              )}
             </dd>
           </div>
         )}
@@ -277,6 +281,10 @@ function Fact({ label, value, note, wide }: { label: string; value: React.ReactN
 }
 
 function likelyText(b: LikelyBidder) {
+  if (b.prob !== undefined) {
+    const own = b.from === "same" ? [b.wins ? `같은 사업 낙찰 ${b.wins}회` : "", b.top ? `같은 사업 상위 5위 ${b.top}회` : ""] : [];
+    return [`참가 확률 ${b.prob}%`, ...own, b.simParts ? `비슷한 공고 참가 ${b.simParts}회` : "", b.from !== "same" && b.simWins ? `낙찰 ${b.simWins}회` : ""].filter(Boolean).join(" · ");
+  }
   if (b.from === "same") return [b.wins ? `낙찰 ${b.wins}회` : "", b.top ? `상위 5위 ${b.top}회` : ""].filter(Boolean).join(" · ") + " (같은 사업)";
   return [b.simWins ? `낙찰 ${b.simWins}회` : "", b.simTop ? `상위 5위 ${b.simTop}회` : ""].filter(Boolean).join(" · ") + (b.from === "class" ? " (같은 분류 공고)" : " (비슷한 공고)");
 }

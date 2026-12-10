@@ -820,6 +820,9 @@ export interface LikelyBidder {
   simTop?: number;
   /** 같은 사업에서 마지막으로 나온 날 */
   last?: string;
+  /** 참가 예측 모델: 참가 확률(%)과 비슷한 공고 참가 횟수 */
+  prob?: number;
+  simParts?: number;
 }
 
 /** 참가 예상 기업 (최대 n곳). st: 비슷한 공고(같은 종류의 일) 업체, cls: 그래도 모자라면 같은 분류 묶음의 자주 낙찰받은 업체 */
@@ -852,15 +855,18 @@ export function likelyBidders(h: PastAward[], st: Pick<SimilarStat, "winners" | 
   return out;
 }
 
-/** 참가 예상 기업: 같은 사업 업체 다음에 공고 특징 코사인으로 찾은 비슷한 과거 낙찰의 업체 (최대 n곳) */
-export function likelyFromNeighbors(h: PastAward[], nb: NeighborLikely, n = 8): LikelyBidder[] {
+/**
+ * 참가 예상 기업: 같은 사업 업체 다음에 비슷한 공고의 업체 (최대 n곳).
+ * 참가 예측 모델 결과(nb.part)면 보여 줄 수를 공고마다 nb.show(상위 12곳 참가 확률 합, 1~12곳)로 정한다 (사용자 선택 2026-12-10).
+ */
+export function likelyFromNeighbors(h: PastAward[], nb: NeighborLikely, n = nb.show ?? 8): LikelyBidder[] {
   const out = likelyBidders(h, undefined, n);
   const have = new Map(out.map((b) => [b.name, b]));
-  for (const [name, w, t] of nb.corps) {
+  for (const [name, w, t, prob, parts] of nb.corps) {
     const b = have.get(name);
-    if (b) { b.simWins = w; b.simTop = t; continue; }
+    if (b) { b.simWins = w; b.simTop = t; if (prob !== undefined) { b.prob = prob; b.simParts = parts; } continue; }
     if (out.length >= n) continue;
-    out.push({ name, wins: 0, top: 0, from: "similar", simWins: w, simTop: t });
+    out.push({ name, wins: 0, top: 0, from: "similar", simWins: w, simTop: t, ...(prob !== undefined ? { prob, simParts: parts } : {}) });
   }
   return out;
 }

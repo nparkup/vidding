@@ -18,7 +18,7 @@ import { applyBizProfile, bizProfileOf, CompanyBasics, CorpPanel, CORP_LOOKUP_ON
 import { PatentSettings } from "./PatentSettings";
 import type { PatentLookup } from "@/lib/patents";
 import { CorpCard } from "@/components/premium/NaraPredictFlow";
-import { applyCorpEdit, diffCorpEdit, editedKeys, validIndustries, type CorpEdit } from "@/lib/bizProfile";
+import { applyCorpEdit, corpEditValues, diffCorpEdit, editedKeys, type CorpEdit } from "@/lib/corpEdit";
 import { CorpEditForm, type CorpEditValues } from "./CorpEditForm";
 import { LoadingBar } from "@/components/premium/LoadingBar";
 import { TrustPicker } from "@/components/premium/TrustPicker";
@@ -95,6 +95,8 @@ export function BusinessSettings() {
     const k = `${lookup.status}:${saved.savedAt ?? ""}`;
     if (applied.current === k) return;
     applied.current = k;
+    // 고친 기업 정보(개업일·종업원 수·재무 등)로 자동 값을 다시 채운 뒤 저장한 입력 값을 덮어 쓴다
+    if (lookup.status === "done" && saved.corpEdit) store.fill(applyCorpEdit(lookup.corp, saved.corpEdit));
     applyBizProfile(store, saved);
     setPatentOff(new Set(saved.patentOff ?? []));
     setPatentExtra(saved.patentExtra ?? 0);
@@ -168,14 +170,7 @@ export function BusinessSettings() {
   const startEdit = () => {
     const c = shownCorp;
     setCorpMsg(null);
-    setEditing({
-      corpName: c?.corpName ?? member?.company ?? acc.company ?? "",
-      ceoName: c?.ceoName ?? "",
-      state: c?.nts?.state ?? "",
-      region: c?.nara?.region ?? "",
-      divisions: [...(c?.nara?.bizDivisions ?? [])],
-      industries: validIndustries(c).map((i) => ({ name: i.name, code: i.code })),
-    });
+    setEditing(corpEditValues(c, member?.company || acc.company || ""));
   };
   return (
     <div className="space-y-5">
@@ -197,7 +192,7 @@ export function BusinessSettings() {
             {shownCorp && <CorpCard corp={shownCorp} blocker={null} edited={editedKeys(savedEdit)} />}
             {shownCorp && corp && (
               // 조회한 기업 정보 상세 (사용자 요청 2026-12-08): 바깥 상자·접기 없이 모두 펼쳐 둔다. 입찰점수 예측은 여기 저장된 내용을 불러 쓴다
-              <CorpPanel corp={shownCorp} />
+              <CorpPanel corp={shownCorp} edited={editedKeys(savedEdit)} />
             )}
             {lookup.status !== "loading" && (
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">

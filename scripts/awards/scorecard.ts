@@ -78,7 +78,8 @@ export function computeScorecard(
     if (fc.winRate) {
       const e = Math.abs(fc.winRate.value - r[8]);
       for (const k of ks) acc(k).rate.push(e);
-      if (base > 0) {
+      // 단가계약(교복 등: 예정가격이 기초금액의 일부)은 금액 비교에서 뺀다
+      if (base > 0 && !(r[21] > 0 && r[21] < base * 0.5)) {
         predAmount = Math.round(base * ((fc.pre?.value ?? 100) / 100) * (fc.winRate.value / 100));
         const ae = (Math.abs(predAmount - r[7]) / r[7]) * 100;
         for (const k of ks) acc(k).amt.push(ae);
@@ -139,7 +140,7 @@ export function computeScorecard(
     }
   }
 
-  const order = ["전체", ...["공사", "용역", "물품"].flatMap((b) => (["Q", "N", "L"] as const).map((m) => `${b} ${METHOD_NAME[m]}`))];
+  const order = ["전체", ...["공사", "용역", "물품"].flatMap((b) => (["Q", "N", "L", "S"] as const).map((m) => `${b} ${METHOD_NAME[m]}`))];
   const kinds: KindRow[] = order.filter((k) => accs.has(k)).map((key) => {
     const x = accs.get(key)!;
     const amtIn = (lim: number) => x.amt.filter((e) => e <= lim).length;

@@ -15,7 +15,7 @@ import { CloseDay } from "@/components/CloseDay";
 import { CloseDdayBadge } from "@/components/Badges";
 import { useAccount, useAccountRefresh } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
-import { applyCorpEdit, editedKeys, validIndustries } from "@/lib/bizProfile";
+import { applyCorpEdit, editedKeys, validIndustries } from "@/lib/corpEdit";
 import { isStale, loadSavedCorp, saveCorp, savedDate } from "@/lib/bizCorp";
 import { corpBlocker, makeListJudge, type ListVerdict } from "@/lib/listEligibility";
 import { won } from "@/lib/format";
@@ -136,6 +136,8 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
     const k = `${corp.bizno}:${savedBiz.savedAt ?? ""}`;
     if (bizApplied.current === k) return;
     bizApplied.current = k;
+    // 고친 기업 정보(개업일·종업원 수·재무 등)로 자동 값을 다시 채운 뒤 저장한 입력 값을 덮어 쓴다
+    if (corpEdit) store.fill(corp);
     applyBizProfile(store, savedBiz);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [corp, savedBiz, memberNo]);
@@ -250,7 +252,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
             )}
             {corp && (
               // 조회한 기업 정보(국세청·나라장터·금융위원회 등)는 1단계 카드 안에, 바깥 상자·접기 없이 모두 펼쳐 둔다 (사용자 요청 2026-12-08)
-              <CorpPanel corp={corp} />
+              <CorpPanel corp={corp} edited={editedKeys(corpEdit)} />
             )}
             {corpOk && !src.hideBasics && (
               <div className="mt-5 border-t border-ink-100 pt-5">

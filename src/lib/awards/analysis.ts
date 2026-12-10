@@ -247,6 +247,8 @@ export interface AwardAnalysis {
   cycleYears?: number;
   /** history 가운데 장소·대상이 다른 같은 종류 사업(형제 사업)의 공고번호. 직전 낙찰·기존 업체·같은 사업 낙찰 업체에서는 뺀다 */
   siblings?: string[];
+  /** 규격가격동시입찰: 같은 기관 같은 방식 최근 낙찰률 가운데값, 모자라면 같은 업무 같은 방식 전체 가운데값 */
+  methodRate?: { value: number; n: number; scope: "agency" | "all" };
   /** 같은 사업인지 애매한 후보 (최대 10건). 화면에서 확인을 거쳐 이력에 넣는다 */
   maybe?: PastAward[];
   /** 공고명 핵심어가 같은 다른 낙찰 (기관 무관) */
@@ -545,6 +547,15 @@ export function analyzeBid(t: AnalyzeTarget, agencyRows: AgencyRow[] | undefined
   if (years > 1) out.cycleYears = years;
   const sib = history.filter((h) => !strict.includes(h)).map((h) => h.no);
   if (sib.length) out.siblings = sib;
+  // 규격가격동시입찰: 참가가 보통 2곳이라 낙찰률이 업체마다 크게 갈린다. 같은 사업 직전 값보다 같은 기관(없으면 전체)의 같은 방식 가운데값이 맞았다
+  // 되짚어 보기(8주, 2,938건): 낙찰금액 ±3% 안 48.7 → 54.5%
+  if (methodCode(t.contractMethod) === "S") {
+    const ag = base.filter(({ r }) => r[7] === "S" && r[6] !== 1 && r[5] > 50 && r[5] <= 110)
+      .sort((a, b) => b.r[2].localeCompare(a.r[2])).slice(0, 20).map(({ r }) => r[5]).sort((a, b) => a - b);
+    const all = groups[similarKey(biz, "S", "*", "*")]?.rate;
+    if (ag.length >= 3) out.methodRate = { value: r3(quantile(ag, 0.5)), n: ag.length, scope: "agency" };
+    else if (all && all.n >= 30) out.methodRate = { value: r3(all.q[2]), n: all.n, scope: "all" };
+  }
   if (usesAssess(t.contractMethod)) {
     const as = assessSamples(rows, biz, t.bidNtceNo, posted, false, true);
     if (as) out.assess = as;
@@ -908,6 +919,11 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
   else if (hr.length >= 2) out.winRate = { value: r3(median(hr)), basis: `과거 같은 사업 ${hr.length}건 중앙값` };
   else if (prior?.rate) out.winRate = { value: prior.rate, basis: "이 공고의 직전 낙찰" };
   else if (st?.rate) out.winRate = { value: r3(st.rate.q[2]), basis: `비슷한 공고 ${st.rate.n.toLocaleString()}건 중앙값` };
+
+  if (m === "S" && a.methodRate) {
+    const mr = a.methodRate;
+    out.winRate = { value: mr.value, basis: mr.scope === "agency" ? `같은 기관 규격가격동시입찰 최근 ${mr.n}건 낙찰률 중앙값` : `${biz ?? ""} 규격가격동시입찰 ${mr.n.toLocaleString()}건 낙찰률 중앙값`.trim() };
+  }
 
   // 적격심사: 이번 공고 하한율이 정해져 있으면 그 하한율에 '과거 낙찰자가 하한율보다 높게 쓴 폭'을 더한다.
   // 하한율이 직전 같은 사업과 같으면 위의 가장 최근 낙찰률을 그대로 둔다.

@@ -18,7 +18,8 @@ const KEY = process.env.DATA_GO_KR_SERVICE_KEY ?? "";
 const URL_IND = "https://apis.data.go.kr/1230000/ao/UsrInfoService02/getPrcrmntCorpIndstrytyInfo02";
 const MAX_MS = Number(process.env.MAX_MINUTES || 100) * 60e3;
 const REFRESH_DAYS = 60;
-const PARALLEL = 8;
+// 초당 호출 한도가 있어 동시에 너무 많이 부르면 대부분 실패한다 (2026-12-10 첫 실행: 8개 동시 → 16만 곳 중 13.6만 실패)
+const PARALLEL = 3;
 export const CORP_IND_BUCKETS = 64;
 export const corpIndBucket = (bizno: string) => String(Number(bizno.replace(/\D/g, "").slice(-4) || 0) % CORP_IND_BUCKETS).padStart(2, "0");
 export const corpIndKey = (b: string) => `idx/corp-ind/${b}.json.gz`;
@@ -28,14 +29,17 @@ export interface CorpIndFile { v: 1; at: Record<string, string>; ind: Record<str
 const stamp = (d: Date) => new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 16).replace(/[-T:]/g, "");
 const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
+let failLogs = 0;
 async function fetchInd(bizno: string): Promise<CorpIndRow[] | undefined> {
   const now = new Date();
   const q = new URLSearchParams({ ServiceKey: KEY, type: "json", pageNo: "1", numOfRows: "200", inqryDiv: "1", bizno, inqryBgnDt: stamp(new Date(now.getTime() - 28 * 864e5)), inqryEndDt: stamp(now) });
   for (let i = 0; i < 3; i++) {
     try {
       const r = await fetch(`${URL_IND}?${q}`, { signal: AbortSignal.timeout(20000) });
-      const j = JSON.parse(await r.text());
-      if (!j.response) return undefined;
+      const text = await r.text();
+      let j: { response?: { body?: { items?: unknown } } };
+      try { j = JSON.parse(text); } catch { j = {}; }
+      if (!j.response) { if (failLogs++ < 5) console.log(`등록 업종 실패 예 (${r.status}): ${text.slice(0, 200)}`); throw new Error("응답 오류"); }
       const items = (j.response.body?.items ?? []) as Record<string, string>[];
       const out: CorpIndRow[] = [];
       for (const it of Array.isArray(items) ? items : []) {
@@ -45,7 +49,7 @@ async function fetchInd(bizno: string): Promise<CorpIndRow[] | undefined> {
       }
       return out;
     } catch {
-      await new Promise((ok) => setTimeout(ok, 1000 * (i + 1)));
+      await new Promise((ok) => setTimeout(ok, 3000 * (i + 1) ** 2));
     }
   }
   return undefined;
@@ -81,7 +85,7 @@ async function main() {
   const have = all.length - todo.length;
   console.log(`등록 업종: 받아 둔 업체 ${have.toLocaleString()}곳, 이번에 받을 업체 ${todo.length.toLocaleString()}곳`);
   const dirty = new Set<string>();
-  let done = 0, empty = 0, fail = 0, next = 0, lastSave = Date.now();
+  let done = 0, empty = 0, fail = 0, next = 0, streak = 0, lastSave = Date.now();
   const save = async () => {
     for (const b of dirty) await r2Put(corpIndKey(b), gzipSync(Buffer.from(JSON.stringify(files.get(b)))), "application/gzip");
     dirty.clear();
@@ -92,7 +96,8 @@ async function main() {
     while (next < todo.length && Date.now() - t0 < MAX_MS) {
       const no = todo[next++];
       const rows = await fetchInd(no);
-      if (!rows) { fail++; continue; }
+      if (!rows) { fail++; streak++; if (streak >= 30) { console.log(`등록 업종: 연속 실패 ${streak}회, 1분 쉼`); await new Promise((ok) => setTimeout(ok, 60e3)); streak = 0; } continue; }
+      streak = 0;
       const b = corpIndBucket(no);
       const f = files.get(b)!;
       f.at[no] = day; f.ind[no] = rows;
@@ -103,7 +108,7 @@ async function main() {
     }
   }));
   await save();
-  console.log(`등록 업종 완료: 이번 ${done.toLocaleString()}곳 (업종 없음 ${empty}, 실패 ${fail}), 남은 업체 ${(todo.length - done - fail).toLocaleString()}곳, ${Math.round((Date.now() - t0) / 60e3)}분`);
+  console.log(`등록 업종 완료: 이번 ${done.toLocaleString()}곳 (업종 없음 ${empty}, 실패 ${fail}, 실패한 업체는 다음 실행에 다시 받음), 남은 업체 ${(todo.length - done).toLocaleString()}곳, ${Math.round((Date.now() - t0) / 60e3)}분`);
 }
 
 if (process.argv[1]?.endsWith("corpInd.ts")) main().catch((e) => { console.error(e); process.exit(1); });

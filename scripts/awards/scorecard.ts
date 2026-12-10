@@ -79,7 +79,7 @@ export function computeScorecard(
       const others = agencyRows.filter((x) => x[2] < posted && x[3] === biz && !inH.has(x[0]) && x[0] !== r[2] && x[2] >= shiftDay(posted, -365 * 4))
         .map((x) => ({ x, s: similarity(r[5], x[1]) })).sort((p, q) => q.s - p.s).slice(0, 5)
         .map(({ x, s }) => ({ no: x[0], title: x[1], date: x[2], amount: x[4], base: x[9], bidders: x[6], winner: x[12], similarity: s } as unknown as PastAward));
-      MATCH.push({ subject: { title: r[5], agency: r[6], baseAmount: base || r[12], postedAt: posted }, history: a.history.slice(0, 8), prior: a.prior?.no, maybe: a.maybe ?? [], others });
+      MATCH.push({ subject: { title: r[5], agency: r[6], baseAmount: base || r[12], postedAt: posted }, history: a.history.slice(0, 8), sib: a.siblings ?? [], prior: a.prior?.no, maybe: a.maybe ?? [], others });
     }
     for (const k of ks) acc(k).n++;
 
@@ -177,5 +177,5 @@ export function computeScorecard(
   };
 }
 
-export const MATCH: { subject: { title: string; agency: string; baseAmount: number; postedAt: string }; history: PastAward[]; prior?: string; maybe: PastAward[]; others: PastAward[] }[] = [];
+export const MATCH: { subject: { title: string; agency: string; baseAmount: number; postedAt: string }; history: PastAward[]; sib: string[]; prior?: string; maybe: PastAward[]; others: PastAward[] }[] = [];
 let matchSeen = 0;

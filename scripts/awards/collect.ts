@@ -1548,7 +1548,7 @@ async function matchTrial() {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const { relateWithAI } = await import("../../src/lib/awards/relate");
   const client = new Anthropic({ maxRetries: 2 });
-  let hN = 0, hSame = 0, mN = 0, mSame = 0, oN = 0, oSame = 0, pN = 0, pSame = 0, noneH = 0, missedAll = 0, done = 0;
+  let sN = 0, sSame = 0, xN = 0, xSame = 0, hN = 0, hSame = 0, mN = 0, mSame = 0, oN = 0, oSame = 0, pN = 0, pSame = 0, noneH = 0, missedAll = 0, done = 0;
   for (const t of MATCH) {
     const cands = [...t.history, ...t.maybe, ...t.others];
     if (!cands.length) continue;
@@ -1558,6 +1558,8 @@ async function matchTrial() {
       done++;
       const hs = t.history.filter((x) => same.has(x.no)).length;
       hN += t.history.length; hSame += hs;
+      const sib = new Set(t.sib);
+      for (const x of t.history) { if (sib.has(x.no)) { xN++; if (same.has(x.no)) xSame++; } else { sN++; if (same.has(x.no)) sSame++; } }
       mN += t.maybe.length; mSame += t.maybe.filter((x) => same.has(x.no)).length;
       const os = t.others.filter((x) => same.has(x.no)).length;
       oN += t.others.length; oSame += os;
@@ -1566,6 +1568,7 @@ async function matchTrial() {
       if (done <= 25) console.log(`MATCH ${t.subject.title} (${t.subject.agency}) | 규칙 같은 사업 ${t.history.length}건 중 같음 ${hs} [${t.history.filter((x) => !same.has(x.no)).map((x) => x.title).join(" / ").slice(0, 200)}] | 놓친 것 ${[...t.maybe, ...t.others].filter((x) => same.has(x.no)).map((x) => x.title).join(" / ").slice(0, 200)}`);
     } catch (e) { console.log(`MATCH 실패 ${(e as Error).message.slice(0, 120)}`); }
   }
+  console.log(`MATCH_STRICT 같은 사업(형제 뺀 것) ${sN}건 중 같음 ${sSame} · 형제 사업으로 뺀 ${xN}건 중 실제 같음 ${xSame}`);
   console.log(`MATCH_EVAL 공고 ${done}건: 규칙이 고른 같은 사업 ${hN}건 중 판독도 같음 ${hSame} · 직전 낙찰 ${pN}건 중 같음 ${pSame} · 애매 후보 ${mN}건 중 같음 ${mSame} · 고르지 않은 같은 기관 비슷한 공고 ${oN}건 중 같음 ${oSame} · 같은 사업을 못 찾은 공고 ${noneH}건 중 실제로 있던 것 ${missedAll}`);
 }
 

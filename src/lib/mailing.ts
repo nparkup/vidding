@@ -3,7 +3,9 @@
  *
  * 회원이 마이페이지 '맞춤 공고 메일'에 등록한 관심 키워드·관심 업종(·관심 지역)에 맞는 새 공고만 보낸다.
  * 첨부파일을 읽지 않고, 공고 API 값(공고명·업종 분류·세부품명·투찰가능업종·참가가능지역)만으로 규칙 판정한다.
- * 나라장터·공동주택(K-apt)·누리장터 세 곳 공고를 같은 모양(MailBid)으로 바꿔 한 번에 맞춘다.
+ * 나라장터·공동주택(K-apt)·누리장터·국방전자조달 네 곳 공고를 같은 모양(MailBid)으로 바꿔 한 번에 맞춘다.
+ * 메일 본문은 공고마다 직전 낙찰·예상 참가 업체 수·경쟁 강도(insight, 메일 작업이 사이트 분석 파일로 채움)와
+ * 묶음·마감 일정·업종·금액 구간 분포 막대를 표로 그린다 (이미지·SVG를 지우는 메일 프로그램이 있어 그림은 쓰지 않는다).
  *
  * 이 파일은 브라우저·중계 서버(worker)·메일 스크립트가 함께 쓰므로 server-only 모듈을 가져오지 않는다.
  */
@@ -15,9 +17,23 @@ import { splitKeywords } from "./keywords";
 import { classify } from "./classify";
 import type { AptBid } from "./apt";
 import type { NuriBid } from "./nuri";
+import type { D2bBid } from "./d2b";
 
-export type MailSource = "g2b" | "apt" | "nuri";
-export const SOURCE_LABEL: Record<MailSource, string> = { g2b: "나라장터", apt: "공동주택", nuri: "누리장터" };
+export type MailSource = "g2b" | "apt" | "nuri" | "d2b";
+export const MAIL_SOURCES: MailSource[] = ["g2b", "apt", "nuri", "d2b"];
+export const SOURCE_LABEL: Record<MailSource, string> = { g2b: "나라장터", apt: "공동주택", nuri: "누리장터", d2b: "국방전자조달" };
+
+/** 공고 한 건의 분석 값 (메일에 숫자로 싣는다) */
+export interface MailInsight {
+  /** 이 공고의 직전 낙찰(공동주택은 같은 단지 직전 낙찰·수의계약) */
+  prior?: { label: string; amount: number; rate?: number; winner?: string; date?: string };
+  /** 예상 참가 업체 수 [적게, 보통, 많게] */
+  bidders?: [number, number, number];
+  /** 경쟁 강도 */
+  level?: string;
+  /** 과거 같은 사업 낙찰률(%) */
+  winRate?: number;
+}
 
 /** 메일 한 통에 싣는 공고 상한 (키워드·업종 묶음마다) */
 export const MAIL_SECTION_MAX = 10;
@@ -47,6 +63,14 @@ export interface MailBid {
   clsNm?: string;
   /** 투찰가능업종 원문 (나라장터·누리장터) */
   lic?: string;
+  /** 나라장터 공고 id (공고번호-차수): 메일 작업이 이 공고의 낙찰 분석 파일을 찾는 키 */
+  ref?: string;
+  /** 계약 방법 (적격심사·협상 등) */
+  method?: string;
+  /** 낙찰하한율(%) */
+  lowerLimit?: number;
+  /** 분석 값 (있을 때만) */
+  insight?: MailInsight;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
@@ -85,6 +109,9 @@ export function fromNara(b: Bid): MailBid {
     clsNo: b.cls?.no || undefined,
     clsNm: b.cls?.nm || undefined,
     lic: b.licenseRaw || undefined,
+    ref: b.id,
+    method: b.contractMethod,
+    lowerLimit: b.lowerLimitRate || undefined,
   };
 }
 
@@ -108,6 +135,10 @@ export function fromApt(b: AptBid): MailBid {
     closeAt: b.closeAt,
     amount: 0,
     path: `/apt-bids/view?no=${encodeURIComponent(b.no)}`,
+    method: b.award,
+    insight: b.prior?.amount ? {
+      prior: { label: b.prior.via === "수의계약" ? "같은 단지 직전 수의계약" : "같은 단지 직전 낙찰", amount: b.prior.amount, winner: b.prior.company, date: b.prior.closedAt },
+    } : undefined,
   };
 }
 
@@ -127,6 +158,28 @@ export function fromNuri(b: NuriBid): MailBid {
     amount: b.budget || b.refAmount || 0,
     path: `/nuri-bids/view?no=${encodeURIComponent(b.no)}`,
     lic: lic || undefined,
+  };
+}
+
+export function fromD2b(b: D2bBid): MailBid {
+  const biz = b.kind === "시설공사" ? "공사" : b.kind === "물품" ? "물품" : "용역";
+  const category = (CAT_SET.has(b.category) ? b.category : classify(b.title, "", biz)) as ServiceCategory;
+  const lic = (b.licenses ?? []).join(" ");
+  return {
+    key: `d2b:${b.no}${b.dcsNo || b.workNo ? `:${b.dcsNo ?? b.workNo}` : ""}`,
+    src: "d2b",
+    title: b.title,
+    agency: b.agency,
+    category,
+    regions: regionsOf(b.regions ?? []),
+    text: norm(`${b.title} ${b.category} ${lic} ${(b.items ?? []).map((i) => i.name).join(" ")} ${category}`),
+    postedAt: b.postedAt ?? "",
+    closeAt: b.closeAt,
+    amount: b.base || b.budget || b.estPrice || 0,
+    path: `/d2b-bids/view?${new URLSearchParams({ id: b.id })}`,
+    lic: lic || undefined,
+    method: b.award,
+    lowerLimit: b.lowerLimit || undefined,
   };
 }
 
@@ -297,12 +350,16 @@ export function matchMail(fresh: MailBid[], prefs: MailPrefs, wins: MailWin[] = 
 
 /* ---------------- 메일 본문 ---------------- */
 
-/* 비드매트릭스 사이트 색 (tailwind.config.ts): 남색 ink, 민트 강조, 연한 paper 바탕, ink-100 선, 로고 가운데 칸 노랑 */
+/* 비드매트릭스 사이트 색 (tailwind.config.ts, 2026-12-06 남색·노랑 팔레트): 남색 ink, 파랑 강조(이름은 mint), 노랑 gold, 연남청 paper */
 const C = {
-  ink: "#012060", ink700: "#243F7C", sub: "#4B5873", muted: "#6A768F", faint: "#97A1B7", line: "#E2E7F1", paper: "#F0F3FA", ink50: "#F0F3FA",
-  mint: "#12B886", mint600: "#0B9A70", mint700: "#077A59", mint50: "#ECFBF5", mint100: "#D5F6E9",
-  coral: "#EF5A43", coral100: "#FDE4DF", gold: "#FED500", white: "#FFFFFF",
+  ink: "#012060", ink900: "#001647", ink800: "#0A2B70", ink700: "#243F7C", sub: "#4B5873", muted: "#6A768F", faint: "#97A1B7",
+  line: "#E2E7F1", line2: "#CAD2E1", paper: "#F0F3FA", ink50: "#F0F3FA",
+  blue: "#2372D9", blue700: "#1A55A6", blue600: "#1F64C2", blue400: "#4C95EC", blue100: "#DCE9FA", blue50: "#EEF4FC",
+  sky: "#59ACF8", sky100: "#E2EEFA", gold: "#FED500", gold100: "#FFF3BF", gold600: "#E5BF00",
+  coral: "#EF5A43", coral100: "#FDE4DF", white: "#FFFFFF",
 };
+/** 출처 색 (메인 업종 섹션과 같게: 나라장터 남색, 공동주택 파랑, 누리장터 하늘색, 국방전자조달 노랑) */
+const SRC_COLOR: Record<MailSource, string> = { g2b: C.ink, apt: C.blue, nuri: C.sky, d2b: C.gold };
 const FONT = "Pretendard,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','맑은 고딕',sans-serif";
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const kst = (iso: string) => {
@@ -318,6 +375,8 @@ export function closeLabel(iso: string, now = new Date()): string {
   return `${days <= 0 ? "오늘마감" : `D-${days}`} (${md})`;
 }
 const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
+const pct = (n: number) => `${+n.toFixed(3)}%`;
+const nf = (n: number) => n.toLocaleString("ko-KR");
 
 export interface MailCtx {
   site: string;
@@ -330,6 +389,10 @@ export interface MailCtx {
   prefs: MailPrefs;
   /** 낙찰 기록이 하나도 없으면 false (낙찰 유사 묶음 안내 문구) */
   hasWins?: boolean;
+  /** 지난 메일 이후 출처별 새 공고 수 (전체 시장 대비 비중) */
+  fresh?: Partial<Record<MailSource, number>>;
+  /** 사이트 미리보기: 묶음마다 이 건수까지만 (기본 MAIL_SECTION_MAX) */
+  max?: number;
 }
 
 function dDays(iso: string, now = new Date()): number | null {
@@ -344,21 +407,84 @@ const closeAtText = (iso: string) => {
 };
 const day = (d: string) => (d ? `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}` : "");
 
+/** 메일에 실린 서로 다른 공고 (묶음 순서대로) */
+export function mailBids(m: MailMatch): MailBid[] {
+  const out = new Map<string, MailBid>();
+  for (const b of [...m.today.map((d) => d.bid), ...m.similar.map((x) => x.bid), ...m.keywords.flatMap((k) => k.bids), ...m.industries, ...m.regions, ...m.due1.map((d) => d.bid), ...m.due7.map((d) => d.bid)]) if (!out.has(b.key)) out.set(b.key, b);
+  return [...out.values()];
+}
+
+/** 메일 본문에 실제로 보이는 공고 (묶음마다 max건까지): 메일 작업이 이 공고들만 분석 값을 채운다 */
+export function shownBids(m: MailMatch, max = MAIL_SECTION_MAX): MailBid[] {
+  const out = new Map<string, MailBid>();
+  const add = (l: MailBid[]) => { for (const b of l.slice(0, max)) out.set(b.key, b); };
+  add(m.today.map((d) => d.bid)); add(m.similar.map((x) => x.bid)); for (const k of m.keywords) add(k.bids);
+  add(m.industries); add(m.regions); add(m.due1.map((d) => d.bid)); add(m.due7.map((d) => d.bid));
+  return [...out.values()];
+}
+
+/* ---- 표로 그리는 작은 부품 ---- */
+
+const T = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
+const sp = (h: number) => `<div style="height:${h}px;line-height:${h}px;font-size:0">&nbsp;</div>`;
+
 /** 사이트 배지 모양 (둥근 알약) */
 function badge(text: string, fg: string, bg: string, border = bg) {
   return `<span style="display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid ${border};background:${bg};color:${fg};font-size:11px;font-weight:700;line-height:16px;white-space:nowrap">${esc(text)}</span>`;
 }
 const SRC_BADGE: Record<MailSource, [string, string, string]> = {
-  g2b: [C.ink, C.ink50, C.line],
-  apt: [C.mint700, C.mint50, C.mint100],
-  nuri: [C.ink700, C.white, C.line],
+  g2b: [C.white, C.ink, C.ink],
+  apt: [C.white, C.blue, C.blue],
+  nuri: [C.ink, C.sky100, C.sky],
+  d2b: [C.ink, C.gold100, C.gold],
 };
+const srcBadge = (s: MailSource) => { const [fg, bg, bd] = SRC_BADGE[s]; return badge(SOURCE_LABEL[s], fg, bg, bd); };
 function ddayBadge(iso: string, now?: Date) {
   const n = dDays(iso, now);
   if (n === null) return "";
   if (n <= 0) return badge("오늘마감", C.white, C.coral);
   return n <= 3 ? badge(`D-${n}`, C.coral, C.coral100) : badge(`D-${n}`, C.sub, C.white, C.line);
 }
+const LEVEL_COLOR: Record<string, [string, string]> = { 낮음: [C.blue700, C.blue50], 보통: [C.ink, C.ink50], 높음: [C.coral, C.coral100], "매우 높음": [C.white, C.coral] };
+const levelBadge = (l: string) => { const [fg, bg] = LEVEL_COLOR[l] ?? [C.ink, C.ink50]; return badge(`경쟁 ${l}`, fg, bg); };
+
+/** 가로 막대 한 줄: 이름 · 막대 · 값 (값 / 최댓값 비율) */
+function hbar(label: string, v: number, max: number, color: string, value: string, opt: { dark?: boolean; href?: string; labelW?: number; h?: number } = {}) {
+  const bh = opt.h ?? 10;
+  const w = max > 0 ? Math.max(v > 0 ? 3 : 0, Math.round((v / max) * 100)) : 0;
+  const track = opt.dark ? "#1B3672" : C.ink50;
+  const fg = opt.dark ? "#CAD2E1" : C.sub;
+  const val = opt.dark ? C.white : C.ink;
+  const lab = opt.href ? `<a href="${opt.href}" style="color:${fg};text-decoration:none">${esc(label)}</a>` : esc(label);
+  const bar = `<table ${T} width="100%" style="border-collapse:separate"><tr>${w > 0 ? `<td width="${w}%" height="${bh}" bgcolor="${color}" style="height:${bh}px;background:${color};border-radius:3px;font-size:0;line-height:0">&nbsp;</td>` : ""}${w < 100 ? `<td height="${bh}" bgcolor="${track}" style="height:${bh}px;background:${track};border-radius:3px;font-size:0;line-height:0">&nbsp;</td>` : ""}</tr></table>`;
+  return `<tr><td width="${opt.labelW ?? 96}" style="padding:5px 10px 5px 0;font-size:12px;line-height:16px;color:${fg};white-space:nowrap">${lab}</td><td style="padding:5px 0">${bar}</td>${value ? `<td width="56" align="right" style="padding:5px 0 5px 8px;font-size:12px;line-height:16px;font-weight:700;color:${val};white-space:nowrap">${value}</td>` : ""}</tr>`;
+}
+
+/** 세로 막대 그래프 (마감 일정): 막대 위에 건수, 아래에 이름 */
+function columns(cols: { label: string; n: number; hot?: boolean }[], height = 72) {
+  const max = Math.max(1, ...cols.map((c) => c.n));
+  const w = Math.floor(100 / cols.length);
+  const top = cols.map((c) => {
+    const h = c.n ? Math.max(4, Math.round((c.n / max) * height)) : 2;
+    const color = c.n ? (c.hot ? C.coral : C.blue) : C.line;
+    return `<td width="${w}%" valign="bottom" align="center" style="padding:0 3px">
+<div style="font-size:11px;line-height:14px;font-weight:700;color:${c.n ? C.ink : C.faint};padding-bottom:3px">${c.n}</div>
+<table ${T} width="100%"><tr><td height="${h}" bgcolor="${color}" style="height:${h}px;background:${color};border-radius:3px 3px 0 0;font-size:0;line-height:0">&nbsp;</td></tr></table></td>`;
+  }).join("");
+  const labels = cols.map((c) => `<td align="center" style="padding:6px 0 0;font-size:10px;line-height:13px;color:${c.hot ? C.coral : C.muted};font-weight:${c.hot ? 700 : 400};white-space:nowrap">${esc(c.label)}</td>`).join("");
+  return `<table ${T} width="100%" style="height:${height + 18}px"><tr>${top}</tr><tr><td colspan="${cols.length}" height="1" bgcolor="${C.line2}" style="height:1px;background:${C.line2};font-size:0;line-height:0">&nbsp;</td></tr><tr>${labels}</tr></table>`;
+}
+
+/** 100% 누적 막대 (출처 비중) */
+function stack(parts: { n: number; color: string }[]) {
+  const sum = parts.reduce((a, p) => a + p.n, 0);
+  if (!sum) return "";
+  const cells = parts.filter((p) => p.n).map((p) => `<td width="${Math.max(2, Math.round((p.n / sum) * 100))}%" height="12" bgcolor="${p.color}" style="height:12px;background:${p.color};font-size:0;line-height:0">&nbsp;</td>`).join("");
+  return `<table ${T} width="100%" style="border-radius:4px;overflow:hidden"><tr>${cells}</tr></table>`;
+}
+
+/** 흰 카드 안 소제목 */
+const h3 = (t: string, note = "") => `<div style="font-size:13px;font-weight:800;color:${C.ink};letter-spacing:-0.01em">${esc(t)}${note ? ` <span style="font-weight:400;color:${C.muted};font-size:11px">${esc(note)}</span>` : ""}</div>`;
 
 /** 로고: 남색 둥근 네모 안 3x3 격자, 가운데 칸 노랑 (SVG를 지우는 메일 프로그램이 있어 표로 그린다) */
 function logo() {
@@ -366,150 +492,267 @@ function logo() {
   const gap = `<td style="width:2px;padding:0;font-size:0;line-height:0">&nbsp;</td>`;
   const r = (cells: string[]) => `<tr>${cells.join(gap)}</tr>`;
   const vgap = `<tr><td colspan="5" style="height:2px;padding:0;font-size:0;line-height:0">&nbsp;</td></tr>`;
-  const grid = `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate">${r([cell(0.62), cell(0.38), cell(0.62)])}${vgap}${r([cell(0.38), cell(0, true), cell(0.38)])}${vgap}${r([cell(0.62), cell(0.38), cell(0.62)])}</table>`;
-  return `<table role="presentation" cellpadding="0" cellspacing="0"><tr>
+  const grid = `<table ${T} style="border-collapse:separate">${r([cell(0.62), cell(0.38), cell(0.62)])}${vgap}${r([cell(0.38), cell(0, true), cell(0.38)])}${vgap}${r([cell(0.62), cell(0.38), cell(0.62)])}</table>`;
+  return `<table ${T}><tr>
 <td style="width:32px;height:32px;background:${C.ink};border-radius:8px;padding:0" align="center" valign="middle">${grid}</td>
 <td style="padding-left:10px;line-height:1">
-<div style="font-size:17px;font-weight:800;letter-spacing:-0.04em;color:${C.ink}">비드<span style="color:${C.mint}">매트릭스</span></div>
-<div style="margin-top:4px;font-size:9px;font-weight:700;letter-spacing:0.14em;color:${C.muted}">PUBLIC BID ANALYTICS</div>
+<div style="font-size:17px;font-weight:800;letter-spacing:-0.04em;color:${C.ink}">비드<span style="color:${C.blue}">매트릭스</span></div>
+<div style="margin-top:4px;font-size:9px;font-weight:700;letter-spacing:0.14em;color:${C.muted}">DAILY BID BRIEF</div>
 </td></tr></table>`;
 }
 
-/** 공고 한 건 (사이트 공고 카드 줄 모양: 출처·업종·D-day 배지, 공고명, 기관·금액·지역, 마감 일시, 실린 이유) */
+/* ---- 공고 ---- */
+
+/** 공고 한 건의 분석 값 한 줄 (직전 낙찰·예상 참가·경쟁 강도·낙찰하한율) */
+function insightLine(b: MailBid) {
+  const i = b.insight;
+  const parts: string[] = [];
+  if (i?.prior) parts.push(`${esc(i.prior.label)} <b style="color:${C.ink}">${esc(won(i.prior.amount))}</b>${i.prior.rate ? ` <span style="color:${C.muted}">(${pct(i.prior.rate)})</span>` : ""}`);
+  if (i?.bidders) parts.push(`예상 참가 <b style="color:${C.ink}">${i.bidders[0] === i.bidders[2] ? `${i.bidders[1]}곳` : `${i.bidders[0]}~${i.bidders[2]}곳`}</b>`);
+  if (b.lowerLimit && !i?.prior?.rate) parts.push(`낙찰하한율 ${pct(b.lowerLimit)}`);
+  if (!parts.length && !i?.level) return "";
+  return `<table ${T} width="100%" style="margin-top:8px"><tr><td style="padding:7px 10px;border-left:3px solid ${C.blue};background:${C.blue50};font-size:12px;line-height:1.7;color:${C.sub}">${i?.level ? `${levelBadge(i.level)} ` : ""}${parts.join(`<span style="color:${C.faint}"> · </span>`)}</td></tr></table>`;
+}
+
+/** 공고 한 건 (사이트 공고 카드 줄 모양: 출처·업종·D-day 배지, 공고명, 기관·지역, 마감·기초금액, 분석 값, 실린 이유) */
 function row(b: MailBid, c: MailCtx, why = "", last = false) {
-  const [fg, bg, bd] = SRC_BADGE[b.src];
   const region = b.regions.length ? `${b.regions.join("·")} ${b.src === "apt" ? "소재" : "참가"}` : "지역 제한 없음";
   const meta = [b.agency, region].filter(Boolean).map(esc).join(`<span style="color:${C.faint}"> · </span>`);
-  return `<tr><td style="padding:14px 0;${last ? "" : `border-bottom:1px solid ${C.line};`}">
-<div style="line-height:20px">${badge(SOURCE_LABEL[b.src], fg, bg, bd)} ${badge(b.category, C.sub, C.white, C.line)} ${ddayBadge(b.closeAt, c.now)}</div>
-<a href="${c.site}${b.path}" style="display:block;margin-top:6px;color:${C.ink};text-decoration:none;font-weight:700;font-size:15px;line-height:1.5;letter-spacing:-0.01em">${esc(b.title)}</a>
-<div style="margin-top:4px;font-size:12px;color:${C.sub};line-height:1.6">${meta}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px"><tr>
+  return `<tr><td style="padding:16px 0;${last ? "" : `border-bottom:1px solid ${C.line};`}">
+<div style="line-height:20px">${srcBadge(b.src)} ${badge(b.category, C.sub, C.white, C.line)} ${ddayBadge(b.closeAt, c.now)}</div>
+<a href="${c.site}${b.path}" style="display:block;margin-top:7px;color:${C.ink};text-decoration:none;font-weight:700;font-size:15px;line-height:1.5;letter-spacing:-0.01em">${esc(b.title)}</a>
+<div style="margin-top:3px;font-size:12px;color:${C.sub};line-height:1.6">${meta}</div>
+<table ${T} width="100%" style="margin-top:6px"><tr>
 <td style="font-size:12px;color:${C.muted}">마감 <span style="color:${C.ink};font-weight:600">${esc(closeAtText(b.closeAt))}</span></td>
 <td align="right" style="font-size:13px;font-weight:800;color:${C.ink};white-space:nowrap">${b.amount ? esc(won(b.amount)) : `<span style="font-size:12px;font-weight:400;color:${C.faint}">금액 공고문 참조</span>`}</td>
 </tr></table>
-${why ? `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:${C.mint50};font-size:12px;line-height:1.6;color:${C.ink}">${why}</div>` : ""}
+${insightLine(b)}
+${why ? `<div style="margin-top:6px;font-size:12px;line-height:1.6;color:${C.sub}">${why}</div>` : ""}
 </td></tr>`;
 }
 
 function similarWhy(x: SimilarBid) {
   const w = x.win;
-  return `<b style="color:${C.mint700}">관련도 ${x.score}</b><span style="color:${C.faint}"> · </span>비슷한 낙찰 ${esc(w.title)} <span style="color:${C.sub}">(${esc([w.agency, day(w.date), w.amount ? won(w.amount) : ""].filter(Boolean).join(", "))})</span>${x.wins > 1 ? ` <span style="color:${C.sub}">외 ${x.wins - 1}건</span>` : ""}`;
+  return `<b style="color:${C.blue700}">관련도 ${x.score}</b><span style="color:${C.faint}"> · </span>귀사 낙찰 ${esc(w.title)} <span style="color:${C.muted}">(${esc([w.agency, day(w.date), w.amount ? won(w.amount) : ""].filter(Boolean).join(", "))})</span>${x.wins > 1 ? ` <span style="color:${C.muted}">외 ${x.wins - 1}건</span>` : ""}`;
 }
-const plainWhy = (t: string) => `<b style="color:${C.mint700}">${esc(t)}</b>`;
+const plainWhy = (t: string) => `<span style="color:${C.blue700};font-weight:700">${esc(t)}</span>`;
 
 /** 사이트 카드(.card) 모양 묶음: 둥근 네모 번호, 제목, 건수, 설명, 공고 줄 */
 function card(id: string, no: number, title: string, n: number, sub: string, body: string) {
   return `<tr><td style="padding:12px 0 0">
-<table role="presentation" id="${id}" width="100%" cellpadding="0" cellspacing="0" style="background:${C.white};border:1px solid ${C.line};border-radius:20px">
-<tr><td style="padding:20px 22px 6px">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="width:26px;height:26px;background:${n ? C.mint : C.ink50};color:${n ? C.white : C.muted};border-radius:8px;font-size:13px;font-weight:800;text-align:center;vertical-align:middle">${no}</td>
+<table ${T} id="${id}" width="100%" style="background:${C.white};border:1px solid ${C.line};border-radius:18px">
+<tr><td style="padding:20px 22px 4px">
+<table ${T}><tr>
+<td style="width:26px;height:26px;background:${n ? C.ink : C.ink50};color:${n ? C.white : C.muted};border-radius:7px;font-size:12px;font-weight:800;text-align:center;vertical-align:middle">${String(no).padStart(2, "0")}</td>
 <td style="padding-left:10px;font-size:17px;font-weight:800;color:${C.ink};letter-spacing:-0.02em">${esc(title)}</td>
-<td style="padding-left:8px">${badge(`${n}건`, n ? C.mint700 : C.muted, n ? C.mint50 : C.ink50, n ? C.mint100 : C.line)}</td>
+<td style="padding-left:8px">${badge(`${n}건`, n ? C.blue700 : C.muted, n ? C.blue50 : C.ink50, n ? C.blue100 : C.line)}</td>
 </tr></table>
 ${sub ? `<p style="margin:8px 0 0;font-size:12px;line-height:1.6;color:${C.muted}">${esc(sub)}</p>` : ""}
 </td></tr>
-<tr><td style="padding:0 22px 16px">${body}</td></tr>
+<tr><td style="padding:0 22px 14px">${body}</td></tr>
 </table></td></tr>`;
 }
 
-function rows(items: string[]) {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${items.join("")}</table>`;
-}
-const more = (n: number, href: string) => (n > MAIL_SECTION_MAX
-  ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:4px"><tr><td align="center" style="padding:10px;border:1px solid ${C.line};border-radius:12px"><a href="${href}" style="color:${C.mint600};text-decoration:none;font-size:13px;font-weight:700">나머지 ${n - MAIL_SECTION_MAX}건 사이트에서 보기</a></td></tr></table>`
+const more = (n: number, max: number, href: string) => (n > max
+  ? `<table ${T} width="100%" style="margin-top:4px"><tr><td align="center" style="padding:10px;border:1px solid ${C.line};border-radius:10px"><a href="${href}" style="color:${C.blue600};text-decoration:none;font-size:13px;font-weight:700">나머지 ${n - max}건 사이트에서 보기</a></td></tr></table>`
   : "");
-const none = (t: string) => `<p style="margin:6px 0 4px;padding:14px;border-radius:12px;background:${C.paper};font-size:13px;line-height:1.6;color:${C.sub}">${esc(t)}</p>`;
-/** 목록 10건까지 (마지막 줄은 밑줄 없이) */
-function list<T>(items: T[], draw: (x: T, last: boolean) => string) {
-  const shown = items.slice(0, MAIL_SECTION_MAX);
-  return rows(shown.map((x, i) => draw(x, i === shown.length - 1)));
+const none = (t: string) => `<p style="margin:8px 0 6px;padding:14px;border-radius:10px;background:${C.paper};font-size:13px;line-height:1.6;color:${C.sub}">${esc(t)}</p>`;
+/** 목록 max건까지 (마지막 줄은 밑줄 없이) */
+function list<T>(items: T[], max: number, draw: (x: T, last: boolean) => string) {
+  const shown = items.slice(0, max);
+  return `<table ${T} width="100%">${shown.map((x, i) => draw(x, i === shown.length - 1)).join("")}</table>`;
 }
 
 export function mailSubject(m: MailMatch, now = new Date()): string {
   const d = new Date(now.getTime() + 9 * 3600_000);
-  return `[비드매트릭스] ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 맞춤 공고 ${m.total}건`;
+  const soon = mailBids(m).filter((b) => { const n = dDays(b.closeAt, now); return n !== null && n <= 3; }).length;
+  return `[비드매트릭스] ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 맞춤 공고 ${m.total}건${soon ? ` · 3일 내 마감 ${soon}건` : ""}`;
 }
 
 /** 묶음 설명 (메일 HTML·텍스트 공통) */
-function subs(m: MailMatch, c: MailCtx) {
+function subs(c: MailCtx) {
   const p = c.prefs;
   return {
-    similar: "귀사가 최근 5년 나라장터에서 낙찰받은 공고와 공고명·세부품명·업종·발주기관을 비교해 관련도 높은 순으로 골랐습니다.",
+    similar: "귀사가 최근 5년 나라장터에서 낙찰받은 공고와 비슷한 새 공고를 관련도 높은 순으로 골랐습니다.",
     keywords: p.keywords.filter((k) => !k.startsWith("-")).length ? `등록한 키워드 ${p.keywords.join(", ")}` : "",
     industries: p.industries.length ? `${p.industries.join(", ")}${p.regions.length ? " · 지역 제한 없는 공고" : " · 전국"}` : "",
     regions: p.regions.length ? `${p.regions.join(", ")} 업체만 참가할 수 있는 지역 제한 공고(공동주택은 단지 소재지)${p.industries.length ? ` · ${p.industries.join(", ")}` : ""}` : "",
-    total: m.total,
   };
 }
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 
+/** 금액 구간 */
+const BANDS: [string, number, number][] = [
+  ["5천만원 미만", 0, 5e7], ["5천만~1억원", 5e7, 1e8], ["1억~5억원", 1e8, 5e8], ["5억~10억원", 5e8, 1e9], ["10억원 이상", 1e9, Infinity],
+];
+
+/** 주목할 공고: 낙찰 유사 관련도·분석 값·마감 임박으로 고른 3건 */
+function spotlight(m: MailMatch, now: Date): { bid: MailBid; why: string }[] {
+  const sim = new Map(m.similar.map((x) => [x.bid.key, x]));
+  const kw = new Map(m.keywords.flatMap((k) => k.bids.map((b) => [b.key, k.keyword] as const)));
+  const pool = shownBids(m);
+  const score = (b: MailBid) => {
+    const s = sim.get(b.key);
+    const n = dDays(b.closeAt, now) ?? 99;
+    return (s ? 50 + s.score / 2 : 0) + (kw.has(b.key) ? 30 : 0) + (b.insight?.prior ? 20 : 0) + (b.insight?.bidders ? 10 : 0) + (n >= 2 && n <= 7 ? 8 : 0) + (b.amount ? 4 : 0);
+  };
+  return pool.filter((b) => (dDays(b.closeAt, now) ?? 0) >= 1).sort((a, b) => score(b) - score(a) || byClose(a, b)).slice(0, 3).map((b) => {
+    const s = sim.get(b.key);
+    return { bid: b, why: s ? `귀사 낙찰 공고와 관련도 ${s.score}` : kw.has(b.key) ? `관심 키워드 "${kw.get(b.key)}"` : `관심 업종 ${b.category}` };
+  });
+}
+
+/** 주목할 공고 카드: 기초금액·직전 낙찰·예상 참가·마감 네 칸 + 기초금액 대비 직전 낙찰 막대 */
+function spotCard(x: { bid: MailBid; why: string }, i: number, c: MailCtx) {
+  const b = x.bid, ins = b.insight;
+  const cell = (k: string, v: string, s = "") => `<td width="50%" valign="top" style="padding:10px 12px;border:1px solid ${C.line};background:${C.white}">
+<div style="font-size:11px;color:${C.muted}">${esc(k)}</div><div style="margin-top:3px;font-size:14px;font-weight:800;color:${C.ink};line-height:1.35;word-break:break-all">${v}</div>${s ? `<div style="margin-top:2px;font-size:11px;color:${C.muted}">${s}</div>` : ""}</td>`;
+  const n = dDays(b.closeAt, c.now);
+  const bid = ins?.bidders;
+  const grid = `<table ${T} width="100%" style="margin-top:12px;border-collapse:collapse"><tr>
+${cell("기초금액", b.amount ? esc(won(b.amount)) : `<span style="font-weight:600;color:${C.faint}">공고문 참조</span>`, b.lowerLimit ? `낙찰하한율 ${pct(b.lowerLimit)}` : "")}
+${cell(ins?.prior?.label ?? "직전 낙찰", ins?.prior ? esc(won(ins.prior.amount)) : `<span style="font-weight:600;color:${C.faint}">기록 없음</span>`, ins?.prior ? esc([ins.prior.rate ? pct(ins.prior.rate) : "", ins.prior.winner ?? "", ins.prior.date ? day(ins.prior.date) : ""].filter(Boolean).join(" · ")) : "")}
+</tr><tr>
+${cell("예상 참가 업체", bid ? `보통 ${bid[1]}곳` : `<span style="font-weight:600;color:${C.faint}">자료 부족</span>`, bid && bid[0] !== bid[2] ? `${bid[0]}~${bid[2]}곳 범위${ins?.level ? ` · 경쟁 ${esc(ins.level)}` : ""}` : ins?.level ? `경쟁 ${esc(ins.level)}` : "")}
+${cell("입찰 마감", `<span style="color:${n !== null && n <= 3 ? C.coral : C.ink}">${n === null ? "" : n <= 0 ? "오늘마감" : `D-${n}`}</span>`, esc(closeAtText(b.closeAt)))}
+</tr></table>`;
+  // 기초금액 대비 직전 낙찰금액 막대 (두 값이 다 있을 때)
+  const cmp = b.amount && ins?.prior?.amount ? (() => {
+    const max = Math.max(b.amount, ins.prior!.amount);
+    const ratio = Math.round((ins.prior!.amount / b.amount) * 1000) / 10;
+    return `<table ${T} width="100%" style="margin-top:10px">${hbar("이번 기초금액", b.amount, max, C.ink, "", { labelW: 92, h: 8 })}${hbar(ins.prior!.label.replace(/^같은 단지 /, ""), ins.prior!.amount, max, C.blue400, "", { labelW: 92, h: 8 })}</table>
+<div style="margin-top:4px;font-size:11px;color:${C.muted}">직전 낙찰금액은 이번 기초금액의 <b style="color:${C.ink}">${ratio.toLocaleString("ko-KR")}%</b> 수준입니다.</div>`;
+  })() : "";
+  return `<tr><td style="padding:${i ? 12 : 4}px 0 0">
+<table ${T} width="100%" style="background:${C.paper};border-radius:14px"><tr><td style="padding:16px 16px 16px">
+<table ${T} width="100%"><tr><td style="font-size:22px;font-weight:800;color:${C.blue};line-height:1;width:34px" valign="top">${String(i + 1).padStart(2, "0")}</td>
+<td valign="top"><div style="line-height:20px">${srcBadge(b.src)} ${badge(b.category, C.sub, C.white, C.line)} ${badge(x.why, C.blue700, C.blue50, C.blue100)}</div>
+<a href="${c.site}${b.path}" style="display:block;margin-top:6px;color:${C.ink};text-decoration:none;font-weight:800;font-size:16px;line-height:1.45;letter-spacing:-0.01em">${esc(b.title)}</a>
+<div style="margin-top:3px;font-size:12px;color:${C.sub}">${esc(b.agency)}</div></td></tr></table>
+${grid}${cmp}
+<table ${T} width="100%" style="margin-top:12px"><tr><td align="right"><a href="${c.site}${b.path}" style="font-size:12px;font-weight:700;color:${C.blue600};text-decoration:none">공고 상세와 입찰점수 예측 보기 &rsaquo;</a></td></tr></table>
+</td></tr></table></td></tr>`;
+}
+
 export function mailHtml(m: MailMatch, c: MailCtx): string {
   const now = c.now ?? new Date();
+  const max = c.max ?? MAIL_SECTION_MAX;
   const k = new Date(now.getTime() + 9 * 3600_000);
   const dateText = `${k.getUTCFullYear()}.${String(k.getUTCMonth() + 1).padStart(2, "0")}.${String(k.getUTCDate()).padStart(2, "0")} (${WEEK[k.getUTCDay()]})`;
   const who = [c.company, c.name ? `${c.name}님` : ""].filter(Boolean).join(" ") || "회원님";
-  const t = subs(m, c);
+  const t = subs(c);
+  const all = mailBids(m);
   const kwN = m.keywords.reduce((a, x) => a + x.bids.length, 0);
-  const S = [
-    { id: "s1", no: 1, title: "오늘 게시", n: m.today.length },
-    { id: "s2", no: 2, title: "낙찰 유사", n: m.similar.length },
-    { id: "s3", no: 3, title: "관심 키워드", n: kwN },
-    { id: "s4", no: 4, title: "관심 업종", n: m.industries.length },
-    { id: "s5", no: 5, title: "관심 지역", n: m.regions.length },
-    { id: "s6", no: 6, title: "D-1 마감", n: m.due1.length },
-    { id: "s7", no: 7, title: "D-7 마감", n: m.due7.length },
-  ];
-  // 한눈에 보기: 일곱 묶음 건수 (4칸 + 3칸)
-  const tile = (x: (typeof S)[number]) => `<td width="25%" style="padding:4px" valign="top"><a href="#${x.id}" style="display:block;text-decoration:none;padding:10px 8px;border-radius:12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14)">
-<div style="font-size:11px;line-height:1.4;color:#97A1B7">${x.no}. ${esc(x.title)}</div>
-<div style="margin-top:4px;font-size:20px;font-weight:800;color:${x.n ? C.white : "#6A768F"}">${x.n}<span style="font-size:12px;font-weight:600;color:#97A1B7"> 건</span></div></a></td>`;
-  const tiles = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px"><tr>${S.slice(0, 4).map(tile).join("")}</tr><tr>${S.slice(4).map(tile).join("")}<td width="25%"></td></tr></table>`;
+  const dd = (b: MailBid) => dDays(b.closeAt, now) ?? 99;
+  const soon = all.filter((b) => dd(b) <= 3).length;
+  const withAmt = all.filter((b) => b.amount > 0);
+  const amtSum = withAmt.reduce((a, b) => a + b.amount, 0);
+  const withPrior = all.filter((b) => b.insight?.prior).length;
 
+  // 1) 남색 요약: 핵심 숫자 네 칸 + 묶음별 건수 막대
+  const kpi = (label: string, v: number, unit: string, hot = false) => `<td width="25%" valign="top" style="padding:12px 10px;border-left:1px solid #1B3672">
+<div style="font-size:11px;line-height:15px;color:#97A1B7;white-space:nowrap">${esc(label)}</div>
+<div style="margin-top:4px;font-size:24px;line-height:28px;font-weight:800;color:${hot ? C.gold : C.white};letter-spacing:-0.02em">${nf(v)}<span style="font-size:12px;font-weight:600;color:#97A1B7"> ${unit}</span></div></td>`;
+  const kpis = `<table ${T} width="100%" style="margin-top:18px;border-top:1px solid #1B3672;border-bottom:1px solid #1B3672"><tr>
+${kpi("맞춤 공고", m.total, "건", true).replace("border-left:1px solid #1B3672", "border-left:0;padding-left:0")}${kpi("3일 내 마감", soon, "건")}${kpi("낙찰 유사", m.similar.length, "건")}${kpi("직전 낙찰 있음", withPrior, "건")}
+</tr></table>`;
+  const S = [
+    { id: "s1", title: "오늘 게시", n: m.today.length },
+    { id: "s2", title: "낙찰 유사", n: m.similar.length },
+    { id: "s3", title: "관심 키워드", n: kwN },
+    { id: "s4", title: "관심 업종", n: m.industries.length },
+    { id: "s5", title: "관심 지역", n: m.regions.length },
+    { id: "s6", title: "D-1 마감", n: m.due1.length },
+    { id: "s7", title: "D-7 마감", n: m.due7.length },
+  ];
+  const smax = Math.max(1, ...S.map((x) => x.n));
+  const secBars = `<table ${T} width="100%" style="margin-top:14px">${S.map((x, i) => hbar(`${String(i + 1).padStart(2, "0")} ${x.title}`, x.n, smax, i >= 5 ? C.gold : C.sky, `${x.n}건`, { dark: true, href: `#${x.id}`, labelW: 92 })).join("")}</table>`;
+
+  // 2) 오늘의 공고 분석: 시장 대비 비중, 출처 비중, 마감 일정, 업종·금액 구간
+  const freshAll = c.fresh ? MAIL_SOURCES.reduce((a, s) => a + (c.fresh![s] ?? 0), 0) : 0;
+  const newMine = new Set([...m.similar.map((x) => x.bid.key), ...m.keywords.flatMap((x) => x.bids.map((b) => b.key)), ...m.industries.map((b) => b.key), ...m.regions.map((b) => b.key)]).size;
+  const bySrc = MAIL_SOURCES.map((s) => ({ s, n: all.filter((b) => b.src === s).length }));
+  const legend = bySrc.map((x) => `<td style="padding:8px 12px 0 0;font-size:11px;color:${C.sub};white-space:nowrap"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${SRC_COLOR[x.s]};vertical-align:middle"></span> ${SOURCE_LABEL[x.s]} <b style="color:${C.ink}">${x.n}</b></td>`).join("");
+  const dueCols = [
+    ...[1, 2, 3, 4, 5, 6, 7].map((d) => ({ label: `D-${d}`, n: all.filter((b) => dd(b) === d).length, hot: d <= 3 })),
+    { label: "8~14일", n: all.filter((b) => dd(b) >= 8 && dd(b) <= 14).length },
+    { label: "15일+", n: all.filter((b) => dd(b) >= 15 && dd(b) < 99).length },
+  ];
+  const cats = [...all.reduce((mp, b) => mp.set(b.category, (mp.get(b.category) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
+  const catTop = cats.slice(0, 5);
+  const catRest = cats.slice(5).reduce((a, x) => a + x[1], 0);
+  const cmax = Math.max(1, ...catTop.map((x) => x[1]), catRest);
+  const bands = BANDS.map(([l, lo, hi]) => [l, withAmt.filter((b) => b.amount >= lo && b.amount < hi).length] as const);
+  const bmax = Math.max(1, ...bands.map((x) => x[1]));
+  const analysis = `<tr><td style="padding:12px 0 0">
+<table ${T} width="100%" style="background:${C.white};border:1px solid ${C.line};border-radius:18px"><tr><td style="padding:20px 22px">
+<div style="font-size:17px;font-weight:800;color:${C.ink};letter-spacing:-0.02em">오늘의 공고 분석</div>
+<p style="margin:6px 0 0;font-size:12px;line-height:1.6;color:${C.muted}">이 메일에 실린 공고 ${nf(m.total)}건의 출처·마감 일정·업종·규모입니다.</p>
+${freshAll ? `<table ${T} width="100%" style="margin-top:14px"><tr><td style="padding:12px 14px;background:${C.paper};border-radius:10px;font-size:13px;line-height:1.6;color:${C.sub}">지난 메일 이후 네 곳에 새로 올라온 공고 <b style="color:${C.ink}">${nf(freshAll)}건</b> 중 귀사 조건에 맞는 공고는 <b style="color:${C.blue700}">${nf(newMine)}건</b>${freshAll ? ` <span style="color:${C.muted}">(${(Math.round((newMine / freshAll) * 1000) / 10).toLocaleString("ko-KR")}%)</span>` : ""}입니다.</td></tr></table>` : ""}
+${sp(18)}${h3("출처별 공고")}${sp(8)}${stack(bySrc.map((x) => ({ n: x.n, color: SRC_COLOR[x.s] })))}
+<table ${T}><tr>${legend}</tr></table>
+${sp(22)}${h3("마감 일정", "남은 날 기준 건수")}${sp(10)}${columns(dueCols)}
+${sp(22)}${h3("업종")}${sp(4)}<table ${T} width="100%">${catTop.map(([l, n]) => hbar(l, n, cmax, C.ink, `${n}건`)).join("")}${catRest ? hbar("그 밖의 업종", catRest, cmax, C.line2, `${catRest}건`) : ""}</table>
+${withAmt.length ? `${sp(18)}${h3("기초금액 구간", `금액이 공개된 ${nf(withAmt.length)}건`)}${sp(4)}<table ${T} width="100%">${bands.map(([l, n]) => hbar(l, n, bmax, C.blue, `${n}건`)).join("")}</table>
+<table ${T} width="100%" style="margin-top:10px"><tr><td style="font-size:12px;color:${C.muted}">기초금액 합계</td><td align="right" style="font-size:14px;font-weight:800;color:${C.ink}">${esc(won(amtSum))}</td></tr></table>` : ""}
+</td></tr></table></td></tr>`;
+
+  // 3) 주목할 공고 3건
+  const spots = spotlight(m, now);
+  const spotSec = spots.length ? `<tr><td style="padding:12px 0 0">
+<table ${T} width="100%" style="background:${C.white};border:1px solid ${C.line};border-radius:18px"><tr><td style="padding:20px 22px 20px">
+<div style="font-size:17px;font-weight:800;color:${C.ink};letter-spacing:-0.02em">먼저 볼 공고 ${spots.length}건</div>
+<p style="margin:6px 0 4px;font-size:12px;line-height:1.6;color:${C.muted}">귀사 낙찰 기록·관심 조건과 가깝고 준비할 시간이 남은 공고를 직전 낙찰금액과 예상 경쟁으로 정리했습니다.</p>
+<table ${T} width="100%">${spots.map((x, i) => spotCard(x, i, c)).join("")}</table>
+</td></tr></table></td></tr>` : "";
+
+  // 4) 일곱 묶음
   const sections: string[] = [];
-  sections.push(card("s1", 1, "오늘 올라온 공고", m.today.length, "아래 낙찰 유사·관심 키워드·관심 업종·관심 지역 공고 중 오늘 게시된 공고입니다. 아래 묶음에도 함께 실립니다.",
-    m.today.length ? list(m.today, (d, l) => row(d.bid, c, plainWhy(d.why), l)) + more(m.today.length, `${c.site}/bids`) : none("오늘 게시된 공고는 아직 없습니다. 어제 오후 이후 게시된 공고는 아래 묶음에 있습니다.")));
+  sections.push(card("s1", 1, "오늘 올라온 공고", m.today.length, "낙찰 유사·관심 키워드·관심 업종·관심 지역 공고 중 오늘 게시된 공고입니다. 아래 묶음에도 함께 실립니다.",
+    m.today.length ? list(m.today, max, (d, l) => row(d.bid, c, plainWhy(d.why), l)) + more(m.today.length, max, `${c.site}/bids`) : none("오늘 게시된 공고는 아직 없습니다. 어제 오후 이후 게시된 공고는 아래 묶음에 있습니다.")));
   sections.push(card("s2", 2, "낙찰받은 공고와 비슷한 공고", m.similar.length, t.similar,
-    m.similar.length ? list(m.similar, (x, l) => row(x.bid, c, similarWhy(x), l)) + more(m.similar.length, `${c.site}/analysis/mine`)
+    m.similar.length ? list(m.similar, max, (x, l) => row(x.bid, c, similarWhy(x), l)) + more(m.similar.length, max, `${c.site}/analysis/mine`)
       : none(c.hasWins === false ? "나라장터 낙찰 기록이 없어 비교할 공고가 없습니다." : "오늘은 비슷한 새 공고가 없습니다.")));
   sections.push(card("s3", 3, "관심 키워드 공고", kwN, t.keywords || "등록한 관심 키워드가 없습니다.",
-    kwN ? m.keywords.map((x) => `<p style="margin:14px 0 0;font-size:13px;font-weight:800;color:${C.ink}">${badge(x.keyword, C.mint700, C.mint50, C.mint100)} <span style="color:${C.muted};font-weight:600">${x.bids.length}건</span></p>`
-      + list(x.bids, (b, l) => row(b, c, "", l)) + more(x.bids.length, `${c.site}/bids?q=${encodeURIComponent(x.keyword)}`)).join("")
+    kwN ? m.keywords.map((x) => `<p style="margin:14px 0 0;font-size:13px;font-weight:800;color:${C.ink}">${badge(x.keyword, C.blue700, C.blue50, C.blue100)} <span style="color:${C.muted};font-weight:600">${x.bids.length}건</span></p>`
+      + list(x.bids, max, (b, l) => row(b, c, "", l)) + more(x.bids.length, max, `${c.site}/bids?q=${encodeURIComponent(x.keyword)}`)).join("")
       : none(t.keywords ? "오늘은 키워드에 맞는 새 공고가 없습니다." : "마이페이지 맞춤 공고 메일에서 키워드를 등록할 수 있습니다.")));
   sections.push(card("s4", 4, "관심 업종 공고", m.industries.length, t.industries || "선택한 관심 업종이 없습니다.",
-    m.industries.length ? list(m.industries, (b, l) => row(b, c, "", l)) + more(m.industries.length, `${c.site}/bids`)
+    m.industries.length ? list(m.industries, max, (b, l) => row(b, c, "", l)) + more(m.industries.length, max, `${c.site}/bids`)
       : none(t.industries ? "오늘은 관심 업종의 새 공고가 없습니다." : "마이페이지 맞춤 공고 메일에서 업종을 고를 수 있습니다.")));
   sections.push(card("s5", 5, "관심 지역 공고", m.regions.length, t.regions || "선택한 관심 지역이 없습니다 (전국).",
-    m.regions.length ? list(m.regions, (b, l) => row(b, c, "", l)) + more(m.regions.length, `${c.site}/bids`)
+    m.regions.length ? list(m.regions, max, (b, l) => row(b, c, "", l)) + more(m.regions.length, max, `${c.site}/bids`)
       : none(t.regions ? "오늘은 관심 지역의 새 지역 제한 공고가 없습니다." : "마이페이지 맞춤 공고 메일에서 지역을 고르면 그 지역 업체만 참가할 수 있는 공고를 따로 모아 드립니다.")));
   const dueSub = "낙찰 유사·관심 키워드 공고 중 마감이 다가온 공고입니다. 지난 메일에서 본 공고도 다시 알려 드립니다.";
-  sections.push(card("s6", 6, "D-1 마감 공고", m.due1.length, dueSub, m.due1.length ? list(m.due1, (d, l) => row(d.bid, c, plainWhy(d.why), l)) + more(m.due1.length, `${c.site}/bids`) : none("내일 마감하는 공고가 없습니다.")));
-  sections.push(card("s7", 7, "D-7 마감 공고", m.due7.length, dueSub, m.due7.length ? list(m.due7, (d, l) => row(d.bid, c, plainWhy(d.why), l)) + more(m.due7.length, `${c.site}/bids`) : none("7일 뒤 마감하는 공고가 없습니다.")));
+  sections.push(card("s6", 6, "D-1 마감 공고", m.due1.length, dueSub, m.due1.length ? list(m.due1, max, (d, l) => row(d.bid, c, plainWhy(d.why), l)) + more(m.due1.length, max, `${c.site}/bids`) : none("내일 마감하는 공고가 없습니다.")));
+  sections.push(card("s7", 7, "D-7 마감 공고", m.due7.length, dueSub, m.due7.length ? list(m.due7, max, (d, l) => row(d.bid, c, plainWhy(d.why), l)) + more(m.due7.length, max, `${c.site}/bids`) : none("7일 뒤 마감하는 공고가 없습니다.")));
 
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>비드매트릭스 맞춤 공고</title></head>
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>비드매트릭스 맞춤 공고</title></head>
 <body style="margin:0;padding:0;background:${C.paper};font-family:${FONT};color:${C.ink};-webkit-text-size-adjust:100%;word-break:keep-all">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(`오늘 게시 ${m.today.length}건 · 낙찰 유사 ${m.similar.length}건 · D-1 마감 ${m.due1.length}건`)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.paper}"><tr><td align="center" style="padding:24px 12px 32px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px">
-<tr><td style="padding:0 4px 14px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(`맞춤 공고 ${m.total}건 · 3일 내 마감 ${soon}건 · 낙찰 유사 ${m.similar.length}건${spots[0] ? ` · 먼저 볼 공고: ${spots[0].bid.title}` : ""}`)}</div>
+<table ${T} width="100%" style="background:${C.paper}"><tr><td align="center" style="padding:24px 10px 32px">
+<table ${T} width="100%" style="max-width:640px">
+<tr><td style="padding:0 4px 14px"><table ${T} width="100%"><tr>
 <td><a href="${c.site}/" style="text-decoration:none">${logo()}</a></td>
 <td align="right" style="font-size:12px;color:${C.muted};white-space:nowrap">${esc(dateText)}</td>
 </tr></table></td></tr>
-<tr><td style="background:${C.ink};border-radius:24px;padding:26px 22px 22px">
-<div style="font-size:13px;font-weight:600;color:#97A1B7">${esc(who)}</div>
-<div style="margin-top:6px;font-size:24px;font-weight:800;letter-spacing:-0.03em;color:${C.white};line-height:1.35">오늘의 맞춤 공고 <span style="color:${C.mint}">${m.total}건</span></div>
-<div style="margin-top:8px;font-size:13px;line-height:1.7;color:#CAD2E1">지난 메일 이후 새로 올라온 나라장터·공동주택·누리장터 공고를 귀사의 낙찰 기록과 관심 조건으로 골랐습니다. 묶음마다 10건까지 보여 드립니다.</div>
-${tiles}
+<tr><td style="background:${C.ink};border-radius:20px;padding:26px 22px 20px">
+<div style="font-size:13px;font-weight:600;color:#97A1B7">${esc(who)}께 드리는 영업일 입찰 브리핑</div>
+<div style="margin-top:6px;font-size:24px;font-weight:800;letter-spacing:-0.03em;color:${C.white};line-height:1.35">오늘의 맞춤 공고 <span style="color:${C.gold}">${nf(m.total)}건</span></div>
+<div style="margin-top:8px;font-size:13px;line-height:1.7;color:#CAD2E1">나라장터·공동주택·누리장터·국방전자조달 공고를 귀사의 낙찰 기록과 관심 조건으로 골라, 공고마다 직전 낙찰과 예상 경쟁을 함께 정리했습니다.</div>
+${kpis}
+${secBars}
 </td></tr>
+${spotSec}
+${analysis}
 ${sections.join("\n")}
-<tr><td style="padding:18px 0 0" align="center">
-<a href="${c.site}/account/mail" style="display:inline-block;background:${C.mint};color:${C.white};text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px">관심 조건 바꾸기</a>
-<a href="${c.site}/bids" style="display:inline-block;margin-left:6px;background:${C.white};color:${C.ink};text-decoration:none;font-weight:700;font-size:14px;padding:11px 21px;border-radius:999px;border:1px solid ${C.line}">공고 검색</a>
+<tr><td style="padding:20px 0 0" align="center">
+<a href="${c.site}/account/mail" style="display:inline-block;background:${C.ink};color:${C.white};text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px">관심 조건 바꾸기</a>
+<a href="${c.site}/bids" style="display:inline-block;margin-left:6px;background:${C.white};color:${C.ink};text-decoration:none;font-weight:700;font-size:14px;padding:11px 21px;border-radius:999px;border:1px solid ${C.line2}">공고 검색</a>
 </td></tr>
 <tr><td style="padding:22px 6px 0;font-size:11px;line-height:1.8;color:${C.muted}" align="center">
-공고 정보는 공공데이터 API 값으로 고른 것으로, 참가 자격과 제출 서류는 공고문 원문으로 확인해 주세요.<br>
+직전 낙찰·예상 참가 업체 수는 과거 낙찰 결과로 본 참고 값입니다. 참가 자격과 제출 서류는 공고문 원문으로 확인해 주세요.<br>
 이 메일은 맞춤 공고 메일 수신에 동의하신 회원께 보냅니다. 더 받지 않으려면 <a href="${c.unsub}" style="color:${C.sub}">수신 거부</a>를 눌러 주세요.<br>
 <span style="color:${C.faint}">비드매트릭스 · 입찰공고 낙찰정보 빅데이터 분석 정보</span>
 </td></tr>
@@ -517,14 +760,33 @@ ${sections.join("\n")}
 }
 
 export function mailText(m: MailMatch, c: MailCtx): string {
-  const lines: string[] = [`오늘의 맞춤 공고 ${m.total}건입니다.`, ""];
-  const line = (b: MailBid) => lines.push(`- [${SOURCE_LABEL[b.src]}] ${b.title} / ${b.agency} / 마감 ${closeLabel(b.closeAt, c.now)}`, `  ${c.site}${b.path}`);
+  const now = c.now ?? new Date();
+  const all = mailBids(m);
+  const soon = all.filter((b) => (dDays(b.closeAt, now) ?? 99) <= 3).length;
+  const lines: string[] = [`오늘의 맞춤 공고 ${m.total}건 · 3일 내 마감 ${soon}건 · 낙찰 유사 ${m.similar.length}건`, ""];
+  const ins = (b: MailBid) => {
+    const i = b.insight;
+    const p = [i?.prior ? `${i.prior.label} ${won(i.prior.amount)}${i.prior.rate ? ` (${pct(i.prior.rate)})` : ""}` : "", i?.bidders ? `예상 참가 ${i.bidders[0]}~${i.bidders[2]}곳` : "", i?.level ? `경쟁 ${i.level}` : ""].filter(Boolean);
+    return p.length ? `  ${p.join(" · ")}` : "";
+  };
+  const line = (b: MailBid) => {
+    lines.push(`- [${SOURCE_LABEL[b.src]}] ${b.title} / ${b.agency}${b.amount ? ` / ${won(b.amount)}` : ""} / 마감 ${closeLabel(b.closeAt, c.now)}`);
+    const x = ins(b);
+    if (x) lines.push(x);
+    lines.push(`  ${c.site}${b.path}`);
+  };
   const rest = (n: number) => { if (n > MAIL_SECTION_MAX) lines.push(`  외 ${n - MAIL_SECTION_MAX}건은 사이트에서 확인해 주세요.`); lines.push(""); };
+  const spots = spotlight(m, now);
+  if (spots.length) {
+    lines.push(`먼저 볼 공고 ${spots.length}건`);
+    for (const s of spots) { line(s.bid); lines.push(`  ${s.why}`); }
+    lines.push("");
+  }
   lines.push(`1. 오늘 올라온 공고 ${m.today.length}건`);
   for (const d of m.today.slice(0, MAIL_SECTION_MAX)) { line(d.bid); lines.push(`  ${d.why}`); }
   rest(m.today.length);
   lines.push(`2. 낙찰받은 공고와 비슷한 공고 ${m.similar.length}건 (관련도 높은 순)`);
-  for (const x of m.similar.slice(0, MAIL_SECTION_MAX)) { line(x.bid); lines.push(`  관련도 ${x.score} · 비슷한 낙찰: ${x.win.title} (${x.win.agency}, ${day(x.win.date)})`); }
+  for (const x of m.similar.slice(0, MAIL_SECTION_MAX)) { line(x.bid); lines.push(`  관련도 ${x.score} · 귀사 낙찰: ${x.win.title} (${x.win.agency}, ${day(x.win.date)})`); }
   rest(m.similar.length);
   lines.push(`3. 관심 키워드 공고 ${m.keywords.reduce((a, k) => a + k.bids.length, 0)}건`);
   for (const k of m.keywords) { lines.push(`"${k.keyword}" ${k.bids.length}건`); k.bids.slice(0, MAIL_SECTION_MAX).forEach(line); rest(k.bids.length); }

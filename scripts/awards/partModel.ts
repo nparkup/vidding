@@ -25,6 +25,7 @@ const SHOW_MAX = 12;
 const CAND_MAX = 500;
 const RECENT = 400;
 const CONTENT_MIN = 0.5;
+const SUM_MIN = 0.5;
 
 interface Notice { title: string; date: string; biz: string; agency: string; cls: string; lics: string[]; provs: string[]; kws: string[]; firms: Int32Array; winner: string }
 /** 지금 공고 */
@@ -169,6 +170,7 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
   }
   if (!X.length) return undefined;
   const score = trainLR(X, y);
+  const sumOf = (ps: number[]) => ps.slice(0, SHOW_MAX).reduce((s, x) => s + x, 0);
   const showOf = (ps: number[]) => Math.max(1, Math.min(SHOW_MAX, Math.round(ps.slice(0, SHOW_MAX).reduce((s, x) => s + x, 0))));
   // 되짚어 보기 (PART_CHECK): 최근 4주 공고를 16~4주 전 참가 기록으로 예측해 실제 참가와 비교
   if (process.env.PART_CHECK) {
@@ -190,6 +192,7 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
       const ranked = c.list.map((f, j) => [f, score(c.X[j])] as const).sort((a, b) => b[1] - a[1]);
       put("고정 8곳", ranked.slice(0, 8).map((x) => x[0]), t, parts);
       put("확률 합만큼", ranked.slice(0, ranked.length ? showOf(ranked.map((x) => x[1])) : 0).map((x) => x[0]), t, parts);
+      put("확률 합만큼, 합 0.5 미만은 넘김", ranked.slice(0, sumOf(ranked.map((x) => x[1])) >= SUM_MIN ? showOf(ranked.map((x) => x[1])) : 0).map((x) => x[0]), t, parts);
     }
     for (const [k, x] of [...acc].sort()) console.log(`PART_CHECK ${k} | 공고 ${x.cases} | 빈 목록 ${(x.empty / x.cases * 100).toFixed(1)}% | 평균 ${(x.names / Math.max(1, x.cases - x.empty)).toFixed(1)}곳 | 실제 참가 ${(x.hit / Math.max(1, x.names) * 100).toFixed(1)}% | 낙찰자 포함 ${(x.win / x.cases * 100).toFixed(1)}%`);
   }
@@ -205,7 +208,8 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
       return !reg || !p.licGroups?.length || p.licGroups.some((g) => g.every((q) => q.some((x) => reg.has(x))));
     };
     const ranked = c.list.map((f, i) => [f, score(c.X[i])] as const).filter(([f]) => names[f] && ok(f)).sort((a, b) => b[1] - a[1]);
-    if (!ranked.length) return undefined;
+    // 참가 확률 합이 SUM_MIN 미만이면(한 곳도 참가할 것 같지 않음) 낙찰 이력 모델에 맡긴다
+    if (!ranked.length || sumOf(ranked.map((x) => x[1])) < SUM_MIN) return undefined;
     const show = showOf(ranked.map((x) => x[1]));
     const top = ranked.slice(0, SHOW_MAX);
     const parts = new Map<number, number>(), wins = new Map<string, number>();

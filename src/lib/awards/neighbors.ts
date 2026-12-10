@@ -20,11 +20,16 @@
 import { keywords, titleKey } from "./analysis";
 
 /** 공고 하나의 참가 예상 기업 후보: [업체명, 비슷한 낙찰에서 낙찰 횟수, 1~5위 횟수] (점수 높은 순) */
-export type NeighborCorp = [name: string, wins: number, top: number];
+/** 참가 예측 모델(part)이면 prob = 참가 확률(%), parts = 관계 공고 참가 횟수 */
+export type NeighborCorp = [name: string, wins: number, top: number, prob?: number, parts?: number];
 export interface NeighborLikely {
-  /** 쓴 비슷한 과거 낙찰 수 */
+  /** 쓴 비슷한 과거 낙찰 수 (참가 예측 모델이면 관계 공고 수) */
   n: number;
   corps: NeighborCorp[];
+  /** 보여 줄 업체 수 (참가 예측 모델: 상위 12곳 참가 확률 합, 1~12곳). 없으면 8곳 */
+  show?: number;
+  /** 1 이면 개찰 참가업체 전체로 학습한 참가 예측 모델 결과 (scripts/awards/partModel.ts) */
+  part?: 1;
 }
 export interface NeighborFile {
   v: 1;

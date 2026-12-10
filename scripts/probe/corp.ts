@@ -7,7 +7,7 @@ async function call(op: string, p: Record<string, string>) {
   const q = new URLSearchParams({ ServiceKey: key, type: "json", pageNo: "1", numOfRows: "100", ...p });
   const r = await fetch(`${U}/${op}?${q}`);
   const t = await r.text();
-  try { const j = JSON.parse(t); const b = j.response?.body; return { total: b?.totalCount, items: b?.items ?? [], head: j.response?.header }; } catch { return { raw: t.slice(0, 300) }; }
+  return { raw: t.slice(0, 1500) };
 }
 (async () => {
   for (const no of (process.env.NOTICES ?? "").split(",").filter(Boolean)) {

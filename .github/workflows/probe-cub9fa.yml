@@ -10,7 +10,7 @@ jobs:
       DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
       NOTICES: R26BK01872791
       CORPS: 이제너두,녹십자의료재단
-      BIZNOS: ""
+      BIZNOS: "1048137225"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

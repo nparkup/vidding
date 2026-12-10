@@ -110,7 +110,7 @@ export function ProductMockup({ cases }: { cases: MockupCase[] }) {
         <div className="min-w-0 p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs text-ink-400">오전 7:00 업데이트 · 면허·지역·규모 1차 선별</p>
+              <p className="text-xs text-ink-400">오늘 업데이트 · 면허·지역·규모 1차 선별</p>
               <p className="font-bold">오늘의 맞춤 공고</p>
             </div>
             <span className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-ink-100 px-3 py-1.5 text-xs text-ink-400 sm:flex">

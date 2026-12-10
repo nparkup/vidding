@@ -6,6 +6,7 @@ import { rank } from "@/lib/analysis";
 import { dday, won } from "@/lib/format";
 import type { License, Region } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
+import { maskBid, sampleOk } from "@/lib/sampleMask";
 
 /** 업종별로 많이 쓰는 면허 (전체 목록은 공고 검색·무료 체험 신청에서 선택) */
 const DEMO_LICENSES: License[] = [
@@ -94,7 +95,8 @@ export function MatchDemo() {
             </p>
           )}
           <ul className="mt-4 space-y-2">
-            {eligible.slice(0, 3).map((r) => (
+            {/* 메인 체험 예시라 기관·학교·업체 이름은 가린다 (공고 검색 화면에서는 그대로 보인다) */}
+            {eligible.filter((r) => sampleOk(r.bid.title)).slice(0, 3).map((r) => ({ ...r, bid: maskBid(r.bid) })).map((r) => (
               <li key={r.bid.id} className="rounded-xl border border-ink-100 bg-white p-3">
                 <p className="min-w-0 text-sm font-semibold">{r.bid.title}</p>
                 <p className="mt-1 text-xs text-ink-500">

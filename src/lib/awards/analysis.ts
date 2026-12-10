@@ -547,9 +547,9 @@ export function analyzeBid(t: AnalyzeTarget, agencyRows: AgencyRow[] | undefined
   if (years > 1) out.cycleYears = years;
   const sib = history.filter((h) => !strict.includes(h)).map((h) => h.no);
   if (sib.length) out.siblings = sib;
-  // 규격가격동시입찰: 참가가 보통 2곳이라 낙찰률이 업체마다 크게 갈린다. 같은 사업 직전 값보다 같은 기관(없으면 전체)의 같은 방식 가운데값이 맞았다
-  // 되짚어 보기(8주, 2,938건): 낙찰금액 ±3% 안 48.7 → 54.5%
-  if (methodCode(t.contractMethod) === "S") {
+  // 물품 규격가격동시입찰: 참가가 보통 2곳이라 낙찰률이 업체마다 크게 갈린다. 같은 사업 직전 값보다 같은 기관(없으면 전체)의 같은 방식 가운데값이 맞았다
+  // 되짚어 보기(8주): 물품 낙찰금액 ±3% 안 50.2 → 56.4% (2,349건). 용역(343건)은 37.9 → 33.5%로 나빠져 빼었다
+  if (biz === "물품" && methodCode(t.contractMethod) === "S") {
     const ag = base.filter(({ r }) => r[7] === "S" && r[6] !== 1 && r[5] > 50 && r[5] <= 110)
       .sort((a, b) => b.r[2].localeCompare(a.r[2])).slice(0, 20).map(({ r }) => r[5]).sort((a, b) => a - b);
     const all = groups[similarKey(biz, "S", "*", "*")]?.rate;
@@ -922,7 +922,7 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
 
   if (m === "S" && a.methodRate) {
     const mr = a.methodRate;
-    out.winRate = { value: mr.value, basis: mr.scope === "agency" ? `같은 기관 규격가격동시입찰 최근 ${mr.n}건 낙찰률 중앙값` : `${biz ?? ""} 규격가격동시입찰 ${mr.n.toLocaleString()}건 낙찰률 중앙값`.trim() };
+    out.winRate = { value: mr.value, basis: mr.scope === "agency" ? `같은 기관 규격가격동시입찰 최근 ${mr.n}건 낙찰률 중앙값` : `물품 규격가격동시입찰 ${mr.n.toLocaleString()}건 낙찰률 중앙값` };
   }
 
   // 적격심사: 이번 공고 하한율이 정해져 있으면 그 하한율에 '과거 낙찰자가 하한율보다 높게 쓴 폭'을 더한다.

@@ -16,6 +16,7 @@ import { criteriaSheet, tableCheck, usableLwlt, type EvalBasis } from "../../src
 import { predict, DEFAULT_COMPANY } from "../../src/lib/evalscore";
 import { classify } from "../../src/lib/classify";
 import type { ExampleRow, KindRow, Scorecard, WeekRow } from "../../src/lib/scorecard";
+import type { LiveScore, PredRec } from "../../src/lib/awards/predLog";
 
 /** 예측에 쓰는 자료의 끝: 개찰일보다 이만큼 앞선 낙찰까지 (공고가 나와 개찰까지 보통 2~3주) */
 export const CUTOFF_DAYS = 14;
@@ -165,4 +166,30 @@ export function computeScorecard(
     table: { compared: table.compared, matched: table.matched, winners: table.winners, inside: table.inside, byKind: [...table.byKind].map(([kind, v]) => ({ kind, ...v })).sort((a, b) => b.compared - a.compared) },
     examples,
   };
+}
+
+/** 개찰 전에 기록한 예측(src/lib/awards/predLog.ts)과 기간 안 낙찰 결과를 비교한다. 기록이 없는 공고는 세지 않는다 */
+export function liveScore(rows: ShardRow[], preds: Map<string, PredRec>, window: { from: string; to: string }): LiveScore {
+  const amt: number[] = [];
+  let n = 0, likelyN = 0, likelyIn = 0;
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const date = r[9];
+    if (date > window.to) continue;
+    if (date < window.from) break;
+    const p = preds.get(r[2]);
+    if (!p || seen.has(r[2])) continue;
+    const m = methodCode(r[11]);
+    if (m === "O" || r[10] === 1 || !(r[8] > 50 && r[8] <= 110) || !(r[7] > 0)) continue;
+    seen.add(r[2]);
+    n++;
+    const [, pbase, pre, rate, , likely] = p;
+    const base = pbase || r[20];
+    if (rate && base > 0 && !(r[21] > 0 && r[21] < base * 0.5)) {
+      const pred = base * ((pre || 100) / 100) * (rate / 100);
+      amt.push((Math.abs(pred - r[7]) / r[7]) * 100);
+    }
+    if (likely.length && r[1]) { likelyN++; const w = corpKey(r[1]); if (likely.some((x) => corpKey(x) === w)) likelyIn++; }
+  }
+  return { from: window.from, to: window.to, n, amount: { n: amt.length, in3: amt.filter((e) => e <= 3).length, med: med(amt) }, likely: { n: likelyN, in: likelyIn } };
 }

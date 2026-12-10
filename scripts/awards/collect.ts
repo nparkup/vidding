@@ -53,7 +53,8 @@ import { buildLikelyModel } from "./likelyModel";
 import { CORP_IND_BUCKETS, corpIndKey, type CorpIndFile } from "./corpInd";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 import { buildFindIndex } from "./findIndex";
-import { CUTOFF_DAYS, computeScorecard, scorecardWindow, shiftDay } from "./scorecard";
+import { CUTOFF_DAYS, computeScorecard, liveScore, scorecardWindow, shiftDay } from "./scorecard";
+import { predLogKey, type PredLogFile, type PredRec } from "../../src/lib/awards/predLog";
 
 const NARA = "https://apis.data.go.kr/1230000";
 const ROWS = 999; // 1000 이상이면 10건만 온다
@@ -1026,8 +1027,8 @@ function similarGroups(rows: ShardRow[], since: string, until = "9999-99-99"): R
     if (l) dims.push(`l:${l}`);
     const keys = new Set<string>();
     for (const d of dims) { keys.add(similarKey(r[4], m, band, d)); if (d !== "*") keys.add(similarKey(r[4], m, "*", d)); }
-    // 규격가격동시입찰: 업무 전체 낙찰률 (같은 기관 이력이 모자랄 때)
-    if (m === "S") keys.add(similarKey(r[4], m, "*", "*"));
+    // 물품 규격가격동시입찰: 업무 전체 낙찰률 (같은 기관 이력이 모자랄 때)
+    if (m === "S" && r[4] === "물품") keys.add(similarKey(r[4], m, "*", "*"));
     // 공사: 참가 지역(시·도)·업종 묶음 (참가업체 수 예측용, 예시는 두지 않는다)
     if (r[4] === "공사") for (const k of regionalKeys({ title: "", id: "", bidNtceNo: "", demandAgency: "", bizType: "공사", contractMethod: METHOD_NAME[m], baseAmount: r[12] || r[20] || r[7], postedAt: "", licenseRaw: r[19], regionRaw: r[18] })) keys.add(k);
     const rate = r[8] > 50 && r[8] <= 110 ? r[8] : 0;
@@ -1162,6 +1163,17 @@ async function scorecardStep(ix: Awaited<ReturnType<typeof buildIndexes>>, opts:
   const until = shiftDay(win.from, -CUTOFF_DAYS);
   const groups = similarGroups(ix.rows, shiftDay(until, -365 * SIMILAR_YEARS), until);
   const sc = computeScorecard(ix, groups, win);
+  // 개찰 전 예측 기록: 개찰보다 최대 90일 앞 공고일 파일까지 읽는다
+  const preds = new Map<string, PredRec>();
+  for (let d = shiftDay(win.from, -90); d <= win.to; d = shiftDay(d, 1)) {
+    const g = await r2Get(predLogKey(d)).catch(() => null);
+    if (!g) continue;
+    for (const [no, rec] of Object.entries((JSON.parse(gunzipSync(g).toString("utf8")) as PredLogFile).rows)) if (!preds.has(no)) preds.set(no, rec);
+  }
+  if (preds.size) {
+    sc.live = liveScore(ix.rows, preds, win);
+    console.log(`SCORECARD_LIVE 기록 ${preds.size}건 ${JSON.stringify(sc.live)}`);
+  }
   const all = sc.kinds.find((k) => k.key === "전체");
   const p = (x: number, n: number) => `${n ? Math.round((x / n) * 1000) / 10 : 0}%`;
   console.log(`예측 성적표 ${win.from}~${win.to}: 공고 ${all?.n.toLocaleString() ?? 0}건 · 낙찰금액 ${all?.amount.n.toLocaleString() ?? 0}건 오차 중앙값 ${all?.amount.med ?? 0}% (±3% 안 ${all ? p(all.amount.in[1], all.amount.n) : "-"}) · 기준표 하한율 일치 ${p(sc.table.matched, sc.table.compared)} · ${Math.round((Date.now() - t0) / 1000)}초`);

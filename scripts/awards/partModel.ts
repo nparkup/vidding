@@ -3,9 +3,9 @@
  * 사용자 목표(2026-12-09): 목록에 올린 업체가 실제로 참가하는 비율을 높인다 (낙찰자 맞히기가 아님).
  * 사용자 선택(2026-12-10): 공고마다 보여 줄 업체 수를 '상위 12곳 참가 확률 합'만큼(1~12곳)으로 정한다.
  *
- * 관계 공고: 같은 세부품명 · 같은 업종(지역 제한이면 같은 시·도) · 공고명 핵심어 2개 이상(기관 이름 제외) ·
- * 같은 기관(특징만) · 같은 사업(같은 기관·핵심어 2개 이상·형제 사업 제외, 특징만이 아니라 후보에도 넣는다).
- * 후보는 관계 공고에 참가한 업체 (같은 기관만으로는 안 됨), 특징 14개, 로지스틱 회귀.
+ * 관계 공고: 같은 세부품명 · 같은 업종(지역 제한이면 같은 시·도) · 사업 내용이 같은 공고(기관 이름 뺀 공고명 핵심어 idf 코사인 0.5 이상) ·
+ * 같은 기관(특징만) · 같은 사업(같은 기관·사업 내용 같음·형제 사업 제외).
+ * 후보는 사업 내용이 같은 공고·같은 사업의 참가업체, 공사는 같은 업종(지역)·물품은 같은 세부품명 참가업체도. 특징 14개, 로지스틱 회귀.
  * 학습: 8~4주 전 낙찰 공고(최대 3,000건), 특징은 20~8주 전 참가 기록. 지금 공고: 최근 12주 참가 기록.
  *
  * 되짚어 보기(2026-12-10, 25주 9만 공고 중 최근 4주 2,000건):
@@ -24,6 +24,7 @@ const LOAD_WEEKS = 26;
 const SHOW_MAX = 12;
 const CAND_MAX = 500;
 const RECENT = 400;
+const CONTENT_MIN = 0.5;
 
 interface Notice { title: string; date: string; biz: string; agency: string; cls: string; lics: string[]; provs: string[]; kws: string[]; firms: Int32Array; winner: string }
 /** 지금 공고 */
@@ -110,7 +111,11 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
       for (const f of n.firms) { if ((last.get(f) ?? 0) < dn) last.set(f, dn); cnt.set(f, (cnt.get(f) ?? 0) + 1); }
       if (n.winner) wins.set(n.winner, (wins.get(n.winner) ?? 0) + 1);
     });
-    return { inv, last, cnt, wins };
+    // 핵심어 무게(idf): 드문 낱말일수록 크다. 공고명 내용 유사도(코사인)에 쓴다
+    const nBiz = new Map<string, number>();
+    notices.forEach((n) => { if (n.date >= from && n.date < until) nBiz.set(n.biz, (nBiz.get(n.biz) ?? 0) + 1); });
+    const idf = (biz: string, k: string) => Math.log(1 + (nBiz.get(biz) ?? 1) / ((inv.get(`k:${biz}:${k}`)?.length ?? 0) + 1));
+    return { inv, last, cnt, wins, idf };
   }
   type Idx = ReturnType<typeof index>;
   type T = Pick<Notice, "title" | "date" | "biz" | "agency" | "cls" | "lics" | "provs" | "kws">;
@@ -122,25 +127,36 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
     };
     const rC = t.cls ? rel([`c:${t.biz}:${t.cls}`]) : [];
     const rL = t.provs.length ? rel(t.lics.flatMap((l) => t.provs.map((p) => `L:${t.biz}:${l}:${p}`))) : rel(t.lics.map((l) => `l:${t.biz}:${l}`));
-    const rK = rel(t.kws.map((k) => `k:${t.biz}:${k}`), Math.min(2, t.kws.length || 1));
+    // 사업 내용이 같은 공고: 기관 이름을 뺀 공고명 핵심어의 idf 코사인 CONTENT_MIN 이상
+    // ('위탁운영 서비스'처럼 흔한 낱말만 겹치는 공고는 뺀다: 사용자 사례 R26BK01872791 건강검진 공고에 정보시스템 업체)
+    const tw = new Map(t.kws.map((k) => [k, I.idf(t.biz, k)]));
+    const tn = Math.sqrt([...tw.values()].reduce((s, v) => s + v * v, 0)) || 1;
+    const cos = (i: number) => {
+      const n = notices[i];
+      let dot = 0, nn = 0;
+      for (const k of n.kws) { const w = I.idf(t.biz, k); nn += w * w; const a = tw.get(k); if (a) dot += a * w; }
+      return dot / (tn * (Math.sqrt(nn) || 1));
+    };
+    const rK = rel(t.kws.map((k) => `k:${t.biz}:${k}`)).filter((i) => cos(i) >= CONTENT_MIN);
     const rA = t.agency ? rel([`a:${t.biz}:${t.agency}`]) : [];
-    const tk = new Set(t.kws);
-    const rS = rA.filter((i) => { const n = notices[i]; let c = 0; for (const k of n.kws) if (tk.has(k)) c++; return c >= Math.min(2, tk.size || 1) && !siblingProject(t.title, n.title); });
+    const rS = rA.filter((i) => cos(i) >= CONTENT_MIN && !siblingProject(t.title, notices[i].title));
     const rels = [rC, rL, rK, rA, rS];
     const sets = rels.map((r) => { const m = new Map<number, number>(); for (const i of r) for (const f of notices[i].firms) m.set(f, (m.get(f) ?? 0) + 1); return { m, n: r.length }; });
     const pool = new Map<number, number>();
-    for (const s of [sets[0], sets[1], sets[2], sets[4]]) for (const [f, c] of s.m) pool.set(f, (pool.get(f) ?? 0) + c / Math.max(1, s.n));
+    // 후보: 사업 내용이 같은 공고·같은 사업의 참가업체. 공사는 같은 업종(지역), 물품은 같은 세부품명 참가업체도 (용역 세부품명·업종은 넓어 특징으로만 쓴다)
+    const src = t.biz === "공사" ? [sets[1], sets[2], sets[4]] : t.biz === "물품" ? [sets[0], sets[2], sets[4]] : [sets[2], sets[4]];
+    for (const s of src) for (const [f, c] of s.m) pool.set(f, (pool.get(f) ?? 0) + c / Math.max(1, s.n));
     const list = [...pool].sort((a, b) => b[1] - a[1]).slice(0, CAND_MAX).map(([f]) => f);
     const dn = dayNum(t.date);
     const X = list.map((f) => {
       const v: number[] = [];
       for (const s of sets) { const c = s.m.get(f) ?? 0; v.push(Math.log1p(c), s.n ? c / s.n : 0); }
       const ld = I.last.get(f);
-      v.push(Math.log1p(I.cnt.get(f) ?? 0), Math.log1p(ld ? dn - ld : 400), Math.log1p(sets[0].n + sets[1].n + sets[2].n), Math.log1p(I.wins.get(names[f]) ?? 0));
+      v.push(Math.log1p(I.cnt.get(f) ?? 0), Math.log1p(ld ? Math.max(0, dn - ld) : 400), Math.log1p(sets[0].n + sets[1].n + sets[2].n), Math.log1p(I.wins.get(names[f]) ?? 0));
       return v;
     });
     // 화면: 관계 공고(세부품명·업종·핵심어·같은 사업)에서의 참가·낙찰 횟수
-    const relAll = new Set([...rC, ...rL, ...rK, ...rS]);
+    const relAll = new Set(t.biz === "공사" ? [...rL, ...rK, ...rS] : t.biz === "물품" ? [...rC, ...rK, ...rS] : [...rK, ...rS]);
     return { list, X, relAll, nRel: relAll.size };
   }
 
@@ -153,12 +169,36 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
   }
   if (!X.length) return undefined;
   const score = trainLR(X, y);
+  const showOf = (ps: number[]) => Math.max(1, Math.min(SHOW_MAX, Math.round(ps.slice(0, SHOW_MAX).reduce((s, x) => s + x, 0))));
+  // 되짚어 보기 (PART_CHECK): 최근 4주 공고를 16~4주 전 참가 기록으로 예측해 실제 참가와 비교
+  if (process.env.PART_CHECK) {
+    const testIdx = index(wk(16), wk(4));
+    const acc = new Map<string, { cases: number; empty: number; names: number; hit: number; win: number }>();
+    const put = (k: string, list: number[], t: Notice, parts: Set<number>) => {
+      for (const key of [k, `${k} ${t.biz}`]) {
+        const x = acc.get(key) ?? acc.set(key, { cases: 0, empty: 0, names: 0, hit: 0, win: 0 }).get(key)!;
+        x.cases++; if (!list.length) { x.empty++; continue; }
+        x.names += list.length; x.hit += list.filter((f) => parts.has(f)).length; if (list.some((f) => names[f] === t.winner)) x.win++;
+      }
+    };
+    let n = 0;
+    for (let i = notices.length - 1; i >= 0 && n < 2000; i--) {
+      const t = notices[i];
+      if (t.date < wk(4) || t.firms.length < 2) continue;
+      n++;
+      const parts = new Set(t.firms), c = cands(t, testIdx);
+      const ranked = c.list.map((f, j) => [f, score(c.X[j])] as const).sort((a, b) => b[1] - a[1]);
+      put("고정 8곳", ranked.slice(0, 8).map((x) => x[0]), t, parts);
+      put("확률 합만큼", ranked.slice(0, ranked.length ? showOf(ranked.map((x) => x[1])) : 0).map((x) => x[0]), t, parts);
+    }
+    for (const [k, x] of [...acc].sort()) console.log(`PART_CHECK ${k} | 공고 ${x.cases} | 빈 목록 ${(x.empty / x.cases * 100).toFixed(1)}% | 평균 ${(x.names / Math.max(1, x.cases - x.empty)).toFixed(1)}곳 | 실제 참가 ${(x.hit / Math.max(1, x.names) * 100).toFixed(1)}% | 낙찰자 포함 ${(x.win / x.cases * 100).toFixed(1)}%`);
+  }
   const nowIdx = index(wk(12), "9999");
   console.log(`참가 예측 모델: 후보 ${X.length.toLocaleString()}줄 학습, ${Math.round((Date.now() - t0) / 1000)}초`);
 
   /** 지금 공고의 참가 예상 기업: 참가 확률 높은 순, 상위 12곳 확률 합만큼 (1~12곳) */
   function query(p: PartTarget): NeighborLikely | undefined {
-    const t: T = { title: p.title, date: p.date, biz: bizOf(p.biz), agency: p.agency, cls: p.cls, lics: licNames(p.lic), provs: provs(p.region), kws: kwsOf(p.title, p.agency) };
+    const t: T = { title: p.title, date: today, biz: bizOf(p.biz), agency: p.agency, cls: p.cls, lics: licNames(p.lic), provs: provs(p.region), kws: kwsOf(p.title, p.agency) };
     const c = cands(t, nowIdx);
     const ok = (f: number) => {
       const reg = ind.get(biznos[f]);
@@ -166,7 +206,7 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
     };
     const ranked = c.list.map((f, i) => [f, score(c.X[i])] as const).filter(([f]) => names[f] && ok(f)).sort((a, b) => b[1] - a[1]);
     if (!ranked.length) return undefined;
-    const show = Math.max(1, Math.min(SHOW_MAX, Math.round(ranked.slice(0, SHOW_MAX).reduce((s, x) => s + x[1], 0))));
+    const show = showOf(ranked.map((x) => x[1]));
     const top = ranked.slice(0, SHOW_MAX);
     const parts = new Map<number, number>(), wins = new Map<string, number>();
     const want = new Set(top.map((x) => x[0]));

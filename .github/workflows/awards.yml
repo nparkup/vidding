@@ -101,6 +101,7 @@ jobs:
       SCORECARD_ONLY: '1'
       SCORECARD_DRY: '1'
       ELIG_TRIAL: '1'
+      MATCH_TRIAL: '200'
       # 확인 대상에 더할 묶음 공고(업무 둘 이상을 함께 뽑는 공고) 수
       CHECK_BUNDLES: ${{ inputs.mode == 'index' && '9' || '' }}
       SAMPLE_AGENCIES: ${{ inputs.sample_agencies }}

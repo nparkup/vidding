@@ -1177,6 +1177,7 @@ async function scorecardStep(ix: Awaited<ReturnType<typeof buildIndexes>>, opts:
   const until = shiftDay(win.from, -CUTOFF_DAYS);
   const groups = similarGroups(ix.rows, shiftDay(until, -365 * SIMILAR_YEARS), until);
   const sc = computeScorecard(ix, groups, win);
+  if (process.env.MATCH_TRIAL && process.env.ANTHROPIC_API_KEY) await matchTrial();
   const all = sc.kinds.find((k) => k.key === "전체");
   const p = (x: number, n: number) => `${n ? Math.round((x / n) * 1000) / 10 : 0}%`;
   console.log(`예측 성적표 ${win.from}~${win.to}: 공고 ${all?.n.toLocaleString() ?? 0}건 · 낙찰금액 ${all?.amount.n.toLocaleString() ?? 0}건 오차 중앙값 ${all?.amount.med ?? 0}% (±3% 안 ${all ? p(all.amount.in[1], all.amount.n) : "-"}) · 기준표 하한율 일치 ${p(sc.table.matched, sc.table.compared)} · ${Math.round((Date.now() - t0) / 1000)}초`);
@@ -1539,6 +1540,33 @@ async function relateTrial(trial: Trial[]) {
     console.log(`RELATE_TRIAL 합계: ${done}건, 후보 ${cands}건 중 같음 ${same}건, 공고당 입력 ${Math.round(tin / done)} 출력 ${Math.round(tout / done)} 토큰`);
     console.log(`RELATE_EVAL 전년도 찾음 ${priorB}→${priorA}건 / ${done}건 · 낙찰률 오차 중앙값 ${med(errs.get("낙찰률 전"))}→${med(errs.get("낙찰률 후"))}%p (${errs.get("낙찰률 후")?.length ?? 0}건) · 참가업체 오차 중앙값 ${Math.round(med(errs.get("참가 전")) * 100)}→${Math.round(med(errs.get("참가 후")) * 100)}%`);
   }
+}
+
+/** 임시 시험: 규칙이 고른 같은 사업(history)·애매 후보(maybe)·고르지 않은 같은 기관 비슷한 공고(others)를 판독으로 확인 */
+async function matchTrial() {
+  const { MATCH } = await import("./scorecard");
+  const { default: Anthropic } = await import("@anthropic-ai/sdk");
+  const { relateWithAI } = await import("../../src/lib/awards/relate");
+  const client = new Anthropic({ maxRetries: 2 });
+  let hN = 0, hSame = 0, mN = 0, mSame = 0, oN = 0, oSame = 0, pN = 0, pSame = 0, noneH = 0, missedAll = 0, done = 0;
+  for (const t of MATCH) {
+    const cands = [...t.history, ...t.maybe, ...t.others];
+    if (!cands.length) continue;
+    try {
+      const r = await relateWithAI(client, t.subject, { maybe: cands });
+      const same = new Set(r.same);
+      done++;
+      const hs = t.history.filter((x) => same.has(x.no)).length;
+      hN += t.history.length; hSame += hs;
+      mN += t.maybe.length; mSame += t.maybe.filter((x) => same.has(x.no)).length;
+      const os = t.others.filter((x) => same.has(x.no)).length;
+      oN += t.others.length; oSame += os;
+      if (t.prior) { pN++; if (same.has(t.prior)) pSame++; }
+      if (!t.history.length) { noneH++; if (t.maybe.some((x) => same.has(x.no)) || os) missedAll++; }
+      if (done <= 25) console.log(`MATCH ${t.subject.title} (${t.subject.agency}) | 규칙 같은 사업 ${t.history.length}건 중 같음 ${hs} [${t.history.filter((x) => !same.has(x.no)).map((x) => x.title).join(" / ").slice(0, 200)}] | 놓친 것 ${[...t.maybe, ...t.others].filter((x) => same.has(x.no)).map((x) => x.title).join(" / ").slice(0, 200)}`);
+    } catch (e) { console.log(`MATCH 실패 ${(e as Error).message.slice(0, 120)}`); }
+  }
+  console.log(`MATCH_EVAL 공고 ${done}건: 규칙이 고른 같은 사업 ${hN}건 중 판독도 같음 ${hSame} · 직전 낙찰 ${pN}건 중 같음 ${pSame} · 애매 후보 ${mN}건 중 같음 ${mSame} · 고르지 않은 같은 기관 비슷한 공고 ${oN}건 중 같음 ${oSame} · 같은 사업을 못 찾은 공고 ${noneH}건 중 실제로 있던 것 ${missedAll}`);
 }
 
 async function indexMode() {

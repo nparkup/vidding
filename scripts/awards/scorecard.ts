@@ -15,6 +15,8 @@ import type { ShardRow } from "../../src/lib/awards/format";
 import { criteriaSheet, tableCheck, usableLwlt, type EvalBasis } from "../../src/lib/criteria";
 import { predict, DEFAULT_COMPANY } from "../../src/lib/evalscore";
 import { classify } from "../../src/lib/classify";
+import { similarity } from "../../src/lib/textSim";
+import type { PastAward } from "../../src/lib/awards/analysis";
 import type { ExampleRow, KindRow, Scorecard, WeekRow } from "../../src/lib/scorecard";
 
 /** 예측에 쓰는 자료의 끝: 개찰일보다 이만큼 앞선 낙찰까지 (공고가 나와 개찰까지 보통 2~3주) */
@@ -71,6 +73,14 @@ export function computeScorecard(
     const a = analyzeBid(target, agencyRows, groups, range, { kw: ix.kw });
     const fc = forecast(a, { contractMethod: target.contractMethod, lowerLimitRate: r[22] || undefined });
     const ks = [kind, "전체"];
+    // 임시 시험: 같은 사업 이어 붙이기 정확도 (표본만 모은다. 판정은 collect.ts scorecardStep)
+    if (process.env.MATCH_TRIAL && MATCH.length < Number(process.env.MATCH_TRIAL) && (++matchSeen) % 37 === 0 && agencyRows?.length) {
+      const inH = new Set([...a.history.map((x) => x.no), ...(a.maybe ?? []).map((x) => x.no)]);
+      const others = agencyRows.filter((x) => x[2] < posted && x[3] === biz && !inH.has(x[0]) && x[0] !== r[2] && x[2] >= shiftDay(posted, -365 * 4))
+        .map((x) => ({ x, s: similarity(r[5], x[1]) })).sort((p, q) => q.s - p.s).slice(0, 5)
+        .map(({ x, s }) => ({ no: x[0], title: x[1], date: x[2], amount: x[4], base: x[9], bidders: x[6], winner: x[12], similarity: s } as unknown as PastAward));
+      MATCH.push({ subject: { title: r[5], agency: r[6], baseAmount: base || r[12], postedAt: posted }, history: a.history.slice(0, 8), prior: a.prior?.no, maybe: a.maybe ?? [], others });
+    }
     for (const k of ks) acc(k).n++;
 
     // 낙찰률·낙찰금액 (금액은 기초금액이 있는 공고만: 예상 낙찰금액 = 기초금액 × 예상 사정율 × 예상 낙찰률)
@@ -166,3 +176,6 @@ export function computeScorecard(
     examples,
   };
 }
+
+export const MATCH: { subject: { title: string; agency: string; baseAmount: number; postedAt: string }; history: PastAward[]; prior?: string; maybe: PastAward[]; others: PastAward[] }[] = [];
+let matchSeen = 0;

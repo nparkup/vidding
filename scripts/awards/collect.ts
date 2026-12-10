@@ -905,6 +905,7 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   }
   console.log(`분석 색인: 공고명 핵심어 ${kwCount.toLocaleString()}개 (공고 ${kwN.toLocaleString()}건, ${fmtGB(kwBytes)})`);
   const kw: KwLookup = { n: kwN, get: (k: string): KwPosting | undefined => kwFiles[Number(kwBucket(k))].kw[k] };
+  if (ctx.light && process.env.LIKELY_CHECK) await buildNeighbors(rows, upload); // 임시 시험(PR 전 삭제)
   if (ctx.light) return { rows, buckets, similar: out, kw };
   // 기업명 색인은 10년치 업체 27만 곳을 1,024개 파일로 다시 올려 10분 넘게 걸린다. 업체 이름이 시간 단위로 바뀔 일은 없어 하루 한 번만 만든다
   if (fullRun) await buildCorpIndex(all, upload);
@@ -946,6 +947,8 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
   const today = iso(ymd(kstNow()));
   const model = buildLikelyModel(rows, today, { check: !!process.env.LIKELY_CHECK });
   const out: NeighborFile = { v: 1, builtAt: new Date().toISOString(), items: {} };
+  // 확인용: 이 공고들의 참가 예상 기업을 로그에 찍는다 (LIKELY_CASES, 쉼표로 구분)
+  const cases = new Set((process.env.LIKELY_CASES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
   for (const b of items) {
     if (!b.bidNtceNo || !b.title || out.items[b.bidNtceNo] || b.source === "apt") continue;
     const q = model.query({
@@ -953,6 +956,7 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
       region: b.regionRaw ?? (b.regions?.length ? b.regions.join(",") : b.region ?? ""), amount: b.baseAmount ?? 0, date: (b.postedAt ?? today).slice(0, 10),
     });
     if (q) out.items[b.bidNtceNo] = q;
+    if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | ${(q?.corps ?? []).map((c) => `${c[0]}(${c[1]}/${c[2]})`).join(", ")}`);
   }
   const body = gzipSync(Buffer.from(JSON.stringify(out)));
   await upload("idx/neighbors.json.gz", body);

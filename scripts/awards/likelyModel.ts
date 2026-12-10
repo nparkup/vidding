@@ -20,6 +20,8 @@ const D = 2 ** 22;
 const MAX = 12;
 /** 공고당 후보 업체 수 (가벼운 점수로 먼저 자른다) */
 const CAND = 300;
+/** 후보를 모을 사업 내용이 같은 과거 낙찰 수·업체 수 */
+const WIDE = 200, WIDE_CORPS = 400;
 /** 학습 공고 수 */
 const TRAIN = 3000;
 
@@ -78,17 +80,23 @@ type Stats = ReturnType<typeof buildStats>;
 /** 지금 공고 (낙찰 줄 또는 사이트 공고) */
 export interface LikelyTarget extends NeighborTarget { region: string; amount: number; date: string }
 
-/** 공고 하나의 후보 업체·특징, 화면에 보일 낙찰·상위 횟수 */
-function candidates(t: LikelyTarget, st: Stats, firms: Firms, nb: NeighborLikely | undefined) {
+/**
+ * 공고 하나의 후보 업체·특징, 화면에 보일 낙찰·상위 횟수.
+ * 후보는 사업 내용이 같은 과거 낙찰에서만 모은다: 공고 특징 코사인(기관 이름 뺀 공고명 핵심어 코사인 0.5 이상) 이웃 WIDE건의 업체,
+ * 공사는 같은 업종(지역 제한이면 그 지역 이력 있는 업체), 물품은 같은 세부품명.
+ * 같은 기관 이력만으로는 후보에 넣지 않는다 (사용자 사례 R26BK01872791 IBK기업은행 건강검진에 같은 은행 IT·카드 사업 업체가 나왔다).
+ * 같은 기관 이력은 후보 안에서 순위를 매기는 특징으로만 쓴다.
+ */
+function candidates(t: LikelyTarget, st: Stats, firms: Firms, nb: NeighborLikely | undefined, wide: NeighborLikely | undefined) {
   const biz = bizOf(t.biz), ls = licNames(t.lic), ps = provs(t.region), band = bandOfAmount(t.amount), dn = dayNum(t.date);
   const gA = st.getter(`a:${t.agency}`), gAw = st.getter(`A:${t.agency}`), gC = t.cls ? st.getter(`c:${t.cls}`) : () => 0, gCw = t.cls ? st.getter(`C:${t.cls}`) : () => 0;
   const gT = st.getter(`t:${biz}`), gW = st.getter(`w:${biz}`), gN = st.getter(`n:${biz}:${band}`);
   const gP = ps.map((p) => st.getter(`p:${biz}:${p}`)), gL = ls.map((l) => st.getter(`l:${l}`)), gLw = ls.map((l) => st.getter(`L:${l}`));
   const pool = new Map<number, number>();
   const bump = (f: number, s: number) => pool.set(f, (pool.get(f) ?? 0) + s);
-  if (t.agency) for (const f of st.list(`a:${t.agency}`)) bump(f, 3 * Math.log1p(gA(f)));
-  if (t.cls) for (const f of st.list(`c:${t.cls}`)) bump(f, 2 * Math.log1p(gC(f)));
-  ls.forEach((l, li) => { for (const f of st.list(`l:${l}`)) {
+  (wide?.corps ?? []).forEach(([name, w, tp], i) => bump(firms.id(name), 5 + Math.log1p(w * 2 + tp) - Math.log1p(i)));
+  if (biz === "물품" && t.cls) for (const f of st.list(`c:${t.cls}`)) bump(f, 2 * Math.log1p(gC(f)));
+  if (biz === "공사") ls.forEach((l, li) => { for (const f of st.list(`l:${l}`)) {
     let s = Math.log1p(gL[li](f));
     if (ps.length) { const pv = gP.reduce((m, g) => m + g(f), 0); if (!pv) continue; s += Math.log1p(pv); }
     bump(f, s);
@@ -174,7 +182,7 @@ function train(rows: ShardRow[], from: string, until: string) {
     if (!r[6] || !r[1] || methodCode(r[11]) === "O") continue;
     n++;
     const t = targetOf(r);
-    const cd = candidates(t, st, firms, nbIx.query(t, MAX));
+    const cd = candidates(t, st, firms, nbIx.query(t, MAX), nbIx.query(t, WIDE_CORPS, undefined, WIDE));
     cd.firms.forEach((f, i) => { X.push(cd.X[i]); y.push(firms.names[f] === r[1] ? 1 : 0); });
   }
   return { score: trainLR(X, y), cases: n, rowsX: X.length };
@@ -199,7 +207,7 @@ export function buildLikelyModel(rows: ShardRow[], today: string, opt: { check?:
       if (!r[6] || !r[1] || methodCode(r[11]) === "O") continue;
       n++;
       const t = targetOf(r), nb = nbIx.query(t, MAX);
-      const cd = candidates(t, st, firms, nb);
+      const cd = candidates(t, st, firms, nb, nbIx.query(t, WIDE_CORPS, undefined, WIDE));
       const top = cd.firms.map((f, i) => [firms.names[f], m.score(cd.X[i])] as const).sort((x, y) => y[1] - x[1]).slice(0, 8).map((x) => x[0]);
       const old = (nb?.corps ?? []).slice(0, 8).map((c) => c[0]);
       if (old.includes(r[1])) a++;
@@ -216,7 +224,7 @@ export function buildLikelyModel(rows: ShardRow[], today: string, opt: { check?:
   /** 지금 공고의 참가 예상 기업 (점수 높은 순, 없으면 undefined) */
   function query(t: LikelyTarget): NeighborLikely | undefined {
     const nb = nbIx.query(t, MAX);
-    const cd = candidates(t, st, firms, nb);
+    const cd = candidates(t, st, firms, nb, nbIx.query(t, WIDE_CORPS, undefined, WIDE));
     if (!cd.firms.length) return undefined;
     const corps = cd.firms.map((f, i) => ({ f, s: m.score(cd.X[i]), sh: cd.shown[i] })).sort((x, y) => y.s - x.s).slice(0, MAX)
       .map(({ f, sh }) => [firms.names[f], sh[0], sh[1]] as NeighborCorp);

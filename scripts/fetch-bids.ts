@@ -23,10 +23,11 @@ import { accumulateNuriResults } from "./awards/nuriStore";
 import type { NuriBidsFile, NuriDocs } from "../src/lib/nuri";
 import { fetchD2bBids } from "../src/lib/nara/d2b";
 import type { D2bBidsFile } from "../src/lib/d2b";
-import { usableLwlt } from "../src/lib/criteria";
+import { usableLwlt, tableCheck } from "../src/lib/criteria";
+import { learnedLwlt, lwltKey } from "../src/lib/awards/lwltTable";
 import { jointAllowed } from "../src/lib/noticeInfo";
 import { buildAwardStats } from "../src/lib/nara/awardStats";
-import { awardAnalysesFromR2, logPredictions, awardStatsFromR2, recentNoticeClasses, awardMeta, aptMeta, rateTableFromR2, agencySummariesFromR2, industrySummariesFromR2, recentAwardsFromR2, uploadAssessShards } from "./awards/forBuild";
+import { awardAnalysesFromR2, logPredictions, lwltTableFromR2, awardStatsFromR2, recentNoticeClasses, awardMeta, aptMeta, rateTableFromR2, agencySummariesFromR2, industrySummariesFromR2, recentAwardsFromR2, uploadAssessShards } from "./awards/forBuild";
 import type { AwardCount } from "../src/lib/awards/format";
 import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
@@ -212,6 +213,23 @@ async function main() {
         if (v !== undefined && bid.lowerLimitRate !== v) { bid.lowerLimitRate = v; fixed++; }
       }
       console.log(`낙찰하한율: 공고 값으로 ${fixed}건 바꿈`);
+      // 공고에 하한율이 없는 적격심사: 임시값 대신 최근 낙찰 자료로 만든 낙찰방법 이름별 하한율 (src/lib/awards/lwltTable.ts)
+      try {
+        const lt = await lwltTableFromR2();
+        let none = 0, filled = 0;
+        for (const bid of items) {
+          const basis = r.quals[bid.id]?.basis;
+          if (bid.contractMethod !== "적격심사" || usableLwlt(basis?.lwlt) !== undefined) continue;
+          none++;
+          if (!lt || !basis?.method) continue;
+          const chk = tableCheck(bid, basis);
+          const v = learnedLwlt(lt, chk.kind, lwltKey(bid.bizType ?? "용역", basis.method.split(" / ").pop() ?? basis.method, chk.lowerLimit), chk.lowerLimit);
+          if (v !== undefined && bid.lowerLimitRate !== v) { bid.lowerLimitRate = v; filled++; }
+        }
+        console.log(`낙찰하한율: 공고 값이 없는 적격심사 ${none}건 중 ${filled}건을 최근 낙찰 자료 값으로 바꿈`);
+      } catch (e) {
+        console.warn("낙찰하한율 표 건너뜀:", e instanceof Error ? e.message : e);
+      }
       // 업종 제한 코드 (참가 예상 기업 자격 거르기, scripts/awards/collect.ts buildNeighbors)
       let lg = 0;
       for (const bid of items) {

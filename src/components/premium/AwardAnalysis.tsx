@@ -191,6 +191,7 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
           </div>
         )}
       </dl>
+      {analysis?.rateBand && kind && methodCode(kind.contractMethod) === "S" && <BidChanceTable band={analysis.rateBand} priceBase={prePrice || baseAmount} fromPre={prePrice > 0} />}
       {analysis && kind && <AccuracyNote bizType={kind.bizType} contractMethod={kind.contractMethod} />}
     </section>
   );
@@ -551,6 +552,39 @@ function RateDist({ q, bidRate, floor, isNego, base }: { q: [number, number, num
         회색은 낙찰률 10~90% 구간, 초록은 가운데 절반, 검은 선은 중앙값{floor ? ", 빨간 선은 이 공고의 낙찰하한율" : ""}입니다.
         {isNego ? " 협상계약은 기술점수가 순위를 정해 낙찰률이 넓게 퍼집니다." : ""}
       </p>
+    </div>
+  );
+}
+
+/**
+ * 규격가격동시입찰: 투찰 금액별 낙찰 가능성. 참가가 보통 2곳이라 낙찰금액 하나를 맞히기 어려워, 과거 낙찰률 분포를 그대로 센 표를 보여 준다.
+ * 가능성 = 과거 같은 방식 공고에서 낙찰자가 그 비율보다 높게 쓴 공고의 비율 (그 금액이면 낙찰자보다 낮았다)
+ */
+function BidChanceTable({ band, priceBase, fromPre }: { band: NonNullable<AwardAnalysis["rateBand"]>; priceBase: number; fromPre: boolean }) {
+  const rows = [
+    { rate: band.q[3], chance: 25 },
+    { rate: band.q[2], chance: 50 },
+    { rate: band.q[1], chance: 75 },
+    { rate: band.q[0], chance: 90 },
+  ].filter((r, i, v) => r.rate > 0 && (i === 0 || r.rate < v[i - 1].rate));
+  if (rows.length < 2) return null;
+  return (
+    <div className="mt-4 border-t border-ink-100 pt-4">
+      <h4 className="text-sm font-bold text-ink">투찰 금액별 낙찰 가능성</h4>
+      <p className="mt-1 text-xs leading-relaxed text-ink-500">
+        {band.scope === "agency" ? "이 기관의" : "같은 업무의"} 규격가격동시입찰 최근 {band.n.toLocaleString()}건에서, 낙찰자가 아래 금액보다 높게 쓴 공고의 비율입니다. 규격 평가를 통과했을 때 기준입니다.
+      </p>
+      <ul className="mt-3 divide-y divide-ink-100 text-sm">
+        {rows.map((r) => (
+          <li key={r.chance} className="flex items-baseline justify-between gap-3 py-2">
+            <span className="min-w-0">
+              {priceBase > 0 ? <b className="tabular-nums [overflow-wrap:anywhere]">{won(Math.floor((priceBase * r.rate) / 100))}</b> : <b className="tabular-nums">{pct(r.rate)}</b>} 이하
+              {priceBase > 0 && <span className="block text-xs text-ink-400">{fromPre ? "예상 예정가격" : "기초금액"}의 {pct(r.rate)}</span>}
+            </span>
+            <span className="shrink-0 whitespace-nowrap tabular-nums text-ink-700">10건 중 약 <b className="text-mint-700">{r.chance === 25 ? "2~3" : r.chance === 75 ? "7~8" : r.chance / 10}건</b></span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

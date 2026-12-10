@@ -87,7 +87,7 @@ export default function AccuracyPage() {
               100건 중 <b>{amt3}건</b>이 실제 낙찰금액과 <b>3% 안</b>으로 맞았습니다.{best[0] && <> {best[0].label} 공고는 {per100(best[0].x, best[0].n)}건까지 맞습니다.</>}
             </Headline>
             <Headline big={table} grade={gradeOf(table)} title="입찰점수 평가 기준표">
-              적격심사 공고 100건 중 <b>{table}건</b>은 점수 계산에 쓰는 평가 기준표가 공고와 정확히 맞았습니다.{pps && <> 조달청 기준 공고는 {per100(pps.matched, pps.compared)}건입니다.</>}
+              적격심사 공고 100건 중 <b>{table}건</b>은 평가 기준표의 낙찰하한율이 공고와 정확히 같았습니다.{pps && <> 조달청 기준 공고는 {per100(pps.matched, pps.compared)}건입니다.</>}
             </Headline>
             <Headline big={rate1} grade={gradeOf(rate1)} title="낙찰률">
               100건 중 <b>{rate1}건</b>은 예상 낙찰률이 실제와 <b>1%p 안</b>이었습니다.
@@ -120,7 +120,7 @@ export default function AccuracyPage() {
             />
             <Item
               q="입찰점수 평가 기준표는 맞나요?" big={table} basis="기준표로 계산한 하한율 = 공고 하한율"
-              note={<>업체별 실제 평가점수는 공개되지 않아 점수끼리는 비교할 수 없습니다. 그래서 점수 계산의 바탕인 기준표가 공고와 같은지 봅니다. 행정안전부·기관 자체 기준은 기관마다 세부 값이 달라 예측 화면에 '추정'으로 표시합니다. 실제 낙찰자의 투찰률이 기준표로 계산한 통과 가능 구간 안에 있었던 공고는 100건 중 {per100(sc.table.inside, sc.table.winners)}건입니다.</>}
+              note={<>업체별 실제 평가점수는 공개되지 않아 점수끼리는 비교할 수 없습니다. 그래서 점수 계산의 바탕인 기준표의 낙찰하한율이 공고와 같은지 봅니다. 공고에 하한율이 적혀 있으면 예측은 늘 공고 값을 씁니다. 행정안전부·기관 자체 기준은 배점 구조가 기관마다 달라 예측 화면에 '추정'으로 표시합니다. 실제 낙찰자의 투찰률이 기준표로 계산한 통과 가능 구간 안에 있었던 공고는 100건 중 {per100(sc.table.inside, sc.table.winners)}건입니다.</>}
               rows={sc.table.byKind.filter((b) => b.compared >= MIN_ROW).map((b) => ({ label: `${b.kind} 기준`, x: b.matched, n: b.compared }))}
             />
             <Item

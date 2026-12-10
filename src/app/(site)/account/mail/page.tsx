@@ -14,8 +14,8 @@ export default async function Page() {
       <MailSettings />
       <section className="mt-8">
         <h2 className="text-lg font-bold">메일 미리보기</h2>
-        <p className="mt-1 text-sm text-ink-500">예시 조건(관심 키워드 청소·경비, 관심 업종 시설관리·방역·소독, 관심 지역 경기)으로 오늘 진행 중인 실제 공고를 골랐습니다. 받는 메일에는 묶음마다 10건까지 실립니다.</p>
-        <div className="mt-4"><MailFrame html={html} height={720} /></div>
+        <p className="mt-1 text-sm text-ink-500">예시 조건(관심 키워드 청소·경비, 관심 업종 시설관리·방역·소독, 관심 지역 경기)으로 오늘 진행 중인 실제 공고를 골랐을 때 메일 맨 위에 보이는 요약입니다. 그 아래로 먼저 볼 공고 3건, 공고 분석 그래프, 묶음별 공고(묶음마다 10건까지)가 이어집니다.</p>
+        <div className="mt-4"><MailFrame html={html} /></div>
       </section>
     </>
   );

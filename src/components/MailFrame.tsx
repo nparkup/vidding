@@ -1,12 +1,7 @@
-/** 맞춤 공고 메일 미리보기: 발송 메일과 같은 HTML(lib/mailSample)을 iframe 으로 보여 준다 (메일 스타일이 사이트 스타일과 섞이지 않게) */
-export function MailFrame({ html, height = 640, title = "맞춤 공고 메일 미리보기" }: { html: string; height?: number; title?: string }) {
-  return (
-    <div className="overflow-hidden rounded-2xl border border-ink-100 bg-paper shadow-lift">
-      <div className="flex items-center justify-between gap-2 border-b border-ink-100 bg-white px-4 py-2.5 text-xs text-ink-400">
-        <span className="truncate">받은편지함 · 영업일 아침</span>
-        <span className="shrink-0 rounded-full bg-mint-50 px-2 py-0.5 font-bold text-mint-600">새 메일</span>
-      </div>
-      <iframe title={title} srcDoc={html} className="block w-full bg-paper" style={{ height }} loading="lazy" />
-    </div>
-  );
+/**
+ * 맞춤 공고 메일 미리보기: 발송 메일의 남색 요약 카드(lib/mailSample, mailHtml summaryOnly)를 그대로 보여 준다.
+ * 받은편지함 틀·스크롤 창 없이 카드만 (사용자 요청 2026-12-10). 메일 HTML 은 인라인 스타일 표라 사이트 스타일과 섞이지 않는다.
+ */
+export function MailFrame({ html }: { html: string }) {
+  return <div className="overflow-hidden rounded-[20px] shadow-lift" dangerouslySetInnerHTML={{ __html: html }} />;
 }

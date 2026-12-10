@@ -152,6 +152,18 @@ export default function AccuracyPage() {
           </div>
         </section>
 
+        {/* 개찰 전에 남긴 예측 */}
+        {sc.live && sc.live.amount.n >= MIN_ROW && (
+          <section className="mt-16 sm:mt-20">
+            <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">개찰 전에 남긴 예측과 실제 결과</h2>
+            <p className="mt-2 text-sm leading-relaxed text-ink-500">예측 화면에 보였던 값을 개찰 전에 그대로 기록해 두고, 개찰 뒤 실제 결과와 맞춰 본 것입니다. 지난 공고를 다시 계산한 값이 아니라서 화면에서 보신 예측의 적중률 그대로입니다.</p>
+            <ul className="card mt-6 space-y-3 p-5 sm:p-6">
+              <Bar label="예상 낙찰금액 ±3% 안" x={sc.live.amount.in3} n={sc.live.amount.n} />
+              {sc.live.likely.n >= MIN_ROW && <Bar label="참가 예상 기업에 실제 낙찰업체 포함" x={sc.live.likely.in} n={sc.live.likely.n} />}
+            </ul>
+          </section>
+        )}
+
         {/* 주별 */}
         {sc.weeks.length > 0 && (
           <section className="mt-16 sm:mt-20">

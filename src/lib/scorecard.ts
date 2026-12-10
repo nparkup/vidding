@@ -77,6 +77,8 @@ export interface Scorecard {
   };
   /** 기간 안 공고를 고르지 않고 일정 간격으로 뽑은 예 */
   examples: ExampleRow[];
+  /** 개찰 전에 기록해 둔 예측과 실제 결과 비교 (2026-12-10부터 기록, 없으면 생략) */
+  live?: import("./awards/predLog").LiveScore;
 }
 
 export const pct = (x: number, n: number, digits = 1) => (n > 0 ? `${((x / n) * 100).toFixed(digits)}%` : "-");

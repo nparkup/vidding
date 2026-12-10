@@ -26,7 +26,7 @@ import type { D2bBidsFile } from "../src/lib/d2b";
 import { usableLwlt } from "../src/lib/criteria";
 import { jointAllowed } from "../src/lib/noticeInfo";
 import { buildAwardStats } from "../src/lib/nara/awardStats";
-import { awardAnalysesFromR2, awardStatsFromR2, recentNoticeClasses, awardMeta, aptMeta, rateTableFromR2, agencySummariesFromR2, industrySummariesFromR2, recentAwardsFromR2, uploadAssessShards } from "./awards/forBuild";
+import { awardAnalysesFromR2, logPredictions, awardStatsFromR2, recentNoticeClasses, awardMeta, aptMeta, rateTableFromR2, agencySummariesFromR2, industrySummariesFromR2, recentAwardsFromR2, uploadAssessShards } from "./awards/forBuild";
 import type { AwardCount } from "../src/lib/awards/format";
 import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
@@ -302,6 +302,15 @@ async function main() {
     } else console.log("낙찰 결과 분석: 낙찰 저장소 색인이 아직 없어 건너뜀");
   } catch (e) {
     console.warn("낙찰 결과 분석 건너뜀:", e instanceof Error ? e.message : e);
+  }
+  // 개찰 전 예측 기록 (성적표가 나중에 실제 결과와 비교). 실패해도 배포는 계속
+  if (analyses && process.env.CLOUDFLARE_API_TOKEN) {
+    try {
+      const lg = await logPredictions(items, analyses);
+      console.log(`개찰 전 예측 기록: 새 공고 ${lg.added}건 (파일 ${lg.files}개)`);
+    } catch (e) {
+      console.warn("개찰 전 예측 기록 건너뜀:", e instanceof Error ? e.message : e);
+    }
   }
   // 사정율 표본은 공개 파일에 넣지 않고 R2 에 올려 로그인 회원만 받게 한다 (src/lib/awards/assessShard.ts)
   if (analyses) {

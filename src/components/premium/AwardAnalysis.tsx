@@ -7,7 +7,9 @@ import { CHART } from "@/components/charts/useWidth";
 import { AmountRate } from "@/components/AmountRate";
 import { won, wonRate } from "@/lib/format";
 import { accountCall, authToken } from "@/lib/account";
-import { METHOD_NAME, priorOf, type AwardAnalysis, type Forecast, type LikelyBidder, type PartGroup, type PastAward, type Related, type SimilarStat, type WinChance } from "@/lib/awards/analysis";
+import type { Scorecard } from "@/lib/scorecard";
+import { useEffect, useState } from "react";
+import { METHOD_NAME, methodCode, priorOf, type AwardAnalysis, type Forecast, type LikelyBidder, type PartGroup, type PastAward, type Related, type SimilarStat, type WinChance } from "@/lib/awards/analysis";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
 
@@ -43,7 +45,7 @@ const LEVEL_TONE: Record<string, string> = {
 const exRow = ([no, title, , date, amount, rate, bidders, winner, wr]: NonNullable<SimilarStat["ex"]>[number]) => ({ key: no, date, winner, wr: wr ?? 0, amount, rate, bidders, title });
 
 /** 결과 패널 옆: 낙찰 결과로 본 경쟁 강도·낙찰 가능성·가격 기준 */
-export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis, step }: { fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null; step?: number | string }) {
+export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis, step, kind }: { fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null; step?: number | string; kind?: { bizType?: string; contractMethod: string } }) {
   if (!fc.competition && !fc.winRate) return null;
   const prePrice = fc.pre && baseAmount ? Math.round((baseAmount * fc.pre.value) / 100) : 0;
   // 비율은 금액을 기준으로 쓴다: 금액 = 공고 기초금액 × 비율 (예정가격은 개찰 때 정해짐), 비율은 그 금액 옆 보조값
@@ -185,7 +187,33 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
           </div>
         )}
       </dl>
+      {analysis && kind && <AccuracyNote bizType={kind.bizType} contractMethod={kind.contractMethod} />}
     </section>
+  );
+}
+
+let scorecardMemo: Promise<Scorecard | null> | undefined;
+const loadScorecard = () => (scorecardMemo ??= fetch(`${STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : ""}/scorecard.json`).then((r) => (r.ok ? (r.json() as Promise<Scorecard>) : null)).catch(() => null));
+
+/** 이 공고와 같은 구분(업무 + 낙찰방법)의 지난 공고에서 낙찰금액 예측이 실제와 얼마나 맞았는지 (예측 성적표 /accuracy 값) */
+function AccuracyNote({ bizType, contractMethod }: { bizType?: string; contractMethod: string }) {
+  const [row, setRow] = useState<{ key: string; n: number; in3: number; from: string; to: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const key = `${bizType === "공사" || bizType === "물품" ? bizType : "용역"} ${METHOD_NAME[methodCode(contractMethod)]}`;
+    loadScorecard().then((sc) => {
+      const k = sc?.kinds.find((x) => x.key === key);
+      if (live && sc && k && k.amount.n >= 30) setRow({ key, n: k.amount.n, in3: k.amount.in[1], from: sc.window.from, to: sc.window.to });
+    });
+    return () => { live = false; };
+  }, [bizType, contractMethod]);
+  if (!row) return null;
+  const p = Math.round((row.in3 / row.n) * 100);
+  return (
+    <p className="mt-4 border-t border-ink-100 pt-3 text-xs text-ink-500">
+      이 예측의 지난 적중률: {row.key} 공고 {row.n.toLocaleString()}건({row.from.slice(5).replace("-", ".")}~{row.to.slice(5).replace("-", ".")} 개찰) 중 <b className="text-ink">{p}%</b>가 예상 낙찰금액 ±3% 안에 들었습니다.{" "}
+      <a href={`${STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : ""}/accuracy`} className="text-mint-700 underline underline-offset-2">예측 성적표</a>
+    </p>
   );
 }
 

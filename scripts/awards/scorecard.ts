@@ -76,6 +76,7 @@ export function computeScorecard(
     const a = analyzeBid(target, agencyRows, groups, range, { kw: ix.kw });
     const lwFill = !(r[22] > 0) && m === "Q" ? lwTable[lwltKey(biz, sucsOf(r[11]))]?.v : undefined;
     if (lwFill) lwFilled++;
+    if (process.env.RATE_TRIAL && m === "Q" && !(r[22] > 0) && NOLW.length < 60 && Math.random() < 0.05) NOLW.push(JSON.stringify([r[2], r[4], r[5].slice(0, 30), r[11], r[8], r[10], r[12], r[20], r[21], r[23], r[24]]));
     const fc = forecast(a, { contractMethod: target.contractMethod, lowerLimitRate: r[22] || lwFill || undefined });
     const ks = [kind, "전체"];
     for (const k of ks) acc(k).n++;
@@ -214,7 +215,9 @@ function rateTrial(kind: string, r: ShardRow, a: NonNullable<ReturnType<typeof a
   }
 }
 const MIS = new Map<string, number>();
+const NOLW: string[] = [];
 function printRateTrial() {
+  for (const x of NOLW) console.log(`NOLW ${x}`);
   for (const [k, n] of [...MIS].sort((a, b) => b[1] - a[1]).slice(0, 150)) console.log(`TABLE_TRIAL ${n} ${k}`);
   const md = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? Math.round(quantile(s, 0.5) * 100) / 100 : 0; };
   const pct = (v: number[], lim: number) => (v.length ? Math.round((v.filter((e) => e <= lim).length / v.length) * 1000) / 10 : 0);

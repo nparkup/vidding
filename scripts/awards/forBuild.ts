@@ -21,6 +21,7 @@ import { agencyBucket, analyzeBid, forecast, keywords, kwBucket, type AgencyInde
 import { ASSESS_FEW, assessSamples, usesAssess } from "../../src/lib/awards/assess";
 import type { NeighborFile } from "../../src/lib/awards/neighbors";
 import { gzipSync } from "zlib";
+import { LWLT_TABLE_KEY, type LwltTable } from "../../src/lib/awards/lwltTable";
 import { predLogKey, type PredLogFile, type PredRec } from "../../src/lib/awards/predLog";
 
 const canUse = () => !!process.env.R2_LOCAL_DIR || (!!process.env.CLOUDFLARE_API_TOKEN && !!process.env.CLOUDFLARE_ACCOUNT_ID);
@@ -421,4 +422,11 @@ export async function logPredictions(items: Bid[], analyses: Record<string, Awar
     added += n; files++;
   }
   return { added, files };
+}
+
+/** 낙찰방법 이름별 최근 하한율 표 (없으면 null) */
+export async function lwltTableFromR2(): Promise<LwltTable | null> {
+  if (!canUse()) return null;
+  const gz = await r2Get(LWLT_TABLE_KEY).catch(() => null);
+  return gz ? (JSON.parse(gunzipSync(gz).toString("utf8")) as LwltTable) : null;
 }

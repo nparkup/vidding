@@ -17,6 +17,24 @@ import { predict, DEFAULT_COMPANY } from "../../src/lib/evalscore";
 import { classify } from "../../src/lib/classify";
 import type { ExampleRow, KindRow, Scorecard, WeekRow } from "../../src/lib/scorecard";
 import type { LiveScore, PredRec } from "../../src/lib/awards/predLog";
+import { LWLT_TABLE_DAYS, buildLwltTable, learnedLwlt, lwltKey, type LwltTable } from "../../src/lib/awards/lwltTable";
+
+/** 적격심사 낙찰 한 줄 → 하한율 표 키와 공고 하한율 (적격심사가 아니거나 하한율이 없으면 undefined) */
+export function lwltSample(r: ShardRow): { key: string; lwlt: number } | undefined {
+  const sucs = (r[11].split(" / ")[1] ?? "").trim();
+  if (!/^적격심사/.test(sucs)) return undefined;
+  const lwlt = usableLwlt(r[22] || undefined);
+  if (lwlt === undefined) return undefined;
+  const biz: "공사" | "물품" | "용역" = r[4] === "공사" || r[4] === "물품" ? r[4] : "용역";
+  const chk = tableCheck({ bizType: biz, baseAmount: r[12] || r[20], category: classify(r[5], r[19], biz) }, { method: sucs, presmpt: r[12] || undefined });
+  return { key: lwltKey(biz, sucs, chk.lowerLimit), lwlt };
+}
+/** [from, to] 개찰 낙찰로 하한율 표를 만든다 (rows 는 최근 순) */
+export function lwltTableOf(rows: ShardRow[], from: string, to: string): LwltTable {
+  const samples: { key: string; lwlt: number }[] = [];
+  for (const r of rows) { if (r[9] > to) continue; if (r[9] < from) break; const s = lwltSample(r); if (s) samples.push(s); }
+  return buildLwltTable(samples, from, to);
+}
 
 /** 예측에 쓰는 자료의 끝: 개찰일보다 이만큼 앞선 낙찰까지 (공고가 나와 개찰까지 보통 2~3주) */
 export const CUTOFF_DAYS = 14;
@@ -53,6 +71,10 @@ export function computeScorecard(
   const table = { compared: 0, matched: 0, winners: 0, inside: 0, byKind: new Map<string, { compared: number; matched: number }>() };
   const covered: ExampleRow[] = [];
   const best = { ...DEFAULT_COMPANY, creditGrade: "AAA" as const, pqScore: 100, techGrade: "T1", techStaff: 99, smallFirm: true, equityRatio: 999, currentRatio: 999 };
+
+  // 하한율 표: 기간 시작 CUTOFF_DAYS 앞까지의 최근 낙찰로 만든다 (기간 안 결과를 미리 보지 않게)
+  const lwHi = shiftDay(window.from, -CUTOFF_DAYS);
+  const lwTable = lwltTableOf(ix.rows, shiftDay(lwHi, -LWLT_TABLE_DAYS), lwHi);
 
   for (const r of ix.rows) {
     const date = r[9];
@@ -124,8 +146,12 @@ export function computeScorecard(
       const bid = { contractMethod: "적격심사" as const, bizType: biz, baseAmount: r[12] || base, category: classify(r[5], r[19], biz), lowerLimitRate: undefined };
       const chk = tableCheck(bid, basis);
       const lwlt = usableLwlt(basis.lwlt);
-      if (lwlt !== undefined && chk.lowerLimit !== undefined) {
-        const ok = Math.abs(lwlt - chk.lowerLimit) <= 0.02;
+      // 기준표 하한율: 조달청은 공식 표, 행정안전부·기관 자체는 최근 낙찰 자료로 만든 표 (같은 기관·같은 금액대 직전 값 우선)
+      const amt = r[12] || base;
+      const agLast = chk.kind === "기관 자체" ? (agencyRows ?? []).find((x) => x[7] === "Q" && x[2] < posted && x[3] === biz && x[11] >= 70 && x[11] <= 95 && x[8] > 0 && amt > 0 && x[8] / amt < 2 && amt / x[8] < 2)?.[11] : undefined;
+      const tableLw = learnedLwlt(lwTable, chk.kind, lwltKey(biz, sucs, chk.lowerLimit), chk.lowerLimit, agLast);
+      if (lwlt !== undefined && tableLw !== undefined) {
+        const ok = Math.abs(lwlt - tableLw) <= 0.02;
         table.compared++; if (ok) table.matched++;
         const bk = table.byKind.get(chk.kind) ?? table.byKind.set(chk.kind, { compared: 0, matched: 0 }).get(chk.kind)!;
         bk.compared++; if (ok) bk.matched++;

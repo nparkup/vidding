@@ -18,6 +18,8 @@ import { AnalysisEngine } from "@/components/home/AnalysisEngine";
 import { AgencyMark } from "@/components/home/AgencyMark";
 import { agencyLogoKey } from "@/lib/agencyLogos";
 import { MatchDemo } from "@/components/MatchDemo";
+import { MailFrame } from "@/components/MailFrame";
+import { sampleMailHtml } from "@/lib/mailSample";
 import { bidPriceGuide, documentChecklist, evaluate, rank } from "@/lib/analysis";
 import { buildDigest } from "@/lib/digest";
 import { dday, won } from "@/lib/format";
@@ -100,6 +102,7 @@ export default async function Home() {
   const client = SEED_CLIENTS[0];
   const digest = buildDigest(client, bids);
   const analyses = await getAwardAnalyses();
+  const mailPreview = await sampleMailHtml(2);
   const cases = [
     { label: "전기·통신공사", c: SEED_CLIENTS[0] },
     { label: "IT·소프트웨어 용역", c: SEED_CLIENTS[1] },
@@ -179,28 +182,10 @@ export default async function Home() {
     {
       engine: "finder" as EngineId,
       label: "매일 아침 맞춤 메일",
-      title: <>나라장터에 접속하지 않아도,<br />오늘 볼 공고가 먼저 도착합니다</>,
-      points: [<><b>영업일 아침</b>, 관심 키워드·업종에 맞는 신규 공고만 골라 보냅니다</>, <>공고마다 <b>발주기관·규모·지역·마감일</b>을 한 줄로 요약합니다</>, <><b>3일 내 마감</b> 공고는 마감일을 빨간색으로 표시합니다</>],
-      use: ["수도권 전기·통신공사 업체", "출근길에 메일만 확인하고, 관심 공고 두 건의 제출 서류 목록으로 준비를 시작합니다."],
-      visual: (
-        <div className="rounded-2xl bg-white p-4 shadow-lift sm:p-5">
-          <div className="flex items-center justify-between text-xs text-ink-400">
-            <span>받은편지함 · 오전 8:10</span>
-            <span className="rounded-full bg-mint-50 px-2 py-0.5 font-bold text-mint-600">새 메일</span>
-          </div>
-          <p className="mt-2 text-sm font-bold">[<Brand tail="매트릭스" />] {client.company} 맞춤 공고 {digest.recommended.length}건</p>
-          <ul className="mt-3 divide-y divide-ink-100">
-            {digest.recommended.slice(0, 4).map((r) => (
-              <li key={r.bid.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                <span className="min-w-0">
-                  <span className="block font-medium">{r.bid.title}</span>
-                  <span className="text-xs text-ink-400">{won(r.bid.baseAmount)} · 마감 {dday(r.daysLeft)}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ),
+      title: <>나라장터에 접속하지 않아도,<br />오늘 볼 공고와 분석이 먼저 도착합니다</>,
+      points: [<><b>영업일 아침</b>, 나라장터·공동주택·누리장터·국방전자조달의 새 공고를 관심 조건과 낙찰 기록으로 골라 보냅니다</>, <>공고마다 <b>직전 낙찰금액·예상 참가 업체 수·경쟁 강도</b>를 함께 적습니다</>, <><b>마감 일정·업종·금액 구간</b>을 그래프로 보여 주고, 먼저 볼 공고 3건을 정리합니다</>],
+      use: ["수도권 전기·통신공사 업체", "출근길에 메일만 확인하고, 먼저 볼 공고의 직전 낙찰금액을 보고 투찰 준비를 시작합니다."],
+      visual: <MailFrame html={mailPreview} height={560} />,
     },
     {
       engine: "finder" as EngineId,

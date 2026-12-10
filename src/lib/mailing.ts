@@ -651,9 +651,9 @@ export function mailHtml(m: MailMatch, c: MailCtx): string {
   const withPrior = all.filter((b) => b.insight?.prior).length;
 
   // 1) 남색 요약: 핵심 숫자 네 칸 + 묶음별 건수 막대
-  const kpi = (label: string, v: number, unit: string, hot = false) => `<td width="25%" valign="top" style="padding:12px 10px;border-left:1px solid #1B3672">
-<div style="font-size:11px;line-height:15px;color:#97A1B7;white-space:nowrap">${esc(label)}</div>
-<div style="margin-top:4px;font-size:24px;line-height:28px;font-weight:800;color:${hot ? C.gold : C.white};letter-spacing:-0.02em">${nf(v)}<span style="font-size:12px;font-weight:600;color:#97A1B7"> ${unit}</span></div></td>`;
+  const kpi = (label: string, v: number, unit: string, hot = false) => `<td width="25%" valign="top" style="padding:12px 8px;border-left:1px solid #1B3672">
+<div style="font-size:11px;line-height:15px;color:#97A1B7">${esc(label)}</div>
+<div style="margin-top:4px;font-size:22px;line-height:28px;font-weight:800;color:${hot ? C.gold : C.white};letter-spacing:-0.02em;white-space:nowrap">${nf(v)}<span style="font-size:12px;font-weight:600;color:#97A1B7"> ${unit}</span></div></td>`;
   const kpis = `<table ${T} width="100%" style="margin-top:18px;border-top:1px solid #1B3672;border-bottom:1px solid #1B3672"><tr>
 ${kpi("맞춤 공고", m.total, "건", true).replace("border-left:1px solid #1B3672", "border-left:0;padding-left:0")}${kpi("3일 내 마감", soon, "건")}${kpi("낙찰 유사", m.similar.length, "건")}${kpi("직전 낙찰 있음", withPrior, "건")}
 </tr></table>`;
@@ -673,7 +673,7 @@ ${kpi("맞춤 공고", m.total, "건", true).replace("border-left:1px solid #1B3
   const freshAll = c.fresh ? MAIL_SOURCES.reduce((a, s) => a + (c.fresh![s] ?? 0), 0) : 0;
   const newMine = new Set([...m.similar.map((x) => x.bid.key), ...m.keywords.flatMap((x) => x.bids.map((b) => b.key)), ...m.industries.map((b) => b.key), ...m.regions.map((b) => b.key)]).size;
   const bySrc = MAIL_SOURCES.map((s) => ({ s, n: all.filter((b) => b.src === s).length }));
-  const legend = bySrc.map((x) => `<td style="padding:8px 12px 0 0;font-size:11px;color:${C.sub};white-space:nowrap"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${SRC_COLOR[x.s]};vertical-align:middle"></span> ${SOURCE_LABEL[x.s]} <b style="color:${C.ink}">${x.n}</b></td>`).join("");
+  const legend = bySrc.map((x) => `<span style="display:inline-block;padding:8px 12px 0 0;font-size:11px;color:${C.sub};white-space:nowrap"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${SRC_COLOR[x.s]};vertical-align:middle"></span> ${SOURCE_LABEL[x.s]} <b style="color:${C.ink}">${x.n}</b></span>`).join("");
   const dueCols = [
     ...[1, 2, 3, 4, 5, 6, 7].map((d) => ({ label: `D-${d}`, n: all.filter((b) => dd(b) === d).length, hot: d <= 3 })),
     { label: "8~14일", n: all.filter((b) => dd(b) >= 8 && dd(b) <= 14).length },
@@ -691,7 +691,7 @@ ${kpi("맞춤 공고", m.total, "건", true).replace("border-left:1px solid #1B3
 <p style="margin:6px 0 0;font-size:12px;line-height:1.6;color:${C.muted}">이 메일에 실린 공고 ${nf(m.total)}건의 출처·마감 일정·업종·규모입니다.</p>
 ${freshAll ? `<table ${T} width="100%" style="margin-top:14px"><tr><td style="padding:12px 14px;background:${C.paper};border-radius:10px;font-size:13px;line-height:1.6;color:${C.sub}">지난 메일 이후 네 곳에 새로 올라온 공고 <b style="color:${C.ink}">${nf(freshAll)}건</b> 중 귀사 조건에 맞는 공고는 <b style="color:${C.blue700}">${nf(newMine)}건</b>${freshAll ? ` <span style="color:${C.muted}">(${(Math.round((newMine / freshAll) * 1000) / 10).toLocaleString("ko-KR")}%)</span>` : ""}입니다.</td></tr></table>` : ""}
 ${sp(18)}${h3("출처별 공고")}${sp(8)}${stack(bySrc.map((x) => ({ n: x.n, color: SRC_COLOR[x.s] })))}
-<table ${T}><tr>${legend}</tr></table>
+<div>${legend}</div>
 ${sp(22)}${h3("마감 일정", "남은 날 기준 건수")}${sp(10)}${columns(dueCols)}
 ${sp(22)}${h3("업종")}${sp(4)}<table ${T} width="100%">${catTop.map(([l, n]) => hbar(l, n, cmax, C.ink, `${n}건`)).join("")}${catRest ? hbar("그 밖의 업종", catRest, cmax, C.line2, `${catRest}건`) : ""}</table>
 ${withAmt.length ? `${sp(18)}${h3("기초금액 구간", `금액이 공개된 ${nf(withAmt.length)}건`)}${sp(4)}<table ${T} width="100%">${bands.map(([l, n]) => hbar(l, n, bmax, C.blue, `${n}건`)).join("")}</table>

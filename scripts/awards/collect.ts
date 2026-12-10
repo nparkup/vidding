@@ -916,8 +916,6 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   }
   console.log(`분석 색인: 공고명 핵심어 ${kwCount.toLocaleString()}개 (공고 ${kwN.toLocaleString()}건, ${fmtGB(kwBytes)})`);
   const kw: KwLookup = { n: kwN, get: (k: string): KwPosting | undefined => kwFiles[Number(kwBucket(k))].kw[k] };
-  // 임시 시험(PR 전 삭제)
-  if (ctx.light && process.env.PART_CHECK) await buildNeighbors(rows, upload);
   if (ctx.light) return { rows, buckets, similar: out, kw };
   // 기업명 색인은 10년치 업체 27만 곳을 1,024개 파일로 다시 올려 10분 넘게 걸린다. 업체 이름이 시간 단위로 바뀔 일은 없어 하루 한 번만 만든다
   if (fullRun) await buildCorpIndex(all, upload);

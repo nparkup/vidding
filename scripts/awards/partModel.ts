@@ -8,9 +8,10 @@
  * 후보는 사업 내용이 같은 공고·같은 사업의 참가업체, 공사는 같은 업종(지역)·물품은 같은 세부품명 참가업체도. 특징 14개, 로지스틱 회귀.
  * 학습: 8~4주 전 낙찰 공고(최대 3,000건), 특징은 20~8주 전 참가 기록. 지금 공고: 최근 12주 참가 기록.
  *
- * 되짚어 보기(2026-12-10, 25주 9만 공고 중 최근 4주 2,000건):
- * 고정 8곳 실제 참가 40.0%·낙찰자 포함 12.8% → 확률 합만큼(평균 4.8곳) 65.2%·빈 목록 1.2%·낙찰자 포함 8.3%
- * (공사 77.9%, 물품 51.7%, 용역 50.1%). 확률 0.9 이상만 보이면 84.3%지만 공고 81%가 빈 목록.
+ * 되짚어 보기(2026-12-10, 25주 9만 공고 중 최근 4주 2,000건, 후보를 넓게 잡았을 때):
+ * 고정 8곳 실제 참가 40.0% → 확률 합만큼(평균 4.8곳) 65.2%. 확률 0.9 이상만 보이면 84.3%지만 공고 81%가 빈 목록.
+ * 그 후보로는 건강검진 공고(R26BK01872791)에 정보시스템 업체가 나와, 후보를 사업 내용이 같은 공고로 좁혔다:
+ * 확률 합만큼 70.9%(공사 78.2·물품 50.1·용역 54.9), 목록 없음 29.9%(용역 65.5%) → 목록이 없거나 확률이 낮으면 낙찰 이력 모델(likelyModel.ts)이 채운다.
  */
 import { gunzipSync } from "node:zlib";
 import { addDays, iso, type ShardRow } from "../../src/lib/awards/format";
@@ -25,7 +26,9 @@ const SHOW_MAX = 12;
 const CAND_MAX = 500;
 const RECENT = 400;
 const CONTENT_MIN = 0.5;
-const SUM_MIN = 0.5;
+/** 참가 확률 합이 이보다 작거나 1위 확률이 TOP_MIN 보다 낮으면 참가 예측 목록을 내지 않는다 (낙찰 이력 모델에 맡김) */
+const SUM_MIN = 1;
+const TOP_MIN = 0.3;
 
 interface Notice { title: string; date: string; biz: string; agency: string; cls: string; lics: string[]; provs: string[]; kws: string[]; firms: Int32Array; winner: string }
 /** 지금 공고 */
@@ -171,9 +174,10 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
   if (!X.length) return undefined;
   const score = trainLR(X, y);
   const sumOf = (ps: number[]) => ps.slice(0, SHOW_MAX).reduce((s, x) => s + x, 0);
+  const sure = (ps: number[]) => ps.length > 0 && ps[0] >= TOP_MIN && sumOf(ps) >= SUM_MIN;
   const showOf = (ps: number[]) => Math.max(1, Math.min(SHOW_MAX, Math.round(ps.slice(0, SHOW_MAX).reduce((s, x) => s + x, 0))));
-  // 되짚어 보기 (PART_CHECK): 최근 4주 공고를 16~4주 전 참가 기록으로 예측해 실제 참가와 비교
-  if (process.env.PART_CHECK) {
+  // 되짚어 보기 (로그 PART_CHECK): 최근 4주 공고를 16~4주 전 참가 기록으로 예측해 실제 참가와 비교
+  {
     const testIdx = index(wk(16), wk(4));
     const acc = new Map<string, { cases: number; empty: number; names: number; hit: number; win: number }>();
     const put = (k: string, list: number[], t: Notice, parts: Set<number>) => {
@@ -192,7 +196,7 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
       const ranked = c.list.map((f, j) => [f, score(c.X[j])] as const).sort((a, b) => b[1] - a[1]);
       put("고정 8곳", ranked.slice(0, 8).map((x) => x[0]), t, parts);
       put("확률 합만큼", ranked.slice(0, ranked.length ? showOf(ranked.map((x) => x[1])) : 0).map((x) => x[0]), t, parts);
-      put("확률 합만큼, 합 0.5 미만은 넘김", ranked.slice(0, sumOf(ranked.map((x) => x[1])) >= SUM_MIN ? showOf(ranked.map((x) => x[1])) : 0).map((x) => x[0]), t, parts);
+      put("확률 합만큼, 확률 낮으면 넘김(적용)", ranked.slice(0, sure(ranked.map((x) => x[1])) ? showOf(ranked.map((x) => x[1])) : 0).map((x) => x[0]), t, parts);
     }
     for (const [k, x] of [...acc].sort()) console.log(`PART_CHECK ${k} | 공고 ${x.cases} | 빈 목록 ${(x.empty / x.cases * 100).toFixed(1)}% | 평균 ${(x.names / Math.max(1, x.cases - x.empty)).toFixed(1)}곳 | 실제 참가 ${(x.hit / Math.max(1, x.names) * 100).toFixed(1)}% | 낙찰자 포함 ${(x.win / x.cases * 100).toFixed(1)}%`);
   }
@@ -208,8 +212,8 @@ export async function buildPartModel(rows: ShardRow[], today: string, ind: Map<s
       return !reg || !p.licGroups?.length || p.licGroups.some((g) => g.every((q) => q.some((x) => reg.has(x))));
     };
     const ranked = c.list.map((f, i) => [f, score(c.X[i])] as const).filter(([f]) => names[f] && ok(f)).sort((a, b) => b[1] - a[1]);
-    // 참가 확률 합이 SUM_MIN 미만이면(한 곳도 참가할 것 같지 않음) 낙찰 이력 모델에 맡긴다
-    if (!ranked.length || sumOf(ranked.map((x) => x[1])) < SUM_MIN) return undefined;
+    // 참가 확률이 낮으면(한 곳도 참가할 것 같지 않음) 낙찰 이력 모델에 맡긴다
+    if (!sure(ranked.map((x) => x[1]))) return undefined;
     const show = showOf(ranked.map((x) => x[1]));
     const top = ranked.slice(0, SHOW_MAX);
     const parts = new Map<number, number>(), wins = new Map<string, number>();

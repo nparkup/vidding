@@ -53,7 +53,8 @@ import { buildLikelyModel } from "./likelyModel";
 import { CORP_IND_BUCKETS, corpIndKey, type CorpIndFile } from "./corpInd";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 import { buildFindIndex } from "./findIndex";
-import { CUTOFF_DAYS, computeScorecard, liveScore, scorecardWindow, shiftDay } from "./scorecard";
+import { CUTOFF_DAYS, computeScorecard, liveScore, lwltTableOf, scorecardWindow, shiftDay } from "./scorecard";
+import { LWLT_TABLE_DAYS, LWLT_TABLE_KEY } from "../../src/lib/awards/lwltTable";
 import { predLogKey, type PredLogFile, type PredRec } from "../../src/lib/awards/predLog";
 
 const NARA = "https://apis.data.go.kr/1230000";
@@ -1153,6 +1154,14 @@ function printSamples(ix: Awaited<ReturnType<typeof buildIndexes>>) {
 async function scorecardStep(ix: Awaited<ReturnType<typeof buildIndexes>>, opts: { force?: boolean; dry?: boolean; direct?: boolean } = {}) {
   const t0 = Date.now();
   const win = scorecardWindow(iso(mondayOf(kstNow())));
+  // 낙찰하한율 표 (공고에 하한율이 없을 때 배포 빌드가 쓴다): 최근 90일 낙찰로 매번 새로 만든다
+  if (!opts.dry) {
+    const today = kstNow().toISOString().slice(0, 10);
+    const lt = lwltTableOf(ix.rows, shiftDay(today, -LWLT_TABLE_DAYS), today);
+    const body = gz(lt);
+    if (opts.direct) await r2Put(LWLT_TABLE_KEY, body, "application/gzip"); else await put(LWLT_TABLE_KEY, body);
+    console.log(`낙찰하한율 표: 낙찰방법 이름 ${Object.keys(lt.names).length}개 (${lt.from}~${lt.to})`);
+  }
   if (!opts.force) {
     const prev = await r2Get("stats/scorecard.json.gz").catch(() => null);
     if (prev && (JSON.parse(gunzipSync(prev).toString("utf8")) as { window?: { to?: string } }).window?.to === win.to) {

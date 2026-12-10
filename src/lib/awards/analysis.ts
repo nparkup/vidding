@@ -245,6 +245,8 @@ export interface AwardAnalysis {
   similar?: { label: string; key: string; stat: SimilarStat };
   /** 공고명에 적힌 계약 기간이 2년 이상이면 그 햇수 */
   cycleYears?: number;
+  /** history 가운데 장소·대상이 다른 같은 종류 사업(형제 사업)의 공고번호. 직전 낙찰·기존 업체·같은 사업 낙찰 업체에서는 뺀다 */
+  siblings?: string[];
   /** 같은 사업인지 애매한 후보 (최대 10건). 화면에서 확인을 거쳐 이력에 넣는다 */
   maybe?: PastAward[];
   /** 공고명 핵심어가 같은 다른 낙찰 (기관 무관) */
@@ -400,6 +402,26 @@ export function differentProject(a: string, b: string): string | undefined {
   if (ka.size && kb.size && ![...ka].some((k) => kb.has(k))) return "사업 종류";
   return undefined;
 }
+/** 공고명 비교에서 빼는 틀 문구 (연도·차수·긴급·계약 형태·입찰 안내 문구) */
+const NOISE_RE = /(19|20)\d{2}\s*(학년도|년도|년)?|\d{2}\s*(학년도|년도|년)|~|제?\d+\s*(차|회|분기|단계)|긴급|재공고|재입찰|변경|정정|장기계속|계속비|단가계약|총액|입찰\s*공고|전자\s*입찰|공고|입찰|제한|일반|협상|적격|수의|시행|선정|업체|대행|위탁|용역|공사|구매|납품|계약/g;
+const tokensOf = (title: string) => title.replace(NOISE_RE, " ").split(/[^가-힣A-Za-z0-9]+/).map((x) => x.trim()).filter((x) => x.length >= 2 && !/^\d+$/.test(x));
+/**
+ * 같은 기관 같은 종류 일인데 장소·대상이 다른 '형제 사업'인지 (예: 봉화중 급식실 환기공사 ↔ 휘봉고 급식실 환기공사, 양동면 ↔ 개군면 기초생활거점 전기공사).
+ * 두 공고명이 서로 상대에 없는 고유 낱말을 하나씩 이상 가지면 형제 사업으로 본다. 한쪽에만 덧붙은 말(청소 '대행' 용역 등)은 같은 사업으로 둔다.
+ * 되짚어 보기(2026-12-10, 8주 191건 판독 대조): 규칙이 같은 사업으로 묶은 375건 중 실제 같은 사업 47%, 틀린 것은 거의 모두 형제 사업
+ */
+export function siblingProject(a: string, b: string): boolean {
+  const ta = tokensOf(a), tb = tokensOf(b);
+  const ja = ta.join(""), jb = tb.join("");
+  const onlyA = ta.filter((x) => !jb.includes(x));
+  const onlyB = tb.filter((x) => !ja.includes(x));
+  if (!onlyA.length || !onlyB.length) return false;
+  // 맨 앞 낱말(보통 장소·시설 이름)이 서로 다르거나, 다른 낱말이 장소·시설·공종 이름이면 형제 사업. 신입생·동하복 같은 설명 낱말 차이는 같은 사업으로 둔다
+  if (ta[0] && tb[0] && onlyA[0] === ta[0] && onlyB[0] === tb[0]) return true;
+  return [...onlyA, ...onlyB].some((x) => PLACE_RE.test(x));
+}
+const PLACE_RE = /(초|중|고|학교|대학|유치원|면|읍|동|리|시|군|구|도|지구|단지|BL|블록|파출소|지구대|경찰서|소방서|센터|지사|지점|본부|청사|별관|교|터널|호선|IC|JC|역|항|공원|마을|아파트|관|소|원|장|실|전기|통신|소방|기계|건축|토목|조경|설비)$/;
+
 /** 금액 차이가 이보다 크면 다른 사업 */
 export const AMOUNT_RATIO = 3;
 /** 색인 한 줄의 비교용 금액: 기초금액, 없으면 낙찰금액 */
@@ -516,9 +538,13 @@ export function analyzeBid(t: AnalyzeTarget, agencyRows: AgencyRow[] | undefined
   const maybe = sortRecent(dedupeBatches(once(scored.filter((x) => !isSure(x) && (x.w >= MAYBE_WEIGHTED || x.far) && !near(x.r)))))
     .slice(0, 10).map(({ r, s }) => toPast(r, s));
   const years = contractYears(t.title);
-  const prior = pickPrior(history, posted, years);
+  // 직전 낙찰·기존 업체는 장소·대상이 같은 '같은 사업'에서만 고른다. 형제 사업은 낙찰률·참가 수 통계에만 남긴다
+  const strict = history.filter((h) => !siblingProject(t.title, h.title));
+  const prior = pickPrior(strict, posted, years);
   const out: AwardAnalysis = { v: 1, builtAt: new Date().toISOString(), range, prior, history, similar: pickSimilar(t, groups, key) };
   if (years > 1) out.cycleYears = years;
+  const sib = history.filter((h) => !strict.includes(h)).map((h) => h.no);
+  if (sib.length) out.siblings = sib;
   if (usesAssess(t.contractMethod)) {
     const as = assessSamples(rows, biz, t.bidNtceNo, posted, false, true);
     if (as) out.assess = as;
@@ -947,11 +973,14 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
     const d = last.rate - first.rate;
     out.trend = { first: first.rate, last: last.rate, years, text: Math.abs(d) < 0.3 ? "낙찰률이 거의 같게 유지됩니다" : d > 0 ? `낙찰률이 ${fmt(d, 2)}%p 올랐습니다` : `낙찰률이 ${fmt(-d, 2)}%p 내려갔습니다` };
   }
-  if (all.length >= 2) {
+  // 기존 업체: 형제 사업(장소·대상이 다른 같은 종류 일)은 빼고 같은 사업에서만 센다
+  const sibs = new Set(a.siblings ?? []);
+  const own = all.filter((x) => !sibs.has(x.no));
+  if (own.length >= 2) {
     const c = new Map<string, number>();
-    for (const x of all) if (x.winner) c.set(x.winner, (c.get(x.winner) ?? 0) + 1);
+    for (const x of own) if (x.winner) c.set(x.winner, (c.get(x.winner) ?? 0) + 1);
     const [name, count] = [...c].sort((x, y) => y[1] - x[1])[0] ?? ["", 0];
-    if (count >= 2) out.incumbent = { name, count, total: all.length };
+    if (count >= 2) out.incumbent = { name, count, total: own.length };
   }
   // 비슷한 공고는 공고명 핵심어로 찾은 낙찰(같은 종류로 확인된 것)만 쓴다.
   // 업무·계약방법·금액대·세부품명 묶음(similar)은 공고명 핵심어가 같은 낙찰 예의 업체(similarKin)를 먼저 쓰고,

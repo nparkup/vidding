@@ -212,6 +212,14 @@ async function main() {
         if (v !== undefined && bid.lowerLimitRate !== v) { bid.lowerLimitRate = v; fixed++; }
       }
       console.log(`낙찰하한율: 공고 값으로 ${fixed}건 바꿈`);
+      // 업종 제한 코드 (참가 예상 기업 자격 거르기, scripts/awards/collect.ts buildNeighbors)
+      let lg = 0;
+      for (const bid of items) {
+        const gs = r.quals[bid.id]?.licenseGroups ?? [];
+        const codes = gs.map((g) => g.map((q) => [q.code, ...q.alt.map((a) => a.code)].filter(Boolean))).filter((g) => g.length && g.every((q) => q.length));
+        if (codes.length) { bid.licGroups = codes; lg++; }
+      }
+      console.log(`업종 제한 코드: ${lg}건`);
       // 공동도급: 개방표준의 공동계약 여부(cmmnCntrctYn)는 '공동수급불허' 공고에도 Y 로 오는 일이 있어 공동수급 방식으로 바로잡는다
       let joint = 0;
       for (const bid of items) {

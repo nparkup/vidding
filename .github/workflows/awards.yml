@@ -108,6 +108,8 @@ jobs:
       # 색인만 다시 만들 때 사이트의 이 공고들을 고치기 전·후로 분석해 찍는다
       CHECK_NOTICES: ${{ inputs.mode == 'index' && 'R26BK01838632' || '' }}
       SITE_URL: https://nparkup.github.io/vidding
+      # 이 공고들의 참가 예상 기업을 로그에 찍는다 (LIKELY_CASE 줄, 사용자 확인 사례)
+      LIKELY_CASES: R26BK01872791,R26BK01839142,R26BK01838632
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

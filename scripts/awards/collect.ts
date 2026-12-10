@@ -946,6 +946,8 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
   const today = iso(ymd(kstNow()));
   const model = buildLikelyModel(rows, today, { check: !!process.env.LIKELY_CHECK });
   const out: NeighborFile = { v: 1, builtAt: new Date().toISOString(), items: {} };
+  // 확인용: 이 공고들의 참가 예상 기업을 로그에 찍는다 (LIKELY_CASES, 쉼표로 구분)
+  const cases = new Set((process.env.LIKELY_CASES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
   for (const b of items) {
     if (!b.bidNtceNo || !b.title || out.items[b.bidNtceNo] || b.source === "apt") continue;
     const q = model.query({
@@ -953,6 +955,7 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
       region: b.regionRaw ?? (b.regions?.length ? b.regions.join(",") : b.region ?? ""), amount: b.baseAmount ?? 0, date: (b.postedAt ?? today).slice(0, 10),
     });
     if (q) out.items[b.bidNtceNo] = q;
+    if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | ${(q?.corps ?? []).map((c) => `${c[0]}(${c[1]}/${c[2]})`).join(", ")}`);
   }
   const body = gzipSync(Buffer.from(JSON.stringify(out)));
   await upload("idx/neighbors.json.gz", body);

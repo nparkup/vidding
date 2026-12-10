@@ -184,7 +184,7 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
   }
 
   /** 지금 공고의 참가 예상 기업 후보 (없으면 undefined) */
-  function query(t: NeighborTarget, max = 12, debug?: string[]): NeighborLikely | undefined {
+  function query(t: NeighborTarget, max = 12, debug?: string[], nearN = NEIGHBORS, onNear?: (p: NeighborPast, sim: number) => void): NeighborLikely | undefined {
     const tf = featsOf(t);
     const tv = new Map(tf.map(([, x]) => [x, x < idfArr.length ? idfArr[x] : Math.log(past.length + 1)]));
     const tn = Math.sqrt([...tv.values()].reduce((s, w) => s + w * w, 0));
@@ -218,7 +218,8 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
     }
     if (!sc.length) return undefined;
     sc.sort((a, b) => b[1] - a[1]);
-    const near = sc.slice(0, NEIGHBORS);
+    const near = sc.slice(0, nearN);
+    if (onNear) for (const [i, sv] of near) onNear(past[i], sv);
     if (debug) for (const [i, sv] of near.slice(0, 10)) debug.push(`${past[i].title} (${past[i].agency}, ${past[i].winner}, ${sv.toFixed(2)})`);
     const score = new Map<string, { s: number; w: number; t: number }>();
     const add = (name: string, s: number, win: boolean) => {

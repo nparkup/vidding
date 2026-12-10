@@ -60,6 +60,8 @@ export interface Bid {
   regions?: Region[];       // 참가가능지역이 여러 시·도일 때 전체 목록
   licenses: License[];      // 면허제한 (OR 조건)
   licenseRaw?: string;      // 나라장터 원문 투찰가능업종 (목록에 없는 업종 포함)
+  /** 업종 제한 코드: [묶음(또는)][업종(모두)][그 업종으로 인정되는 코드들]. 참가 예상 기업에서 등록 업종이 맞지 않는 업체를 거를 때 쓴다 */
+  licGroups?: string[][][];
   baseAmount: number;       // 기초금액(원) / 추정가격
   contractMethod: ContractMethod;
   /** 낙찰방법 원문 (예: 수의시담, 소액수의견적, 적격심사제-…). 참가 가능 여부·낙찰 결정 방식 판단에 쓴다 (lib/bidMethod) */

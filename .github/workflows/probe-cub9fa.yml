@@ -1,0 +1,19 @@
+name: probe-cub9fa (임시)
+on:
+  push:
+    branches: [claude/project-thread-cub9fa]
+    paths: [scripts/probe/**, .github/workflows/probe-cub9fa.yml]
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    env:
+      DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+      NOTICES: R26BK01872791
+      CORPS: 이제너두,녹십자의료재단
+      BIZNOS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npx tsx scripts/probe/corp.ts

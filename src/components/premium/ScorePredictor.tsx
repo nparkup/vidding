@@ -1743,8 +1743,19 @@ function ReviewNotice({ result }: { result: Eligibility }) {
   );
 }
 
-export function CorpPanel({ corp }: { corp: CorpLookup }) {
+/** 사업자정보설정에서 고친 칸이 들어 있는 줄 (corpEdit 키 → 줄) */
+const EDIT_ROWS: Record<string, string[]> = {
+  nts: ["state", "taxType"],
+  nara: ["openedAt", "employees", "manufacturer", "registeredAt", "divisions", "region", "address", "industries"],
+  fsc: ["establishedAt", "crno", "market", "smallBusiness"],
+  finance: ["finance"],
+  sanction: ["sanctions"],
+  cert: ["disabledCert", "womenCert", "directProduction"],
+};
+
+export function CorpPanel({ corp, edited }: { corp: CorpLookup; edited?: Set<string> }) {
   const { nts, nara, fsc, finance, errors } = corp;
+  const ed = (row: string) => !!edited && EDIT_ROWS[row].some((k) => edited.has(k));
   const ntsTone = !nts ? "" : !nts.registered || nts.state === "폐업자" ? "text-coral" : nts.state === "휴업자" ? "text-amber" : "text-mint-600";
   return (
     <div className="mt-3 overflow-hidden rounded-2xl border border-ink-100 text-sm">
@@ -1755,10 +1766,10 @@ export function CorpPanel({ corp }: { corp: CorpLookup }) {
         </p>
       </div>
       <dl className="divide-y divide-ink-100">
-        <Row title="사업자 상태" source="국세청" error={errors.nts}>
+        <Row edited={ed("nts")} title="사업자 상태" source="국세청" error={errors.nts}>
           {nts && <><span className={`font-semibold ${ntsTone}`}>{nts.registered ? nts.state || "확인 불가" : "미등록"}</span>{nts.registered && nts.taxType ? ` · ${nts.taxType}` : ""}{nts.closedAt ? ` · 폐업일 ${nts.closedAt}` : ""}{!nts.registered ? ` · ${nts.taxType}` : ""}</>}
         </Row>
-        <Row title="조달업체 등록" source="나라장터" error={errors.nara} empty="나라장터 조달업체로 등록되어 있지 않습니다.">
+        <Row edited={ed("nara")} title="조달업체 등록" source="나라장터" error={errors.nara} empty="나라장터 조달업체로 등록되어 있지 않습니다.">
           {nara && (
             <>
               <p>개업 {nara.openedAt ?? "-"} · 종업원 {nara.employees?.toLocaleString("ko-KR") ?? "-"}명{nara.manufacturer ? ` · ${nara.manufacturer}` : ""}{nara.registeredAt ? ` · 등록 ${nara.registeredAt}` : ""}</p>
@@ -1774,7 +1785,7 @@ export function CorpPanel({ corp }: { corp: CorpLookup }) {
             </>
           )}
         </Row>
-        <Row title="기업 기본정보" source="금융위원회" error={errors.fsc} empty="법인 공시 정보가 없습니다. 개인사업자나 비공시 법인은 조회되지 않습니다.">
+        <Row edited={ed("fsc")} title="기업 기본정보" source="금융위원회" error={errors.fsc} empty="법인 공시 정보가 없습니다. 개인사업자나 비공시 법인은 조회되지 않습니다.">
           {fsc && (
             <>
               <p>설립 {fsc.establishedAt ?? "-"}{fsc.employees ? ` · 종업원 ${fsc.employees.toLocaleString("ko-KR")}명` : ""}{fsc.smallBusiness !== undefined ? ` · ${fsc.smallBusiness ? "중소기업" : "중소기업 아님"}` : ""}{fsc.market ? ` · ${fsc.market}` : ""}</p>
@@ -1783,7 +1794,7 @@ export function CorpPanel({ corp }: { corp: CorpLookup }) {
           )}
         </Row>
         {fsc && (
-          <Row title="재무 요약" source="금융위원회" error={errors.finance} empty="공시된 재무제표가 없습니다. 외부감사 대상이 아니면 재무제표 서류로 확인합니다.">
+          <Row edited={ed("finance")} title="재무 요약" source="금융위원회" error={errors.finance} empty="공시된 재무제표가 없습니다. 외부감사 대상이 아니면 재무제표 서류로 확인합니다.">
             {finance.length > 0 && (
               <ul className="space-y-2">
                 {finance.map((f) => (
@@ -1801,7 +1812,7 @@ export function CorpPanel({ corp }: { corp: CorpLookup }) {
             )}
           </Row>
         )}
-        <Row title="부정당제재" source="나라장터" error={errors.sanction} empty="부정당제재 이력이 없습니다.">
+        <Row edited={ed("sanction")} title="부정당제재" source="나라장터" error={errors.sanction} empty="부정당제재 이력이 없습니다.">
           {corp.sanctions && corp.sanctions.length > 0 && (
             <ul className="space-y-1">
               {corp.sanctions.slice(0, 5).map((x, i) => (
@@ -1814,7 +1825,7 @@ export function CorpPanel({ corp }: { corp: CorpLookup }) {
             </ul>
           )}
         </Row>
-        <Row title="공공구매 확인서" source="공공구매종합정보망" error={errors.disabledCert ?? errors.womenCert}>
+        <Row edited={ed("cert")} title="공공구매 확인서" source="공공구매종합정보망" error={errors.disabledCert ?? errors.womenCert}>
           {(corp.certs?.disabled !== undefined || corp.certs?.women !== undefined) && (
             <>
               {corp.certs?.disabled !== undefined && <p>장애인기업확인서 {certText(corp.certs.disabled)}</p>}
@@ -1833,13 +1844,13 @@ function certText(c: { valid: boolean; validTo?: string } | null) {
   return c.valid ? `유효${c.validTo ? ` (~${c.validTo})` : ""}` : `유효기간 지남${c.validTo ? ` (${c.validTo})` : ""}`;
 }
 
-function Row({ title, source, error, empty, children }: { title: string; source: string; error?: string; empty?: string; children?: React.ReactNode }) {
+function Row({ title, source, error, empty, edited, children }: { title: string; source: string; error?: string; empty?: string; edited?: boolean; children?: React.ReactNode }) {
   const has = !!children && !(Array.isArray(children) && children.every((c) => !c));
   return (
     <div className="grid gap-1 px-4 py-3 sm:grid-cols-[7.5rem_1fr]">
       <dt>
-        <p className="font-semibold">{title}</p>
-        <p className="text-xs text-ink-300">{source}</p>
+        <p className="font-semibold">{title}{edited && <span className="ml-1 rounded bg-ink-100 px-1 py-px align-[1px] text-[10px] font-semibold text-ink-500">수정됨</span>}</p>
+        <p className="text-xs text-ink-300">{edited ? "직접 수정" : source}</p>
       </dt>
       <dd className="min-w-0 leading-relaxed">
         {has ? children : <p className="text-ink-500">{error ? `조회하지 못했습니다. ${friendly(error)}` : empty ?? "정보 없음"}</p>}

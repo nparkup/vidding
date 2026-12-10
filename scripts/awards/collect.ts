@@ -53,7 +53,7 @@ import { buildLikelyModel } from "./likelyModel";
 import { CORP_IND_BUCKETS, corpIndKey, type CorpIndFile } from "./corpInd";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 import { buildFindIndex } from "./findIndex";
-import { CUTOFF_DAYS, computeScorecard, scorecardWindow, shiftDay } from "./scorecard";
+import { CUTOFF_DAYS, MATCH, computeScorecard, scorecardWindow, shiftDay } from "./scorecard";
 
 const NARA = "https://apis.data.go.kr/1230000";
 const ROWS = 999; // 1000 이상이면 10건만 온다
@@ -1544,7 +1544,7 @@ async function relateTrial(trial: Trial[]) {
 
 /** 임시 시험: 규칙이 고른 같은 사업(history)·애매 후보(maybe)·고르지 않은 같은 기관 비슷한 공고(others)를 판독으로 확인 */
 async function matchTrial() {
-  const { MATCH } = await import("./scorecard");
+  console.log(`MATCH 표본 ${MATCH.length}건`);
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const { relateWithAI } = await import("../../src/lib/awards/relate");
   const client = new Anthropic({ maxRetries: 2 });

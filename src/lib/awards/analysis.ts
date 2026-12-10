@@ -18,11 +18,14 @@ import type { NeighborLikely } from "./neighbors";
 /* ---------- 색인 형식 ---------- */
 
 /** 계약방법 약자: Q 적격심사, N 협상에 의한 계약, L 최저가·기타 가격 경쟁, O 그 밖 */
-export type MethodCode = "Q" | "N" | "L" | "O";
-export const METHOD_NAME: Record<MethodCode, string> = { Q: "적격심사", N: "협상에 의한 계약", L: "최저가", O: "기타" };
+export type MethodCode = "Q" | "N" | "L" | "S" | "O";
+export const METHOD_NAME: Record<MethodCode, string> = { Q: "적격심사", N: "협상에 의한 계약", L: "최저가", S: "규격가격동시입찰", O: "기타" };
 export function methodCode(method?: string): MethodCode {
   const m = method ?? "";
   if (/협상/.test(m)) return "N";
+  // 규격가격동시입찰·2단계: 규격(제안) 적격자 중 예정가격 안 최저가. 하한율이 없고 참가가 적어 적격심사와 낙찰률 분포가 다르다.
+  // 낙찰방법명이 "규격가격동시입찰-제안적격자 중 예가 내 최저가 투찰자"라 '적격' 글자로 적격심사에 섞였었다 (2026-12-10 물품 적격의 약 46%)
+  if (/규격\s*가격|규격.*동시|2단계|제안\s*적격자/.test(m)) return "S";
   if (/적격/.test(m)) return "Q";
   if (/최저|제한경쟁|일반경쟁/.test(m)) return "L";
   return "O";
@@ -879,6 +882,25 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
   else if (hr.length >= 2) out.winRate = { value: r3(median(hr)), basis: `과거 같은 사업 ${hr.length}건 중앙값` };
   else if (prior?.rate) out.winRate = { value: prior.rate, basis: "이 공고의 직전 낙찰" };
   else if (st?.rate) out.winRate = { value: r3(st.rate.q[2]), basis: `비슷한 공고 ${st.rate.n.toLocaleString()}건 중앙값` };
+
+  // 적격심사: 이번 공고 하한율이 정해져 있으면 그 하한율에 '과거 낙찰자가 하한율보다 높게 쓴 폭'을 더한다.
+  // 하한율이 직전 같은 사업과 같으면 위의 가장 최근 낙찰률을 그대로 둔다.
+  // 되짚어 보기(8주, 적격 9,713건): 낙찰금액 ±3% 안 84.9 → 90.4%, 물품 적격 낙찰률 ±1%p 안 29.7 → 62.3%
+  const lwNow = floor ?? bid.lowerLimitRate;
+  if (m === "Q" && lwNow && lwNow > 50) {
+    const lastLw = h.find((x) => x.lwlt > 0)?.lwlt;
+    const same = lastLw !== undefined && Math.abs(lastLw - lwNow) < 0.01 && out.winRate && out.winRate.value >= lwNow;
+    if (!same) {
+      const withLw = h.filter((x) => x.lwlt > 0 && x.rate > 0 && x.rate - x.lwlt >= 0 && x.rate - x.lwlt < 10);
+      const gs = withLw.map((x) => x.rate - x.lwlt).sort((x, y) => x - y);
+      const sureLw = withLw.find((x) => !conf.has(x.no));
+      let g: number | undefined, gb = "";
+      if (gs.length >= 3) { g = quantile(gs, 0.5); gb = `과거 같은 사업 ${gs.length}건`; }
+      else if (st?.gap && st.gap.n >= 5) { g = st.gap.q[1]; gb = `비슷한 공고 ${st.gap.n.toLocaleString()}건`; }
+      else if (sureLw) { g = sureLw.rate - sureLw.lwlt; gb = "가장 최근 같은 사업"; }
+      if (g !== undefined) out.winRate = { value: r3(lwNow + g), basis: `이 공고 하한율 ${fmt(lwNow)}% + ${gb}에서 낙찰자가 하한율보다 높게 쓴 폭 ${fmt(g)}%p` };
+    }
+  }
 
   // 협상: 개찰 1위(가장 낮은) 투찰률. 같은 사업 이력 > 직전 낙찰 > 비슷한 공고 > 낙찰률
   if (m === "N") {

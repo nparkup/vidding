@@ -10,7 +10,7 @@ import type { AssessData, AssessSample } from "./assess";
 import type { FirmStat } from "./industry";
 
 const BIZ = ["공사", "용역", "물품", "외자"] as const;
-const METHODS: MethodCode[] = ["Q", "N", "L", "O"];
+const METHODS: MethodCode[] = ["Q", "N", "L", "S", "O"];
 
 /**
  * 한 줄: [낙찰일 YYYYMMDD, 업종 순번(-1 모름), 업무 순번, 계약방법 순번, 낙찰금액(원), 낙찰률×1000, 참가업체 수, 낙찰업체 순번(-1 없음), 낙찰하한율×1000,

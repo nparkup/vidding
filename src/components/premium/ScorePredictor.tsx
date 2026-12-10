@@ -1338,7 +1338,7 @@ null
       )}
 
     {/* 낙찰 결과로 본 예측 */}
-    {showForecast && <ForecastCard step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} />}
+    {showForecast && <ForecastCard step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} />}
     {/* 평가표 (전체 폭, 3단계 흐름에서는 2단계 카드 안) */}
     {!flow && (
     <section id="sheet" className="card min-w-0 scroll-mt-24 p-6">

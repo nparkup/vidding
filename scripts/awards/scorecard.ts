@@ -15,7 +15,6 @@ import type { ShardRow } from "../../src/lib/awards/format";
 import { criteriaSheet, tableCheck, usableLwlt, type EvalBasis } from "../../src/lib/criteria";
 import { predict, DEFAULT_COMPANY } from "../../src/lib/evalscore";
 import { classify } from "../../src/lib/classify";
-import { buildLwltTable, lwltKey, sucsOf } from "../../src/lib/awards/lwltTable";
 import type { ExampleRow, KindRow, Scorecard, WeekRow } from "../../src/lib/scorecard";
 
 /** 예측에 쓰는 자료의 끝: 개찰일보다 이만큼 앞선 낙찰까지 (공고가 나와 개찰까지 보통 2~3주) */
@@ -54,10 +53,6 @@ export function computeScorecard(
   const covered: ExampleRow[] = [];
   const best = { ...DEFAULT_COMPANY, creditGrade: "AAA" as const, pqScore: 100, techGrade: "T1", techStaff: 99, smallFirm: true, equityRatio: 999, currentRatio: 999 };
 
-  // 공고에 하한율 값이 없을 때 쓰는 낙찰방법명별 실제 하한율 (기간 시작 CUTOFF_DAYS 앞까지 180일)
-  const lwUntil = shiftDay(window.from, -CUTOFF_DAYS);
-  const lwTable = process.env.LWLT_OFF ? {} : buildLwltTable(ix.rows, shiftDay(lwUntil, -180), lwUntil);
-  let lwFilled = 0;
   for (const r of ix.rows) {
     const date = r[9];
     if (date > window.to) continue;
@@ -74,10 +69,7 @@ export function computeScorecard(
     };
     const agencyRows = ix.buckets[Number(agencyBucket(r[6]))].agencies[r[6]];
     const a = analyzeBid(target, agencyRows, groups, range, { kw: ix.kw });
-    const lwFill = !(r[22] > 0) && m === "Q" ? lwTable[lwltKey(biz, sucsOf(r[11]))]?.v : undefined;
-    if (lwFill) lwFilled++;
-    if (process.env.RATE_TRIAL && m === "Q" && !(r[22] > 0) && NOLW.length < 60 && Math.random() < 0.05) NOLW.push(JSON.stringify([r[2], r[4], r[5].slice(0, 30), r[11], r[8], r[10], r[12], r[20], r[21], r[23], r[24]]));
-    const fc = forecast(a, { contractMethod: target.contractMethod, lowerLimitRate: r[22] || lwFill || undefined });
+    const fc = forecast(a, { contractMethod: target.contractMethod, lowerLimitRate: r[22] || undefined });
     const ks = [kind, "전체"];
     for (const k of ks) acc(k).n++;
 
@@ -86,6 +78,7 @@ export function computeScorecard(
     if (fc.winRate) {
       const e = Math.abs(fc.winRate.value - r[8]);
       for (const k of ks) acc(k).rate.push(e);
+      // 단가계약(교복 등: 예정가격이 기초금액의 일부)은 금액 비교에서 뺀다
       if (base > 0 && !(r[21] > 0 && r[21] < base * 0.5)) {
         predAmount = Math.round(base * ((fc.pre?.value ?? 100) / 100) * (fc.winRate.value / 100));
         const ae = (Math.abs(predAmount - r[7]) / r[7]) * 100;
@@ -93,10 +86,6 @@ export function computeScorecard(
         const w = mondayOfDay(date);
         (weeks.get(w) ?? weeks.set(w, []).get(w)!).push(ae);
       }
-    }
-    if (process.env.RATE_TRIAL && m === "Q" && fc.winRate && base > 0) {
-      const e = (Math.abs(Math.round(base * ((fc.pre?.value ?? 100) / 100) * (fc.winRate.value / 100)) - r[7]) / r[7]) * 100;
-      for (const k of [`${kind}|${r[22] > 0 ? "공고값" : lwFill ? "표로채움" : "없음"}`]) tpush(k, "now", Math.abs(fc.winRate.value - r[8]), e);
     }
     // 적격심사 추천 투찰률 범위
     if (m === "Q" && fc.suggestRate) for (const k of ks) { const x = acc(k); x.bandN++; if (r[8] >= fc.suggestRate.low - 1e-9 && r[8] <= fc.suggestRate.high + 1e-9) x.band++; }
@@ -137,7 +126,6 @@ export function computeScorecard(
       if (lwlt !== undefined && chk.lowerLimit !== undefined) {
         const ok = Math.abs(lwlt - chk.lowerLimit) <= 0.02;
         table.compared++; if (ok) table.matched++;
-        if (process.env.RATE_TRIAL) { const key = `${chk.kind}|${ok ? "ok" : "ng"}|${biz}|${sucs.slice(0, 60)}|${lwlt}|${chk.lowerLimit}`; MIS.set(key, (MIS.get(key) ?? 0) + 1); }
         const bk = table.byKind.get(chk.kind) ?? table.byKind.set(chk.kind, { compared: 0, matched: 0 }).get(chk.kind)!;
         bk.compared++; if (ok) bk.matched++;
       }
@@ -152,7 +140,6 @@ export function computeScorecard(
     }
   }
 
-  if (process.env.RATE_TRIAL) { console.log(`LWLT_TABLE ${Object.keys(lwTable).length}개 기준, 채운 공고 ${lwFilled}건`); printRateTrial(); }
   const order = ["전체", ...["공사", "용역", "물품"].flatMap((b) => (["Q", "N", "L", "S"] as const).map((m) => `${b} ${METHOD_NAME[m]}`))];
   const kinds: KindRow[] = order.filter((k) => accs.has(k)).map((key) => {
     const x = accs.get(key)!;
@@ -178,54 +165,4 @@ export function computeScorecard(
     table: { compared: table.compared, matched: table.matched, winners: table.winners, inside: table.inside, byKind: [...table.byKind].map(([kind, v]) => ({ kind, ...v })).sort((a, b) => b.compared - a.compared) },
     examples,
   };
-}
-
-// ---- 임시 시험: 적격심사 낙찰률을 '지금 공고 하한율 + 과거 낙찰자가 하한율보다 높게 쓴 폭'으로 ----
-const TR = new Map<string, Map<string, { rate: number[]; amt: number[] }>>();
-function tpush(k: string, v: string, re: number, ae: number) {
-  const g = TR.get(k) ?? TR.set(k, new Map()).get(k)!;
-  const x = g.get(v) ?? g.set(v, { rate: [], amt: [] }).get(v)!;
-  x.rate.push(re); x.amt.push(ae);
-}
-function rateTrial(kind: string, r: ShardRow, a: NonNullable<ReturnType<typeof analyzeBid>>, fc: ReturnType<typeof forecast>, base: number) {
-  const lw = r[22];
-  const h = a.history.filter((x) => x.bidders !== 1);
-  const conf = new Set(a.confirmed ?? []);
-  const withLw = h.filter((x) => x.lwlt > 0 && x.rate > 0 && x.rate - x.lwlt >= 0 && x.rate - x.lwlt < 10);
-  const gaps = withLw.map((x) => x.rate - x.lwlt).sort((x, y) => x - y);
-  const latestGap = withLw.filter((x) => !conf.has(x.no))[0];
-  const st = a.similar?.stat;
-  const simGap = st?.gap && st.gap.n >= 5 ? st.gap.q[1] : undefined;
-  const cur = fc.winRate!.value;
-  const lastLw = h.find((x) => x.lwlt > 0)?.lwlt;
-  const sameLw = lastLw === undefined ? "이력하한율없음" : Math.abs(lastLw - lw) < 0.01 ? "하한율같음" : "하한율다름";
-  const pre = (fc.pre?.value ?? 100) / 100;
-  const v: Record<string, number> = { cur };
-  v.medGap = gaps.length ? lw + quantile(gaps, 0.5) : simGap !== undefined ? lw + simGap : cur;
-  v.latestGap = latestGap ? lw + (latestGap.rate - latestGap.lwlt) : v.medGap;
-  v.simGap = simGap !== undefined ? lw + simGap : v.medGap;
-  v.mix = gaps.length >= 3 ? lw + quantile(gaps, 0.5) : simGap !== undefined ? lw + simGap : v.latestGap;
-  v.clampCur = Math.max(cur, lw);
-  v.floor = lw;
-  const amtBand = base < 1e8 ? "1억미만" : base < 3e8 ? "1~3억" : base < 1e9 ? "3~10억" : "10억이상";
-  for (const [name, val] of Object.entries(v)) {
-    const re = Math.abs(val - r[8]);
-    const ae = (Math.abs(Math.round(base * pre * (val / 100)) - r[7]) / r[7]) * 100;
-    for (const k of [kind, `${kind}|${sameLw}`, `${kind}|${amtBand}`, `${kind}|lw${lw.toFixed(3)}`, "적격 전체"]) tpush(k, name, re, ae);
-  }
-}
-const MIS = new Map<string, number>();
-const NOLW: string[] = [];
-function printRateTrial() {
-  for (const x of NOLW) console.log(`NOLW ${x}`);
-  for (const [k, n] of [...MIS].sort((a, b) => b[1] - a[1]).slice(0, 150)) console.log(`TABLE_TRIAL ${n} ${k}`);
-  const md = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? Math.round(quantile(s, 0.5) * 100) / 100 : 0; };
-  const pct = (v: number[], lim: number) => (v.length ? Math.round((v.filter((e) => e <= lim).length / v.length) * 1000) / 10 : 0);
-  for (const [k, g] of [...TR].sort((x, y) => x[0].localeCompare(y[0]))) {
-    const n = [...g.values()][0].rate.length;
-    if (n < 30) continue;
-    const out: Record<string, string> = {};
-    for (const [name, x] of g) out[name] = `rate${md(x.rate)} in1:${pct(x.rate, 1)} amt${md(x.amt)} in3:${pct(x.amt, 3)}`;
-    console.log(`RATE_TRIAL ${k} n=${n} ${JSON.stringify(out)}`);
-  }
 }

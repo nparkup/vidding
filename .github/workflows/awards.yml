@@ -57,7 +57,7 @@ permissions:
 
 # PR 점검(R2 권한 확인)은 따로 돌린다: 같은 그룹이면 대기 중인 수집 실행을 밀어내 취소시킨다
 concurrency:
-  group: awards-trial-cub9fa
+  group: awards-${{ (inputs.mode == 'rank' || github.event.schedule == '40 15 * * *') && 'rank' || inputs.mode == 'index' && 'index' || inputs.mode == 'corpind' && 'corpind' || github.event_name == 'pull_request' && github.ref || 'collect' }}
   cancel-in-progress: false
 
 jobs:
@@ -97,9 +97,6 @@ jobs:
       RANK_DRY: ${{ inputs.rank_dry && '1' || '' }}
       AWARDS_FULL: ${{ (inputs.full || inputs.mode == 'apt') && '1' || '' }}
       SKIP_TRIALS: ${{ inputs.skip_trials && '1' || '' }}
-      SCORECARD_ONLY: '1'
-      SCORECARD_DRY: '1'
-      RATE_TRIAL: '1'
       CHECK_ONLY: ${{ inputs.check_only && '1' || '' }}
       # 확인 대상에 더할 묶음 공고(업무 둘 이상을 함께 뽑는 공고) 수
       CHECK_BUNDLES: ${{ inputs.mode == 'index' && '9' || '' }}

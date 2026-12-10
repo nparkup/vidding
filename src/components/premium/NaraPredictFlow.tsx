@@ -189,7 +189,8 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
     });
   }, [urlBid, corpOk, judge, bids, gone, goneSaved, savedBid, fromHistory, acc]);
 
-  const toTop = () => setTimeout(() => top.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  // 공고를 고르거나 다시 고를 때는 2단계 '입찰 공고 선택' 머리로 맞춘다 (1단계로 올라가지 않게, 사용자 요청 2026-12-10)
+  const toTop = () => setTimeout(() => (document.getElementById("flow-step2") ?? top.current)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   const confirmPick = () => {
     if (!asking) return;
     setBidId(asking.id);
@@ -277,7 +278,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
           <p className="mt-2 text-sm">1단계 입찰 기업 조회가 끝나면 조회한 기업이 참가할 수 있는 공고만 골라 보여 줍니다.</p>
         </section>
       ) : step === 2 && judge ? (
-        <section className="min-w-0" aria-labelledby="flow-bid">
+        <section id="flow-step2" className="min-w-0 scroll-mt-24" aria-labelledby="flow-bid">
           <div className="card p-6">
             <StepTitle id="flow-bid" n={2} title="입찰 공고 선택" />
             <p className="mt-2 text-sm text-ink-500">
@@ -290,7 +291,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
         </section>
       ) : (
         // 3단계에서도 2단계는 고른 공고와 함께 남겨 둔다. 다른 공고 선택을 누르면 공고 목록이 다시 열린다
-        <section className="card min-w-0 p-6" aria-labelledby="flow-bid">
+        <section id="flow-step2" className="card min-w-0 scroll-mt-24 p-6" aria-labelledby="flow-bid">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <StepTitle id="flow-bid" n={2} title="입찰 공고 선택" />
             <button type="button" onClick={repick} className="btn-ghost btn-sm">다른 공고 선택</button>

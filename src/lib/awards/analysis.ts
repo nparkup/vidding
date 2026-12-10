@@ -249,6 +249,8 @@ export interface AwardAnalysis {
   siblings?: string[];
   /** 규격가격동시입찰: 같은 기관 같은 방식 최근 낙찰률 가운데값, 모자라면 같은 업무 같은 방식 전체 가운데값 */
   methodRate?: { value: number; n: number; scope: "agency" | "all" };
+  /** 규격가격동시입찰: 과거 낙찰률 분포 [10%, 25%, 50%, 75%, 90%] 지점 (투찰 금액별 낙찰 가능성 표). 같은 기관 같은 방식 10건 이상이면 그것, 아니면 같은 업무 같은 방식 전체 */
+  rateBand?: { q: [number, number, number, number, number]; n: number; scope: "agency" | "all" };
   /** 같은 사업인지 애매한 후보 (최대 10건). 화면에서 확인을 거쳐 이력에 넣는다 */
   maybe?: PastAward[];
   /** 공고명 핵심어가 같은 다른 낙찰 (기관 무관) */
@@ -467,6 +469,8 @@ const KEY_MEMO = new WeakMap<AgencyRow[], { keys: string[]; idf: Idf }>();
 
 /** 비슷한 공고 통계로 쓰려면 이만큼은 있어야 한다 */
 const SIMILAR_USE = 10;
+/** 낙찰률 분포 표를 같은 기관 자료로 만들 최소 건수 */
+const BAND_MIN = 10;
 
 /** 공고명에 적힌 계약 기간(년). '(2027~2028)'처럼 괄호 안이나 끝에 있는 여러 해 기간만 본다 */
 export function contractYears(title: string): number {
@@ -549,6 +553,14 @@ export function analyzeBid(t: AnalyzeTarget, agencyRows: AgencyRow[] | undefined
   if (sib.length) out.siblings = sib;
   // 물품 규격가격동시입찰: 참가가 보통 2곳이라 낙찰률이 업체마다 크게 갈린다. 같은 사업 직전 값보다 같은 기관(없으면 전체)의 같은 방식 가운데값이 맞았다
   // 되짚어 보기(8주): 물품 낙찰금액 ±3% 안 50.2 → 56.4% (2,349건). 용역(343건)은 37.9 → 33.5%로 나빠져 빼었다
+  if (methodCode(t.contractMethod) === "S") {
+    const ag = base.filter(({ r }) => r[7] === "S" && r[6] !== 1 && r[5] > 50 && r[5] <= 110)
+      .sort((a, b) => b.r[2].localeCompare(a.r[2])).slice(0, 40).map(({ r }) => r[5]).sort((a, b) => a - b);
+    const all = groups[similarKey(biz, "S", "*", "*")]?.rate;
+    const qs = (v: number[]) => [0.1, 0.25, 0.5, 0.75, 0.9].map((p) => r3(quantile(v, p))) as [number, number, number, number, number];
+    if (ag.length >= BAND_MIN) out.rateBand = { q: qs(ag), n: ag.length, scope: "agency" };
+    else if (all && all.n >= 30) out.rateBand = { q: all.q.map(r3) as [number, number, number, number, number], n: all.n, scope: "all" };
+  }
   if (biz === "물품" && methodCode(t.contractMethod) === "S") {
     const ag = base.filter(({ r }) => r[7] === "S" && r[6] !== 1 && r[5] > 50 && r[5] <= 110)
       .sort((a, b) => b.r[2].localeCompare(a.r[2])).slice(0, 20).map(({ r }) => r[5]).sort((a, b) => a - b);

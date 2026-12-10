@@ -1026,6 +1026,8 @@ function similarGroups(rows: ShardRow[], since: string, until = "9999-99-99"): R
     if (l) dims.push(`l:${l}`);
     const keys = new Set<string>();
     for (const d of dims) { keys.add(similarKey(r[4], m, band, d)); if (d !== "*") keys.add(similarKey(r[4], m, "*", d)); }
+    // 규격가격동시입찰: 업무 전체 낙찰률 (같은 기관 이력이 모자랄 때)
+    if (m === "S") keys.add(similarKey(r[4], m, "*", "*"));
     // 공사: 참가 지역(시·도)·업종 묶음 (참가업체 수 예측용, 예시는 두지 않는다)
     if (r[4] === "공사") for (const k of regionalKeys({ title: "", id: "", bidNtceNo: "", demandAgency: "", bizType: "공사", contractMethod: METHOD_NAME[m], baseAmount: r[12] || r[20] || r[7], postedAt: "", licenseRaw: r[19], regionRaw: r[18] })) keys.add(k);
     const rate = r[8] > 50 && r[8] <= 110 ? r[8] : 0;

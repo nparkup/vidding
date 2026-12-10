@@ -1,4 +1,4 @@
-import { NO_SAMPLE, maskSchool } from "@/lib/sampleMask";
+import { MASK, maskBid, maskCompany, maskTitle, sampleOk } from "@/lib/sampleMask";
 import { Brand } from "@/components/BrandText";
 import Link from "next/link";
 import { TrialN } from "@/components/Cfg";
@@ -20,7 +20,7 @@ import { agencyLogoKey } from "@/lib/agencyLogos";
 import { MatchDemo } from "@/components/MatchDemo";
 import { MailFrame } from "@/components/MailFrame";
 import { sampleMailHtml } from "@/lib/mailSample";
-import { bidPriceGuide, documentChecklist, evaluate, rank } from "@/lib/analysis";
+import { documentChecklist, evaluate, rank } from "@/lib/analysis";
 import { buildDigest } from "@/lib/digest";
 import { dday, won } from "@/lib/format";
 import { SEED_CLIENTS } from "@/lib/mock/seed";
@@ -99,7 +99,8 @@ export default async function Home() {
   // 아파트 낙찰(입찰결과 누적, 없으면 빌드 때 받은 최근 3개 연도)과 수의계약을 모두 더한다
   const aptAwards = (awardCount?.aptAwards ?? apt.awards ?? 0) + (apt.privates ?? 0);
   // 업종이 다른 예시 고객사들: [0] 전기·통신공사, [1] IT 용역, [2] 의료 물품, [3] 시설관리 용역, [4] 건축공사
-  const client = SEED_CLIENTS[0];
+  // 메인 예시는 실제 공고를 쓰므로 발주기관·학교·업체 이름을 "OOOO"로 가린다 (사용자 요청 2026-12-10). 예시 고객사 이름도 가린다
+  const client = { ...SEED_CLIENTS[0], company: maskCompany(SEED_CLIENTS[0].company) };
   const digest = buildDigest(client, bids);
   const analyses = await getAwardAnalyses();
   const mailPreview = await sampleMailHtml(2);
@@ -110,16 +111,16 @@ export default async function Home() {
     { label: "시설관리 용역", c: SEED_CLIENTS[3] },
   ].map(({ label, c }) => {
     const d = buildDigest(c, bids);
-    // 예시 화면에는 "AI·인공지능"이 들어간 공고명을 쓰지 않는다 (사이트 문구 규칙). 학교 이름은 가린다
+    // 예시 화면에는 "AI·인공지능"·상품명이 들어간 공고명을 쓰지 않는다 (사이트 문구 규칙). 기관·학교·업체 이름은 가린다
     const pick = rank(bids, c)
-      .filter((r) => r.eligible && !NO_SAMPLE.test(r.bid.title))
-      .map((r) => ({ ...r, bid: { ...r.bid, title: maskSchool(r.bid.title), demandAgency: maskSchool(r.bid.demandAgency) } }));
+      .filter((r) => r.eligible && sampleOk(r.bid.title))
+      .map((r) => ({ ...r, bid: maskBid(r.bid) }));
     const recommended = pick.slice(0, 5);
     // 분석 패널 공고: 낙찰 결과 분석이 있는 상위 공고를 먼저 쓴다
     const top = recommended.find((r) => analyses[r.bid.id]) ?? recommended[0];
     return {
       label,
-      digest: { ...d, recommended: top ? [top, ...recommended.filter((r) => r !== top)] : recommended, closingSoon: pick.filter((r) => r.daysLeft <= 3).slice(0, 3) },
+      digest: { ...d, client: { ...d.client, company: maskCompany(d.client.company) }, recommended: top ? [top, ...recommended.filter((r) => r !== top)] : recommended, closingSoon: pick.filter((r) => r.daysLeft <= 3).slice(0, 3) },
       top,
       insight: top ? mockInsight(analyses[top.bid.id], top.bid) : undefined,
     };
@@ -127,19 +128,18 @@ export default async function Home() {
   // 분석 예시 공고는 IT 용역 고객사 기준
   const itClient = SEED_CLIENTS[1];
   const featuredBid = cases[1].top?.bid ?? digest.recommended[0]?.bid ?? bids[0];
-  // 메인 예시 화면은 실제 공고를 쓰므로 학교 이름을 가린다 ("효천초 석면병행 통신공사" → "OOO 초등학교 석면병행 통신공사")
-  const featured = { ...featuredBid, title: maskSchool(featuredBid.title), demandAgency: maskSchool(featuredBid.demandAgency) };
+  // cases 쪽 공고는 이미 가려져 있다. 다른 데서 온 공고만 여기서 가린다
+  const featured = featuredBid.demandAgency.startsWith(MASK) ? featuredBid : maskBid(featuredBid);
   const featuredEval = evaluate(featuredBid, itClient);
   const docs = documentChecklist(featured);
   const docCount = docs.reduce((s, g) => s + g.items.length, 0);
-  const guide = bidPriceGuide(featured);
 
   // 1차 선별 단계별 남는 공고 수 (예시 고객사 기준)
   const buildClient = SEED_CLIENTS[4];
   const evals = bids.map((b) => evaluate(b, buildClient));
   const okAt = (n: number) => evals.filter((e) => e.factors.slice(0, n).every((f) => f.ok)).length;
   const eligible = rank(bids, buildClient).filter((r) => r.eligible);
-  const clientEligible = rank(bids, client).filter((r) => r.eligible);
+  const clientEligible = rank(bids, client).filter((r) => r.eligible && sampleOk(r.bid.title)).map((r) => ({ ...r, bid: maskBid(r.bid) }));
   const funnel = [
     ["나라장터 전 업종 공고", bids.length],
     ["면허 조건이 맞는 공고", okAt(1)],
@@ -323,9 +323,8 @@ export default async function Home() {
             {[
               ["기초금액", won(featured.baseAmount)],
               ["낙찰하한율", featured.lowerLimitRate ? `${featured.lowerLimitRate}%` : "해당 없음"],
-              ["예상 투찰 범위", `${won(guide.low)} ~ ${won(guide.high)}`],
-            ].map(([k, v], n) => (
-              <div key={k} className={`min-w-0 rounded-xl bg-paper p-3 ${n === 2 ? "col-span-2" : ""}`}>
+            ].map(([k, v]) => (
+              <div key={k} className="min-w-0 rounded-xl bg-paper p-3">
                 <dt className="text-[11px] text-ink-400">{k}</dt>
                 <dd className="mt-0.5 text-sm font-bold tabular-nums [overflow-wrap:anywhere]">{v}</dd>
               </div>
@@ -343,15 +342,15 @@ export default async function Home() {
       engine: "finder" as EngineId,
       label: "공동주택 입찰공고",
       title: "아파트 청소·경비·위탁관리 입찰도 함께 봅니다",
-      desc: "공동주택관리정보시스템(K-apt)의 공동주택 입찰공고를 업종별로 모으고, 같은 단지의 직전 낙찰·수의계약 금액과 예상 낙찰금액을 붙여 드립니다.",
+      desc: "공동주택 입찰공고를 업종별로 모으고, 같은 단지의 직전 낙찰금액과 예상 낙찰금액을 붙여 드립니다.",
       href: "/apt-bids",
       cta: "공동주택 입찰공고 열기",
       preview: (
         <div className="space-y-2">
           {aptSamples.length ? aptSamples.map((b) => (
             <Link key={b.no} href={aptBidHref(b.no)} className="block rounded-2xl bg-white p-4 shadow-card transition hover:shadow-lift">
-              <p className="text-xs text-ink-400">{b.apt} · {b.region} · {b.category}</p>
-              <p className="mt-1 font-semibold leading-snug">{b.title}</p>
+              <p className="text-xs text-ink-400">{MASK}아파트 · {b.region} · {b.category}</p>
+              <p className="mt-1 font-semibold leading-snug">{maskTitle(b.title, [b.apt])}</p>
               <p className="mt-1.5 text-xs text-ink-500">
                 마감 {b.closeAt.slice(0, 10)}
                 {b.prior && b.prior.amount > 0 && <> · 직전 {b.prior.via ?? "낙찰"} <b className="text-ink">{won(b.prior.amount)}</b></>}

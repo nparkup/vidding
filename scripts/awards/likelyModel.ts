@@ -3,7 +3,7 @@
  *
  * 공고마다 후보 업체를 모은다: 같은 수요기관·같은 세부품명·같은 업종(지역 제한 공고면 그 지역 이력이 있는 업체)에서
  * 지난 3년 낙찰받거나 개찰 1~5위에 든 업체 + 공고 특징 코사인(neighbors.ts)으로 찾은 업체.
- * 후보마다 업체 특징(같은 기관·세부품명·업종·지역·금액대 이력과 그 몫, 최근 활동, 낙찰 비율, 코사인 목록 순위)을 만들고,
+ * 후보마다 업체 특징(사업 내용이 같은 과거 낙찰에서의 횟수·유사도·그중 같은 기관, 세부품명·업종·지역·금액대 이력, 최근 활동, 낙찰 비율, 코사인 목록 순위)을 만들고,
  * 최근 8주 낙찰로 학습한 로지스틱 회귀(낙찰자 = 1)로 순위를 매긴다. 색인 실행마다 새로 학습한다.
  *
  * 되짚어 보기(최근 8주 2,000건, 그 앞 8주로 학습, 2026-12-09 run 48315519309): 목록 업체 수를 맞췄을 때
@@ -20,6 +20,8 @@ const D = 2 ** 22;
 const MAX = 12;
 /** 공고당 후보 업체 수 (가벼운 점수로 먼저 자른다) */
 const CAND = 300;
+/** 후보를 모을 사업 내용이 같은 과거 낙찰 수·업체 수 */
+const WIDE = 200, WIDE_CORPS = 400;
 /** 학습 공고 수 */
 const TRAIN = 3000;
 
@@ -78,17 +80,36 @@ type Stats = ReturnType<typeof buildStats>;
 /** 지금 공고 (낙찰 줄 또는 사이트 공고) */
 export interface LikelyTarget extends NeighborTarget { region: string; amount: number; date: string }
 
-/** 공고 하나의 후보 업체·특징, 화면에 보일 낙찰·상위 횟수 */
-function candidates(t: LikelyTarget, st: Stats, firms: Firms, nb: NeighborLikely | undefined) {
+/**
+ * 공고 하나의 후보 업체·특징, 화면에 보일 낙찰·상위 횟수.
+ * 후보는 사업 내용이 같은 과거 낙찰에서만 모은다: 공고 특징 코사인(기관 이름 뺀 공고명 핵심어 코사인 0.5 이상) 이웃 WIDE건의 업체,
+ * 공사는 같은 업종(지역 제한이면 그 지역 이력 있는 업체), 물품은 같은 세부품명.
+ * 같은 기관 이력만으로는 후보에 넣지 않는다 (사용자 사례 R26BK01872791 IBK기업은행 건강검진에 같은 은행 IT·카드 사업 업체가 나왔다).
+ * 같은 기관 이력도 사업 내용이 같은 과거 낙찰 안에서만 센다 (같은 은행의 다른 사업 낙찰은 세지 않는다).
+ */
+/** 사업 내용이 같은 과거 낙찰 WIDE건: 후보 업체와 업체별 낙찰·상위 횟수, 유사도 합, 그중 같은 기관 횟수 */
+interface Wide { corps: NeighborLikely["corps"]; by: Map<string, { w: number; t: number; s: number; ag: number }> }
+function wideOf(nbIx: ReturnType<typeof buildNeighborIndex>, t: LikelyTarget): Wide {
+  const by = new Map<string, { w: number; t: number; s: number; ag: number }>();
+  const add = (n: string, win: boolean, sim: number, ag: boolean) => { const v = by.get(n) ?? by.set(n, { w: 0, t: 0, s: 0, ag: 0 }).get(n)!; if (win) v.w++; else v.t++; v.s += sim; if (ag) v.ag++; };
+  const q = nbIx.query(t, WIDE_CORPS, undefined, WIDE, (p, sim) => {
+    const ag = !!t.agency && p.agency === t.agency;
+    if (p.winner) add(p.winner, true, sim, ag);
+    for (const n of p.top) if (n && n !== p.winner) add(n, false, sim, ag);
+  });
+  return { corps: q?.corps ?? [], by };
+}
+
+function candidates(t: LikelyTarget, st: Stats, firms: Firms, nb: NeighborLikely | undefined, wide: Wide) {
   const biz = bizOf(t.biz), ls = licNames(t.lic), ps = provs(t.region), band = bandOfAmount(t.amount), dn = dayNum(t.date);
-  const gA = st.getter(`a:${t.agency}`), gAw = st.getter(`A:${t.agency}`), gC = t.cls ? st.getter(`c:${t.cls}`) : () => 0, gCw = t.cls ? st.getter(`C:${t.cls}`) : () => 0;
+  const gC = t.cls ? st.getter(`c:${t.cls}`) : () => 0, gCw = t.cls ? st.getter(`C:${t.cls}`) : () => 0;
   const gT = st.getter(`t:${biz}`), gW = st.getter(`w:${biz}`), gN = st.getter(`n:${biz}:${band}`);
   const gP = ps.map((p) => st.getter(`p:${biz}:${p}`)), gL = ls.map((l) => st.getter(`l:${l}`)), gLw = ls.map((l) => st.getter(`L:${l}`));
   const pool = new Map<number, number>();
   const bump = (f: number, s: number) => pool.set(f, (pool.get(f) ?? 0) + s);
-  if (t.agency) for (const f of st.list(`a:${t.agency}`)) bump(f, 3 * Math.log1p(gA(f)));
-  if (t.cls) for (const f of st.list(`c:${t.cls}`)) bump(f, 2 * Math.log1p(gC(f)));
-  ls.forEach((l, li) => { for (const f of st.list(`l:${l}`)) {
+  wide.corps.forEach(([name, w, tp], i) => bump(firms.id(name), 5 + Math.log1p(w * 2 + tp) - Math.log1p(i)));
+  if (biz === "물품" && t.cls) for (const f of st.list(`c:${t.cls}`)) bump(f, 2 * Math.log1p(gC(f)));
+  if (biz === "공사") ls.forEach((l, li) => { for (const f of st.list(`l:${l}`)) {
     let s = Math.log1p(gL[li](f));
     if (ps.length) { const pv = gP.reduce((m, g) => m + g(f), 0); if (!pv) continue; s += Math.log1p(pv); }
     bump(f, s);
@@ -102,21 +123,22 @@ function candidates(t: LikelyTarget, st: Stats, firms: Firms, nb: NeighborLikely
   const X: number[][] = [];
   const shown: [number, number][] = [];
   for (const f of ranked) {
-    const tot = gT(f), ag = gA(f), cl = gC(f);
+    const tot = gT(f), cl = gC(f), wd = wide.by.get(firms.names[f]);
     const li = gL.reduce((m, g) => Math.max(m, g(f)), 0);
     const pv = gP.reduce((m, g) => m + g(f), 0);
     const lastD = st.lastOf(f, biz);
     const cr = nbRank.get(firms.names[f]);
     X.push([
-      Math.log1p(ag), Math.log1p(cl), Math.log1p(li), ps.length ? Math.log1p(pv) : 0, ps.length && !pv ? 1 : 0,
+      Math.log1p(wd?.ag ?? 0), Math.log1p(cl), Math.log1p(li), ps.length ? Math.log1p(pv) : 0, ps.length && !pv ? 1 : 0,
       Math.log1p(tot), Math.log1p(lastD ? Math.max(0, dn - lastD) : 2000), Math.log1p(gN(f)),
       tot ? gW(f) / tot : 0, cr === undefined ? 0 : 1 / (1 + cr),
-      tot ? ag / tot : 0, tot ? cl / tot : 0, ps.length && tot ? pv / tot : 0, ps.length ? 1 : 0,
+      wd ? wd.ag / Math.max(1, wd.w + wd.t) : 0, tot ? cl / tot : 0, ps.length && tot ? pv / tot : 0, ps.length ? 1 : 0,
+      Math.log1p((wd?.w ?? 0) * 2 + (wd?.t ?? 0)), wd?.s ?? 0,
     ]);
-    // 화면: 같은 세부품명 → 같은 업종 → 같은 기관 이력 중 있는 것의 낙찰·상위 횟수
+    // 화면: 사업 내용이 같은 과거 낙찰에서의 낙찰·상위 횟수, 없으면 같은 세부품명 → 같은 업종
     const li0 = gL.findIndex((g) => g(f) > 0);
-    const [n, w] = cl ? [cl, gCw(f)] : li0 >= 0 ? [gL[li0](f), gLw[li0](f)] : [ag, gAw(f)];
-    shown.push([w, Math.max(0, n - w)]);
+    if (wd) shown.push([wd.w, wd.t]);
+    else { const [n, w] = cl ? [cl, gCw(f)] : li0 >= 0 ? [gL[li0](f), gLw[li0](f)] : [0, 0]; shown.push([w, Math.max(0, n - w)]); }
   }
   return { firms: ranked, X, shown };
 }
@@ -174,7 +196,7 @@ function train(rows: ShardRow[], from: string, until: string) {
     if (!r[6] || !r[1] || methodCode(r[11]) === "O") continue;
     n++;
     const t = targetOf(r);
-    const cd = candidates(t, st, firms, nbIx.query(t, MAX));
+    const cd = candidates(t, st, firms, nbIx.query(t, MAX), wideOf(nbIx, t));
     cd.firms.forEach((f, i) => { X.push(cd.X[i]); y.push(firms.names[f] === r[1] ? 1 : 0); });
   }
   return { score: trainLR(X, y), cases: n, rowsX: X.length };
@@ -199,7 +221,7 @@ export function buildLikelyModel(rows: ShardRow[], today: string, opt: { check?:
       if (!r[6] || !r[1] || methodCode(r[11]) === "O") continue;
       n++;
       const t = targetOf(r), nb = nbIx.query(t, MAX);
-      const cd = candidates(t, st, firms, nb);
+      const cd = candidates(t, st, firms, nb, wideOf(nbIx, t));
       const top = cd.firms.map((f, i) => [firms.names[f], m.score(cd.X[i])] as const).sort((x, y) => y[1] - x[1]).slice(0, 8).map((x) => x[0]);
       const old = (nb?.corps ?? []).slice(0, 8).map((c) => c[0]);
       if (old.includes(r[1])) a++;
@@ -216,7 +238,7 @@ export function buildLikelyModel(rows: ShardRow[], today: string, opt: { check?:
   /** 지금 공고의 참가 예상 기업 (점수 높은 순, 없으면 undefined) */
   function query(t: LikelyTarget): NeighborLikely | undefined {
     const nb = nbIx.query(t, MAX);
-    const cd = candidates(t, st, firms, nb);
+    const cd = candidates(t, st, firms, nb, wideOf(nbIx, t));
     if (!cd.firms.length) return undefined;
     const corps = cd.firms.map((f, i) => ({ f, s: m.score(cd.X[i]), sh: cd.shown[i] })).sort((x, y) => y.s - x.s).slice(0, MAX)
       .map(({ f, sh }) => [firms.names[f], sh[0], sh[1]] as NeighborCorp);

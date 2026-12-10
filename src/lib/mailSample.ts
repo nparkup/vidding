@@ -6,21 +6,22 @@
 import { getAptBids, getAwardAnalyses, getBids, getD2bBids, getNuriBids } from "./store";
 import { fromApt, fromD2b, fromNara, fromNuri, mailHtml, matchMail, shownBids, type MailBid, type MailSource } from "./mailing";
 import { naraInsight } from "./mailInsight";
-import { maskSchool } from "./sampleMask";
+import { maskAgency, maskCompany, maskTitle, sampleOk } from "./sampleMask";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 export async function sampleMailHtml(max = 3): Promise<string> {
   const now = Date.now();
   const [nara, apt, nuri, d2b, analyses] = await Promise.all([getBids(), getAptBids(), getNuriBids(), getD2bBids(), getAwardAnalyses()]);
-  const mask = (b: MailBid): MailBid => ({ ...b, title: maskSchool(b.title), agency: maskSchool(b.agency) });
+  // 메인 예시와 같게 공고명·기관·업체 이름을 가린다 (lib/sampleMask)
+  const mask = (b: MailBid): MailBid => ({ ...b, title: maskTitle(b.title, [b.agency]), agency: maskAgency(b.agency) });
   // 같은 공고의 여러 차수는 게시가 늦은 것 하나만
   const byKey = new Map<string, MailBid>();
   for (const b of [...nara.map(fromNara), ...apt.items.map(fromApt), ...nuri.items.map(fromNuri), ...d2b.items.map(fromD2b)]) {
     const p = byKey.get(b.key);
     if (!p || b.postedAt > p.postedAt) byKey.set(b.key, b);
   }
-  const open = [...byKey.values()].filter((b) => Date.parse(b.closeAt) > now + 3600_000).map(mask);
+  const open = [...byKey.values()].filter((b) => Date.parse(b.closeAt) > now + 3600_000 && sampleOk(b.title)).map(mask);
   // 새 공고: 가장 최근 게시일부터 이틀 (빌드 자료가 하루 지나도 비지 않게)
   const latest = open.reduce((a, b) => (b.postedAt > a ? b.postedAt : a), "");
   const from = latest ? new Date(Date.parse(latest.length === 10 ? `${latest}T00:00:00+09:00` : latest) - 2 * 86400_000).toISOString() : "";
@@ -29,7 +30,10 @@ export async function sampleMailHtml(max = 3): Promise<string> {
   for (const b of fresh) freshBy[b.src] = (freshBy[b.src] ?? 0) + 1;
   const prefs = { keywords: ["청소", "경비"], industries: ["시설관리", "방역·소독"] as MailBid["category"][], regions: ["경기"] as MailBid["regions"] };
   const m = matchMail(fresh, prefs, [], new Date(now), open);
-  for (const b of shownBids(m, max)) if (b.src === "g2b" && b.ref) b.insight = naraInsight(analyses[b.ref], b);
+  for (const b of shownBids(m, max)) {
+    if (b.src === "g2b" && b.ref) b.insight = naraInsight(analyses[b.ref], b);
+    if (b.insight?.prior?.winner) b.insight = { ...b.insight, prior: { ...b.insight.prior, winner: maskCompany(b.insight.prior.winner) } };
+  }
   return mailHtml(m, { site: BASE, name: "", company: "예시 회사", unsub: `${BASE}/account/mail`, now: new Date(now), prefs, fresh: freshBy, max })
     .replace("<head>", `<head><base target="_top">`);
 }

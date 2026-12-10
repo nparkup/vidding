@@ -1104,16 +1104,16 @@ null
             )}
             <ProposalLevel store={store} />
             {jointOk && <div className="min-w-0 sm:col-span-3"><JointMembers members={members} onChange={setMembers} ourPerf={coEff.pastPerformance} showFinance={needs.finance} /></div>}
-            <details className="group min-w-0 rounded-2xl border border-ink-100 sm:col-span-3">
-              <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
+            {/* 신뢰도 가감점은 접기 없이 항상 펼쳐 보인다 (사용자 요청 2026-12-10, 네 출처 공통). 테두리 프레임도 없음 */}
+            <div className="min-w-0 sm:col-span-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
                 <span className="font-bold">신뢰도 가감점(신인도) <span className="font-normal text-ink-500">현재 {result?.trust ? `${result.trust.total}점` : "0점"}{co.trustItems?.length ? ` · ${co.trustItems.length}개 선택` : ""}</span></span>
-                <span className="text-xs font-semibold text-ink-500"><span className="group-open:hidden">해당 항목 고르기</span><span className="hidden group-open:inline">접기</span></span>
-              </summary>
-              <div className="border-t border-ink-100 p-4">
+              </div>
+              <div className="mt-2">
                 <TrustPicker rule={result?.trust?.rule ?? active?.trust} selected={co.trustItems ?? []} onChange={(ids) => set("trustItems", ids)} score={result?.trust} auto={trustAuto} checked={!!corp} hideTitle
                   note={corp && savedBiz?.bizno === corp.bizno && savedBiz.biz?.trustItems ? <>마이페이지 <Link href="/account/business" className="font-semibold underline">사업자정보설정</Link>에 저장한 항목을 불러왔습니다. 여기서 고치면 이 공고 예측에만 반영됩니다.</> : undefined} />
               </div>
-            </details>
+            </div>
           </div>
   );
 

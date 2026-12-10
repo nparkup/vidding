@@ -219,7 +219,6 @@ function EngineBlock({ id, reverse, example, children }: { id: EngineId; reverse
               </li>
             ))}
           </ul>
-          <Link href={e.href} className="btn-mint mt-6">{e.cta}</Link>
         </div>
         <div className={`min-w-0 ${reverse ? "lg:order-1" : ""}`}>{example}</div>
       </div>

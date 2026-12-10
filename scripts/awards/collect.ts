@@ -947,18 +947,43 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
 /** 업체 등록 업종(idx/corp-ind, scripts/awards/corpInd.ts)과 낙찰·개찰 순위에 나온 업체명 → 사업자번호 */
 async function loadCorpInd(rows: ShardRow[]) {
   const ind = new Map<string, Set<string>>();
+  const kind = new Map<string, string>();
   for (let i = 0; i < CORP_IND_BUCKETS; i++) {
     const b = await r2Get(corpIndKey(String(i).padStart(2, "0"))).catch(() => null);
     if (!b) continue;
     const f = JSON.parse(gunzipSync(b).toString("utf8")) as CorpIndFile;
-    for (const [no, xs] of Object.entries(f.ind)) if (xs.length) ind.set(no, new Set(xs.map((x) => x[0])));
+    for (const [no, xs] of Object.entries(f.ind)) {
+      if (!xs.length) continue;
+      ind.set(no, new Set(xs.map((x) => x[0])));
+      // 업체 유형: 대표 업종 이름. 대표가 '기타자유업종'처럼 넓은 업종이면 그 밖의 첫 업종
+      const rep = xs.find((x) => x[2] && !GENERIC_IND.has(x[0]) && x[1]) ?? xs.find((x) => !GENERIC_IND.has(x[0]) && x[1]);
+      if (rep) kind.set(no, rep[1].replace(/\(.*$/, "").trim());
+    }
   }
   const bizOf = new Map<string, string>();
   for (const r of rows) {
     if (r[1] && r[0] && !bizOf.has(r[1])) bizOf.set(r[1], r[0]);
     for (const t of r[25]) if (t[2] && t[1] && !bizOf.has(t[2])) bizOf.set(t[2], t[1]);
   }
-  return { ind, bizOf };
+  return { ind, bizOf, kind };
+}
+
+/** 어느 업체나 갖고 있어 업체 유형을 가르지 못하는 업종 (기타자유업종, 통신판매업, 기타자유업 광고대행) */
+const GENERIC_IND = new Set(["9999", "4403", "9902"]);
+
+/**
+ * 업종 제한이 없는 용역 공고: 후보 업체들의 등록 업종에서 30% 이상(2곳 이상)이 가진 업종을 이 공고의 업종 묶음으로 보고,
+ * 등록 업종이 있는데 그 묶음과 하나도 겹치지 않는 업체를 뺀다.
+ * 되짚어 보기(8주 용역 769건): 후보 5,595곳 중 539곳을 뺐고 그중 실제 낙찰·1~5위는 14곳(2.6%, 전체 평균 12.0%), 낙찰자를 잃은 공고 1건.
+ * 물품은 뺀 업체 중 실제 상위가 5.4%·낙찰자 36건을 잃어 쓰지 않는다.
+ */
+export function fitsProfile(names: string[], bizOf: Map<string, string>, ind: Map<string, Set<string>>): (name: string) => boolean {
+  const regOf = (n: string) => { const b = bizOf.get(n); return b ? ind.get(b) : undefined; };
+  const cnt = new Map<string, number>(); let sn = 0;
+  for (const n of names) { const g = regOf(n); if (!g) continue; sn++; for (const c of g) cnt.set(c, (cnt.get(c) ?? 0) + 1); }
+  const codes = new Set([...cnt].filter(([, c]) => c >= 2 && c / sn >= 0.3).map(([c]) => c));
+  if (!codes.size) return () => true;
+  return (n) => { const g = regOf(n); return !g || [...g].some((c) => codes.has(c)); };
 }
 
 /** 업종 제한 자격: 묶음 하나라도 그 안의 업종을 모두 갖추면 참가 가능. 등록 업종을 모르면 거르지 않는다 */
@@ -987,7 +1012,8 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
   const prof = await loadCorpInd(rows);
   // 개찰 참가업체 전체로 학습한 참가 예측 모델 (사용자 선택 2026-12-10: 공고마다 참가 확률 합만큼 보이기). 참가 기록이 모자라거나 후보가 없으면 낙찰 이력 모델
   const part = await buildPartModel(rows, today, prof.ind).catch((e) => { console.error(`::warning::참가 예측 모델 실패: ${(e as Error).message}`); return undefined; });
-  let dropped = 0, checked = 0, partN = 0, partShow = 0;
+  let dropped = 0, checked = 0, partN = 0, partShow = 0, profDrop = 0, profN = 0;
+  const kindsOf = (names: string[]) => { const o: Record<string, string> = {}; for (const n of names) { const k = prof.kind.get(prof.bizOf.get(n) ?? ""); if (k) o[n] = k; } return Object.keys(o).length ? o : undefined; };
   for (const b of items) {
     if (!b.bidNtceNo || !b.title || out.items[b.bidNtceNo] || b.source === "apt") continue;
     const tg = {
@@ -996,6 +1022,7 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
     };
     const pq = part?.query({ ...tg, licGroups: b.licGroups });
     if (pq) {
+      pq.kinds = kindsOf(pq.corps.map((c) => c[0]));
       out.items[b.bidNtceNo] = pq; partN++; partShow += pq.show ?? 0;
       if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | 참가 예측 ${pq.show}곳 | ${pq.corps.map((c) => `${c[0]}(${c[3]}%/${c[4]})`).join(", ")}`);
       continue;
@@ -1008,12 +1035,20 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
       dropped += before - q.corps.length; if (before) checked++;
       if (!q.corps.length) continue;
     }
-    if (q) out.items[b.bidNtceNo] = q;
-    if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | ${(q?.corps ?? []).map((c) => `${c[0]}(${c[1]}/${c[2]})`).join(", ")}`);
+    // 업종 제한이 없는 용역: 후보 다수의 등록 업종과 하나도 겹치지 않는 업체를 뺀다
+    if (q && !b.licGroups?.length && (b.bizType ?? "용역") === "용역") {
+      const fit = fitsProfile(q.corps.map((c) => c[0]), prof.bizOf, prof.ind);
+      const before = q.corps.length;
+      q.corps = q.corps.filter((c) => fit(c[0]));
+      profDrop += before - q.corps.length; if (before) profN++;
+    }
+    if (q) { q.kinds = kindsOf(q.corps.map((c) => c[0])); out.items[b.bidNtceNo] = q; }
+    if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | ${(q?.corps ?? []).map((c) => `${c[0]}[${q?.kinds?.[c[0]] ?? "-"}](${c[1]}/${c[2]})`).join(", ")}`);
   }
   const body = gzipSync(Buffer.from(JSON.stringify(out)));
   await upload("idx/neighbors.json.gz", body);
   console.log(`참가 예상 기업: 참가 예측 모델 ${partN.toLocaleString()}건 (평균 ${(partShow / Math.max(1, partN)).toFixed(1)}곳 보임), 나머지는 낙찰 이력 모델`);
+  console.log(`참가 예상 기업 업종 묶음 거르기: 업종 제한 없는 용역 ${profN.toLocaleString()}건에서 ${profDrop.toLocaleString()}곳 뺌, 업체 유형 아는 업체 ${prof.kind.size.toLocaleString()}곳`);
   console.log(`참가 예상 기업 자격 거르기: 업종 제한 공고 ${checked.toLocaleString()}건에서 등록 업종이 맞지 않는 업체 ${dropped.toLocaleString()}곳 뺌 (등록 업종 받은 업체 ${prof.ind.size.toLocaleString()}곳)`);
   console.log(`참가 예상 기업: 과거 ${model.size.toLocaleString()}건, 사이트 공고 ${items.length.toLocaleString()}건 중 ${Object.keys(out.items).length.toLocaleString()}건 (${(body.length / 1e6).toFixed(1)}MB, ${Math.round((Date.now() - t0) / 1000)}초)`);
 }

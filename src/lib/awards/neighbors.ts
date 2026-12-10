@@ -30,6 +30,8 @@ export interface NeighborLikely {
   show?: number;
   /** 1 이면 개찰 참가업체 전체로 학습한 참가 예측 모델 결과 (scripts/awards/partModel.ts) */
   part?: 1;
+  /** 업체명 → 업체 유형 (조달청에 등록한 대표 업종 이름: "건강검진기관", "소프트웨어사업자" 등). 등록 업종이 있는 업체만 */
+  kinds?: Record<string, string>;
 }
 export interface NeighborFile {
   v: 1;

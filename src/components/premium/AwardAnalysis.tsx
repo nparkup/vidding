@@ -136,7 +136,7 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
               <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
                 {fc.likely.slice(0, fc.likely.some((b) => b.prob !== undefined) ? 12 : 6).map((b) => (
                   <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
-                    <span className="min-w-0 font-semibold">{b.name}</span>
+                    <span className="min-w-0 font-semibold">{b.name}{b.kind && <span className="ml-1.5 whitespace-nowrap rounded bg-ink-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-500">{b.kind}</span>}</span>
                     <span className="ml-auto text-right text-xs text-ink-500">{likelyText(b)}</span>
                   </li>
                 ))}

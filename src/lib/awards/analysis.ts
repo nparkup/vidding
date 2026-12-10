@@ -823,6 +823,8 @@ export interface LikelyBidder {
   /** 참가 예측 모델: 참가 확률(%)과 비슷한 공고 참가 횟수 */
   prob?: number;
   simParts?: number;
+  /** 업체 유형: 조달청에 등록한 대표 업종 이름 (모르면 없음) */
+  kind?: string;
 }
 
 /** 참가 예상 기업 (최대 n곳). st: 비슷한 공고(같은 종류의 일) 업체, cls: 그래도 모자라면 같은 분류 묶음의 자주 낙찰받은 업체 */
@@ -868,6 +870,7 @@ export function likelyFromNeighbors(h: PastAward[], nb: NeighborLikely, n = nb.s
     if (out.length >= n) continue;
     out.push({ name, wins: 0, top: 0, from: "similar", simWins: w, simTop: t, ...(prob !== undefined ? { prob, simParts: parts } : {}) });
   }
+  if (nb.kinds) for (const b of out) { const k = nb.kinds[b.name]; if (k) b.kind = k; }
   return out;
 }
 

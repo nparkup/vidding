@@ -814,6 +814,8 @@ export interface Forecast {
   likely?: LikelyBidder[];
   /** 묶음 공고: 업무별 참가 예상 기업 */
   likelyParts?: { name: string; likely: LikelyBidder[] }[];
+  /** 몫이 둘 이상인 물품 공고: 몫(품목)별 참가 예상 기업 (같은 품목을 낙찰받았거나 개찰 1~5위에 든 업체) */
+  likelyLots?: { name: string; likely: LikelyBidder[] }[];
 }
 
 export interface LikelyBidder {
@@ -1037,6 +1039,9 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
   // 공고 특징 코사인 결과가 있으면 같은 사업 다음을 그것으로 채운다 (되짚어 보기에서 낙찰자 포함 25.3% → 28.7%)
   const likely = a.neighbors?.corps.length ? likelyFromNeighbors(all, a.neighbors) : likelyBidders(all, kin, 8, !rel && classLikelyOk(a.similar) ? st : undefined);
   if (likely.length) out.likely = likely;
+  if (a.neighbors?.lots?.length) {
+    out.likelyLots = a.neighbors.lots.map(([name, corps]) => ({ name, likely: corps.map(([n, wins, top]): LikelyBidder => ({ name: n, wins, top, from: "similar" })) }));
+  }
   if (a.parts) {
     const lp = a.parts
       .map((p) => ({ name: p.name, likely: likelyBidders(p.own, p.related ? { winners: p.related.winners, ranked: p.related.ranked } : undefined, 5) }))

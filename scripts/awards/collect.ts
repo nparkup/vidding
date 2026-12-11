@@ -599,6 +599,8 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
     }
   }
   let withLot = 0;
+  const lotsByNo = new Map<string, string[]>();
+  for (const [k, v] of lotName) { const no = k.slice(0, k.indexOf("|")); (lotsByNo.get(no) ?? lotsByNo.set(no, []).get(no)!).push(v.name); }
 
   // 기초금액·예정가격: 같은 공고·분류(·재입찰)는 마지막 차수 값을 쓴다
   const base = new Map<string, { ord: string; amt: number; rng: string }>();
@@ -690,7 +692,8 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
     }
   }
   console.log(`개찰결과 ${opens.length.toLocaleString()}줄 (유찰 ${opens.filter((o) => o.row[8] === 1).length.toLocaleString()}줄)`);
-  const ctx: IndexCtx = { extras, opens };
+  for (const [no, v] of lotsByNo) if (new Set(v).size < 2) lotsByNo.delete(no);
+  const ctx: IndexCtx = { extras, opens, lots: lotsByNo };
 
   console.log(`낙찰 ${rows.toLocaleString()}건 (공고 정보 붙은 건 ${matched.toLocaleString()}건, 기초금액 ${withBase.toLocaleString()}건, 예정가격 ${withPlan.toLocaleString()}건, 개찰 순위 ${withTop.toLocaleString()}건, 몫별 품목 ${withLot.toLocaleString()}건), 공고 ${notices.size.toLocaleString()}건`);
 
@@ -839,7 +842,7 @@ async function buildIndustries(byCat: Map<ServiceCategory, { rows: AgencyRow[]; 
 /** 비슷한 공고 묶음마다 저장하는 최근 낙찰 예 수 (화면은 지금 공고명과 겹치는 5건만 고른다) */
 const SIMILAR_EX = 15;
 
-interface IndexCtx { extras: Map<string, NoticeExtra>; opens: { row: OpenRawRow; biz: AwardBiz; lic: string }[]; /** 예측 성적표만: 유찰·업종·업체·낙찰 공고 찾기 색인은 건너뛴다 */ light?: boolean }
+interface IndexCtx { extras: Map<string, NoticeExtra>; opens: { row: OpenRawRow; biz: AwardBiz; lic: string }[]; /** 예측 성적표만: 유찰·업종·업체·낙찰 공고 찾기 색인은 건너뛴다 */ light?: boolean; /** 공고번호 → 몫별 품목 이름 (분류가 둘 이상인 물품 공고) */ lots?: Map<string, string[]> }
 
 /** 개찰결과로 수요기관별 유찰 자료(idx/fail)를 올리고, 업종별 유찰 자료를 돌려준다 */
 async function buildFails(opens: IndexCtx["opens"], upload: (key: string, body: Buffer) => Promise<boolean>): Promise<Map<ServiceCategory, FailStat>> {
@@ -1003,7 +1006,7 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   }
   // 지금 사이트 공고마다 공고 특징 코사인으로 비슷한 과거 낙찰의 참여 기업을 미리 계산해 둔다 (참가 예상 기업). 실패해도 다른 색인은 그대로
   try {
-    await buildNeighbors(rows, upload);
+    await buildNeighbors(rows, upload, ctx.lots);
   } catch (e) {
     if (e instanceof QuotaStop) throw e;
     console.error(`::warning::비슷한 과거 낙찰(공고 특징 코사인) 실패: ${(e as Error).message}`);
@@ -1071,7 +1074,10 @@ export function eligibleCorp(bizno: string | undefined, groups: string[][][], in
   return groups.some((g) => g.every((q) => q.some((c) => reg.has(c))));
 }
 
-async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buffer) => Promise<boolean>) {
+/** 몫별 품목 이름에서 "외 N종"을 뗀 대표 품목 */
+const lotBase = (s: string) => s.replace(/ 외 \d+종$/, "").trim();
+
+async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buffer) => Promise<boolean>, lots?: Map<string, string[]>) {
   const site = process.env.SITE_URL;
   if (!site) { console.log("참가 예상 기업: SITE_URL 없음, 건너뜀"); return; }
   const t0 = Date.now();
@@ -1112,6 +1118,32 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
     });
     return Object.keys(o).length ? o : undefined;
   };
+  // 몫별 참가 예상 기업: 같은 품목(몫별 품목 이름, 몫이 하나인 공고는 세부품명)을 최근 3년에 낙찰받았거나 개찰 1~5위에 든 업체
+  const byItem = new Map<string, Map<string, [wins: number, tops: number]>>();
+  if (lots?.size) {
+    const want = new Set([...lots.values()].flat().map(lotBase));
+    const since3 = iso(addDays(ymd(kstNow()), -365 * 3));
+    for (const r of rows) {
+      if (r[9] < since3) break;
+      if (r[4] !== "물품") continue;
+      const item = r[27] ? lotBase(r[27]) : r[14];
+      if (!item || !want.has(item)) continue;
+      const m = byItem.get(item) ?? byItem.set(item, new Map()).get(item)!;
+      const add = (n: string, w: number, t: number) => { if (!n) return; const x = m.get(n) ?? m.set(n, [0, 0]).get(n)!; x[0] += w; x[1] += t; };
+      add(r[1], 1, 0);
+      for (const tb of r[25]) if (tb[2] !== r[1]) add(tb[2], 0, 1);
+    }
+  }
+  let lotN = 0;
+  const lotsOfBid = (no: string) => {
+    const names = lots?.get(no);
+    if (!names) return undefined;
+    const o = [...new Set(names.map(lotBase))].slice(0, 12).map((item): [string, [string, number, number][]] => [item,
+      [...(byItem.get(item) ?? [])].sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]).slice(0, 4).map(([n, [w, t]]) => [n, w, t])]).filter((x) => x[1].length);
+    if (!o.length) return undefined;
+    lotN++;
+    return o;
+  };
   for (const b of items) {
     if (!b.bidNtceNo || !b.title || out.items[b.bidNtceNo] || b.source === "apt") continue;
     const tg = {
@@ -1121,6 +1153,7 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
     const pq = part?.query({ ...tg, licGroups: b.licGroups });
     if (pq) {
       pq.kinds = kindsOf(pq.corps.map((c) => c[0]), b.licGroups);
+      const pl = lotsOfBid(b.bidNtceNo); if (pl) pq.lots = pl;
       out.items[b.bidNtceNo] = pq; partN++; partShow += pq.show ?? 0;
       if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | 참가 예측 ${pq.show}곳 | ${pq.corps.map((c) => `${c[0]}(${c[3]}%/${c[4]})`).join(", ")}`);
       continue;
@@ -1140,7 +1173,7 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
       q.corps = q.corps.filter((c) => fit(c[0]));
       profDrop += before - q.corps.length; if (before) profN++;
     }
-    if (q) { q.kinds = kindsOf(q.corps.map((c) => c[0]), b.licGroups); out.items[b.bidNtceNo] = q; }
+    if (q) { q.kinds = kindsOf(q.corps.map((c) => c[0]), b.licGroups); const pl = lotsOfBid(b.bidNtceNo); if (pl) q.lots = pl; out.items[b.bidNtceNo] = q; }
     if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | ${(q?.corps ?? []).map((c) => `${c[0]}[${q?.kinds?.[c[0]] ?? "-"}](${c[1]}/${c[2]})`).join(", ")}`);
   }
   // 조달청에 등록 업종이 없는 업체(협회 지부·병원 등): 최근 3년 낙찰·개찰 1~5위 공고명에서 가장 자주 나온 일로 유형을 채운다 ("건강검진 실적 8건")
@@ -1160,6 +1193,7 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
     for (const [n, m] of kwOf) { const top = [...m].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]; if (top && top[1] >= 2) work.set(n, `${top[0]} 실적 ${top[1]}건`); }
     let filled = 0;
     for (const it of Object.values(out.items)) for (const c of it.corps) { const w = !it.kinds?.[c[0]] && work.get(c[0]); if (w) { (it.kinds ??= {})[c[0]] = w; filled++; } }
+    console.log(`몫별 참가 예상 기업: 사이트 공고 중 몫이 둘 이상인 공고 ${items.filter((b) => b.bidNtceNo && lots?.has(b.bidNtceNo)).length.toLocaleString()}건, 그중 ${lotN.toLocaleString()}건에 몫별 목록`);
     console.log(`업체 유형(실적 기준): 등록 업종 없는 업체 ${need.size.toLocaleString()}곳 중 ${work.size.toLocaleString()}곳, 목록 ${filled.toLocaleString()}칸 채움`);
     for (const no of cases) { const it = out.items[no]; if (it) console.log(`LIKELY_KIND ${no} | ${it.corps.map((c) => `${c[0]}[${it.kinds?.[c[0]] ?? "-"}]`).join(", ")}`); }
   }

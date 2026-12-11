@@ -164,6 +164,28 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
             </dd>
           </div>
         )}
+        {fc.likelyLots && fc.likelyLots.length > 0 && (
+          <div>
+            <dt className="text-ink-500">참가 예상 기업 (품목별)</dt>
+            <dd className="mt-1 space-y-2">
+              {fc.likelyLots.slice(0, 6).map((p) => (
+                <div key={p.name}>
+                  <p className="mb-1 text-xs font-semibold text-ink-500">{p.name}</p>
+                  <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
+                    {p.likely.map((b) => (
+                      <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
+                        <span className="min-w-0 font-semibold">{b.name}</span>
+                        <span className="ml-auto text-right text-xs text-ink-500">{[b.wins ? `같은 품목 낙찰 ${b.wins}회` : "", b.top ? `개찰 1~5위 ${b.top}회` : ""].filter(Boolean).join(" · ")}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              {fc.likelyLots.length > 6 && <p className="text-xs text-ink-300">외 {fc.likelyLots.length - 6}개 품목</p>}
+              <p className="text-xs text-ink-300">이 공고는 품목마다 낙찰 업체를 따로 정합니다.<br />품목별로 최근 3년에 같은 품목을 낙찰받았거나 개찰 1~5위에 든 업체를 모았습니다.</p>
+            </dd>
+          </div>
+        )}
         {recentGroups.map((g) => g.rows.length > 0 && (
           <div key={g.label}>
             <dt className="text-ink-500">{g.label}</dt>

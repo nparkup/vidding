@@ -32,6 +32,8 @@ export interface NeighborLikely {
   part?: 1;
   /** 업체명 → 업체 유형 (조달청 등록 업종 가운데 이 공고와 관련된 업종 이름, 다른 업종이 더 있으면 "… 외 N개"). 등록 업종이 있는 업체만 */
   kinds?: Record<string, string>;
+  /** 몫이 둘 이상인 물품 공고: 몫(품목)별 참가 예상 기업 [품목 이름, [업체명, 같은 품목 낙찰 횟수, 개찰 1~5위 횟수][]] */
+  lots?: [item: string, corps: [name: string, wins: number, tops: number][]][];
 }
 export interface NeighborFile {
   v: 1;

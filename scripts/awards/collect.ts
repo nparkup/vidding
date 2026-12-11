@@ -48,7 +48,7 @@ import { classify } from "../../src/lib/classify";
 import { CATEGORIES, type ServiceCategory } from "../../src/lib/types";
 import { CORP_BUCKETS, corpBucket, corpNameKeys, type CorpEntry, type CorpIndexFile } from "../../src/lib/awards/corps";
 import { failStat, type FailIndexFile, type FailStat } from "../../src/lib/awards/fail";
-import { type NeighborFile } from "../../src/lib/awards/neighbors";
+import { isOrgKeyword, type NeighborFile } from "../../src/lib/awards/neighbors";
 import { buildLikelyModel } from "./likelyModel";
 import { buildPartModel } from "./partModel";
 import { CORP_IND_BUCKETS, corpIndKey, type CorpIndFile } from "./corpInd";
@@ -971,6 +971,8 @@ async function loadCorpInd(rows: ShardRow[]) {
 
 /** 어느 업체나 갖고 있어 업체 유형을 가르지 못하는 업종 (기타자유업종, 통신판매업, 기타자유업 광고대행) */
 const GENERIC_IND = new Set(["9999", "4403", "9902"]);
+/** 실적 기준 유형에서 빼는 넓은 낱말 */
+const WORK_STOP = new Set(["서비스", "임직원", "직원", "청사", "사업", "운영", "위탁", "위탁운영", "관리", "지원", "구매", "제작", "설치", "용역", "공사", "년도", "추진", "수행", "기관", "업체", "선정", "계약", "연간", "단가"]);
 /** 업체 유형으로 보이기엔 넓은 업종: 다른 업종이 있으면 그쪽을 먼저 보인다 (학술·연구용역) */
 const WEAK_IND = new Set(["1169"]);
 
@@ -1067,6 +1069,26 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
     }
     if (q) { q.kinds = kindsOf(q.corps.map((c) => c[0]), b.licGroups); out.items[b.bidNtceNo] = q; }
     if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | ${(q?.corps ?? []).map((c) => `${c[0]}[${q?.kinds?.[c[0]] ?? "-"}](${c[1]}/${c[2]})`).join(", ")}`);
+  }
+  // 조달청에 등록 업종이 없는 업체(협회 지부·병원 등): 최근 3년 낙찰·개찰 1~5위 공고명에서 가장 자주 나온 일로 유형을 채운다 ("건강검진 실적 8건")
+  {
+    const need = new Set<string>();
+    for (const it of Object.values(out.items)) for (const c of it.corps) if (!it.kinds?.[c[0]]) need.add(c[0]);
+    const since = iso(addDays(ymd(kstNow()), -365 * 3));
+    const kwOf = new Map<string, Map<string, number>>();
+    for (const r of rows) {
+      if (r[9] < since) break;
+      const names = [r[1], ...r[25].map((t) => String(t[2] ?? ""))].filter((n) => n && need.has(n));
+      if (!names.length) continue;
+      const ks = keywords(r[5]).filter((k) => !isOrgKeyword(k) && !WORK_STOP.has(k));
+      for (const n of new Set(names)) { const m = kwOf.get(n) ?? kwOf.set(n, new Map()).get(n)!; for (const k of ks) m.set(k, (m.get(k) ?? 0) + 1); }
+    }
+    const work = new Map<string, string>();
+    for (const [n, m] of kwOf) { const top = [...m].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]; if (top && top[1] >= 2) work.set(n, `${top[0]} 실적 ${top[1]}건`); }
+    let filled = 0;
+    for (const it of Object.values(out.items)) for (const c of it.corps) { const w = !it.kinds?.[c[0]] && work.get(c[0]); if (w) { (it.kinds ??= {})[c[0]] = w; filled++; } }
+    console.log(`업체 유형(실적 기준): 등록 업종 없는 업체 ${need.size.toLocaleString()}곳 중 ${work.size.toLocaleString()}곳, 목록 ${filled.toLocaleString()}칸 채움`);
+    for (const no of cases) { const it = out.items[no]; if (it) console.log(`LIKELY_KIND ${no} | ${it.corps.map((c) => `${c[0]}[${it.kinds?.[c[0]] ?? "-"}]`).join(", ")}`); }
   }
   const body = gzipSync(Buffer.from(JSON.stringify(out)));
   await upload("idx/neighbors.json.gz", body);

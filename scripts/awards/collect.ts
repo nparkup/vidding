@@ -35,7 +35,7 @@ import {
 } from "../../src/lib/awards/format";
 import { BANDS, bandOf, statKey, type RateStat } from "../../src/lib/rivalRate";
 import {
-  AGENCY_BUCKETS, AGENCY_COLS, SIMILAR_MIN, SIMILAR_YEARS, agencyBucket, analyzeBid, provinceKey, bandOfAmount, firstLic, forecast, likelyBidders, methodCode, METHOD_NAME, quantile, r3, regionalKeys, relatedRows, relatedAwards, similarKey,
+  AGENCY_BUCKETS, AGENCY_COLS, type LotWinner, SIMILAR_MIN, SIMILAR_YEARS, agencyBucket, analyzeBid, provinceKey, bandOfAmount, firstLic, forecast, likelyBidders, methodCode, METHOD_NAME, quantile, r3, regionalKeys, relatedRows, relatedAwards, similarKey,
   type AnalyzeTarget,
   type AgencyIndexFile,
   KW_MIN_DF, KW_ROWS, keywords, noteCounts, type NoteCounts, kwBucket, type KwIndexFile, type KwLookup, type KwPosting, type KwRow,
@@ -847,6 +847,19 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
     console.log(`여러 업체 낙찰 공고: ${multi.length.toLocaleString()}건 / 전체 ${per.size.toLocaleString()}건 (공사 ${by("공사")}, 용역 ${by("용역")}, 물품 ${by("물품")}), 빠지는 낙찰 줄 ${(all.length - per.size).toLocaleString()}개`);
   }
   const winnerRank = (r: ShardRow) => r[25].find((x) => x[1] === r[0])?.[0] ?? 0;
+  // 공고번호 → 다른 몫의 낙찰자 (같은 차수, 색인에 남긴 줄의 낙찰자 제외, 같은 업체의 몫은 금액을 합친다)
+  const lotsOf = new Map<string, LotWinner[]>();
+  {
+    const acc = new Map<string, Map<string, { name: string; amount: number; rate: number }>>();
+    for (const r of all) {
+      const main = byNo.get(r[2])!;
+      if (r === main || r[3] !== main[3] || !r[0] || r[0] === main[0] || !r[1]) continue;
+      const m = acc.get(r[2]) ?? acc.set(r[2], new Map()).get(r[2])!;
+      const x = m.get(r[0]) ?? m.set(r[0], { name: r[1], amount: 0, rate: 0 }).get(r[0])!;
+      x.amount += r[7]; if (r[8] > x.rate) x.rate = r[8];
+    }
+    for (const [no, m] of acc) lotsOf.set(no, [...m.values()].sort((a, b) => b.amount - a.amount).slice(0, 10).map((x) => [x.name, x.amount, x.rate]));
+  }
 
   // 1. 수요기관별 과거 낙찰 (저장 기간 전체)
   const buckets: AgencyIndexFile[] = Array.from({ length: AGENCY_BUCKETS }, () => ({ v: 1, cols: AGENCY_COLS, agencies: {} }));
@@ -858,6 +871,8 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
     const row: AgencyRow = [r[2], r[5], r[9], r[4], r[7], r[8], r[10], methodCode(r[11]), r[12], r[20], r[21], r[22], r[1], winnerRank(r),
       r[25].map((x) => [x[2], x[4], x[3]] as [string, number, number]), CATEGORIES.indexOf(cat),
       r[26] ?? "", r[24] ?? "", ex?.drawn ?? [], ex?.notes ?? 0, ex?.score ?? 0];
+    const lots = lotsOf.get(r[2]);
+    if (lots) row.push(lots);
     (buckets[Number(agencyBucket(r[6]))].agencies[r[6]] ??= []).push(row);
     const c = byCat.get(cat) ?? byCat.set(cat, { rows: [], ags: [] }).get(cat)!;
     c.rows.push(row);

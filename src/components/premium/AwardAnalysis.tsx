@@ -85,6 +85,20 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
                   {[prior.date, prior.wr ? `개찰 ${prior.wr}위` : "", prior.rate && !(prior.amount > 100) ? `낙찰률 ${pct(prior.rate)}` : "", prior.bidders ? `${prior.bidders.toLocaleString()}곳 참가` : ""].filter(Boolean).join(" · ")}
                 </p>
                 <p className="text-xs text-ink-300">{prior.title}</p>
+                {prior.lots && prior.lots.length > 0 && (
+                  <div className="mt-2 border-t border-ink-100 pt-2">
+                    <p className="text-xs font-semibold text-ink-500">이 공고는 여러 업체가 몫을 나눠 낙찰받았습니다. 다른 몫의 낙찰 업체</p>
+                    <ul className="mt-1 space-y-0.5 text-xs">
+                      {prior.lots.slice(0, 5).map(([name, amount, rate]) => (
+                        <li key={name} className="flex min-w-0 items-baseline justify-between gap-2">
+                          <span className="min-w-0 font-semibold text-ink-700">{name}</span>
+                          <span className="shrink-0 text-right tabular-nums text-ink-500">{amount > 100 ? won(amount) : ""}{rate > 0 ? ` (낙찰률 ${pct(rate)})` : ""}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {prior.lots.length > 5 && <p className="mt-0.5 text-xs text-ink-300">외 {prior.lots.length - 5}곳</p>}
+                  </div>
+                )}
               </dd>
             ) : (
               <dd className="mt-0.5 text-xs text-ink-500">같은 수요기관의 같은 사업 낙찰 기록을 찾지 못했습니다.</dd>

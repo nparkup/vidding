@@ -48,8 +48,9 @@ export type AgencyRow = [
   /** 개찰 비고별 업체 수 [전체 참가, 낙찰하한선 미달, 부적격(적격·협상 평가), 그 밖 비정상] (개찰 순위를 새 형식으로 받은 공고만), 없으면 0 */ notes?: NoteCounts | 0,
   /** 낙찰자(1순위) 협상 평가점수 [기술, 가격], 없으면 0 */ score?: [number, number] | 0,
   /** 분류(몫)별로 여러 업체가 낙찰받은 공고: 이 줄의 낙찰자 말고 다른 몫의 낙찰자 [업체명, 낙찰금액 합, 낙찰률] (금액 큰 순, 최대 10곳). 2026-12-11 이후 색인 */ lots?: LotWinner[],
+  /** lots가 있을 때 이 줄의 낙찰자가 받은 품목 이름, 모르면 "" */ lotItem?: string,
 ];
-export type LotWinner = [name: string, amount: number, rate: number];
+export type LotWinner = [name: string, amount: number, rate: number, /** 낙찰받은 품목 이름 */ item?: string];
 /** 개찰 비고별 업체 수 [전체 참가, 낙찰하한선 미달, 부적격, 그 밖 비정상] */
 export type NoteCounts = [total: number, under: number, unfit: number, other: number];
 /** 개찰 순위 비고(rmrk)별 업체 수 → NoteCounts. 비고 예: 정상, 낙찰하한선 미달, 협상평가부적격자 (2026-11-29 확인) */
@@ -64,7 +65,7 @@ export function noteCounts(notes: Record<string, number>): NoteCounts {
   }
   return c;
 }
-export const AGENCY_COLS = ["no", "title", "date", "biz", "amount", "rate", "bidders", "method", "price", "base", "plnprc", "lwlt", "winner", "wr", "top", "cat", "wrg", "basis", "drawn", "notes", "score", "lots"] as const;
+export const AGENCY_COLS = ["no", "title", "date", "biz", "amount", "rate", "bidders", "method", "price", "base", "plnprc", "lwlt", "winner", "wr", "top", "cat", "wrg", "basis", "drawn", "notes", "score", "lots", "lotItem"] as const;
 export interface AgencyIndexFile { v: 1; cols: readonly string[]; agencies: Record<string, AgencyRow[]> }
 
 export const AGENCY_BUCKETS = 64;
@@ -234,6 +235,8 @@ export interface PastAward {
   similarity: number;
   /** 여러 업체가 몫을 나눠 낙찰받은 공고면 다른 몫의 낙찰자 [업체명, 낙찰금액, 낙찰률] */
   lots?: LotWinner[];
+  /** lots가 있을 때 이 낙찰자(winner)가 받은 품목 이름 */
+  lotItem?: string;
 }
 
 export interface AwardAnalysis {
@@ -359,7 +362,7 @@ function rateOf(r: AgencyRow): { rate: number; derived?: boolean } {
 const toPast = (r: AgencyRow, s: number): PastAward => ({
   no: r[0], title: r[1], date: r[2], amount: r[4], ...rateOf(r), bidders: r[6], method: r[7], price: r[8], base: r[9], plnprc: r[10],
   lwlt: r[11], winner: r[12], wr: r[13], top: r[14], similarity: Math.round(s * 100) / 100,
-  ...(r[21]?.length ? { lots: r[21] } : {}),
+  ...(r[21]?.length ? { lots: r[21], ...(r[22] ? { lotItem: r[22] } : {}) } : {}),
 });
 
 /** 비슷한 공고 묶음 후보 (좁은 것부터) */

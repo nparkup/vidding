@@ -70,7 +70,7 @@ const CONCURRENCY = 3;
 const GAP_MS = 250;
 const started = Date.now();
 
-type Kind = "award" | "notice" | "rgn" | "lic" | "base" | "plan" | "open";
+type Kind = "award" | "notice" | "rgn" | "lic" | "base" | "plan" | "open" | "lot";
 // 외자(Frgcpt)는 낙찰·공고·예정가격·개찰결과만 있다 (기초금액 공개 오퍼레이션은 국내 업무만, 2026-11-29 확인)
 const KINDS: { kind: Kind; ops: string[]; path: string; op: (o: string) => string; lead: boolean }[] = [
   { kind: "award", ops: AWARD_OPS, path: "/as/ScsbidInfoService", op: (o) => `getScsbidListSttus${o}`, lead: false },
@@ -81,6 +81,8 @@ const KINDS: { kind: Kind; ops: string[]; path: string; op: (o: string) => strin
   { kind: "plan", ops: AWARD_OPS, path: "/as/ScsbidInfoService", op: (o) => `getOpengResultListInfo${o}PreparPcDetail`, lead: true },
   // 개찰결과 목록: 유찰·재입찰을 포함한 모든 개찰 (낙찰 목록에는 낙찰된 공고만 있다). 등록일 기준, 주에 약 9천 줄
   { kind: "open", ops: AWARD_OPS, path: "/as/ScsbidInfoService", op: (o) => `getOpengResultListInfo${o}`, lead: false },
+  // 물품 공고의 분류(몫)별 품목: 여러 업체가 몫을 나눠 낙찰받는 공고에서 어느 업체가 어떤 품목을 낙찰받았는지 (분류가 둘 이상인 공고만 남긴다)
+  { kind: "lot", ops: ["all"], path: "/ad/BidPublicInfoService02", op: () => "getBidPblancListInfoThngPurchsObjPrdct02", lead: true },
 ];
 /** 2026-11-29 이전부터 받던 원자료 (수집 완료 여부는 이것으로 본다. 새로 붙인 개찰결과·외자는 채우는 동안에도 완료로 본다) */
 const CORE_KINDS = new Set<Kind>(["award", "notice", "rgn", "lic", "base", "plan"]);
@@ -186,6 +188,8 @@ function slim(kind: Kind, i: Item): unknown[] {
       return [t(i.bidNtceNo), t(i.bidNtceOrd) || "000", t(i.lcnsLmtNm)];
     case "base":
       return [t(i.bidNtceNo), t(i.bidNtceOrd) || "000", t(i.bidClsfcNo), n(i.bssamt), t(i.rsrvtnPrceRngBgnRate), t(i.rsrvtnPrceRngEndRate)];
+    case "lot":
+      return [t(i.bidNtceNo), t(i.bidNtceOrd) || "000", t(i.bidClsfcNo), t(i.dtilPrdctClsfcNoNm || i.prdctClsfcNoNm || i.prdctSpecNm).slice(0, 40)];
     case "plan":
       return [t(i.bidNtceNo), t(i.bidNtceOrd) || "000", t(i.bidClsfcNo), t(i.rbidNo), n(i.plnprc), n(i.bssamt),
         t(i.bidwinrSlctnAplBssCntnts), n(i.compnoRsrvtnPrceSno), n(i.bsisPlnprc), t(i.drwtYn) === "Y" ? 1 : 0, n(i.drwtNum)];
@@ -198,6 +202,7 @@ function slim(kind: Kind, i: Item): unknown[] {
  */
 function keepRows(kind: Kind, rows: unknown[][]): unknown[][] {
   if (kind === "base") return rows.filter((r) => (r[3] as number) > 0);
+  if (kind === "lot") return lotRows(rows as [string, string, string, string][]);
   if (kind !== "plan") return rows;
   const bids = new Map<string, { head: unknown[]; prices: Map<number, [number, number, number]> }>();
   for (const r of rows) {
@@ -211,6 +216,30 @@ function keepRows(kind: Kind, rows: unknown[][]): unknown[][] {
     const list = [...prices.entries()].sort((a, b) => a[0] - b[0]);
     return [...head, list.map(([, v]) => v[0]), list.filter(([, v]) => v[1]).map(([sno]) => sno), list.map(([, v]) => v[2])];
   });
+}
+
+/**
+ * 분류(몫)별 품목: 공고·차수·분류마다 한 줄 [공고번호, 차수, 분류, 품목 이름]. 분류가 하나뿐인 공고는 버린다.
+ * 한 분류에 품목이 여럿이면 가장 많은 이름에 "외 N종"을 붙인다.
+ */
+function lotRows(rows: [string, string, string, string][]): unknown[][] {
+  const by = new Map<string, Map<string, Map<string, number>>>();
+  for (const [no, ord, clsfc, name] of rows) {
+    if (!no || !clsfc || !name) continue;
+    const lots = by.get(`${no}|${ord}`) ?? by.set(`${no}|${ord}`, new Map()).get(`${no}|${ord}`)!;
+    const names = lots.get(clsfc) ?? lots.set(clsfc, new Map()).get(clsfc)!;
+    names.set(name, (names.get(name) ?? 0) + 1);
+  }
+  const out: unknown[][] = [];
+  for (const [k, lots] of by) {
+    if (lots.size < 2) continue;
+    const [no, ord] = k.split("|");
+    for (const [clsfc, names] of lots) {
+      const list = [...names.entries()].sort((a, b) => b[1] - a[1]);
+      out.push([no, ord, clsfc, list.length > 1 ? `${list[0][0]} 외 ${list.length - 1}종` : list[0][0]]);
+    }
+  }
+  return out;
 }
 
 /* ---------- 상태·용량 ---------- */
@@ -268,12 +297,15 @@ async function saveManifest() {
 /* ---------- 수집 ---------- */
 
 interface Job { key: string; kind: Kind; op: string; monday: string }
+const LOT_FILL = 100;
 
 function plan(today: Date): { jobs: Job[]; awardWeeks: string[]; leadWeeks: string[] } {
   const cur = mondayOf(today);
   const awardWeeks = weeksBetween(awardStartWeek(today), cur).reverse();
   const leadWeeks = weeksBetween(addDays(awardStartWeek(today), -7 * NOTICE_LEAD_WEEKS), cur).reverse();
   const jobs: Job[] = [];
+  // 몫별 품목은 지난 주를 한 번에 다 받지 않고 실행마다 LOT_FILL 주씩 채운다 (정기 실행이 길어지지 않게)
+  let lotFill = 0;
   // 주가 끝나고 8일 넘게 지난 뒤 받았으면 더 바뀌지 않는다고 본다. 아직 안 끝난 주는 2시간마다 실행에서 나눠 다시 받는다:
   // 이번 주는 매번(100분 지났으면), 지난주는 6시간에 한 번, 그 앞 주는 하루 한 번
   const settled = (monday: string, at: string) => at.slice(0, 10).replace(/-/g, "") > addDays(monday, 14);
@@ -286,6 +318,7 @@ function plan(today: Date): { jobs: Job[]; awardWeeks: string[]; leadWeeks: stri
         const key = `raw/${k.kind}/${op}/${w}.json.gz`;
         const e = manifest.raw[key];
         if (e && (e.v ?? 1) >= (RAW_V[k.kind] ?? 1) && (settled(w, e.at) || fresh(w, e.at))) continue;
+        if (k.kind === "lot" && !e && ++lotFill > LOT_FILL) continue;
         jobs.push({ key, kind: k.kind, op, monday: w });
       }
     }
@@ -560,6 +593,17 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
     }
   }
 
+  // 분류(몫)별 품목 이름: 공고번호|분류 → 이름 (마지막 차수)
+  const lotName = new Map<string, { ord: string; name: string }>();
+  for (const w of [...leadWeeks].reverse()) {
+    for (const r of await readRaw(`raw/lot/all/${w}.json.gz`)) {
+      const [no, ord, clsfc, name] = r as string[];
+      const p = lotName.get(`${no}|${clsfc}`);
+      if (!p || p.ord <= ord) lotName.set(`${no}|${clsfc}`, { ord, name });
+    }
+  }
+  let withLot = 0;
+
   // 기초금액·예정가격: 같은 공고·분류(·재입찰)는 마지막 차수 값을 쓴다
   const base = new Map<string, { ord: string; amt: number; rng: string }>();
   const plan = new Map<string, { ord: string; plnprc: number; base: number; basis: string; drawn: number[] }>();
@@ -631,6 +675,8 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
           (top.get(`${no}|${ord}|${clsfc}|${rbid || "000"}`) ?? []).sort((a, b) => a[0] - b[0]),
           wrg ?? "",
         ];
+        const ln = lotName.get(`${no}|${clsfc}`)?.name;
+        if (ln) { row.push(ln); withLot++; }
         if (pl?.drawn.length) (extras.get(no) ?? extras.set(no, {}).get(no)!).drawn = pl.drawn;
         if (row[25].length) withTop++;
         const k = shardOf(bizno);
@@ -650,7 +696,7 @@ async function build(awardWeeks: string[], leadWeeks: string[], opts: { indexOnl
   console.log(`개찰결과 ${opens.length.toLocaleString()}줄 (유찰 ${opens.filter((o) => o.row[8] === 1).length.toLocaleString()}줄)`);
   const ctx: IndexCtx = { extras, opens };
 
-  console.log(`낙찰 ${rows.toLocaleString()}건 (공고 정보 붙은 건 ${matched.toLocaleString()}건, 기초금액 ${withBase.toLocaleString()}건, 예정가격 ${withPlan.toLocaleString()}건, 개찰 순위 ${withTop.toLocaleString()}건), 공고 ${notices.size.toLocaleString()}건`);
+  console.log(`낙찰 ${rows.toLocaleString()}건 (공고 정보 붙은 건 ${matched.toLocaleString()}건, 기초금액 ${withBase.toLocaleString()}건, 예정가격 ${withPlan.toLocaleString()}건, 개찰 순위 ${withTop.toLocaleString()}건, 몫별 품목 ${withLot.toLocaleString()}건), 공고 ${notices.size.toLocaleString()}건`);
 
   // 메인 현황 줄 누적입찰공고: 아파트 공고 중 조달청 시스템으로 낸 것이 이 나라장터 공고와 겹치는 수 (scripts/awards/apt.ts 가 번호를 남긴다)
   let aptDup = 0;
@@ -849,16 +895,31 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   const winnerRank = (r: ShardRow) => r[25].find((x) => x[1] === r[0])?.[0] ?? 0;
   // 공고번호 → 다른 몫의 낙찰자 (같은 차수, 색인에 남긴 줄의 낙찰자 제외, 같은 업체의 몫은 금액을 합친다)
   const lotsOf = new Map<string, LotWinner[]>();
+  const mainItem = new Map<string, string>();
+  const lotItems = (items: string[]) => (items.length > 2 ? `${items.slice(0, 2).join(", ")} 외 ${items.length - 2}종` : items.join(", "));
   {
-    const acc = new Map<string, Map<string, { name: string; amount: number; rate: number }>>();
+    const acc = new Map<string, Map<string, { name: string; amount: number; rate: number; items: string[] }>>();
     for (const r of all) {
       const main = byNo.get(r[2])!;
       if (r === main || r[3] !== main[3] || !r[0] || r[0] === main[0] || !r[1]) continue;
       const m = acc.get(r[2]) ?? acc.set(r[2], new Map()).get(r[2])!;
-      const x = m.get(r[0]) ?? m.set(r[0], { name: r[1], amount: 0, rate: 0 }).get(r[0])!;
+      const x = m.get(r[0]) ?? m.set(r[0], { name: r[1], amount: 0, rate: 0, items: [] }).get(r[0])!;
       x.amount += r[7]; if (r[8] > x.rate) x.rate = r[8];
+      if (r[27] && !x.items.includes(r[27])) x.items.push(r[27]);
     }
-    for (const [no, m] of acc) lotsOf.set(no, [...m.values()].sort((a, b) => b.amount - a.amount).slice(0, 10).map((x) => [x.name, x.amount, x.rate]));
+    for (const [no, m] of acc) lotsOf.set(no, [...m.values()].sort((a, b) => b.amount - a.amount).slice(0, 10).map((x): LotWinner => {
+      const item = lotItems(x.items);
+      return item ? [x.name, x.amount, x.rate, item] : [x.name, x.amount, x.rate];
+    }));
+    // 색인에 남긴 줄의 낙찰자가 받은 품목 (같은 업체가 여러 몫을 받았으면 모두)
+    for (const [no] of acc) {
+      const main = byNo.get(no)!;
+      const items: string[] = [];
+      for (const r of all) if (r[2] === no && r[3] === main[3] && r[0] === main[0] && r[27] && !items.includes(r[27])) items.push(r[27]);
+      const item = lotItems(items);
+      if (item) mainItem.set(no, item);
+    }
+    console.log(`여러 업체 낙찰 공고 ${acc.size.toLocaleString()}건 중 다른 몫 품목 이름 있음 ${[...lotsOf.values()].filter((l) => l.some((x) => x[3])).length.toLocaleString()}건`);
   }
 
   // 1. 수요기관별 과거 낙찰 (저장 기간 전체)
@@ -872,7 +933,7 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
       r[25].map((x) => [x[2], x[4], x[3]] as [string, number, number]), CATEGORIES.indexOf(cat),
       r[26] ?? "", r[24] ?? "", ex?.drawn ?? [], ex?.notes ?? 0, ex?.score ?? 0];
     const lots = lotsOf.get(r[2]);
-    if (lots) row.push(lots);
+    if (lots) row.push(lots, mainItem.get(r[2]) ?? "");
     (buckets[Number(agencyBucket(r[6]))].agencies[r[6]] ??= []).push(row);
     const c = byCat.get(cat) ?? byCat.set(cat, { rows: [], ags: [] }).get(cat)!;
     c.rows.push(row);
@@ -1695,11 +1756,13 @@ async function main() {
   if (r2Measured) await r2Put("ops/r2-usage.json", Buffer.from(JSON.stringify({ bytes: r2Measured, approved: APPROVED, at: new Date().toISOString() })), "application/json").catch(() => undefined);
   const today = kstNow();
   const { jobs, awardWeeks, leadWeeks } = plan(today);
-  const totalRaw = KINDS.reduce((s, k) => s + (k.lead ? leadWeeks : awardWeeks).length * k.ops.length, 0);
-  const haveRaw = Object.keys(manifest.raw).length;
+  // 몫별 품목(lot)은 파일이 아주 작아 예상 용량 계산에서 뺀다 (개수만 늘려 예상치를 부풀리지 않게)
+  const sized = Object.entries(manifest.raw).filter(([k]) => !k.startsWith("raw/lot/"));
+  const totalRaw = KINDS.filter((k) => k.kind !== "lot").reduce((s, k) => s + (k.lead ? leadWeeks : awardWeeks).length * k.ops.length, 0);
+  const haveRaw = sized.length;
   const used = Math.max(usedBytes(), r2Measured);
   // 예상 최종 용량: 지금까지 원자료 한 개당 크기로 남은 원자료를 채우고, 샤드·통계는 원자료와 비슷한 크기로 본다
-  const rawBytes = Object.values(manifest.raw).reduce((s, e) => s + e.bytes, 0);
+  const rawBytes = sized.reduce((s, [, e]) => s + e.bytes, 0);
   // 개찰 순위: 받은 주의 평균 크기로 10년치를 채우고, 샤드에 붙는 몫만큼 두 배로 본다
   const rankDone = Object.values(rankState.weeks).filter((x) => x.awardAt);
   const rankProjected = rankDone.length >= 10 ? Math.round((rankDone.reduce((s, x) => s + x.bytes, 0) / rankDone.length) * awardWeeks.length * 3 * 2) : 0;

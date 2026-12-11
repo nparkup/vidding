@@ -297,15 +297,12 @@ async function saveManifest() {
 /* ---------- 수집 ---------- */
 
 interface Job { key: string; kind: Kind; op: string; monday: string }
-const LOT_FILL = 100;
 
 function plan(today: Date): { jobs: Job[]; awardWeeks: string[]; leadWeeks: string[] } {
   const cur = mondayOf(today);
   const awardWeeks = weeksBetween(awardStartWeek(today), cur).reverse();
   const leadWeeks = weeksBetween(addDays(awardStartWeek(today), -7 * NOTICE_LEAD_WEEKS), cur).reverse();
   const jobs: Job[] = [];
-  // 몫별 품목은 지난 주를 한 번에 다 받지 않고 실행마다 LOT_FILL 주씩 채운다 (정기 실행이 길어지지 않게)
-  let lotFill = 0;
   // 주가 끝나고 8일 넘게 지난 뒤 받았으면 더 바뀌지 않는다고 본다. 아직 안 끝난 주는 2시간마다 실행에서 나눠 다시 받는다:
   // 이번 주는 매번(100분 지났으면), 지난주는 6시간에 한 번, 그 앞 주는 하루 한 번
   const settled = (monday: string, at: string) => at.slice(0, 10).replace(/-/g, "") > addDays(monday, 14);
@@ -318,7 +315,6 @@ function plan(today: Date): { jobs: Job[]; awardWeeks: string[]; leadWeeks: stri
         const key = `raw/${k.kind}/${op}/${w}.json.gz`;
         const e = manifest.raw[key];
         if (e && (e.v ?? 1) >= (RAW_V[k.kind] ?? 1) && (settled(w, e.at) || fresh(w, e.at))) continue;
-        if (k.kind === "lot" && !e && ++lotFill > LOT_FILL) continue;
         jobs.push({ key, kind: k.kind, op, monday: w });
       }
     }

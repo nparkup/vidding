@@ -327,7 +327,8 @@ async function collect(jobs: Job[]): Promise<{ done: number; stopped?: string }>
 
 /** 하루 호출 한도 (운영계정 10만 회 중 사이트 조회 몫을 남긴다) */
 const RANK_DAILY = Number(process.env.RANK_DAILY_CALLS || 95_000);
-const RANK_CONCURRENCY = 4;
+// 동시 4개로는 300분에 약 6.6만 호출(하루 한도 9.5만에 못 미침, 2026-12-09 실측 429 없음) → 8개로 한도까지 받는다
+const RANK_CONCURRENCY = Number(process.env.RANK_CONCURRENCY || 8);
 const RANK_PATH = "/as/ScsbidInfoService";
 const RANK_OP = "getOpengResultListInfoOpengCompt";
 /** 시험 실행: R2에 쓰지 않고 받은 결과만 보여 준다 */

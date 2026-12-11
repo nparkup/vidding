@@ -6,7 +6,7 @@ name: 낙찰 저장소 수집
 # 하루 한 번(직전 전체 실행이 20시간 넘게 지났을 때)은 전체 실행으로 기업명 색인·아파트 누적까지 만든다 (나머지는 건너뜀).
 # 처음 채우기가 시간 한도로 덜 끝났으면 예약 실행이 남은 주를 이어 받는다.
 # 필요한 저장소 Secrets: DATA_GO_KR_SERVICE_KEY, CLOUDFLARE_API_TOKEN (Workers R2 Storage Write 권한), CLOUDFLARE_ACCOUNT_ID
-# 개찰 순위 1~5위는 매일 00:40 KST 예약 실행(mode rank)이 따로 받는다. 공고마다 불러야 해서 하루 호출 한도(RANK_DAILY_CALLS) 안에서
+# 개찰 순위 1~5위·참가업체 전체는 매일 00:10 KST Cloudflare 예약(worker/corp-lookup/dispatch.ts)이 깨우는 수동 실행(mode rank, 300분)이 받는다 (GitHub 00:40 예약은 예비). 공고마다 불러야 해서 하루 호출 한도(RANK_DAILY_CALLS) 안에서
 # 최근 주부터 채우고, 수집 실행과 상태 파일이 달라 동시에 돌아도 된다. 다음 수집 실행의 합치기가 샤드에 붙인다.
 # 아파트(K-apt) 공고·낙찰: 수집 실행이 먼저 scripts/awards/apt.ts 로 지난 공고(한 달씩)·낙찰(한 해씩)을 받아 apt/ 아래에 쌓는다.
 # 용량 한도: R2 사용량이 승인 용량(저장소 변수 R2_APPROVED_BYTES, 기본 5GB)의 90%에 닿거나 예상 최종 용량이 넘으면 올리지 않고 실패로 끝난다.

@@ -39,7 +39,7 @@
  *   (src/lib/awards/relate.ts). 결과는 R2 ai-relate/v{버전}/{공고}-{후보 해시}.json
  */
 import { handleMailing } from "./mailing";
-import { AWARDS_CRON, PAGES_CRON, dispatchCollect } from "./dispatch";
+import { AWARDS_CRON, PAGES_CRON, dispatchCollect, dispatchRank } from "./dispatch";
 import { lookupCompany, normalizeBizno, validBizno } from "../../src/lib/corpLookup";
 import { lookupBid } from "../../src/lib/nara/bidLookup";
 import { MAX_QUOTA, readOverride } from "../../src/lib/usagePeriod";
@@ -177,6 +177,8 @@ export default {
       ctx.waitUntil(dispatchCollect(ev.cron, env0.ACTIONS_DISPATCH_TOKEN).then((m) => console.log(m), () => undefined));
       return;
     }
+    // 매일 0시 10분: 개찰 순위·참가업체 전체 수집을 깨운다 (dispatch.ts)
+    if (ev.cron !== HOURLY_CRON) ctx.waitUntil(dispatchRank(env0.ACTIONS_DISPATCH_TOKEN).then((m) => console.log(`개찰 순위: ${m}`), () => undefined));
     if (!env0.AWARDS) return;
     const raw = env0.AWARDS;
     const env = await sealedEnv(env0);

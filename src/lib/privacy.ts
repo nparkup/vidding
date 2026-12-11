@@ -2,7 +2,7 @@
  * 개인정보처리방침 판 정보 (src/app/(site)/privacy/page.tsx).
  * 문구를 바꾸면 PRIVACY_VERSION 을 그날 날짜로 올린다. 회원가입 때 동의한 판이 members/{사업자번호}.json consent 에 남는다 (worker account.ts).
  */
-export const PRIVACY_VERSION = "2026-12-07";
+export const PRIVACY_VERSION = "2026-12-12";
 
 /** 운영자 정보(사업자 등록 정보). 푸터와 개인정보처리방침이 같이 쓴다. 비어 있는 값은 개인정보처리방침에 "기재 예정"으로 나온다 */
 export const OPERATOR = {

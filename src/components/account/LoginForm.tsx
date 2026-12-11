@@ -6,8 +6,16 @@ import { useEffect, useState } from "react";
 import { ACCOUNT_API, accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
+import { OrLine, SocialButtons } from "@/components/account/SocialButtons";
+import { SocialSignupForm, type SocialProfileView } from "@/components/account/SocialSignupForm";
+import { PROVIDER_NAME, useSocialProviders } from "@/lib/social";
 
 type Session = { token: string; exp: number; member: AccountMember };
+/** 간편 로그인에서 돌아온 뒤 상태 (?social=코드) */
+type SocialStep =
+  | { kind: "loading" }
+  | { kind: "signup"; code: string; prof: SocialProfileView }
+  | { kind: "link"; code: string; prof: SocialProfileView };
 
 /** 로그인 화면. 비밀번호 없이 가입했던 회원은 같은 화면에서 비밀번호를 처음 정한다 */
 export function LoginForm({ email }: { email: string }) {
@@ -18,11 +26,38 @@ export function LoginForm({ email }: { email: string }) {
   const [busy, setBusy] = useState(false);
   const [next, setNext] = useState("/account/business");
   const gate = useTurnstileGate();
+  const [social, setSocial] = useState<SocialStep | null>(null);
+  const [idValue, setIdValue] = useState("");
   useEffect(() => {
     // 로그인 뒤 돌아갈 화면 (사이트 안 주소만)
-    const n = new URLSearchParams(window.location.search).get("next") ?? "";
-    if (/^\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(n)) setNext(n);
-  }, []);
+    const q = new URLSearchParams(window.location.search);
+    const n = q.get("next") ?? "";
+    const go = /^\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(n) ? n : "/account/business";
+    setNext(go);
+    // 간편 로그인에서 돌아온 경우: 코드는 한 번만 쓰므로 주소에서 바로 지운다
+    const err = q.get("social_error");
+    const code = q.get("social") ?? "";
+    if (err || code) window.history.replaceState(null, "", window.location.pathname);
+    if (err) setMsg(err.slice(0, 200));
+    if (!/^[0-9a-f]{48}$/.test(code)) return;
+    setSocial({ kind: "loading" });
+    accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" } & Partial<SocialProfileView>>("oauth-redeem", { code })
+      .then((r) => {
+        if (r.token && r.exp && r.member) { saveSession(r as Session); router.push(go); return; }
+        const prof: SocialProfileView = { provider: r.provider!, email: r.email ?? "", name: r.name ?? "", phone: r.phone ?? "" };
+        const who = PROVIDER_NAME[prof.provider] ?? "간편 로그인";
+        if (r.need === "signup") { setSocial({ kind: "signup", code, prof }); return; }
+        if (r.need === "link") {
+          setSocial({ kind: "link", code, prof });
+          setIdValue(prof.email);
+          setMsg("");
+          return;
+        }
+        setSocial(null);
+        setMsg(`${prof.email} 이메일로 이미 가입한 회원이 있습니다. 그 계정으로 로그인한 뒤 마이페이지 회원정보에서 ${who} 계정을 연결해 주세요.`);
+      })
+      .catch((e) => { setSocial(null); setMsg((e as Error).message); });
+  }, [router]);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -31,7 +66,7 @@ export function LoginForm({ email }: { email: string }) {
     setMsg("");
     let body: Record<string, string>;
     if (mode === "login") {
-      body = { id: v("id"), password: String(f.get("password") ?? "") };
+      body = { id: v("id"), password: String(f.get("password") ?? ""), ...(social?.kind === "link" ? { social: social.code } : {}) };
     } else {
       const bizno = normalizeBizno(v("bizno"));
       if (!validBizno(bizno)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
@@ -55,6 +90,13 @@ export function LoginForm({ email }: { email: string }) {
     }
   }
 
+  if (social?.kind === "loading") {
+    return <div className="card p-6 text-center text-sm text-ink-500 sm:p-8">간편 로그인을 확인하는 중입니다…</div>;
+  }
+  if (social?.kind === "signup") {
+    return <SocialSignupForm code={social.code} prof={social.prof} onCancel={() => setSocial(null)} onDone={(r) => { saveSession(r); router.push(next); }} />;
+  }
+
   if (acc.status === "in") {
     return (
       <div className="card p-6 sm:p-8">
@@ -76,12 +118,23 @@ export function LoginForm({ email }: { email: string }) {
           {mode === "login" ? "가입하신 이메일 또는 사업자등록번호로 로그인합니다." : "비밀번호 없이 가입하셨던 회원은 가입 때 적으신 사업자등록번호·이메일·연락처를 확인하고 비밀번호를 정합니다."}
         </p>
       </div>
+      {social?.kind === "link" && (
+        <p className="rounded-xl bg-mint-50 p-3 text-sm text-mint-700">
+          {social.prof.email} 이메일로 가입한 회원이 있습니다.<br />비밀번호로 한 번 로그인하면 {PROVIDER_NAME[social.prof.provider]} 계정이 연결되고, 다음부터는 {PROVIDER_NAME[social.prof.provider]}로 바로 로그인할 수 있습니다.
+        </p>
+      )}
+      {mode === "login" && social?.kind !== "link" && (
+        <>
+          <SocialButtons next={next === "/account/business" ? "" : next} onError={setMsg} />
+          <SocialOr />
+        </>
+      )}
       {!ACCOUNT_API && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">로그인 서버에 연결할 수 없는 환경입니다.</p>}
       {msg && <p role="alert" className="rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg}</p>}
 
       {mode === "login" ? (
         <div className="space-y-4">
-          <div><label className="label" htmlFor="id">이메일 또는 사업자등록번호</label><input id="id" name="id" required autoComplete="username" maxLength={120} className="input" placeholder="you@company.co.kr" /></div>
+          <div><label className="label" htmlFor="id">이메일 또는 사업자등록번호</label><input id="id" name="id" required autoComplete="username" maxLength={120} className="input" placeholder="you@company.co.kr" value={idValue} onChange={(e) => setIdValue(e.target.value)} /></div>
           <div><label className="label" htmlFor="password">비밀번호</label><input id="password" name="password" type="password" required autoComplete="current-password" maxLength={64} className="input" /></div>
         </div>
       ) : (
@@ -95,7 +148,7 @@ export function LoginForm({ email }: { email: string }) {
         </div>
       )}
 
-      <button className="btn-mint w-full text-base" disabled={busy || gate.open || !ACCOUNT_API}>{busy || gate.open ? "확인하는 중…" : mode === "login" ? "로그인" : "비밀번호 정하고 로그인"}</button>
+      <button className="btn-mint w-full text-base" disabled={busy || gate.open || !ACCOUNT_API}>{busy || gate.open ? "확인하는 중…" : mode === "login" ? (social?.kind === "link" ? "로그인하고 연결하기" : "로그인") : "비밀번호 정하고 로그인"}</button>
 
       <div className="space-y-2 border-t border-ink-100 pt-4 text-sm text-ink-500">
         {mode === "login" ? (
@@ -112,4 +165,10 @@ export function LoginForm({ email }: { email: string }) {
     {gate.panel}
     </>
   );
+}
+
+/** 간편 로그인 버튼이 보일 때만 '또는 이메일로' 줄 */
+function SocialOr() {
+  const list = useSocialProviders();
+  return list?.length ? <OrLine /> : null;
 }

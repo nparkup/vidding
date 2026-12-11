@@ -21,6 +21,8 @@ const W_MODE: Record<Withdrawn["mode"], string> = { now: "회원이 바로 탈�
 export const isPaid = (m: Member) => m.billing?.status === "active";
 
 /** 회원정보 관리: 검색·거르기, 가입 정보 고치기, 이용 정지·해제, 메모, 무료 체험 초기화, 탈퇴 처리, CSV */
+const SOCIAL_NAME = { naver: "네이버", kakao: "카카오", google: "구글" } as const;
+
 export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limit, busy, reload, updateMember, addMember, removeMember }: TabProps) {
   const [q, setQ] = useState("");
   const [mailOnly, setMailOnly] = useState(false);
@@ -322,7 +324,8 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
           <dt className="text-xs text-ink-500">규모</dt><dd>{SIZE_LABEL[m.size ?? ""] ?? "-"}</dd>
           <dt className="text-xs text-ink-500">관심 이용권</dt><dd>{m.plan ? planName(m.plan) : "-"}</dd>
           <dt className="text-xs text-ink-500">마지막 조회</dt><dd>{m.seen ? `${dt(m.seen.last)} (${m.seen.n.toLocaleString()}회)` : "-"}</dd>
-          <dt className="text-xs text-ink-500">로그인 계정</dt><dd className="[overflow-wrap:anywhere]">{m.login ? `${m.login.email}${m.login.temp ? " (임시 비밀번호)" : ""}` : "비밀번호 없음 (예전 가입)"}</dd>
+          <dt className="text-xs text-ink-500">로그인 계정</dt><dd className="[overflow-wrap:anywhere]">{m.login ? `${m.login.email}${m.login.temp ? " (임시 비밀번호)" : ""}${m.login.hasPassword === false ? " (비밀번호 없음)" : ""}` : "비밀번호 없음 (예전 가입)"}</dd>
+          <dt className="text-xs text-ink-500">간편 로그인</dt><dd>{Object.keys(m.social ?? {}).length ? (Object.keys(m.social ?? {}) as ("naver" | "kakao" | "google")[]).map((p) => SOCIAL_NAME[p]).join(", ") + (m.joinedVia ? ` (${SOCIAL_NAME[m.joinedVia]}로 가입)` : "") : "-"}</dd>
           <dt className="text-xs text-ink-500">마지막 로그인</dt><dd>{m.login?.lastLogin ? dt(m.login.lastLogin) : "-"}</dd>
         </dl>
         {temp && (

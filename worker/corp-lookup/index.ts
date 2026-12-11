@@ -55,7 +55,8 @@ import { liveKey, readSheetLive, type LiveDocs } from "../../src/lib/nara/liveSh
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
 import { handleAdmin, readSiteConfig } from "./admin";
 import { matchRule, readIpRules } from "./ipblock";
-import { handleAccount, processDueWithdrawals } from "./account";
+import { handleAccount, handleOAuthCallback, processDueWithdrawals } from "./account";
+import { purgeOAuth } from "./oauth";
 import { handlePayWebhook } from "./payments";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
 export { Metrics } from "./metrics";
@@ -196,6 +197,8 @@ export default {
     ctx.waitUntil((async () => {
       if (ring.current && !(await readSealState(sealRaw, ring).catch(() => null))?.done) await sealExisting(sealRaw, ring).catch(() => undefined);
       await processDueWithdrawals(bucket).catch(() => 0);
+      // 쓰지 않고 남은 간편 로그인 임시 값 (oauth.ts)
+      await purgeOAuth(bucket as unknown as Parameters<typeof purgeOAuth>[0]).catch(() => 0);
       // 입찰점수 예측 저장 결과 중 마감일 기준 3개월이 지난 것을 지운다 (predsave.ts)
       await purgePredictions(raw as unknown as PredBucket).catch(() => undefined);
       // 회원·결제 자료를 별도 버킷에 백업 (backup.ts). 암호화된 파일은 암호화된 그대로 복사한다. 보존 기간이 지난 기록 정리는 매달 1일
@@ -231,7 +234,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const ip = req.headers.get("CF-Connecting-IP") ?? "";
       const q = new URL(req.url).searchParams;
       const act = q.get("account") ?? q.get("admin") ?? "";
-      const auth = (q.has("account") && ["login", "signup", "claim", "password", "withdraw"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
+      const auth = (q.has("account") && ["login", "signup", "claim", "password", "withdraw", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
       const ai = q.has("aisheet") || q.has("relate");
       const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence") && !q.has("ipcheck");
       const rl = auth ? env.RL_AUTH : ai ? env.RL_AI : api ? env.RL_API : undefined;
@@ -245,6 +248,10 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       if (sp0.has("admin") || sp0.has("adminlogin") || sp0.has("members")) {
         if (origin && !cors["Access-Control-Allow-Origin"]) return json({ error: "허용되지 않은 사이트입니다." }, 403);
         return handleAdmin(req, env, json, ctx);
+      }
+      if (/^\/oauth\/(naver|kakao|google)$/.test(new URL(req.url).pathname)) {
+        // 간편 로그인 제공자가 돌려보내는 주소 (account.ts handleOAuthCallback). 브라우저 이동이라 Origin 이 없다
+        return handleOAuthCallback(req, env);
       }
       if (sp0.has("pg-webhook")) {
         // 포트원 결제 알림 (payments.ts). 본문은 믿지 않고 결제 번호로 포트원에 다시 확인한다

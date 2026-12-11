@@ -41,7 +41,10 @@ export interface AccountMember {
   status?: "active" | "suspended";
   /** 탈퇴 예약 (이용권 마지막 날까지 쓰고 다음 날 지운다) */
   withdraw?: WithdrawInfo;
-  login: { email: string; lastLogin: string | null; temp: boolean } | null;
+  /** hasPassword false = 간편 로그인(네이버·카카오·구글)으로만 가입해 비밀번호가 없는 회원 */
+  login: { email: string; lastLogin: string | null; temp: boolean; hasPassword?: boolean } | null;
+  /** 연결된 간편 로그인 (제공자별 연결 시각·제공자 이메일) */
+  social?: Partial<Record<"naver" | "kakao" | "google", { at: string; email: string }>>;
   /** 마이페이지 사업자정보설정에 저장한 점수 계산 값 */
   biz?: BizProfile;
 }

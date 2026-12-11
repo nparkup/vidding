@@ -17,6 +17,8 @@ import { readMember, saveMember } from "@/lib/member";
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
 import { accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { TrialN } from "@/components/Cfg";
+import { OrLine, SocialButtons } from "@/components/account/SocialButtons";
+import { useSocialProviders } from "@/lib/social";
 
 const SIZES = [
   ["0-100000000", "1억 이하"],
@@ -52,6 +54,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
   const gate = useTurnstileGate();
   const [joined, setJoined] = useState<string | null>(null);
   const acc = useAccount();
+  const socials = useSocialProviders();
   useEffect(() => { setJoined(readMember()?.company ?? null); }, []);
   // 정적 배포: 참가 가능 공고 계산에 쓸 공고를 미리 받아 둔다
   useEffect(() => { if (!action) loadBids().catch(() => {}); }, [action]);
@@ -180,6 +183,13 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
               <p className="mt-2 text-xs text-ink-500">이미 가입하셨나요? <Link href="/login" className="font-semibold text-mint-600 underline">로그인</Link></p>
             )}
           </div>
+          {!action && acc.status !== "in" && !!socials?.length && (
+            <div className="space-y-3">
+              <SocialButtons verb="시작하기" onError={setMsg} />
+              <p className="text-center text-xs text-ink-400">간편 가입도 처음 한 번 회사 정보(사업자등록번호·연락처)를 받습니다.</p>
+              <OrLine text="또는 이메일로 가입" />
+            </div>
+          )}
           {(error || msg) && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg || "사업자명, 사업자등록번호, 이메일, 연락처는 꼭 입력해 주세요."}</p>}
           {plan && <input type="hidden" name="message" value={`관심 이용권: ${planName(plan)}`} />}
 

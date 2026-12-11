@@ -10,8 +10,8 @@
  * - 예전 평문 파일은 읽을 때 그대로 읽고, sealExisting 이 매시간 예약 작업에서 암호화해 둔다.
  */
 
-/** 암호화하는 경로. 회원 가입 정보·결제·탈퇴·보존 결제 기록·서류함, 로그인 서명 키, 관리자 2단계 인증 비밀값 */
-export const SEALED_PREFIXES = ["members/", "billing/", "withdraw/", "retain/", "mybox/", "bizcorp/"];
+/** 암호화하는 경로. 회원 가입 정보·결제·탈퇴·보존 결제 기록·서류함·간편 로그인 임시 값, 로그인 서명 키, 관리자 2단계 인증 비밀값 */
+export const SEALED_PREFIXES = ["members/", "billing/", "withdraw/", "retain/", "mybox/", "bizcorp/", "oauth/"];
 export const SEALED_KEYS = ["config/auth-key.json", "config/admin-totp.json"];
 /** 암호화 진행 상태 (평문 파일이 남았는지) */
 export const SEAL_STATE_KEY = "config/seal-state.json";

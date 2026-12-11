@@ -11,6 +11,7 @@ name: 기업 정보 중계 서버 배포
 # 선택: PORTONE_STORE_ID, PORTONE_CHANNEL_KEY, PORTONE_API_SECRET (포트원 V2, 이용권 온라인 결제. 나이스페이먼츠·KCP 는 포트원 채널로 연결). 셋 다 있으면 Worker 비밀값으로 넣는다. 테스트 채널이면 PORTONE_TEST=1
 # 권장: ACTIONS_DISPATCH_TOKEN (이 저장소 Actions 읽기·쓰기 권한 GitHub 토큰). 있으면 Worker 비밀값으로 넣어, Cloudflare 예약이 2시간마다 수집을 제시간에 깨운다 (dispatch.ts)
 # 선택: ADMIN_GITHUB_TOKEN (관리자 화면 GitHub Actions 실행 목록, Actions 읽기 권한만). 있으면 Worker 비밀값 GITHUB_TOKEN 으로 넣는다
+# 선택: 간편 로그인 (oauth.ts). NAVER_CLIENT_ID·NAVER_CLIENT_SECRET, KAKAO_REST_KEY(·KAKAO_CLIENT_SECRET·KAKAO_ADMIN_KEY), GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET. 들어 있는 제공자만 로그인 버튼이 보인다
 on:
   push:
     branches: [main]
@@ -163,6 +164,25 @@ jobs:
           # 길이만 남긴다 (Cloudflare 사이트 키 24자, 비밀 키 35자). 값은 남기지 않는다
           echo "Turnstile 비밀 키 $(printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]' | wc -c)자, 사이트 키 $(printf '%s' "$TURNSTILE_SITE_KEY" | tr -d '[:space:]' | wc -c)자"
           printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put TURNSTILE_SECRET
+      - name: 간편 로그인(네이버·카카오·구글) 키를 Worker 비밀값으로 저장
+        if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+        working-directory: worker/corp-lookup
+        env:
+          NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
+          NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          KAKAO_ADMIN_KEY: ${{ secrets.KAKAO_ADMIN_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          # 값은 남기지 않고 넣은 이름만 남긴다. 짝이 안 맞으면(아이디만 있고 비밀값 없음) 그 제공자 버튼은 나오지 않는다
+          put() { if [ -n "$2" ]; then printf '%s' "$2" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put "$1" >/dev/null && echo "$1 저장"; fi; }
+          put NAVER_CLIENT_ID "$NAVER_CLIENT_ID"; put NAVER_CLIENT_SECRET "$NAVER_CLIENT_SECRET"
+          put KAKAO_REST_KEY "$KAKAO_REST_KEY"; put KAKAO_CLIENT_SECRET "$KAKAO_CLIENT_SECRET"; put KAKAO_ADMIN_KEY "$KAKAO_ADMIN_KEY"
+          put GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"; put GOOGLE_CLIENT_SECRET "$GOOGLE_CLIENT_SECRET"
+          if [ -n "$NAVER_CLIENT_ID" ] && [ -z "$NAVER_CLIENT_SECRET" ]; then echo "::warning::NAVER_CLIENT_SECRET 이 없어 네이버 로그인은 꺼진 채로 둡니다"; fi
+          if [ -n "$GOOGLE_CLIENT_ID" ] && [ -z "$GOOGLE_CLIENT_SECRET" ]; then echo "::warning::GOOGLE_CLIENT_SECRET 이 없어 구글 로그인은 꺼진 채로 둡니다"; fi
       - name: 포트원 결제 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup

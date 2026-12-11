@@ -7,6 +7,7 @@ import { planName } from "@/lib/plans";
 import { daysBetween, kstToday, nextDay } from "@/lib/usagePeriod";
 import { useSiteConfig } from "@/lib/siteConfig";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
+import { SocialLinksCard } from "@/components/account/SocialLinksCard";
 
 const bizFmt = (n: string) => `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`;
 const day = (d: string) => `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
@@ -55,7 +56,8 @@ export function AccountView({ email }: { email: string }) {
       )}
       {m?.status === "suspended" && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">이용이 정지된 계정입니다.<br />새 공고를 분석할 수 없습니다. {email}로 문의해 주세요.</p>}
       {m ? <ProfileForm m={m} bc={acc.biznoChange} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
-      <PasswordForm />
+      <PasswordForm hasPw={m?.login?.hasPassword !== false} />
+      {m && <SocialLinksCard m={m} />}
       {m && <WithdrawCard m={m} usage={acc.usage} onDone={() => setLeft(acc.company)} />}
     </div>
   );
@@ -179,6 +181,9 @@ function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
 
 /** 사업자등록번호 변경 (유료 이용권 회원, 한 달에 한 번). 가입 정보 폼 안이라 form 을 겹치지 않고 버튼으로 보낸다 */
 function BiznoChange({ onClose }: { onClose: () => void }) {
+  const acc = useAccount();
+  // 간편 가입으로 비밀번호가 없는 회원은 비밀번호 확인 칸이 없다 (로그인 상태로 확인)
+  const hasPw = acc.status !== "in" || acc.member?.login?.hasPassword !== false;
   const [no, setNo] = useState("");
   const [pw, setPw] = useState("");
   const [msg, setMsg] = useState("");
@@ -186,7 +191,7 @@ function BiznoChange({ onClose }: { onClose: () => void }) {
   async function send() {
     const digits = normalizeBizno(no);
     if (!validBizno(digits)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
-    if (!pw) { setMsg("비밀번호를 입력해 주세요."); return; }
+    if (hasPw && !pw) { setMsg("비밀번호를 입력해 주세요."); return; }
     setBusy(true);
     setMsg("");
     try {
@@ -202,7 +207,7 @@ function BiznoChange({ onClose }: { onClose: () => void }) {
       <p className="mt-1 text-xs text-ink-500">바꾸면 이번 달에는 다시 바꿀 수 없습니다. 사업자번호로 로그인할 때는 새 번호를 쓰셔야 합니다.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div className="min-w-0"><label className="label" htmlFor="b-no">새 사업자등록번호</label><input id="b-no" className="input tabular-nums" inputMode="numeric" maxLength={14} placeholder="000-00-00000" value={no} onChange={(e) => setNo(e.target.value)} onKeyDown={enter} /></div>
-        <div className="min-w-0"><label className="label" htmlFor="b-pw">비밀번호 확인</label><input id="b-pw" type="password" autoComplete="current-password" maxLength={64} className="input" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={enter} /></div>
+        {hasPw && <div className="min-w-0"><label className="label" htmlFor="b-pw">비밀번호 확인</label><input id="b-pw" type="password" autoComplete="current-password" maxLength={64} className="input" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={enter} /></div>}
       </div>
       {msg && <p className="mt-2 text-sm text-coral">{msg}</p>}
       <div className="mt-3 flex gap-2">
@@ -213,7 +218,8 @@ function BiznoChange({ onClose }: { onClose: () => void }) {
   );
 }
 
-function PasswordForm() {
+/** 비밀번호 바꾸기. 간편 가입으로 비밀번호가 없는 회원(hasPw false)은 지금 비밀번호 없이 처음 정한다 */
+function PasswordForm({ hasPw }: { hasPw: boolean }) {
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
   async function save(e: React.FormEvent<HTMLFormElement>) {
@@ -227,20 +233,21 @@ function PasswordForm() {
       const r = await accountCall<{ token: string; exp: number; member: AccountMember }>("password", { current: f.get("current"), next: f.get("next") });
       saveSession(r);
       form.reset();
-      setMsg({ ok: true, t: "비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해야 합니다." });
+      setMsg({ ok: true, t: hasPw ? "비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해야 합니다." : "비밀번호를 정했습니다. 이제 이메일과 비밀번호로도 로그인할 수 있습니다." });
     } catch (err) { setMsg({ ok: false, t: (err as Error).message }); } finally { setBusy(false); }
   }
   return (
     <form onSubmit={save} className="card p-5 sm:p-6">
-      <p className="font-bold">비밀번호 변경</p>
-      <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        <div><label className="label" htmlFor="p-cur">지금 비밀번호</label><input id="p-cur" name="current" type="password" required autoComplete="current-password" maxLength={64} className="input" /></div>
+      <p className="font-bold">{hasPw ? "비밀번호 변경" : "비밀번호 정하기"}</p>
+      {!hasPw && <p className="mt-1 text-xs text-ink-400">간편 로그인으로 가입하셨습니다.<br />비밀번호를 정하면 로그인 이메일과 비밀번호로도 로그인할 수 있습니다.</p>}
+      <div className={`mt-4 grid gap-4 ${hasPw ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        {hasPw && <div><label className="label" htmlFor="p-cur">지금 비밀번호</label><input id="p-cur" name="current" type="password" required autoComplete="current-password" maxLength={64} className="input" /></div>}
         <div><label className="label" htmlFor="p-new">새 비밀번호</label><input id="p-new" name="next" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
         <div><label className="label" htmlFor="p-new2">새 비밀번호 확인</label><input id="p-new2" name="next2" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
       </div>
       <p className="mt-2 text-xs text-ink-400">영문과 숫자를 함께 넣어 8자 이상.</p>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
-      <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "바꾸는 중…" : "비밀번호 변경"}</button>
+      <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "저장하는 중…" : hasPw ? "비밀번호 변경" : "비밀번호 정하기"}</button>
     </form>
   );
 }
@@ -265,6 +272,7 @@ function WithdrawCard({ m, usage, onDone }: { m: AccountMember; usage?: Usage; o
   const hasPass = !!last && last >= today;
   const pick = hasPass ? mode : "now";
   const w = m.withdraw;
+  const hasPw = m.login?.hasPassword !== false;
 
   async function cancel() {
     setBusy(true);
@@ -301,7 +309,7 @@ function WithdrawCard({ m, usage, onDone }: { m: AccountMember; usage?: Usage; o
           <button type="button" onClick={cancel} disabled={busy} className="btn-primary btn-sm">{busy ? "처리 중…" : "탈퇴 예약 취소"}</button>
           <button type="button" onClick={() => { setOpen((x) => !x); setMode("now"); }} className="btn-ghost btn-sm text-coral">지금 바로 탈퇴</button>
         </div>
-        {open && <WithdrawForm pick="now" hasPass={hasPass} last={last} today={today} pw={pw} setPw={setPw} reason={reason} setReason={setReason} ok={ok} setOk={setOk} busy={busy} onSubmit={submit} onClose={() => setOpen(false)} />}
+        {open && <WithdrawForm hasPw={hasPw} pick="now" hasPass={hasPass} last={last} today={today} pw={pw} setPw={setPw} reason={reason} setReason={setReason} ok={ok} setOk={setOk} busy={busy} onSubmit={submit} onClose={() => setOpen(false)} />}
       </section>
     );
   }
@@ -331,7 +339,7 @@ function WithdrawCard({ m, usage, onDone }: { m: AccountMember; usage?: Usage; o
               </div>
             </fieldset>
           )}
-          <WithdrawForm pick={pick} hasPass={hasPass} last={last} today={today} pw={pw} setPw={setPw} reason={reason} setReason={setReason} ok={ok} setOk={setOk} busy={busy} onSubmit={submit} onClose={() => { setOpen(false); setOk(false); setPw(""); }} />
+          <WithdrawForm hasPw={hasPw} pick={pick} hasPass={hasPass} last={last} today={today} pw={pw} setPw={setPw} reason={reason} setReason={setReason} ok={ok} setOk={setOk} busy={busy} onSubmit={submit} onClose={() => { setOpen(false); setOk(false); setPw(""); }} />
         </>
       )}
     </section>
@@ -347,8 +355,8 @@ function Choice({ on, onPick, title, children }: { on: boolean; onPick: () => vo
   );
 }
 
-function WithdrawForm({ pick, hasPass, last, today, pw, setPw, reason, setReason, ok, setOk, busy, onSubmit, onClose }: {
-  pick: "scheduled" | "now"; hasPass: boolean; last: string; today: string; pw: string; setPw: (v: string) => void; reason: string; setReason: (v: string) => void;
+function WithdrawForm({ hasPw, pick, hasPass, last, today, pw, setPw, reason, setReason, ok, setOk, busy, onSubmit, onClose }: {
+  hasPw: boolean; pick: "scheduled" | "now"; hasPass: boolean; last: string; today: string; pw: string; setPw: (v: string) => void; reason: string; setReason: (v: string) => void;
   ok: boolean; setOk: (v: boolean) => void; busy: boolean; onSubmit: (e: React.FormEvent) => void; onClose: () => void;
 }) {
   const now = pick === "now";
@@ -361,7 +369,7 @@ function WithdrawForm({ pick, hasPass, last, today, pw, setPw, reason, setReason
         <li>무료 체험으로 분석한 공고 기록은 남겨 두어, 다시 가입해도 무료 체험 건수가 새로 생기지 않습니다.</li>
       </ul>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div><label className="label" htmlFor="w-pw">비밀번호 확인</label><input id="w-pw" type="password" required autoComplete="current-password" maxLength={64} className="input" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
+        {hasPw && <div><label className="label" htmlFor="w-pw">비밀번호 확인</label><input id="w-pw" type="password" required autoComplete="current-password" maxLength={64} className="input" value={pw} onChange={(e) => setPw(e.target.value)} /></div>}
         <div><label className="label" htmlFor="w-reason">탈퇴 사유 <span className="font-normal text-ink-300">(선택)</span></label><input id="w-reason" maxLength={300} className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
       </div>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={ok} onChange={(e) => setOk(e.target.checked)} />위 내용을 확인했고 {now ? "지금 탈퇴합니다" : "이용권이 끝난 뒤 탈퇴합니다"}.</label>

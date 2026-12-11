@@ -48,7 +48,11 @@ export interface Member {
   trial: TrialUse[];
   billing?: Billing | null;
   /** 로그인 계정 (비밀번호를 정했으면). 비밀번호 해시는 서버가 보내지 않는다 */
-  login?: { email: string; setAt: string; lastLogin: string | null; temp: boolean } | null;
+  login?: { email: string; setAt: string; lastLogin: string | null; temp: boolean; hasPassword?: boolean } | null;
+  /** 연결된 간편 로그인 (네이버·카카오·구글) */
+  social?: Partial<Record<"naver" | "kakao" | "google", { at: string; email: string }>>;
+  /** 간편 가입이면 가입한 제공자 */
+  joinedVia?: "naver" | "kakao" | "google";
   /** 관리자가 정한 회원별 개별 이용 한도 (없으면 요금제 기본 한도) */
   limit?: LimitOverride | null;
   /** 지금 요금제·적용 한도·이번 기간 공고 예측 사용 건수 (무료 체험은 누적). 예전 중계 서버 응답에는 없다 */

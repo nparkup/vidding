@@ -87,11 +87,12 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
                 <p className="text-xs text-ink-300">{prior.title}</p>
                 {prior.lots && prior.lots.length > 0 && (
                   <div className="mt-2 border-t border-ink-100 pt-2">
+                    {prior.lotItem && <p className="mb-1 text-xs text-ink-500">{prior.winner} 낙찰 품목: {prior.lotItem}</p>}
                     <p className="text-xs font-semibold text-ink-500">이 공고는 여러 업체가 몫을 나눠 낙찰받았습니다. 다른 몫의 낙찰 업체</p>
                     <ul className="mt-1 space-y-0.5 text-xs">
-                      {prior.lots.slice(0, 5).map(([name, amount, rate]) => (
+                      {prior.lots.slice(0, 5).map(([name, amount, rate, item]) => (
                         <li key={name} className="flex min-w-0 items-baseline justify-between gap-2">
-                          <span className="min-w-0 font-semibold text-ink-700">{name}</span>
+                          <span className="min-w-0 font-semibold text-ink-700">{name}{item && <span className="ml-1.5 font-normal text-ink-500">{item}</span>}</span>
                           <span className="shrink-0 text-right tabular-nums text-ink-500">{amount > 100 ? won(amount) : ""}{rate > 0 ? ` (낙찰률 ${pct(rate)})` : ""}</span>
                         </li>
                       ))}

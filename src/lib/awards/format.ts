@@ -65,7 +65,7 @@ export function sidoShort(name: string): string {
 export const SHARD_COLS = [
   "bizno", "winner", "no", "ord", "biz", "title", "agency", "amount", "rate", "date", "bidders",
   "method", "price", "clsNo", "clsNm", "mid", "lrg", "work", "region", "lic", "base", "plnprc",
-  "lwlt", "rng", "basis", "top", "wrg",
+  "lwlt", "rng", "basis", "top", "wrg", "lot",
 ] as const;
 /** 개찰 순위 몇 위까지 저장하는지 (2026-11-18 사용자 요청) */
 export const RANK_TOP = 5;
@@ -82,6 +82,7 @@ export type ShardRow = [
   /** 적격심사 기준 (행자부·조달청 등), 없으면 "" */ basis: string,
   /** 개찰 순위 1~5위, 아직 안 받았거나 참가 1곳이면 [] */ top: TopBidder[],
   /** 낙찰자 소재지 "시·도 시·군·구" (regionOfAddress). 2026-11-29 이전 낙찰 원자료에는 없다 */ wrg?: string,
+  /** 물품 공고의 분류(몫)가 둘 이상일 때 이 낙찰 줄의 품목 이름. 2026-12-11 이후 */ lot?: string,
 ];
 
 /** 개찰 순위 원자료 형식 버전. 2: 비고(낙찰하한선 미달·협상평가부적격자 등)·투찰 일시·협상 평가점수, 참가업체 전체의 비고별 수 (2026-11-29) */

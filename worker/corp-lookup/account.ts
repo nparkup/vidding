@@ -64,6 +64,11 @@ import {
 } from "./oauth";
 
 export interface AccountEnv extends PayEnv, OAuthEnv {
+  /**
+   * 로그인 쿠키를 쓰는 사이트 도메인 (예: bidmatrix.co.kr). 화면 주소(Origin)와 이 서버 주소가 둘 다 이 도메인 아래일 때만
+   * 토큰을 HttpOnly 쿠키(__Host-bm_s)로 주고 응답 본문에는 싣지 않는다. 아니면(github.io ↔ workers.dev) 예전처럼 본문 토큰
+   */
+  COOKIE_SITE?: string;
   AWARDS?: AdminBucket;
   MEMBER_SECRET?: string;
   /** Turnstile 비밀 키 (선택). 있으면 가입·로그인에서 로봇 확인 */
@@ -459,7 +464,31 @@ async function recentDone(bucket: AdminBucket, mid: string) {
   return null;
 }
 
-export async function handleAccount(req: Request, env: AccountEnv, json: Json): Promise<Response> {
+/** 로그인 쿠키 이름. __Host- 는 Secure·Path=/·Domain 없음이 강제돼 이 서버 주소에만 붙는다 */
+export const SESSION_COOKIE = "__Host-bm_s";
+const underSite = (host: string, site: string) => host === site || host.endsWith(`.${site}`);
+/** 화면과 이 서버가 같은 사이트(COOKIE_SITE)일 때만 쿠키 로그인 */
+export function cookieMode(req: Request, env: { COOKIE_SITE?: string }): boolean {
+  const site = (env.COOKIE_SITE ?? "").trim().toLowerCase();
+  if (!site) return false;
+  let origin = "";
+  try { origin = new URL(req.headers.get("Origin") ?? "").hostname; } catch { return false; }
+  return underSite(new URL(req.url).hostname, site) && underSite(origin, site);
+}
+/** 요청의 회원 토큰: Authorization 헤더, 없으면 로그인 쿠키 */
+export function tokenOf(req: Request): string {
+  const h = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (h) return h;
+  const m = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`).exec(req.headers.get("Cookie") ?? "");
+  return m ? decodeURIComponent(m[1]) : "";
+}
+const sessionCookie = (token: string, maxAge: number) => `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Lax`;
+
+export async function handleAccount(req: Request, env: AccountEnv, json0: Json): Promise<Response> {
+  // 로그인·로그아웃이 쿠키를 정하면 그 응답에 Set-Cookie 를 붙인다
+  let setCookie = "";
+  const json: Json = (b, status, extra = {}) => json0(b, status, setCookie ? { ...extra, "Set-Cookie": setCookie } : extra);
+  const useCookie = cookieMode(req, env);
   const sp = new URL(req.url).searchParams;
   const action = sp.get("account") ?? "";
   if (!env.AWARDS) return json({ error: "회원 저장소가 아직 없습니다." }, 503);
@@ -493,8 +522,19 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
   const LOCK_MSG = "비밀번호를 여러 번 틀려 15분 동안 로그인할 수 없습니다. 잠시 후 다시 시도해 주세요.";
   const issue = async (rec: Rec) => {
     const t = await sign(env, bucket, memberId(rec), rec.auth!.ver);
+    // 같은 사이트면 토큰은 HttpOnly 쿠키로만 (화면 스크립트가 읽을 수 없다)
+    if (useCookie) {
+      setCookie = sessionCookie(t.token, Math.floor(SESSION_MS / 1000));
+      return { token: "", exp: t.exp, cookie: true, member: publicMember(rec) };
+    }
     return { ...t, member: publicMember(rec) };
   };
+
+  if (action === "logout") {
+    // 쿠키 로그인 지우기 (본문 토큰 방식은 화면이 지운다)
+    setCookie = sessionCookie("", 0);
+    return json({ status: "ok" }, 200, noStore);
+  }
 
   // 간편 로그인 (oauth.ts): 다른 기기 로그인 정보(토큰)는 그대로 쓰고, 연결 정보는 회원 기록 social 에 둔다
   /** 회원 기록에 간편 로그인 연결 (이미 다른 회원이 쓰는 제공자 계정이면 오류 문구) */
@@ -517,7 +557,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
     const mode = body.mode === "link" ? "link" : "login";
     let id: string | undefined;
     if (mode === "link") {
-      const r = await memberOfToken((req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, ""), env, bucket);
+      const r = await memberOfToken(tokenOf(req), env, bucket);
       if (!r) return json({ error: "로그인이 필요합니다." }, 401, noStore);
       id = memberId(r);
     }
@@ -678,9 +718,13 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
     return json({ status: "ok", ...(await issue(rec)) }, 200, noStore);
   }
 
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const token = tokenOf(req);
   const rec = await memberOfToken(token, env, bucket);
-  if (!rec) return json({ error: "로그인이 필요합니다." }, 401, noStore);
+  if (!rec) {
+    // 맞지 않는 쿠키(비밀번호 변경·탈퇴)는 지운다
+    if (token && !req.headers.get("Authorization")) setCookie = sessionCookie("", 0);
+    return json({ error: "로그인이 필요합니다." }, 401, noStore);
+  }
   const mid = memberId(rec);
   const key = `members/${mid}.json`;
 
@@ -814,6 +858,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json: Json): 
       const kakao = socialOf(rec).kakao?.sub;
       await finishWithdraw(bucket, rec, "now", reason || prev?.reason, prev?.requestedAt);
       if (kakao) await kakaoUnlink(env, kakao);
+      setCookie = sessionCookie("", 0);
       return json({ status: "withdrawn" }, 200, noStore);
     }
     case "oauth-unlink": {

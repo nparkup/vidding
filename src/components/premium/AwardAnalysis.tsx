@@ -6,7 +6,7 @@ import { StepTitle } from "./StepNo";
 import { CHART } from "@/components/charts/useWidth";
 import { AmountRate } from "@/components/AmountRate";
 import { won, wonRate } from "@/lib/format";
-import { accountCall, authToken } from "@/lib/account";
+import { accountCall, hasSession } from "@/lib/account";
 import type { Scorecard } from "@/lib/scorecard";
 import { useEffect, useState } from "react";
 import { METHOD_NAME, methodCode, priorOf, type AwardAnalysis, type Forecast, type LikelyBidder, type PartGroup, type PastAward, type Related, type SimilarStat, type WinChance } from "@/lib/awards/analysis";
@@ -21,7 +21,7 @@ export async function loadAwardAnalysis(id: string): Promise<AwardAnalysis | nul
   const r = await fetch(`${STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : ""}/award-analysis/${encodeURIComponent(id)}.json`);
   if (!r.ok) return null;
   const a = (await r.json()) as AwardAnalysis | null;
-  if (a?.assessLocked && authToken()) {
+  if (a?.assessLocked && hasSession()) {
     try {
       const j = await accountCall<{ assess?: Pick<AwardAnalysis, "assess" | "assessSimilar"> | null }>(`assess&id=${encodeURIComponent(id)}`);
       if (j.assess) Object.assign(a, j.assess);

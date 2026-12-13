@@ -53,7 +53,8 @@ export type Usage =
   | { mode: "paid"; plan: PaidPlanId; quota: number | null; base?: number | null; custom?: boolean; admin?: boolean; period: { from: string; to: string }; end: string; used: UseEntry[]; count?: number }
   | { mode: "trial"; quota: number | null; base?: number | null; custom?: boolean; admin?: boolean; used: UseEntry[]; count?: number };
 
-interface Saved { token: string; exp: number; bizno: string; company: string }
+/** cookie = 토큰을 서버가 HttpOnly 쿠키로 들고 있어 token 은 빈 값 (사이트와 서버가 같은 도메인일 때, worker account.ts cookieMode) */
+interface Saved { token: string; exp: number; bizno: string; company: string; cookie?: boolean }
 
 /** 사업자등록번호 변경 가능 여부: 유료 이용권 이용 중(paid)이고 이번 달(한국 날짜)에 바꾸지 않았을 때만 */
 export interface BiznoChangeInfo { paid: boolean; usedThisMonth: boolean; nextFrom: string | null }
@@ -80,11 +81,13 @@ function set(s: AccountState) {
 function readSaved(): Saved | null {
   try {
     const j = JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as Saved | null;
-    return j && typeof j.token === "string" && j.exp > Date.now() ? j : null;
+    return j && typeof j.token === "string" && (j.token || j.cookie) && j.exp > Date.now() ? j : null;
   } catch { return null; }
 }
 
 export const authToken = () => readSaved()?.token ?? "";
+/** 로그인되어 있는지 (쿠키 로그인이면 토큰 값은 없다) */
+export const hasSession = () => !!readSaved();
 
 /** 서버 호출. 토큰이 맞지 않으면(비밀번호 변경·탈퇴) 로그아웃한다 */
 export async function accountCall<T = Record<string, unknown>>(action: string, body?: unknown): Promise<T> {
@@ -94,6 +97,8 @@ export async function accountCall<T = Record<string, unknown>>(action: string, b
   try {
     r = await fetch(`${ACCOUNT_API}?account=${action}`, {
       method: body === undefined ? "GET" : "POST",
+      // 쿠키 로그인(같은 도메인)에서 로그인 쿠키를 같이 보낸다
+      credentials: "include",
       headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -101,14 +106,14 @@ export async function accountCall<T = Record<string, unknown>>(action: string, b
     throw new Error("서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   }
   const j = (await r.json().catch(() => ({}))) as T & { error?: string; code?: string };
-  if (r.status === 401 && token && !["login", "claim", "signup"].includes(action)) { logout(); }
+  if (r.status === 401 && readSaved() && !["login", "claim", "signup", "oauth-redeem", "oauth-signup"].includes(action)) { logout(); }
   if (!r.ok) { const e = new Error(j.error || "요청을 처리하지 못했습니다.") as Error & { code?: string; status?: number }; e.code = j.code; e.status = r.status; throw e; }
   return j;
 }
 
 /** 로그인·가입·비밀번호 변경이 돌려준 토큰을 저장한다 */
-export function saveSession(r: { token: string; exp: number; member: AccountMember }) {
-  try { localStorage.setItem(AUTH_KEY, JSON.stringify({ token: r.token, exp: r.exp, bizno: r.member.bizno, company: r.member.company } satisfies Saved)); } catch { /* 저장 못 하면 이 화면에서만 로그인 */ }
+export function saveSession(r: { token: string; exp: number; member: AccountMember; cookie?: boolean }) {
+  try { localStorage.setItem(AUTH_KEY, JSON.stringify({ token: r.cookie ? "" : r.token, exp: r.exp, bizno: r.member.bizno, company: r.member.company, ...(r.cookie ? { cookie: true } : {}) } satisfies Saved)); } catch { /* 저장 못 하면 이 화면에서만 로그인 */ }
   saveMember({ bizno: r.member.bizno, company: r.member.company, at: Date.now() });
   set({ status: "in", bizno: r.member.bizno, company: r.member.company, member: r.member });
   refreshAccount();
@@ -116,6 +121,8 @@ export function saveSession(r: { token: string; exp: number; member: AccountMemb
 }
 
 export function logout() {
+  // 쿠키 로그인이면 서버가 쿠키를 지운다
+  if (readSaved()?.cookie && ACCOUNT_API) { try { void fetch(`${ACCOUNT_API}?account=logout`, { method: "POST", credentials: "include", keepalive: true }).catch(() => undefined); } catch { /* 무시 */ } }
   try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(MYBOX_SYNC_KEY); } catch { /* 무시 */ }
   // 즐겨찾기는 계정 것이므로 로그아웃하면 이 브라우저에서도 지운다 (다시 로그인하면 서버에서 받는다)
   try { applying = true; localStorage.removeItem(MYBOX_KEY); window.dispatchEvent(new Event(MYBOX_EVENT)); } catch { /* 무시 */ } finally { applying = false; }
@@ -190,7 +197,7 @@ function flushMyBox() {
   pushing = null;
   const token = authToken();
   try {
-    void fetch(`${ACCOUNT_API}?account=mybox`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ items: loadMyBox() }) })
+    void fetch(`${ACCOUNT_API}?account=mybox`, { method: "POST", keepalive: true, credentials: "include", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ items: loadMyBox() }) })
       .then((r) => r.json()).then((r: { at?: number }) => { if (r.at) localStorage.setItem(MYBOX_SYNC_KEY, String(r.at)); }).catch(() => undefined);
   } catch { /* 무시 */ }
 }

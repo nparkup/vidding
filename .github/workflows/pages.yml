@@ -312,6 +312,8 @@ jobs:
         env:
           BIDS_FILE: data/bids.json
           PAGES_BASE_PATH: /${{ github.event.repository.name }}
+          # 저장소 변수 SITE_DOMAIN(예: bidmatrix.co.kr)이 있으면 자체 도메인 뿌리 주소로 만든다 (기본 경로 없음)
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
           NEXT_PUBLIC_APPLY_EMAIL: ${{ vars.APPLY_EMAIL }}
           # 로봇 확인 위젯 사이트 키 (Cloudflare Turnstile, 공개 값이라 변수). 비밀 키는 Secrets TURNSTILE_SECRET → Worker
           # 사이트 키를 변수(Variables)가 아닌 Secrets 에 넣었어도 쓰도록 둘 다 본다. 비어 있으면 확인란이 안 떠 로그인·가입이 막힌다(2026-11-30)
@@ -325,6 +327,7 @@ jobs:
           NEXT_BUILD_CPUS: "2"
         run: |
           if [ -z "$NEXT_PUBLIC_TURNSTILE_SITE_KEY" ]; then echo "::warning::TURNSTILE_SITE_KEY 없음: 로그인·가입 확인란이 화면에 뜨지 않습니다. Worker 에 TURNSTILE_SECRET 이 있으면 로그인이 막힙니다"; else echo "Turnstile 사이트 키 있음 (${#NEXT_PUBLIC_TURNSTILE_SITE_KEY}자)"; fi
+          if [ -n "$SITE_DOMAIN" ]; then export PAGES_BASE_PATH=""; echo "자체 도메인 $SITE_DOMAIN: 기본 경로 없이 빌드"; fi
           node scripts/build-static.mjs
       # 발주처 분석 업종·기간 선택용 자료 (정적 빌드가 만든 발주처 목록 기준, 실패해도 계속)
       - name: 발주처 업종·기간 자료 받기

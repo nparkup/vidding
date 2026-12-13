@@ -5,7 +5,7 @@
  * - mine  : 회원이 넣은 값과 그때 나온 점수 요약
  * 마감일 기준 3개월이 지나면 서버가 지운다(매일 한 번). 로그인하지 않았으면 저장하지 않는다.
  */
-import { ACCOUNT_API, accountCall, authToken } from "./account";
+import { ACCOUNT_API, accountCall, hasSession } from "./account";
 
 export const PRED_KEEP_MONTHS = 3;
 
@@ -17,7 +17,7 @@ export interface SavedPrediction<C = unknown, M = unknown> {
 }
 
 /** 저장 결과를 쓸 수 있는지 (정적 배포 + 로그인) */
-export const predSaveOn = () => !!ACCOUNT_API && !!authToken();
+export const predSaveOn = () => !!ACCOUNT_API && hasSession();
 
 const cache = new Map<string, Promise<SavedPrediction | null>>();
 

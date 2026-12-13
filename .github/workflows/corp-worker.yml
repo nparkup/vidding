@@ -150,7 +150,11 @@ jobs:
       - name: Worker 배포
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
-        run: npx --yes wrangler@4.40.0 deploy
+        env:
+          # 자체 도메인으로 옮기면 저장소 변수 SITE_URL(예: https://bidmatrix.co.kr)로 사이트 주소를 바꾼다. 없으면 wrangler.toml 값
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -n "$SITE_URL" ]; then npx --yes wrangler@4.40.0 deploy --var "SITE_URL:$SITE_URL"; else npx --yes wrangler@4.40.0 deploy; fi
       - name: Turnstile 비밀 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup

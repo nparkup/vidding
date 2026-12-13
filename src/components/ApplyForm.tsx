@@ -21,6 +21,7 @@ import { SignupClosed } from "@/components/account/SignupClosed";
 import { TrialN } from "@/components/Cfg";
 import { OrLine, SocialButtons } from "@/components/account/SocialButtons";
 import { useSocialProviders } from "@/lib/social";
+import { savedAdminToken, useIsAdmin } from "@/lib/adminSession";
 
 const SIZES = [
   ["0-100000000", "1억 이하"],
@@ -49,7 +50,8 @@ interface Done {
  * - 서버 배포: action(서버 액션)으로 접수 저장
  * 비밀번호를 같이 받아 가입과 동시에 로그인한다 (src/lib/account.ts). 비밀번호는 중계 서버가 해시로만 저장한다.
  */
-export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: FormData) => void; error?: boolean; plan?: string; email?: string }) {
+/** adminTest: /apply/test 관리자 시험 가입. 신규 가입을 꺼 둬도 관리자 화면에 로그인한 브라우저만 가입 폼을 쓰고, 서버가 관리자 토큰을 확인한다. */
+export function ApplyForm({ action, error, plan, email = "", adminTest = false }: { action?: (f: FormData) => void; error?: boolean; plan?: string; email?: string; adminTest?: boolean }) {
   const [done, setDone] = useState<Done | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -58,6 +60,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
   const acc = useAccount();
   const socials = useSocialProviders();
   const cfg = useSiteConfig();
+  const isAdmin = useIsAdmin();
   useEffect(() => { setJoined(readMember()?.company ?? null); }, []);
   // 정적 배포: 참가 가능 공고 계산에 쓸 공고를 미리 받아 둔다
   useEffect(() => { if (!action) loadBids().catch(() => {}); }, [action]);
@@ -93,7 +96,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
     let hasPassword: boolean | undefined;
     try {
       if (!SIGNUP_API) throw new Error("off");
-      const j = await accountCall<{ status: "ok" | "exists"; hasPassword?: boolean; token?: string; exp?: number; member?: AccountMember }>("signup", { ...body, password, turnstile: token });
+      const j = await accountCall<{ status: "ok" | "exists"; hasPassword?: boolean; token?: string; exp?: number; member?: AccountMember }>("signup", { ...body, password, turnstile: token, ...(adminTest ? { adminToken: savedAdminToken() } : {}) });
       status = j.status;
       hasPassword = j.hasPassword;
       if (j.status === "ok" && j.token && j.exp && j.member) saveSession({ token: j.token, exp: j.exp, member: j.member });
@@ -172,14 +175,18 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
   }
 
   // 관리자 설정에서 신규 회원가입을 꺼 두면 가입 폼 대신 안내만 보인다 (서버도 가입을 거절한다)
-  if (!action && !cfg.features.signupOpen) return <SignupClosed />;
+  if (adminTest) {
+    if (isAdmin === null) return <div className="card p-6 text-sm text-ink-500 sm:p-8">관리자 로그인을 확인하고 있습니다.</div>;
+    if (!isAdmin) return <SignupClosed />;
+  } else if (!action && !cfg.features.signupOpen) return <SignupClosed />;
 
   const section = "space-y-4 border-t border-ink-100 pt-5";
   return (
       <>
         <form action={action} onSubmit={action ? undefined : onStatic} className="card space-y-5 p-6 sm:p-8">
           <div>
-            <h2 className="text-xl font-extrabold">회원가입</h2>
+            <h2 className="text-xl font-extrabold">회원가입{adminTest && " (관리자 시험)"}</h2>
+            {adminTest && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-ink-700">관리자 시험 가입 화면입니다. 일반 신규 가입은 닫혀 있고, 관리자 화면에 로그인한 이 브라우저에서만 가입됩니다. 만든 시험 계정은 관리자 회원 목록에서 정리해 주세요.</p>}
             <p className="mt-1 text-sm text-ink-500">가입하면 바로 무료 체험이 시작됩니다.</p>
             {acc.status === "in" ? (
               <p className="mt-2 rounded-xl bg-mint-50 px-3 py-2 text-xs text-mint-700">{acc.company}(으)로 로그인되어 있습니다.<br />바로 <Link href="/premium#predict" className="font-semibold underline">공고 분석</Link>을 시작하셔도 됩니다.</p>

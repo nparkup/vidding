@@ -9,6 +9,7 @@ import { SignupCompanyFields } from "@/components/account/SignupCompanyFields";
 import { ProviderMark } from "@/components/account/SocialButtons";
 import { SignupClosed } from "@/components/account/SignupClosed";
 import { useSiteConfig } from "@/lib/siteConfig";
+import { savedAdminToken, useIsAdmin } from "@/lib/adminSession";
 
 export interface SocialProfileView { provider: Provider; email: string; name: string; phone: string }
 type Session = { token: string; exp: number; member: AccountMember };
@@ -21,6 +22,9 @@ export function SocialSignupForm({ code, prof, onDone, onCancel }: { code: strin
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const cfg = useSiteConfig();
+  // 신규 가입을 꺼 둬도 관리자 화면에 로그인한 브라우저는 시험 가입할 수 있다 (서버가 관리자 토큰을 확인)
+  const isAdmin = useIsAdmin();
+  const adminTest = !cfg.features.signupOpen && isAdmin === true;
   const who = PROVIDER_NAME[prof.provider];
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -37,6 +41,7 @@ export function SocialSignupForm({ code, prof, onDone, onCancel }: { code: strin
       const r = await accountCall<Session>("oauth-signup", {
         code, company: v("company"), bizno, name: v("contactName"), phone: v("phone"), email: v("email"),
         agreePrivacy: true, agreeMail: !!f.get("agreeMail"),
+        ...(adminTest ? { adminToken: savedAdminToken() } : {}),
       });
       onDone(r);
     } catch (err) {
@@ -45,7 +50,8 @@ export function SocialSignupForm({ code, prof, onDone, onCancel }: { code: strin
     }
   }
 
-  if (!cfg.features.signupOpen) return <SignupClosed onCancel={onCancel} />;
+  if (!cfg.features.signupOpen && isAdmin === null) return <div className="card p-6 text-sm text-ink-500 sm:p-8">확인하고 있습니다.</div>;
+  if (!cfg.features.signupOpen && !isAdmin) return <SignupClosed onCancel={onCancel} />;
   return (
     <form onSubmit={submit} className="card space-y-5 p-6 sm:p-8">
       <div>

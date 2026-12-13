@@ -506,6 +506,10 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     try { body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}; } catch { return json({ error: "잘못된 요청" }, 400); }
   }
   const nowIso = () => new Date().toISOString();
+  // 신규 가입: 관리자 설정 '신규 회원가입 받기'가 켜져 있거나, 관리자 화면에 로그인한 브라우저의 시험 가입(/apply/test, adminToken)일 때만
+  const signupAllowed = async () =>
+    (await readSiteConfig(bucket)).features.signupOpen
+    || (typeof body.adminToken === "string" && body.adminToken.length < 200 && await checkAdmin(body.adminToken, env, bucket));
 
   // 비밀번호 대입 막기: 아이디마다 15분에 5번까지
   const failKey = async (id: string) => `auth/fail/${await sha(`bidmate-fail:${id.toLowerCase()}`)}.json`;
@@ -592,7 +596,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
   }
   if (action === "oauth-signup") {
     if (!post) return json({ error: "POST만 지원합니다." }, 405);
-    if (!(await readSiteConfig(bucket)).features.signupOpen) return json({ error: SIGNUP_CLOSED, code: "signup-closed" }, 403, noStore);
+    if (!(await signupAllowed())) return json({ error: SIGNUP_CLOSED, code: "signup-closed" }, 403, noStore);
     if (!validId(body.code)) return json({ error: "간편 로그인 정보가 없습니다. 다시 시도해 주세요." }, 400, noStore);
     const c = await readJson<OAuthCode>(bucket, codeKey(body.code));
     if (!c || c.kind !== "new" || c.exp < Date.now()) return json({ error: "간편 로그인 시간이 지났습니다. 처음부터 다시 시도해 주세요.", code: "expired" }, 400, noStore);
@@ -703,7 +707,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     }
 
     // signup
-    if (!(await readSiteConfig(bucket)).features.signupOpen) return json({ error: SIGNUP_CLOSED, code: "signup-closed" }, 403, noStore);
+    if (!(await signupAllowed())) return json({ error: SIGNUP_CLOSED, code: "signup-closed" }, 403, noStore);
     const m = {
       company: s(body.company, 100), bizno, name: s(body.name, 40), email, phone: s(body.phone, 30),
       licenses: list(body.licenses, 40), regions: list(body.regions, 20), size: s(body.size, 40), keywords: s(body.keywords, 200),

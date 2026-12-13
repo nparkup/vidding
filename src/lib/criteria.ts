@@ -18,7 +18,7 @@
  * 추정으로 남긴 것 (화면과 기준표 설명에 "추정"으로 표시)
  * - 일반용역 신용평가 점수표: 조달청 별표10 원문을 보지 못해, 같은 구조의 일반용역 적격심사 훈령 별표6 점수를 쓴다.
  * - 시설분야·여객운송 가격 계수(2.5)와 공사 10억 미만 구간 계수: 원문 산식 기호가 깨져 있어, 통과점수·상한·낙찰하한율로 역산했다.
- * - 행정안전부(지방자치단체) 기준, 공기업·기관 자체 기준("관리규정외 수기심사"): 기준표 원문을 대조하지 못했다.
+ * - 행정안전부(지방자치단체) 기준: 2026-12-13 예규 제393호 원문 대조 (moisTable). 공기업·기관 자체 기준("관리규정외 수기심사")은 원문을 대조하지 못했다.
  *   같은 업무·금액대의 조달청 기준표 구조를 쓰고, 가격 산식은 공고 낙찰하한율에 맞춰 역산한다.
  */
 import { REQ_TITLE, reqCodesText } from "./noticeReqs";
@@ -157,6 +157,7 @@ const SRC = {
   tech: "조달청 기술용역 적격심사 세부기준 (2026.5.26 시행)",
   goods: "조달청 물품구매적격심사 세부기준 (2026.5.26 시행)",
   cons: "조달청 시설공사 적격심사세부기준 (시설총괄과-6481호, 2026.7.1 공고분부터)",
+  mois: "행정안전부 「지방자치단체 입찰시 낙찰자 결정기준」 (예규 제393호, 2026.11.2 시행)",
 };
 
 type GeneralField = "시설분야" | "학술연구" | "소프트웨어" | "소프트웨어(중기경쟁)" | "폐기물처리" | "여객운송" | "기타 일반용역";
@@ -344,6 +345,95 @@ function constructionTable(amt: number, m: string, bid: Pick<Bid, "category">): 
 }
 
 /**
+ * 행정안전부 「지방자치단체 입찰시 낙찰자 결정기준」(예규 제393호, 2026.11.2 시행) 적격심사 세부기준.
+ * 2026-12-13 원문(사용자 제공 개정전문) 대조: 이 예규의 적격심사는 시설공사(제2장의1)·기술·학술연구 용역(제2장의2)·물품(제2장의3)만 있고
+ * 일반용역(청소·경비 등) 기준은 없다. 가격 산식 기준 비율은 공사 90, 용역·물품 88(간행물 91)이다 (조달청은 2026년 모두 90).
+ * 입찰가격 점수는 '배점 − 계수 × |기준 − 투찰률|'이고 투찰률이 상한 이상이면 상한의 점수로 고정, 최저 2점.
+ * 기준표에 없는 것(학술연구용역, 추정가격 100억 원 이상 공사, 재난복구)은 undefined 를 돌려 예전처럼 조달청 구조를 준용한다.
+ */
+function moisTable(bid: Pick<Bid, "bizType" | "category">, amt: number, m: string): Table | undefined {
+  const biz: BizType = bid.bizType ?? "용역";
+  const estimates: string[] = [];
+  const P = (max: number, base: number, k: number, capAt: number) => qualPrice(max, base, k, capAt);
+  const done = (name: string, items: EvalItem[], price: PriceRule, pass: number, trust: TrustRule): Table => {
+    const priceMax = 100 - items.filter((i) => i.kind !== "bonus").reduce((a, i) => a + i.max, 0);
+    items.push(mk("입찰가격", priceMax, "price", "입찰가격", { basis: price.text }));
+    return {
+      ref: { name: `행정안전부 지방자치단체 ${name}`, source: SRC.mois, status: estimates.length ? "일부 추정" : "공식 대조", estimates },
+      items, price, pass, trust, notes: [`종합평점 ${pass}점 이상이면 낙찰자로 결정됩니다.`],
+    };
+  };
+  if (/재난\s*복구|학술\s*연구/.test(m)) return undefined;
+  if (biz === "공사") {
+    if (amt >= 10_000_000_000) return undefined;
+    // 별표 2~7: 추정가격 구간별 입찰가격 배점·계수·상한 (기준 90, (입찰가격−A)÷(예정가격−A))
+    const t = amt >= 5_000_000_000 ? 0 : amt >= 1_000_000_000 ? 1 : amt >= 400_000_000 ? 2 : 3;
+    const name = ["100억 원 미만 50억 원 이상", "50억 원 미만 10억 원 이상", "10억 원 미만 4억 원 이상", "4억 원 미만"][t];
+    const price = [P(50, 90, 2, 92.5), P(70, 90, 4, 91.25), P(80, 90, 20, 90.25), P(90, 90, 20, 90.25)][t];
+    // 수행능력 항목은 조달청 시설공사 같은 배점대 구조를 쓰고 합계만 예규에 맞춘다
+    const like = constructionTable([7_000_000_000, 2_000_000_000, 500_000_000, 250_000_000][t], m, bid);
+    estimates.push("시공경험·경영상태 세부 점수표는 조달청 시설공사 같은 배점대를 준용", "입찰가격은 (입찰가격 − A) ÷ (예정가격 − A)로 계산하지만 A값(보험료 등)은 공고마다 달라 투찰률로 계산");
+    const items = like.items.filter((i) => i.kind !== "price");
+    return { ...done(`시설공사 적격심사 (추정가격 ${name})`, items, price, 95, like.trust) };
+  }
+  if (biz === "물품" || biz === "외자") {
+    const credit20 = gradeTable([[AAA_TO_A, 20], [["BBB+"], 19.8], [["BBB0"], 19.6], [["BBB-"], 19.4], [["BB+", "BB0"], 19.2], [["BB-"], 19.0], [B_ALL, 18.8]], 10);
+    const items: EvalItem[] = [];
+    estimates.push("신용평가등급별 세부 점수는 조달청 물품 등급표를 배점에 맞춰 준용");
+    const trust = estimatedRule("행정안전부 물품 신인도 (항목 점수는 일반용역 기준 준용)", 3, 3);
+    if (/간행물|출판/.test(m)) {
+      items.push(mk("간행물 납품 실적", 30, "performance", "납품이행능력", { bands: [{ unit: "%", min: 100, points: 30, cond: "100% 이상" }, { unit: "%", min: 0, points: 0, cond: "공고 기준" }], basis: "「출판문화산업 진흥법」 제22조 간행물 납품 실적 (등급은 공고 기준)" }));
+      estimates.push("간행물 납품 실적 등급 점수는 공고 기준이라 만점·0점으로만 나눔");
+      items.push(credit(20, credit20, -1, "신용평가등급별 점수"));
+      return done("물품 적격심사 (간행물)", items, P(50, 91, 15, 92), 85, trust);
+    }
+    const make = /제조/.test(m) && !/구매/.test(m);
+    const t = amt >= 1_000_000_000 ? 0 : amt >= NOTICE_AMOUNT ? 1 : 2;
+    if (t === 0) items.push(mk("이행실적 (동등 이상 물품 30점, 유사 물품 10점 합산)", 30, "performance", "납품이행능력", { bands: [
+      { unit: "%", min: 100, points: 30, cond: "100% 이상" }, { unit: "%", min: 50, points: 20, cond: "50% 이상" }, { unit: "%", min: 0, points: 10, cond: "50% 미만" },
+    ], basis: "계약목적물과 동등 이상 물품 실적 (등급 세부 점수는 공고 기준)" }));
+    if (t === 0) estimates.push("이행실적 등급별 세부 점수는 추정");
+    items.push(mk(make ? "기술인력·시설장비 보유 (제조)" : "기술인력·시설장비 보유 (구매는 모두 만점)", 10, "plan", "납품이행능력", { basis: make ? "기술인력 5점 + 시설·장비 5점, 물품제조 입찰만 평가" : "물품구매 입찰은 참가자 모두 만점" }));
+    items.push(t === 2 ? credit(20, credit20, -1, "신용평가등급별 점수") : credit(30, GOODS_CREDIT, -1, "신용평가등급별 점수"));
+    const price = [P(30, 88, 2, 95.5), P(60, 88, 2, 95.5), P(70, 88, 4, 91.75)][t];
+    return done(`물품 적격심사 (추정가격 ${["10억 원 이상", "10억 원 미만 고시금액 이상", "고시금액 미만"][t]})`, items, price, 85, trust);
+  }
+  // 용역: 이 예규에는 기술용역 기준만 있다 (낙찰방법 "…인 용역"·"P.Q"가 행정안전부 기술용역 기준표 이름)
+  if (/P\.?\s*Q/.test(m)) {
+    const t = amt >= 1_000_000_000 ? 0 : amt >= 500_000_000 ? 1 : 2;
+    const price = [P(30, 88, 1, 96), P(50, 88, 2, 90.5), P(60, 88, 4, 89.25)][t];
+    const cap = [70, 50, 40][t];
+    const items = [mk("사업수행능력 평가점수 환산 (이행실적·지역업체 참여도·경영상태 등)", cap, "capability", "수행능력", { basis: `사업수행능력(PQ) 평가점수 × ${cap} ÷ 100` })];
+    items.push(mk("신뢰도 가감점(신인도)", 0, "bonus", "신인도", { basis: "기술인력 △10, 계약질서 준수 등 감점" }));
+    return done(`P.Q 대상 기술용역 적격심사 (추정가격 ${["10억 원 이상", "10억 원 미만 5억 원 이상", "5억 원 미만"][t]})`, items, price, t === 0 ? 92 : 95, techServiceRule(amt));
+  }
+  const t = amt >= 1_000_000_000 ? 0 : amt >= 500_000_000 ? 1 : amt >= 200_000_000 ? 2 : amt >= 100_000_000 ? 3 : 4;
+  const items: EvalItem[] = [];
+  if (t <= 2) {
+    const perf = [27, 17, 22][t];
+    items.push(mk("이행실적 (최근 10년 동일 종류 용역)", perf, "performance", "수행능력", { bands: [
+      { unit: "%", min: 100, points: perf, cond: "100% 이상" }, { unit: "%", min: 80, points: perf - 1, cond: "80% 이상" }, { unit: "%", min: 60, points: perf - 3, cond: "60% 이상" },
+      { unit: "%", min: 40, points: perf - 5, cond: "40% 이상" }, { unit: "%", min: 0, points: perf - 7, cond: "40% 미만" },
+    ], basis: "해당 용역 평가기준 규모 대비 실적 합계 (A 100% 이상 … E 40% 미만)" }));
+    items.push(mk("지역업체 참여도", 3, "plan", "수행능력", { basis: "지역업체 합산 참여비율 30% 이상 3점, 20% 이상 1점 (선택 적용, 평가하지 않으면 만점)" }));
+    items.push(mk("기술능력 (기술자 보유)", [10, 10, 5][t], "staff", "수행능력", { basis: "해당 용역 수행에 필요한 기술자 보유 상황" }));
+    items.push(mk("경영상태 (재무비율·신용평가 종합)", [30, 20, 20][t], "finance", "경영상태", { basis: "종합평가방법 (재무비율 3 : 신용평가 7)" }));
+    estimates.push("경영상태는 재무비율(자기자본비율·유동비율)로 계산 (예규는 신용평가와 3:7 종합)");
+  } else if (t === 3) {
+    items.push(mk("이행실적 (최근 5년 동일 용역, 추정가격 대비)", 10, "performance", "수행능력", { bands: [
+      { unit: "%", min: 60, points: 10, cond: "60% 이상" }, { unit: "%", min: 50, points: 9, cond: "50% 이상" }, { unit: "%", min: 40, points: 7, cond: "40% 이상" }, { unit: "%", min: 0, points: 6, cond: "40% 미만" },
+    ], basis: "추정가격 대비 최근 5년 동일 용역 실적누계 비율" }));
+    items.push(mk("경영상태 (자기자본비율·유동비율)", 10, "finance", "경영상태", { basis: "종합·신용·재무평가 중 입찰자 선택 (재무: 기준비율 100% 이상 5점 … 25% 미만 3점, 두 항목 합)" }));
+  } else {
+    items.push(mk("경영상태 (자기자본비율·유동비율)", 10, "finance", "경영상태", { basis: "종합·신용·재무평가 중 입찰자 선택 (재무: 기준비율 100% 이상 5점 … 25% 미만 3점, 두 항목 합)" }));
+  }
+  items.push(mk("신뢰도 가감점(신인도)", 0, "bonus", "신인도", { basis: t >= 3 ? "특별신인도 +2.0 (해당 용역 이행실적), 기술인력 △10, 계약질서 준수" : "기술인력 △10, 계약질서 준수 등" }));
+  const price = [P(30, 88, 1, 96), P(50, 88, 2, 90.5), P(50, 88, 4, 89.25), P(80, 88, 20, 88.25), P(90, 88, 20, 88.25)][t];
+  const name = ["10억 원 이상", "10억 원 미만 5억 원 이상", "5억 원 미만 2억 원 이상", "2억 원 미만 1억 원 이상", "1억 원 미만"][t];
+  return done(`기술용역 적격심사 (추정가격 ${name})`, items, price, t === 0 ? 92 : 95, techServiceRule(amt));
+}
+
+/**
  * 낙찰방법 문구로 기준표 출처를 가른다.
  * 조달청 기준표 이름(시설분야용역, 기술용역 평가기준, 물품 제조 또는 구매입찰, "…인 공사(종합공사)")과
  * 행정안전부 기준표 이름("…인 입찰공사", "…인 용역", P.Q 기술용역, "…인 물품의 평가기준")이 다르다.
@@ -478,11 +568,13 @@ export function criteriaSheet(bid: Pick<Bid, "contractMethod" | "bizType" | "bas
   const std = notice?.standard;
   const kind = std ? (std.issuer === "조달청" || std.issuer === "행정안전부" ? std.issuer : "기관 자체") : basisKind(b);
   const forTable: EvalBasis | undefined = std || notice?.tier ? { ...b, method: [b?.method, std?.value, notice?.tier?.value].filter(Boolean).join(" ") } : b;
-  let base = pickTable(bid, forTable);
+  const mois = kind === "행정안전부" ? moisTable(bid, (forTable?.presmpt || bid.baseAmount) ?? 0, forTable?.method ?? "") : undefined;
+  let base = mois ?? pickTable(bid, forTable);
   const noticePass = notice?.pass?.value.kind === "total" ? notice.pass.value.score : undefined;
   const passChanged = noticePass !== undefined && noticePass !== base.pass;
   if (passChanged) base = { ...base, pass: noticePass, notes: [`종합평점 ${noticePass}점 이상이면 낙찰자로 결정됩니다 (공고서).`] };
-  const t = calibrate(base, kind, b?.lwlt, passChanged, std?.value);
+  // 행정안전부 원문 기준표는 계수·상한이 공식 값이라 역산하지 않는다 (공고 하한율만 그대로 쓴다)
+  const t = mois ? { ...base, lowerLimit: usableLwlt(b?.lwlt) ?? base.lowerLimit } : calibrate(base, kind, b?.lwlt, passChanged, std?.value);
   const lwlt = usableLwlt(b?.lwlt);
   const notes = [...t.notes];
   return {

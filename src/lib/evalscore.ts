@@ -1024,7 +1024,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
         break;
       case "plan":
         ratio = 1;
-        reason = "확약서·계획서를 기준대로 내면 만점 (미제출이면 0점)";
+        reason = /만점/.test(it.basis ?? "") && !/확약|계획/.test(it.basis ?? "") ? (it.basis as string) : "확약서·계획서를 기준대로 내면 만점 (미제출이면 0점)";
         break;
       case "finance": {
         const e = ratioPoints(c.equityRatio, c.equityBase), cu = ratioPoints(c.currentRatio, c.currentBase);

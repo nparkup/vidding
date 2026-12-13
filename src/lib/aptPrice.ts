@@ -38,6 +38,9 @@ export interface AptPriceCheck {
   inRange: number;
   /** 예상 금액과 5% 안 / 10% 안 */
   within5: number;
+  /** 예상 금액과 3% 안 (나라장터 성적표와 같은 기준), 직전 금액 그대로일 때 3% 안 */
+  within3?: number;
+  naive3?: number;
   within10: number;
   /** 비교용: 직전 계약금액 그대로라고 봤을 때 5% 안 / 10% 안 */
   naive5: number;
@@ -186,20 +189,22 @@ function fit(pairs: Pair[]): Omit<AptPriceModel, "check"> {
 }
 
 function checkOf(model: Omit<AptPriceModel, "check">, tests: Pair[]): AptPriceCheck {
-  let inRange = 0, w5 = 0, w10 = 0, n5 = 0, n10 = 0;
+  let inRange = 0, w3 = 0, w5 = 0, w10 = 0, n3 = 0, n5 = 0, n10 = 0;
   const errs: number[] = [];
   for (const t of tests) {
     const [st] = pick({ ...model, check: { cutoff: "", all: {} as AptPriceCheck, byCat: {} } }, t.cat, t.award);
     const err = Math.abs(st.median / t.ratio - 1), naive = Math.abs(1 / t.ratio - 1);
     errs.push(err);
     if (t.ratio >= st.low && t.ratio <= st.high) inRange++;
+    if (err <= 0.03) w3++;
+    if (naive <= 0.03) n3++;
     if (err <= 0.05) w5++;
     if (err <= 0.1) w10++;
     if (naive <= 0.05) n5++;
     if (naive <= 0.1) n10++;
   }
   const n = tests.length || 1;
-  return { n: tests.length, inRange: r3(inRange / n), within5: r3(w5 / n), within10: r3(w10 / n), naive5: r3(n5 / n), naive10: r3(n10 / n), medianError: r3(quant(errs.sort((a, b) => a - b), 0.5)) };
+  return { n: tests.length, inRange: r3(inRange / n), within3: r3(w3 / n), naive3: r3(n3 / n), within5: r3(w5 / n), within10: r3(w10 / n), naive5: r3(n5 / n), naive10: r3(n10 / n), medianError: r3(quant(errs.sort((a, b) => a - b), 0.5)) };
 }
 
 /** 낙찰·수의계약 기록으로 비율을 만들고, cutoff(YYYY-MM-DD) 이후 낙찰 중 규모가 같은 짝으로 맞춰 본다 */

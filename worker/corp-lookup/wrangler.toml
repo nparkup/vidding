@@ -14,7 +14,9 @@ crons = ["10 15 * * *", "25 * * * *", "10 1-23/2 * * *", "40 1-23/2 * * *"]
 
 [vars]
 # 운영에는 실제 사이트만 둔다. 로컬 개발은 wrangler dev --var ALLOWED_ORIGINS:http://localhost:3000 처럼 따로 준다
-ALLOWED_ORIGINS = "https://nparkup.github.io"
+ALLOWED_ORIGINS = "https://nparkup.github.io,https://bidmatrix.co.kr,https://www.bidmatrix.co.kr"
+# 로그인 쿠키 도메인 (account.ts cookieMode). 화면·서버가 둘 다 이 도메인 아래일 때만 쿠키를 쓴다 (사이트 bidmatrix.co.kr, 서버 api.bidmatrix.co.kr)
+COOKIE_SITE = "bidmatrix.co.kr"
 # 배점표 판독·같은 사업 판정이 하루에 Claude를 새로 부르는 상한 (security.ts takeAiBudget)
 AI_DAILY_LIMIT = "1500"
 # 공고 배점표 AI 판독: 입력 파일(/ai-input/{공고}.json)을 읽어 올 사이트와 모델. 키는 비밀값 ANTHROPIC_API_KEY

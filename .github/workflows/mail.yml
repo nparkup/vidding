@@ -70,7 +70,7 @@ jobs:
           echo "key=$key" >> "$GITHUB_OUTPUT"
       - name: 메일 보내기
         env:
-          SITE_URL: https://nparkup.github.io/vidding
+          SITE_URL: ${{ vars.SITE_URL || 'https://nparkup.github.io/vidding' }}
           CORP_API_URL: ${{ steps.api.outputs.url }}
           MAIL_KEY: ${{ steps.api.outputs.key }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}

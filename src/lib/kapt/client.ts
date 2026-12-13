@@ -413,11 +413,12 @@ export async function fetchAptInfo(codes: string[], maxCalls = 1500, budgetMs = 
   const started = Date.now();
   let asked = 0, failed = 0, error: string | undefined, stop = false;
   // 게이트웨이가 자주 'HTTP 에러'로 끊겨 한 건에 오래 매달리지 않는다: 두 번·20초까지만 묻고 실패한 단지는 다음 빌드에 다시 묻는다
-  await mapLimit(todo.slice(0, maxCalls), 10, async (code) => {
+  // 초당 한도(HTTP 429)가 있어 응찰업체 조회처럼 동시에 4건만 묻는다 (10건이면 절반 가까이 429)
+  await mapLimit(todo.slice(0, maxCalls), 4, async (code) => {
     if (stop || Date.now() - started > budgetMs) return;
     asked++;
     try {
-      const { items } = await call(BASIS, "getAphusBassInfoV5", { kaptCode: code }, { tries: 2, timeoutMs: 20_000 });
+      const { items } = await call(BASIS, "getAphusBassInfoV5", { kaptCode: code }, { tries: 3, timeoutMs: 20_000 });
       const it = items[0];
       if (!it) { writeCache(`info/${code}.json`, {}); map.set(code, {}); return; }
       const hh = Number(s(it.kaptdaCnt).replace(/[^\d]/g, "")) || Number(s(it.hoCnt).replace(/[^\d]/g, "")) || undefined;

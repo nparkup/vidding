@@ -7,6 +7,8 @@ import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { PROVIDER_NAME, type Provider } from "@/lib/social";
 import { SignupCompanyFields } from "@/components/account/SignupCompanyFields";
 import { ProviderMark } from "@/components/account/SocialButtons";
+import { SignupClosed } from "@/components/account/SignupClosed";
+import { useSiteConfig } from "@/lib/siteConfig";
 
 export interface SocialProfileView { provider: Provider; email: string; name: string; phone: string }
 type Session = { token: string; exp: number; member: AccountMember };
@@ -18,6 +20,7 @@ type Session = { token: string; exp: number; member: AccountMember };
 export function SocialSignupForm({ code, prof, onDone, onCancel }: { code: string; prof: SocialProfileView; onDone: (r: Session) => void; onCancel: () => void }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const cfg = useSiteConfig();
   const who = PROVIDER_NAME[prof.provider];
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -42,6 +45,7 @@ export function SocialSignupForm({ code, prof, onDone, onCancel }: { code: strin
     }
   }
 
+  if (!cfg.features.signupOpen) return <SignupClosed onCancel={onCancel} />;
   return (
     <form onSubmit={submit} className="card space-y-5 p-6 sm:p-8">
       <div>

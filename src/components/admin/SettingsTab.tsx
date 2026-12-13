@@ -117,7 +117,7 @@ export function SettingsTab({ call, guard }: TabProps) {
         </label>
         <label className="mt-3 flex items-start gap-3 text-sm">
           <input type="checkbox" className="mt-1" checked={cfg.features.signupOpen} onChange={(e) => setCfg({ ...cfg, features: { ...cfg.features, signupOpen: e.target.checked } })} />
-          <span><b>신규 회원가입 받기</b><span className="block text-ink-500">끄면 이메일 가입과 네이버·카카오·구글 간편 가입을 모두 막습니다. 이미 가입한 회원의 로그인과 관리자 회원 등록은 그대로 됩니다. 바꾼 뒤 최대 1분 안에 서버에 반영됩니다.</span></span>
+          <span><b>신규 회원가입 받기</b><span className="block text-ink-500">끄면 이메일 가입과 네이버·카카오·구글 간편 가입을 모두 막습니다. 이미 가입한 회원의 로그인과 관리자 회원 등록은 그대로 됩니다. 바꾼 뒤 최대 1분 안에 서버에 반영됩니다. 꺼 둔 동안 시험 가입은 <a href="/apply/test" target="_blank" rel="noreferrer" className="font-semibold text-mint-600 underline">/apply/test</a> (관리자 화면에 로그인한 이 브라우저에서만)</span></span>
         </label>
       </section>
 

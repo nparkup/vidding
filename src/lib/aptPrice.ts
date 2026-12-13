@@ -21,6 +21,11 @@ export interface AptPriceStat {
   n: number;
   /** 다음 낙찰 ÷ 직전 계약 가운데값 (규모가 같은 짝) */
   median: number;
+  /**
+   * 예상에 쓰는 기준 비율. 지난 짝에서 실제 낙찰이 ±3%·±10% 안에 가장 많이 든 값이다.
+   * 직전 금액 그대로(1)가 가장 잘 맞는 분야는 1이 된다. 예전 자료에는 없을 수 있다.
+   */
+  center?: number;
   /** 10%·90% 지점 (예상 구간) */
   low: number;
   high: number;
@@ -102,7 +107,7 @@ export function forecastAptPrice(model: AptPriceModel, category: string, award: 
   const total = prior.amount * scale;
   const cc = model.check.byCat[category];
   return {
-    mid: total * stat.median,
+    mid: total * centerOf(stat),
     low: total * stat.low,
     high: total * stat.high,
     scale,
@@ -138,11 +143,39 @@ const sameScale = (r: number) => r >= SAME_SCALE[0] && r <= SAME_SCALE[1];
 const r4 = (x: number) => Math.round(x * 10000) / 10000;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
+/** 정렬된 배열에서 lo 이상 hi 이하 개수 */
+function countIn(s: number[], lo: number, hi: number): number {
+  const lb = (x: number, strict: boolean) => {
+    let a = 0, b = s.length;
+    while (a < b) { const m = (a + b) >> 1; if (strict ? s[m] <= x : s[m] < x) a = m + 1; else b = m; }
+    return a;
+  };
+  return lb(hi, true) - lb(lo, false);
+}
+
+/**
+ * 예상 낙찰금액 = 직전 × c 일 때 실제가 ±3%·±10% 안에 드는 짝이 가장 많은 c.
+ * |c ÷ r − 1| ≤ e ⇔ r ∈ [c ÷ (1 + e), c ÷ (1 − e)]. 후보는 짝 비율들과 1(직전 금액 그대로).
+ */
+function bestCenter(s: number[]): number {
+  if (!s.length) return 1;
+  const score = (c: number) => countIn(s, c / 1.03, c / 0.97) + countIn(s, c / 1.1, c / 0.9);
+  let best = 1, bestScore = score(1);
+  for (let i = 0; i < s.length; i++) {
+    if (i && s[i] === s[i - 1]) continue;
+    const v = score(s[i]);
+    if (v > bestScore) { best = s[i]; bestScore = v; }
+  }
+  return best;
+}
+
+export const centerOf = (st: AptPriceStat) => st.center ?? st.median;
+
 function stat(ratios: number[]): AptPriceStat {
   const s = ratios.filter(sameScale).sort((a, b) => a - b);
   const n = ratios.length || 1;
   return {
-    n: s.length, median: r4(quant(s, 0.5)), low: r4(quant(s, 0.1)), high: r4(quant(s, 0.9)),
+    n: s.length, median: r4(quant(s, 0.5)), center: r4(bestCenter(s)), low: r4(quant(s, 0.1)), high: r4(quant(s, 0.9)),
     all: ratios.length,
     same: r3(s.length / n),
     double: r3(ratios.filter((r) => r >= 1.7 && r <= 2.4).length / n),
@@ -193,7 +226,7 @@ function checkOf(model: Omit<AptPriceModel, "check">, tests: Pair[]): AptPriceCh
   const errs: number[] = [];
   for (const t of tests) {
     const [st] = pick({ ...model, check: { cutoff: "", all: {} as AptPriceCheck, byCat: {} } }, t.cat, t.award);
-    const err = Math.abs(st.median / t.ratio - 1), naive = Math.abs(1 / t.ratio - 1);
+    const err = Math.abs(centerOf(st) / t.ratio - 1), naive = Math.abs(1 / t.ratio - 1);
     errs.push(err);
     if (t.ratio >= st.low && t.ratio <= st.high) inRange++;
     if (err <= 0.03) w3++;

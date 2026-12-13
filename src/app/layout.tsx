@@ -12,7 +12,8 @@ const SITE_TITLE = "비드매트릭스 | 입찰공고 낙찰정보 빅데이터 
 const SITE_DESC =
   "입찰공고 낙찰정보 빅데이터 분석 정보. 용역·공사·물품 전 업종 나라장터 공고를 면허·지역·규모·경쟁 강도·실적·준비 기간을 정밀 평가해 참가조건, 제출서류, 입찰 가능성까지 정리해 드립니다.";
 /** 카카오톡·페이스북·X 공유 썸네일. 없으면 카카오가 화면의 첫 그림(발주기관 CI)을 집어 간다 (원본 scripts/og/og-image.html) */
-const OG_IMAGE = { url: `${SITE_URL}/og-image.png`, width: 1200, height: 630, alt: "비드매트릭스 입찰공고 낙찰정보 빅데이터 분석 정보" };
+// 이미지를 바꾸면 ?v= 숫자를 올린다 (카카오가 이미지 주소별로 캐시)
+const OG_IMAGE = { url: `${SITE_URL}/og-image.png?v=2`, width: 1200, height: 630, alt: "비드매트릭스 입찰공고 낙찰정보 빅데이터 분석 정보" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

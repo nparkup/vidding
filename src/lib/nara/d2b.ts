@@ -6,7 +6,7 @@ import type { BizType } from "../types";
 import type { D2bBid, D2bBidsFile, D2bContract, D2bKind, D2bResult } from "../d2b";
 
 /**
- * 국방전자조달(D2B) 수집. 공공데이터포털 방위사업청 군수품조달정보 서비스 (방위사업청 승인은 다른 인증키에 묶여 있어 D2B_SERVICE_KEY 를 먼저 쓴다, 2026-12-08 실측):
+ * 국방전자조달(D2B) 수집. 공공데이터포털 방위사업청 군수품조달정보 서비스 (2026-12-13부터 다른 공공데이터포털 API와 같은 계정의 인증키 DATA_GO_KR_SERVICE_KEY 하나만 쓴다):
  * - 입찰공고 BidPblancInfoService: 국내 경쟁입찰공고(물품·용역)·시설 경쟁입찰공고(공사)·국내/시설 공개수의협상계획, 국내 품목명세서
  * - 입찰결과 BidResultInfoService: 국내·시설 경쟁입찰결과 목록 + 공고별 참가업체(투찰금액·순위)
  * - 계약정보 CntrctInfoService: 국내·시설 계약 목록
@@ -69,7 +69,7 @@ export function parseD2bXml(xml: string): { items: Item[]; total: number; code?:
 let calls = 0;
 let authFail = "";
 async function call(path: string, params: Record<string, string | number | undefined>): Promise<{ items: Item[]; total: number }> {
-  const key = process.env.D2B_SERVICE_KEY || process.env.DATA_GO_KR_SERVICE_KEY;
+  const key = process.env.DATA_GO_KR_SERVICE_KEY;
   if (!key) throw new Error("DATA_GO_KR_SERVICE_KEY 가 없습니다");
   if (authFail) throw new Error(authFail);
   const qs = new URLSearchParams({ serviceKey: key });

@@ -63,7 +63,6 @@ jobs:
         run: node scripts/d2b-cache-merge.mjs .cache/d2b .cache/d2b-extra
       - name: 순위 채우기
         env:
-          D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           BUDGET: ${{ github.event.inputs.budget || '12000' }}
           SECONDS_MAX: ${{ github.event.inputs.seconds || '2400' }}

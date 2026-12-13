@@ -10,7 +10,7 @@ import { shortDate, won, wonFull } from "@/lib/format";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { CloseDdayBadge } from "../Badges";
 import { CloseDay } from "../CloseDay";
-import { AptAwardSection, AptForecastCard } from "./AptAwardViews";
+import { AptAwardSection, AptForecastCard, AptRivalCard } from "./AptAwardViews";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
 import { readMember } from "@/lib/member";
@@ -490,6 +490,7 @@ null
             </section>
           )}
           <div id="forecast" className="scroll-mt-24"><AptForecastCard bid={bid} f={f} /></div>
+          <AptRivalCard bid={bid} f={f} />
           {/* 좁은 화면: 예상 금액 다음에 계산 기준·정확도 */}
           {basis && <div className="space-y-4 lg:hidden">{basis}</div>}
           <p className="text-xs leading-relaxed text-ink-300">K-apt 입찰결과에는 예정가격·기초금액이 없어 나라장터처럼 투찰률로 계산하지 않고, 같은 단지·같은 업종 직전 계약(낙찰·수의계약) 대비 다음 낙찰의 변화율로 계산합니다.<br />예측값은 과거 자료로 낸 추정치입니다.</p>

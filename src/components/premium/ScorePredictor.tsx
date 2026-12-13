@@ -21,10 +21,14 @@ import { useBids } from "@/lib/useBids";
 import { bidNoOf, findBidById, g2bBidUrl } from "@/lib/findBid";
 import { closedLabel, methodProfile } from "@/lib/bidMethod";
 import { estimateRival, MIN_SAMPLES, type AwardStats, type RivalEstimate } from "@/lib/rivalRate";
-import { sheetPerfPeriod } from "@/lib/perfLookup";
+import { kstDate, sheetPerfPeriod, yearsBefore } from "@/lib/perfLookup";
+import { PERF_DEFAULT_YEARS } from "@/lib/awards/format";
+import { naraCandidates, rankCandidates } from "@/lib/rivalPredict";
+import { similarTitled } from "@/lib/textSim";
+import { RivalPredictCard } from "./RivalPredictCard";
 import { PerfLookup, type PerfSummary } from "./PerfLookup";
 import { LoadingBar } from "./LoadingBar";
-import { AwardAnalysisSection, ForecastCard, loadAwardAnalysis } from "./AwardAnalysis";
+import { AwardAnalysisSection, ForecastCard, likelyText, loadAwardAnalysis } from "./AwardAnalysis";
 import { forecast, winChance, withConfirmed, withKind, withParts, type AwardAnalysis } from "@/lib/awards/analysis";
 import { CloseDay } from "../CloseDay";
 import { TrustPicker } from "./TrustPicker";
@@ -44,7 +48,7 @@ import { PredictSummary, StepBar, type SummaryTile, type Tone } from "./PredictS
 import { PatentBox } from "./PatentBox";
 import { isPatentItem, type PatentLookup } from "@/lib/patents";
 import { nuriAmountLabel, nuriPastOf, nuriRateOf, useNuriPredict } from "@/lib/nuriPredict";
-import { d2bPastOf, d2bRateOf, useD2bPredict } from "@/lib/d2bPredict";
+import { d2bNear, d2bPastOf, d2bRateOf, useD2bPredict } from "@/lib/d2bPredict";
 import type { D2bBid } from "@/lib/d2b";
 import { D2bRateCard } from "./D2bRateCard";
 import { NuriRateCard } from "./NuriRateCard";
@@ -764,6 +768,14 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const sheetPeriod = useMemo(() => active
     ? sheetPerfPeriod(active.items.filter((i) => i.kind === "performance").flatMap((i) => [i.label, i.basis ?? "", ...(i.recognition ?? [])]), active.recognition ?? [])
     : undefined, [active]);
+  // 참가 예상 기업 (업체별 예상 점수·투찰금액 계산용): 나라장터는 낙찰 결과로 본 예측의 목록, 국방전자조달·누리장터는 같은 기관·비슷한 공고의 지난 개찰 1~5위
+  const rivalList = useMemo(() => {
+    if (!bid) return [];
+    if (D2B) return d2bRaw ? rankCandidates(d2bPastOf(d2b.data?.results ?? [], d2bRaw).slice(0, 30), d2bNear(d2b.data?.results ?? [], d2bRaw), { same: "같은 기관 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" }) : [];
+    if (NURI) return nuriRaw ? rankCandidates(nuriPastOf(nuri.data?.results ?? [], nuriRaw).slice(0, 30), similarTitled(bid.title, (nuri.data?.results ?? []).filter((r) => !(r.no === nuriRaw.no && r.ord === nuriRaw.ord)), (r) => r.title, 20), { same: "같은 기관 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" }) : [];
+    return naraCandidates(fc, analysis, likelyText);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bid, fc, analysis, d2bRaw, nuriRaw, d2b.data, nuri.data]);
 
   const { matches, matchTotal } = useMemo(() => {
     if (!bids || !query.trim()) return { matches: [], matchTotal: 0 };
@@ -1005,6 +1017,9 @@ null
   const nextStep = () => (flow ? `3-${++stepK}` : 3 + ++stepK);
   const forecastN = showForecast ? nextStep() : undefined;
   const awardN = nextStep();
+  // 참가 예상 기업의 예상 점수·투찰금액: 우리 회사 점수를 계산한 뒤(참가 가능)에만, 업체 조회 서버가 있을 때
+  const showRivals = !!CORP_API && scoreStage === "score" && rivalList.length > 0;
+  const rivalsN = showRivals ? nextStep() : undefined;
   const rateN = nextStep();
   const scoreN = nextStep();
   // 투찰금액 초기화: 공고를 처음 열었을 때 정한 내 투찰률·예상 최저 경쟁 투찰률
@@ -1237,6 +1252,7 @@ null
         { href: "#rate", label: "투찰률 조정" },
         { href: "#sheet", label: "평가표" },
         { href: "#award", label: PRIV ? "지난 개찰 결과" : "낙찰 결과 분석" },
+        ...(showRivals ? [{ href: "#rivals", label: "참가 예상 기업 점수" }] : []),
       ]}
     />
     {/* 한 영역에 한 구성씩 세로로: 낙찰 결과로 본 예측 → 낙찰 결과 분석 → 투찰금액 정하기 → 예상 평가점수 */}
@@ -1382,6 +1398,29 @@ null
     {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard step={awardN} stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} /></div>
     : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard step={awardN} stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
     : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fc} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} /></div>}
+    {/* 참가 예상 기업이 입찰한다면: 업체별 예상 평가점수·투찰금액 (우리 회사와 같은 평가표) */}
+    {showRivals && (
+      <RivalPredictCard
+        step={rivalsN}
+        api={CORP_API}
+        candidates={rivalList}
+        sheet={active}
+        bid={bid}
+        perfFrom={sheetPeriod?.from ?? yearsBefore(kstDate(bid.postedAt), sheetPeriod?.years ?? PERF_DEFAULT_YEARS)}
+        floor={active.lowerLimit ?? bid.lowerLimitRate}
+        priceBase={bid.baseAmount > 0 ? bid.baseAmount : 0}
+        priceLabel={amountLabel}
+        fallback={PRIV
+          ? (D2B ? d2bRate : nuriRate) ? { value: (D2B ? d2bRate : nuriRate)!.p50, basis: "같은 종류 공고의 개찰 1순위 투찰률 가운데 값으로 대신함" } : undefined
+          : isNego
+            ? (fc.rival ?? fc.winRate) && { value: (fc.rival ?? fc.winRate)!.value, basis: "같은 사업·비슷한 공고의 개찰 1위 투찰률로 대신함" }
+            : (fc.suggestRate ?? fc.winRate) && { value: (fc.suggestRate ?? fc.winRate)!.value, basis: "같은 사업·비슷한 공고 낙찰자의 투찰률로 대신함" }}
+        mine={{ name: corp?.corpName ?? co.corpName ?? "우리 회사", total: result.total, max: result.max, passed: result.passed, rate: co.bidRate }}
+        listBasis={PRIV
+          ? `${D2B ? "국방전자조달" : "누리장터"} 같은 기관과 공고명이 비슷한 공고의 지난 개찰에서 1~5위에 든 업체입니다. 참가 등록 업체 전체가 아닙니다.`
+          : "위 '낙찰 결과로 본 예측'의 참가 예상 기업과 같은 목록입니다."}
+      />
+    )}
       {/* 4. 투찰금액: 낙찰 기준 금액을 먼저 보여 주고, 조절바로 내 투찰금액을 고른다 */}
       <section id="rate" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">

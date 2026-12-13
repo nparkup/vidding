@@ -240,14 +240,41 @@ function checkOf(model: Omit<AptPriceModel, "check">, tests: Pair[]): AptPriceCh
   return { n: tests.length, inRange: r3(inRange / n), within3: r3(w3 / n), naive3: r3(n3 / n), within5: r3(w5 / n), within10: r3(w10 / n), naive5: r3(n5 / n), naive10: r3(n10 / n), medianError: r3(quant(errs.sort((a, b) => a - b), 0.5)) };
 }
 
+const hitScore = (c: number, ratios: number[]) => {
+  let v = 0;
+  for (const r of ratios) { const e = Math.abs(c / r - 1); if (e <= 0.03) v++; if (e <= 0.1) v++; }
+  return v;
+};
+
+/**
+ * fit 한 뒤, 마지막 1년(splitAt 이후) 짝을 남겨 두고 그 앞 짝으로 고른 기준 비율이
+ * 직전 금액 그대로(1)보다 못 맞힌 묶음은 기준 비율을 1로 둔다.
+ * (가장 많이 맞던 값이 해가 바뀌면 덜 맞는 분야가 있다: 정화조·소독·전기안전 등)
+ */
+function fitChecked(pairs: Pair[], splitAt: string): Omit<AptPriceModel, "check"> {
+  const model = fit(pairs);
+  const pre = fit(pairs.filter((p) => p.at < splitAt));
+  const hold = pairs.filter((p) => p.at >= splitAt && sameScale(p.ratio));
+  const guard = (st: AptPriceStat, preSt: AptPriceStat | undefined, ratios: number[]) => {
+    if (!preSt || ratios.length < 20) return;
+    if (hitScore(1, ratios) > hitScore(centerOf(preSt), ratios)) st.center = 1;
+  };
+  for (const [k, st] of Object.entries(model.byCat)) guard(st, pre.byCat[k], hold.filter((p) => p.cat === k).map((p) => p.ratio));
+  for (const [k, st] of Object.entries(model.byCatAward)) guard(st, pre.byCatAward[k], hold.filter((p) => `${p.cat}|${p.award}` === k).map((p) => p.ratio));
+  guard(model.all, pre.all, hold.map((p) => p.ratio));
+  return model;
+}
+
+const yearBefore = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
+
 /** 낙찰·수의계약 기록으로 비율을 만들고, cutoff(YYYY-MM-DD) 이후 낙찰 중 규모가 같은 짝으로 맞춰 본다 */
 export function buildAptPriceModel(records: AptPriceRecord[], cutoff: string): AptPriceModel {
   const pairs = pairsOf(records);
-  const early = fit(pairs.filter((p) => p.at < cutoff));
+  const early = fitChecked(pairs.filter((p) => p.at < cutoff), yearBefore(cutoff));
   const test = pairs.filter((p) => p.at >= cutoff && sameScale(p.ratio));
   const cats = [...new Set(test.map((t) => t.cat))];
   return {
-    ...fit(pairs),
+    ...fitChecked(pairs, cutoff),
     check: { cutoff, all: checkOf(early, test), byCat: Object.fromEntries(cats.map((c) => [c, checkOf(early, test.filter((t) => t.cat === c))])) },
   };
 }

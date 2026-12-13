@@ -24,16 +24,27 @@ const median = (xs: number[]) => {
 const round = (n: number) => Math.round(n / 1000) * 1000;
 const ym = (d: string) => d.slice(0, 7);
 
-/** 직전 계약이 없는 공고의 단지와, 그 공고와 같은 지역·업종 낙찰 단지 (세대수 조회 순서: 공고 단지 먼저, 그다음 최근 낙찰 단지) */
+/**
+ * 세대수 조회 순서: 직전 계약이 없는 공고의 단지 → 그 공고마다 같은 지역·업종의 최근 낙찰 단지를 고르게(공고별 앞쪽부터 번갈아) → 나머지.
+ * 게이트웨이가 느려 한 빌드에 수백 곳만 물을 수 있으므로, 공고마다 비교 단지가 먼저 차도록 순서를 잡는다.
+ */
 export function refInfoCodes(bids: AptBid[], awards: AptAward[]): string[] {
   const need = bids.filter((b) => !b.prior);
-  const keys = new Set(need.map((b) => `${b.region}|${b.category}`));
   const since = new Date(Date.now() - RECENT_MS).toISOString().slice(0, 10);
-  const pool = awards
-    .filter((a) => a.prior.via === "낙찰" && a.area && (a.prior.closedAt ?? "") >= since && keys.has(`${a.area}|${a.key.split("|")[1]}`))
-    .sort((a, b) => (b.prior.closedAt ?? "").localeCompare(a.prior.closedAt ?? ""))
-    .map((a) => a.key.split("|")[0]);
-  return [...new Set([...need.map((b) => b.aptCode), ...pool])];
+  const byGroup = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const a of [...awards].filter((a) => a.prior.via === "낙찰" && a.area && (a.prior.closedAt ?? "") >= since).sort((a, b) => (b.prior.closedAt ?? "").localeCompare(a.prior.closedAt ?? ""))) {
+    const g = `${a.area}|${a.key.split("|")[1]}`;
+    const code = a.key.split("|")[0];
+    if (seen.has(`${g}|${code}`)) continue;
+    seen.add(`${g}|${code}`);
+    (byGroup.get(g) ?? byGroup.set(g, []).get(g)!).push(code);
+  }
+  const lists = [...new Set(need.map((b) => `${b.region}|${b.category}`))].map((g) => byGroup.get(g) ?? []);
+  const out = new Set(need.map((b) => b.aptCode));
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < longest; i++) for (const l of lists) if (l[i]) out.add(l[i]);
+  return [...out];
 }
 
 export function attachRefBases(bids: AptBid[], awards: AptAward[], info: Map<string, AptInfo>): { attached: number; byHousehold: number } {

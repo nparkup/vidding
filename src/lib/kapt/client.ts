@@ -39,14 +39,14 @@ const ROWS = 999;
 
 type Item = Record<string, unknown>;
 
-async function call(path: string, op: string, params: Record<string, string>): Promise<{ items: Item[]; total: number }> {
+async function call(path: string, op: string, params: Record<string, string>, opt: { tries?: number; timeoutMs?: number } = {}): Promise<{ items: Item[]; total: number }> {
   const key = process.env.DATA_GO_KR_SERVICE_KEY;
   if (!key) throw new Error("DATA_GO_KR_SERVICE_KEY 가 설정되지 않았습니다.");
   const qs = new URLSearchParams({ serviceKey: key, _type: "json", pageNo: "1", numOfRows: String(ROWS), ...params });
   let last: unknown;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < (opt.tries ?? 4); attempt++) {
     try {
-      const res = await fetch(`${BASE}${path}/${op}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(60_000) });
+      const res = await fetch(`${BASE}${path}/${op}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(opt.timeoutMs ?? 60_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       let json: { response?: { header?: { resultCode?: string; resultMsg?: string }; body?: { items?: unknown; totalCount?: unknown } }; OpenAPI_ServiceResponse?: { cmmMsgHeader?: { returnAuthMsg?: string; errMsg?: string } } };
@@ -402,7 +402,7 @@ function sggNameOf(addr: string): string | undefined {
  * 단지 기본정보 (공동주택 기본 정보제공 서비스 getAphusBassInfoV5, kaptCode). 세대수는 거의 바뀌지 않아 180일 캐시.
  * 서비스 활용 승인이 없으면 첫 호출이 키 오류로 끝나므로 바로 멈추고 빈 값을 돌려준다 (기준 금액은 지역 낙찰로 대신한다).
  */
-export async function fetchAptInfo(codes: string[], maxCalls = 1200, budgetMs = 2 * 60_000): Promise<{ map: Map<string, AptInfo>; asked: number; cached: number; failed: number; error?: string }> {
+export async function fetchAptInfo(codes: string[], maxCalls = 1500, budgetMs = 4 * 60_000): Promise<{ map: Map<string, AptInfo>; asked: number; cached: number; failed: number; error?: string }> {
   const map = new Map<string, AptInfo>();
   const todo: string[] = [];
   for (const c of [...new Set(codes)].filter(Boolean)) {
@@ -412,11 +412,12 @@ export async function fetchAptInfo(codes: string[], maxCalls = 1200, budgetMs = 
   const cached = map.size;
   const started = Date.now();
   let asked = 0, failed = 0, error: string | undefined, stop = false;
-  await mapLimit(todo.slice(0, maxCalls), 6, async (code) => {
+  // 게이트웨이가 자주 'HTTP 에러'로 끊겨 한 건에 오래 매달리지 않는다: 두 번·20초까지만 묻고 실패한 단지는 다음 빌드에 다시 묻는다
+  await mapLimit(todo.slice(0, maxCalls), 10, async (code) => {
     if (stop || Date.now() - started > budgetMs) return;
     asked++;
     try {
-      const { items } = await call(BASIS, "getAphusBassInfoV5", { kaptCode: code });
+      const { items } = await call(BASIS, "getAphusBassInfoV5", { kaptCode: code }, { tries: 2, timeoutMs: 20_000 });
       const it = items[0];
       if (!it) { writeCache(`info/${code}.json`, {}); map.set(code, {}); return; }
       const hh = Number(s(it.kaptdaCnt).replace(/[^\d]/g, "")) || Number(s(it.hoCnt).replace(/[^\d]/g, "")) || undefined;

@@ -90,7 +90,9 @@ export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor,
     // 협상: 가격점수는 가장 낮은 투찰률이 기준이라, 우리 회사와 예상 업체 모두의 투찰률 가운데 가장 낮은 값으로 다시 계산한다
     const rates = [...first.map((r) => r.rate ?? 0), mine?.rate ?? 0].filter((r) => r > 0);
     const lowest = rates.length ? Math.min(...rates) : undefined;
-    return shown.filter((c) => data[c.name]).map((c) => estimateRivalBid(c, data[c.name], { ...ctx, lowest }));
+    // 표기가 달라도 사업자번호가 같으면 같은 업체다: 먼저 나온 줄만 남긴다
+    const seen = new Set<string>();
+    return shown.filter((c) => data[c.name]).map((c) => estimateRivalBid(c, data[c.name], { ...ctx, lowest })).filter((r) => (r.bizno ? (seen.has(r.bizno) ? false : (seen.add(r.bizno), true)) : true));
   }, [shown, data, sheet, bid, perfFrom, floor, priceBase, fallback, mine?.rate]);
 
   if (!candidates.length) return null;

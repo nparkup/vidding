@@ -653,11 +653,13 @@ export function mailHtml(m: MailMatch, c: MailCtx): string {
   const withPrior = all.filter((b) => b.insight?.prior).length;
 
   // 1) 남색 요약: 핵심 숫자 네 칸 + 묶음별 건수 막대
-  const kpi = (label: string, v: number, unit: string, hot = false) => `<td width="25%" valign="top" style="padding:12px 8px;border-left:1px solid #1B3672">
-<div style="font-size:11px;line-height:15px;color:#97A1B7">${esc(label)}</div>
-<div style="margin-top:4px;font-size:22px;line-height:28px;font-weight:800;color:${hot ? C.gold : C.white};letter-spacing:-0.02em;white-space:nowrap">${nf(v)}<span style="font-size:12px;font-weight:600;color:#97A1B7"> ${unit}</span></div></td>`;
+  // 이름 줄과 숫자 줄을 따로 두어, 좁은 화면에서 이름이 두 줄이 되어도 숫자는 한 줄에 맞춘다
+  const KPI: [string, number, boolean][] = [["맞춤 공고", m.total, true], ["3일 내 마감", soon, false], ["낙찰 유사", m.similar.length, false], ["직전 낙찰 있음", withPrior, false]];
+  const kcell = (i: number, body: string, pad: string, valign: string) => `<td width="25%" valign="${valign}" style="padding:${pad};${i ? "border-left:1px solid #1B3672;" : ""}">${body}</td>`;
   const kpis = `<table ${T} width="100%" style="margin-top:18px;border-top:1px solid #1B3672;border-bottom:1px solid #1B3672"><tr>
-${kpi("맞춤 공고", m.total, "건", true).replace("border-left:1px solid #1B3672", "border-left:0;padding-left:0")}${kpi("3일 내 마감", soon, "건")}${kpi("낙찰 유사", m.similar.length, "건")}${kpi("직전 낙찰 있음", withPrior, "건")}
+${KPI.map(([l], i) => kcell(i, `<div style="font-size:11px;line-height:15px;color:#97A1B7">${esc(l)}</div>`, i ? "12px 8px 0" : "12px 8px 0 0", "top")).join("")}
+</tr><tr>
+${KPI.map(([, v, hot], i) => kcell(i, `<div style="font-size:22px;line-height:28px;font-weight:800;color:${hot ? C.gold : C.white};letter-spacing:-0.02em;white-space:nowrap">${nf(v)}<span style="font-size:12px;font-weight:600;color:#97A1B7"> 건</span></div>`, i ? "4px 8px 12px" : "4px 8px 12px 0", "bottom")).join("")}
 </tr></table>`;
   const S = [
     { id: "s1", title: "오늘 게시", n: m.today.length },

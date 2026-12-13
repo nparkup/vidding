@@ -2,7 +2,7 @@
 
 import { useShowMore } from "@/components/ShowMore";
 import type { AptBid, AptHistory, AptPastDeal } from "@/lib/apt";
-import type { AptPriceForecast } from "@/lib/aptPrice";
+import { centerOf, type AptPriceForecast } from "@/lib/aptPrice";
 import { contractMonths } from "@/lib/aptPrice";
 import { useMemo } from "react";
 import { ColumnChart } from "@/components/charts/ColumnChart";
@@ -76,7 +76,7 @@ export function AptForecastCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast 
         {f && (
           <div className="flex items-baseline justify-between gap-2">
             <dt className="shrink-0 text-ink-500">직전 대비 낙찰금액 변화</dt>
-            <dd className="text-right"><b className="tabular-nums">{won(round(f.mid))}</b> <span className="text-xs font-semibold tabular-nums text-ink-500">({signed(f.stat.median)})</span> <span className="block text-xs text-ink-300">{f.basis} 낙찰 {f.stat.n.toLocaleString()}건의 가운데값{f.scale !== 1 ? ` · 직전 대비 ${Math.round(f.scale * 100) / 100}배 규모` : ""}</span></dd>
+            <dd className="text-right"><b className="tabular-nums">{won(round(f.mid))}</b> <span className="text-xs font-semibold tabular-nums text-ink-500">({signed(centerOf(f.stat))})</span> <span className="block text-xs text-ink-300">{f.basis} 낙찰 {f.stat.n.toLocaleString()}건 기준{f.scale !== 1 ? ` · 직전 대비 ${Math.round(f.scale * 100) / 100}배 규모` : ""}</span></dd>
           </div>
         )}
         {f && (

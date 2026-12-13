@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { aptDetailUrl, aptFileUrl, type AptBid, type AptBidsFile, type AptHistory } from "@/lib/apt";
-import { contractMonths, forecastAptPrice, type AptPriceCheck, type AptPriceForecast } from "@/lib/aptPrice";
+import { centerOf, contractMonths, forecastAptPrice, type AptPriceCheck, type AptPriceForecast } from "@/lib/aptPrice";
 import { shortDate, won, wonFull } from "@/lib/format";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { CloseDdayBadge } from "../Badges";
@@ -310,7 +310,7 @@ null
   const comp = bid.history?.competition;
   const tiles: SummaryTile[] = [
     f
-      ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `${ref ? "기준 금액" : "직전 계약"}${f.scale !== 1 ? " 환산" : ""} 대비 ${signed(f.stat.median)}` }
+      ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `${ref ? "기준 금액" : "직전 계약"}${f.scale !== 1 ? " 환산" : ""} 대비 ${signed(centerOf(f.stat))}` }
       : { label: "예상 낙찰금액", value: "예측하지 않음", tone: "muted", sub: PRICEABLE.has(bid.category) ? `직전 계약금액을 ${flow ? "3-1" : "2번"}에 넣으면 계산합니다.` : `${bid.category} 공고는 예측 대상이 아닙니다.` },
     f
       ? { label: "예상 구간 (과거 낙찰 10~90%)", value: <span className="text-base">{wonFull(round(f.low))} ~ {wonFull(round(f.high))}</span>, tone: "ink", sub: `${signed(f.stat.low)} ~ ${signed(f.stat.high)}` }
@@ -525,7 +525,7 @@ function PriceCard({ f }: { f: AptPriceForecast }) {
       <div className="p-6">
         <p className="text-sm text-ink-300">예상 낙찰금액{f.scale !== 1 ? ` (직전 대비 ${Math.round(f.scale * 100) / 100}배 규모)` : " (계약 기간·범위가 직전과 같을 때)"}</p>
         <p className="mt-2 text-4xl font-extrabold tabular-nums tracking-tight [overflow-wrap:anywhere] sm:text-5xl">{wonFull(round(f.mid))}</p>
-        <p className="mt-2 text-sm text-ink-300">직전 계약{f.scale !== 1 ? " 환산" : ""} 대비 <b className="text-white">{signed(st.median)}</b></p>
+        <p className="mt-2 text-sm text-ink-300">직전 계약{f.scale !== 1 ? " 환산" : ""} 대비 <b className="text-white">{signed(centerOf(st))}</b></p>
       </div>
       <div className="border-t border-white/10 p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
@@ -552,6 +552,7 @@ function BasisPanel({ f }: { f: AptPriceForecast }) {
     ["비교 묶음", `${f.basis} 낙찰`],
     ["직전 계약 다음 낙찰", `${st.all.toLocaleString("ko-KR")}건`],
     ["규모가 직전과 비슷", `${st.n.toLocaleString("ko-KR")}건 (${pct(st.same)})`],
+    ["예상에 쓴 변화율", signed(centerOf(st))],
     ["변화율 가운데값", signed(st.median)],
     ["10~90% 구간", `${signed(st.low)} ~ ${signed(st.high)}`],
     ["약 두 배 / 약 절반", `${pct(st.double)} / ${pct(st.half)}`],
@@ -580,6 +581,7 @@ function BasisPanel({ f }: { f: AptPriceForecast }) {
 function CheckPanel({ c, cutoff, cat }: { c: AptPriceCheck; cutoff: string; cat: string }) {
   const y = cutoff.slice(0, 4);
   const rows: [string, string, string][] = [
+    ...(c.within3 != null && c.naive3 != null ? [["예상 금액과 3% 안", pct(c.within3), pct(c.naive3)] as [string, string, string]] : []),
     ["예상 금액과 5% 안", pct(c.within5), pct(c.naive5)],
     ["예상 금액과 10% 안", pct(c.within10), pct(c.naive10)],
     ["예상 구간 안", pct(c.inRange), "-"],

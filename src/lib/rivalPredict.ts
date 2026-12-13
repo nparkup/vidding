@@ -177,14 +177,16 @@ export function naraCandidates(fc: Forecast, a: AwardAnalysis | null | undefined
   const depth = Math.max(0, ...groups.map((g) => g.likely.length));
   for (let i = 0; i < depth; i++) for (const g of groups) {
     const b = g.likely[i];
-    if (!b || out.has(b.name)) continue;
+    if (!b) continue;
+    const key = normCorpName(b.name) || b.name;
+    if (out.has(key)) continue;
     const pastRates: NonNullable<RivalCandidate["pastRates"]> = [];
     for (const h of a?.history ?? []) {
-      const cell = h.top.find(([name]) => name === b.name);
-      const rate = cell?.[1] || (h.winner === b.name ? h.rate : 0);
+      const cell = h.top.find(([name]) => normCorpName(name) === key);
+      const rate = cell?.[1] || (normCorpName(h.winner) === key ? h.rate : 0);
       if (rate > 0) pastRates.push({ rate, floor: h.lwlt || undefined, date: h.date });
     }
-    out.set(b.name, { name: b.name, why: [g.label, text(b)].filter(Boolean).join(" · "), pastRates });
+    out.set(key, { name: b.name, why: [g.label, text(b)].filter(Boolean).join(" · "), pastRates });
   }
   return [...out.values()];
 }
@@ -205,14 +207,15 @@ export function rankCandidates(
       for (const x of r.ranks.slice(0, 5)) {
         const name = x.name?.trim();
         if (!name) continue;
-        const v = m.get(name) ?? { name, same: 0, near: 0, wins: 0, last: "", rates: [] };
+        const nk = normCorpName(name) || name;
+        const v = m.get(nk) ?? { name, same: 0, near: 0, wins: 0, last: "", rates: [] };
         v[key]++;
         if (x.rank === 1) v.wins++;
         if (!v.bizno && x.bizno) v.bizno = x.bizno.replace(/\D/g, "");
         const day = r.openedAt.slice(0, 10);
         if (day > v.last) v.last = day;
         if (x.rate && x.rate > 0) v.rates.push({ rate: x.rate, date: day });
-        m.set(name, v);
+        m.set(nk, v);
       }
     }
   };

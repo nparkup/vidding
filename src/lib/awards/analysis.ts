@@ -14,6 +14,7 @@
 import type { AwardBiz } from "./format";
 import { ASSESS_FEW, assessSamples, usesAssess, type AssessData } from "./assess";
 import type { NeighborLikely } from "./neighbors";
+import { normCorpName } from "./corps";
 
 /* ---------- 색인 형식 ---------- */
 
@@ -888,6 +889,29 @@ export function likelyFromNeighbors(h: PastAward[], nb: NeighborLikely, n = nb.s
 
 const fmt = (n: number, d = 3) => String(Math.round(n * 10 ** d) / 10 ** d);
 
+/**
+ * 같은 업체가 표기만 달라(예: "(주)가나" 와 "주식회사 가나") 두 줄로 나오지 않게 합친다.
+ * 먼저 나온 줄(순위가 높은 쪽)의 이름·출처를 두고 횟수는 더하며, 참가 확률은 큰 값을 쓴다
+ */
+export function mergeLikely(list: LikelyBidder[]): LikelyBidder[] {
+  const m = new Map<string, LikelyBidder>();
+  for (const b of list) {
+    const k = normCorpName(b.name) || b.name;
+    const x = m.get(k);
+    if (!x) { m.set(k, { ...b }); continue; }
+    x.wins += b.wins;
+    x.top += b.top;
+    if (b.simWins) x.simWins = (x.simWins ?? 0) + b.simWins;
+    if (b.simTop) x.simTop = (x.simTop ?? 0) + b.simTop;
+    if (b.simParts) x.simParts = (x.simParts ?? 0) + b.simParts;
+    if (b.prob !== undefined) x.prob = Math.max(x.prob ?? 0, b.prob);
+    if (b.last && (!x.last || x.last < b.last)) x.last = b.last;
+    if (b.from === "same") x.from = "same";
+    x.kind ??= b.kind;
+  }
+  return [...m.values()];
+}
+
 /** 분석 결과에서 공고 하나의 경쟁·가격 예측값을 만든다 (입력값과 상관없는 부분) */
 export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMethod: string; lowerLimitRate?: number }, floor?: number): Forecast {
   if (!a) return {};
@@ -1038,13 +1062,13 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
   const kin = rel ? { winners: rel.winners, ranked: rel.ranked } : a.kindOk ?? a.similarKin;
   // 공고 특징 코사인 결과가 있으면 같은 사업 다음을 그것으로 채운다 (되짚어 보기에서 낙찰자 포함 25.3% → 28.7%)
   const likely = a.neighbors?.corps.length ? likelyFromNeighbors(all, a.neighbors) : likelyBidders(all, kin, 8, !rel && classLikelyOk(a.similar) ? st : undefined);
-  if (likely.length) out.likely = likely;
+  if (likely.length) out.likely = mergeLikely(likely);
   if (a.neighbors?.lots?.length) {
-    out.likelyLots = a.neighbors.lots.map(([name, corps]) => ({ name, likely: corps.map(([n, wins, top]): LikelyBidder => ({ name: n, wins, top, from: "similar" })) }));
+    out.likelyLots = a.neighbors.lots.map(([name, corps]) => ({ name, likely: mergeLikely(corps.map(([n, wins, top]): LikelyBidder => ({ name: n, wins, top, from: "similar" }))) }));
   }
   if (a.parts) {
     const lp = a.parts
-      .map((p) => ({ name: p.name, likely: likelyBidders(p.own, p.related ? { winners: p.related.winners, ranked: p.related.ranked } : undefined, 5) }))
+      .map((p) => ({ name: p.name, likely: mergeLikely(likelyBidders(p.own, p.related ? { winners: p.related.winners, ranked: p.related.ranked } : undefined, 5)) }))
       .filter((p) => p.likely.length);
     if (lp.length) out.likelyParts = lp;
   }

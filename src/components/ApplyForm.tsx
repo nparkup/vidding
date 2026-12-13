@@ -16,6 +16,8 @@ import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { readMember, saveMember } from "@/lib/member";
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
 import { accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
+import { useSiteConfig } from "@/lib/siteConfig";
+import { SignupClosed } from "@/components/account/SignupClosed";
 import { TrialN } from "@/components/Cfg";
 import { OrLine, SocialButtons } from "@/components/account/SocialButtons";
 import { useSocialProviders } from "@/lib/social";
@@ -55,6 +57,7 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
   const [joined, setJoined] = useState<string | null>(null);
   const acc = useAccount();
   const socials = useSocialProviders();
+  const cfg = useSiteConfig();
   useEffect(() => { setJoined(readMember()?.company ?? null); }, []);
   // 정적 배포: 참가 가능 공고 계산에 쓸 공고를 미리 받아 둔다
   useEffect(() => { if (!action) loadBids().catch(() => {}); }, [action]);
@@ -167,6 +170,9 @@ export function ApplyForm({ action, error, plan, email = "" }: { action?: (f: Fo
       </div>
     );
   }
+
+  // 관리자 설정에서 신규 회원가입을 꺼 두면 가입 폼 대신 안내만 보인다 (서버도 가입을 거절한다)
+  if (!action && !cfg.features.signupOpen) return <SignupClosed />;
 
   const section = "space-y-4 border-t border-ink-100 pt-5";
   return (

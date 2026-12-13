@@ -12,7 +12,8 @@ export interface SiteConfig {
   trialLimit: number;
   /** 무료 체험 입찰 분석 건수 (누적) */
   trialAnalysis: number;
-  features: { mybox: boolean };
+  /** mybox: 내 공고 보관함. signupOpen: 신규 회원가입(이메일·간편) 받기 — 꺼져 있으면 서버가 가입을 거절하고 가입 화면은 안내만 보인다 (기본 꺼짐, 사용자 지시 2026-12-13) */
+  features: { mybox: boolean; signupOpen: boolean };
   updatedAt?: string;
 }
 
@@ -26,7 +27,7 @@ export const DEFAULT_CONFIG: SiteConfig = {
   },
   trialLimit: TRIAL_LIMIT,
   trialAnalysis: TRIAL_ANALYSIS,
-  features: { mybox: false },
+  features: { mybox: false, signupOpen: false },
 };
 
 
@@ -57,7 +58,7 @@ export function normalizeConfig(raw: unknown): SiteConfig {
     },
     trialLimit: num(r.trialLimit, d.trialLimit, 0, 50),
     trialAnalysis: num(r.trialAnalysis, d.trialAnalysis, 0, 50),
-    features: { mybox: r.features?.mybox === true },
+    features: { mybox: r.features?.mybox === true, signupOpen: r.features?.signupOpen === true },
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : undefined,
   };
 }

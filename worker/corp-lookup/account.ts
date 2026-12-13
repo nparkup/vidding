@@ -91,6 +91,8 @@ export const MEMBER_ID = /^\d{10}(?:-[0-9a-f]{8})?$/;
 /** 회원 ID (예전 회원은 id 가 없어 사업자번호) */
 export const memberId = (rec: { id?: unknown; bizno?: unknown }) => String(rec.id || rec.bizno || "");
 /** 이메일 색인이 가리키는 회원 ID */
+/** 관리자 설정 features.signupOpen 이 꺼져 있을 때 (기존 회원 로그인·관리자 직접 등록은 그대로) */
+const SIGNUP_CLOSED = "지금은 신규 회원가입을 받지 않습니다. 이미 가입하신 분은 로그인해 주세요.";
 const idOfIndex = (x: { id?: string; bizno?: string } | null) => String(x?.id || x?.bizno || "");
 
 /** 같은 사업자번호로 가입한 회원 파일 (첫 회원 + 더 가입한 회원) */
@@ -590,6 +592,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
   }
   if (action === "oauth-signup") {
     if (!post) return json({ error: "POST만 지원합니다." }, 405);
+    if (!(await readSiteConfig(bucket)).features.signupOpen) return json({ error: SIGNUP_CLOSED, code: "signup-closed" }, 403, noStore);
     if (!validId(body.code)) return json({ error: "간편 로그인 정보가 없습니다. 다시 시도해 주세요." }, 400, noStore);
     const c = await readJson<OAuthCode>(bucket, codeKey(body.code));
     if (!c || c.kind !== "new" || c.exp < Date.now()) return json({ error: "간편 로그인 시간이 지났습니다. 처음부터 다시 시도해 주세요.", code: "expired" }, 400, noStore);
@@ -700,6 +703,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     }
 
     // signup
+    if (!(await readSiteConfig(bucket)).features.signupOpen) return json({ error: SIGNUP_CLOSED, code: "signup-closed" }, 403, noStore);
     const m = {
       company: s(body.company, 100), bizno, name: s(body.name, 40), email, phone: s(body.phone, 30),
       licenses: list(body.licenses, 40), regions: list(body.regions, 20), size: s(body.size, 40), keywords: s(body.keywords, 200),

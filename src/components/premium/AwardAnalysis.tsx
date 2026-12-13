@@ -317,7 +317,7 @@ function Fact({ label, value, note, wide }: { label: string; value: React.ReactN
   );
 }
 
-function likelyText(b: LikelyBidder) {
+export function likelyText(b: LikelyBidder) {
   if (b.prob !== undefined) {
     const own = b.from === "same" ? [b.wins ? `같은 사업 낙찰 ${b.wins}회` : "", b.top ? `같은 사업 상위 5위 ${b.top}회` : ""] : [];
     return [`참가 확률 ${b.prob}%`, ...own, b.simParts ? `비슷한 공고 참가 ${b.simParts}회` : "", b.from !== "same" && b.simWins ? `낙찰 ${b.simWins}회` : ""].filter(Boolean).join(" · ");

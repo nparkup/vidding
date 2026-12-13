@@ -371,3 +371,48 @@ function AptNetwork({ apt, h }: { apt: string; h: AptHistory }) {
     </div>
   );
 }
+
+/**
+ * 참가 예상 기업이 입찰한다면: 업체별 예상 투찰금액.
+ * K-apt는 업체별 투찰금액·순위·평가점수를 공개하지 않아, 직전 계약 업체는 직전 계약금액에 같은 업종 변화율을 적용한 값을,
+ * 나머지 업체는 그 업체가 과거에 낙찰받은 금액 기록과 예상 낙찰금액 구간만 보여 준다. 평가점수는 계산하지 않는다.
+ */
+export function AptRivalCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast }) {
+  const h = bid.history;
+  if (!h?.likely?.length) return null;
+  const prior = h.same[0];
+  const rows = h.likely.map((b) => {
+    const won0 = [...h.same, ...h.similar].filter((d) => d.winner === b.name && d.amount > 0);
+    return { b, incumbent: !!prior?.winner && prior.winner === b.name, past: won0.slice(0, 2) };
+  });
+  return (
+    <section id="rivals" className="card min-w-0 scroll-mt-24 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-bold">참가 예상 기업의 예상 투찰금액</h3>
+        <span className="chip">추정값</span>
+      </div>
+      <p className="mt-1 text-xs text-ink-500">참가 예상 기업이 이 공고에 입찰한다고 보고, 같은 단지·비슷한 낙찰 기록으로 낸 값입니다.</p>
+      <ul className="mt-3 divide-y divide-ink-100 rounded-xl border border-ink-100 text-sm">
+        {rows.map(({ b, incumbent, past }) => (
+          <li key={b.name} className="min-w-0 px-3 py-2">
+            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+              <span className="min-w-0 font-semibold">{b.name}{incumbent && <span className="ml-1.5 whitespace-nowrap rounded bg-ink-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-500">직전 계약 업체</span>}</span>
+              <span className="ml-auto text-right">
+                {incumbent && f
+                  ? <b className="tabular-nums">{wonFull(round(f.mid))}</b>
+                  : f ? <span className="text-xs text-ink-500">업체별 자료 없음</span> : <span className="text-xs text-ink-500">자료 부족</span>}
+              </span>
+            </div>
+            <p className="text-xs text-ink-500">
+              {incumbent && f
+                ? `직전 계약금액 ${wonFull(prior!.amount)}에 ${f.basis} 계약의 직전 대비 변화(${signed(centerOf(f.stat))})를 적용 · 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))}`
+                : f ? `예상 낙찰금액 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))} 참고` : "같은 단지 직전 계약 자료가 없습니다."}
+            </p>
+            {past.length > 0 && <p className="text-xs text-ink-300">이 업체의 낙찰 기록: {past.map((d) => `${d.date} ${d.apt ?? "같은 단지"} ${wonFull(d.amount)}`).join(" / ")}</p>}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs leading-relaxed text-ink-300">공동주택(K-apt) 입찰결과는 업체별 투찰금액·순위·평가점수를 공개하지 않습니다. 그래서 업체별 예상 평가점수는 계산하지 않고, 투찰금액도 직전 계약 업체만 따로 냅니다. 실제 참가 여부와 금액은 업체가 정하므로 참고용으로만 보세요.</p>
+    </section>
+  );
+}

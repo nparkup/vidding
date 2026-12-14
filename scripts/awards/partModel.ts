@@ -39,7 +39,7 @@ const provs = (raw: string) => { const k = provinceKey(raw); return k === "전�
 const bizOf = (b: string) => (b === "공사" || b === "물품" ? b : "용역");
 const dayNum = (d: string) => Math.floor(Date.parse(`${d}T00:00:00Z`) / 86400e3);
 // 넓은 낱말(서비스·임직원 등)은 다른 핵심어가 있으면 사업 내용 비교에서 뺀다 (neighbors.ts GENERIC_KW)
-const kwsOf = (title: string, agency: string) => { const k = keywords(title).filter((x) => !isOrgKeyword(x, agency)); return (process.env.GENERIC_KW_OFF ? k : specificKws(k)).slice(0, 10); };
+const kwsOf = (title: string, agency: string) => { const k = keywords(title).filter((x) => !isOrgKeyword(x, agency)); return (process.env.GENERIC_KW_ON ? specificKws(k) : k).slice(0, 10); };
 
 function trainLR(X: number[][], y: number[], iters = 300, lr = 0.5, l2 = 1e-4) {
   const k = X[0].length;

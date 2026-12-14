@@ -109,7 +109,8 @@ export function specificKws(kws: string[]): string[] {
   return s.length ? s : kws;
 }
 /** 시험용: 넓은 낱말 거르기를 끈다 (되짚어 보기에서 전·후를 견줄 때) */
-const GENERIC_OFF = typeof process !== "undefined" && !!process.env?.GENERIC_KW_OFF;
+// 되짚어 보기 비교가 끝날 때까지는 GENERIC_KW_ON=1 일 때만 켠다
+const GENERIC_OFF = !(typeof process !== "undefined" && !!process.env?.GENERIC_KW_ON);
 
 export interface NeighborOpt { clsContent?: boolean; title?: "kw" | "gram" | "both"; orgFree?: boolean; contentMin?: number; corpMode?: "cos" | "share" | "none"; corpMin?: number }
 

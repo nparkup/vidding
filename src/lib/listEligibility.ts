@@ -36,11 +36,27 @@ export function corpBlocker(corp: CorpLookup, opts: JudgeOpts = {}): string | nu
   return null;
 }
 
+/** 화면 표기: 나라장터 원문 업종명에서 가운뎃점만 맞춘다 (줄임 이름으로 바꾸지 않음) */
+const showLicense = (name: string) => name.trim().replace(/[ㆍ・･]/g, "·").replace(/(\S)\.(\S)/g, "$1·$2");
+
+/** 업종 불일치 사유: 공고가 요구하는 업종과 기업이 등록한 업종을 이름으로 적는다 */
+function licenseMismatch(need: string[], held: string[], expired: { name: string; expiresAt?: string }[]): string {
+  const needTxt = need.length > 1 ? `${need.join(", ")} 중 하나` : need[0];
+  const shown = held.slice(0, 8).join(", ") + (held.length > 8 ? ` 외 ${held.length - 8}개` : "");
+  let t = `공고의 투찰가능업종은 ${needTxt}인데, 나라장터 등록 업종(${shown})에는 이 업종이 없습니다`;
+  if (expired.length) t += `. ${expired.map((i) => `${showLicense(i.name)}은 유효기간(${i.expiresAt})이 지났습니다`).join(", ")}`;
+  return t;
+}
+
 export function makeListJudge(corp: CorpLookup, now = new Date(), opts: JudgeOpts = {}): (bid: Bid) => ListVerdict {
   const blocker = corpBlocker(corp, opts);
   const today = now.toISOString().slice(0, 10);
   const nara = corp.nara;
-  const inds = (nara?.industries ?? []).filter((i) => !i.expiresAt || i.expiresAt >= today);
+  const allInds = nara?.industries ?? [];
+  const inds = allInds.filter((i) => !i.expiresAt || i.expiresAt >= today);
+  const expired = allInds.filter((i) => i.name && i.expiresAt && i.expiresAt < today);
+  // 화면에 보여 줄 등록 업종 이름 (유효한 것, 대조에 쓴 표기)
+  const heldNames = [...new Set(inds.filter((i) => i.name).map((i) => showLicense(i.name)))];
   const held = new Set<string>();
   for (const i of inds) if (i.name) {
     const n = normalizeLicense(i.name);
@@ -68,7 +84,7 @@ export function makeListJudge(corp: CorpLookup, now = new Date(), opts: JudgeOpt
       if (!nara) check.push("등록 업종을 조회하지 못했습니다");
       else if (need.some((n) => heldList.some((h) => licenseMatches(h, n)))) { /* 가능 */ }
       else if (nameless || !inds.length) check.push(`필요 업종 ${need.slice(0, 3).join(", ")}`);
-      else no.push("등록 업종이 공고의 투찰가능업종과 맞지 않습니다");
+      else no.push(licenseMismatch(need, heldNames, expired.filter((i) => need.some((n) => licenseMatches(i.name, n)))));
     }
     // 참여 분야 (용역·공사·물품)
     const biz = bid.bizType ?? "용역";
@@ -77,7 +93,7 @@ export function makeListJudge(corp: CorpLookup, now = new Date(), opts: JudgeOpt
     if (bid.region !== "전국") {
       const allow = bid.regions ?? [bid.region];
       if (!corpRegions.length) check.push(`${allow.join("·")} 지역 제한, 소재지 확인`);
-      else if (!allow.some((r) => corpRegions.includes(r))) no.push(`${allow.join("·")} 지역 제한 공고입니다`);
+      else if (!allow.some((r) => corpRegions.includes(r))) no.push(`${allow.join(", ")} 지역 업체만 참가할 수 있는 공고인데, 본사 소재지는 ${nara?.region || corpRegions.join(", ")}입니다`);
     }
 
     const v: ListVerdict = no.length ? { verdict: "불가", reasons: no } : check.length ? { verdict: "확인 필요", reasons: check } : { verdict: "가능", reasons: [] };

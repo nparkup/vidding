@@ -15,7 +15,15 @@ const SITE_DESC =
 // 이미지를 바꾸면 ?v= 숫자를 올린다 (카카오가 이미지 주소별로 캐시)
 const OG_IMAGE = { url: `${SITE_URL}/og-image.png?v=3`, width: 1200, height: 630, alt: "비드매트릭스 입찰공고 낙찰정보 빅데이터 분석 정보" };
 
+/**
+ * 검색 노출 (사용자 요청 2026-12-14): 정식 오픈 전까지 네이버·구글 등 포털 검색에 안 나오게 모든 페이지에 noindex·nofollow.
+ * 오픈할 때 false 를 true 로 바꾸면 된다. robots.txt 로 막지 않는 이유: 막으면 검색 로봇이 noindex 를 못 읽어
+ * 주소만 검색에 남을 수 있고, 카카오톡 공유 썸네일도 못 가져간다.
+ */
+const SEARCH_INDEXING = false;
+
 export const metadata: Metadata = {
+  robots: SEARCH_INDEXING ? undefined : { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false, noimageindex: true } },
   metadataBase: new URL(SITE_URL),
   title: { default: SITE_TITLE, template: "%s | 비드매트릭스" },
   description: SITE_DESC,

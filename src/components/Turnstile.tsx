@@ -50,13 +50,12 @@ export function useTurnstileGate() {
   const panel = req ? (
     <TurnstilePanel
       onToken={(t) => { req.resolve(t); setReq(null); }}
-      onCancel={() => { req.reject(new TurnstileCancelled()); setReq(null); }}
     />
   ) : null;
   return { ask, panel, open: req !== null };
 }
 
-function TurnstilePanel({ onToken, onCancel }: { onToken: (t: string) => void; onCancel: () => void }) {
+function TurnstilePanel({ onToken }: { onToken: (t: string) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const id = useRef<string | null>(null);
@@ -104,10 +103,11 @@ function TurnstilePanel({ onToken, onCancel }: { onToken: (t: string) => void; o
       <p className="mt-1 text-xs text-ink-500">{ok ? "확인되었습니다. 이어서 진행합니다." : "확인란이 나오면 눌러 주세요."}</p>
       <div ref={box} className="mx-auto mt-3 flex min-h-[65px] max-w-full justify-center overflow-hidden" />
       {err && <p className="mt-2 text-xs text-coral">{err}</p>}
-      <div className="mt-3 flex justify-center gap-2">
-        {err && <button type="button" onClick={retry} className="btn-ghost btn-sm">다시 시도</button>}
-        <button type="button" onClick={onCancel} className="btn-ghost btn-sm">취소</button>
-      </div>
+      {err && (
+        <div className="mt-3 flex justify-center">
+          <button type="button" onClick={retry} className="btn-ghost btn-sm">다시 시도</button>
+        </div>
+      )}
     </div>
   );
 }

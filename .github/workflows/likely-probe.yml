@@ -1,7 +1,6 @@
 name: likely-probe (임시)
 on:
-  push:
-    branches: [claude/project-thread-fqc89r]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

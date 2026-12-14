@@ -29,7 +29,7 @@ import { RivalPredictCard } from "./RivalPredictCard";
 import { PerfLookup, type PerfSummary } from "./PerfLookup";
 import { LoadingBar } from "./LoadingBar";
 import { AwardAnalysisSection, ForecastCard, likelyText, loadAwardAnalysis } from "./AwardAnalysis";
-import { forecast, winChance, withConfirmed, withKind, withParts, type AwardAnalysis } from "@/lib/awards/analysis";
+import { forecast, likelyToCheck, winChance, withConfirmed, withKind, withParts, type AwardAnalysis } from "@/lib/awards/analysis";
 import { CloseDay } from "../CloseDay";
 import { TrustPicker } from "./TrustPicker";
 import { applyTrustAuto, trustFromCorp, type TrustAuto } from "@/lib/trustAuto";
@@ -157,6 +157,29 @@ async function confirmRelated(bid: Bid, a: AwardAnalysis | null): Promise<AwardA
     return out;
   } catch {
     return a;
+  }
+}
+
+/**
+ * 참가 예상 기업 확인: 중계 서버가 후보 업체마다 등록 업종·낙찰 이력을 붙여 이 공고의 일을 하는 것이 분명한 업체만 알려 준다.
+ * 같은 사업 업체와 그 업체들만 목록에 남긴다 (analysis.likelyOk). 서버에 못 닿거나 판정이 실패하면 목록을 그대로 둔다
+ */
+async function confirmLikely(bid: Bid, a: AwardAnalysis | null): Promise<string[] | null> {
+  if (!a || !STATIC || !CORP_API || !likelyToCheck(a).length) return null;
+  return askLikely(`${CORP_API}?${new URLSearchParams({ likelycheck: bid.id })}`);
+}
+
+async function askLikely(url: string, body?: string): Promise<string[] | null> {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20000);
+    const r = await fetch(url, { signal: ctl.signal, ...(body ? { method: "POST", headers: { "Content-Type": "text/plain" }, body } : {}) });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const j = (await r.json()) as { status: string; ok?: string[] };
+    return j.status === "ok" && Array.isArray(j.ok) ? j.ok : null;
+  } catch {
+    return null;
   }
 }
 
@@ -584,7 +607,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     setAnalysis(null);
     setAnalysisLoading(true);
     loadAwardAnalysis(bid.id)
-      .then((a) => confirmRelated(bid, a))
+      .then((a) => Promise.all([confirmRelated(bid, a), confirmLikely(bid, a)]))
+      .then(([a, ok]) => (a && ok ? { ...a, likelyOk: ok } : a))
       .then((a) => alive && setAnalysis(a))
       .catch(() => undefined)
       .finally(() => alive && setAnalysisLoading(false));
@@ -769,13 +793,33 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     ? sheetPerfPeriod(active.items.filter((i) => i.kind === "performance").flatMap((i) => [i.label, i.basis ?? "", ...(i.recognition ?? [])]), active.recognition ?? [])
     : undefined, [active]);
   // 참가 예상 기업 (업체별 예상 점수·투찰금액 계산용): 나라장터는 낙찰 결과로 본 예측의 목록, 국방전자조달·누리장터는 같은 기관·비슷한 공고의 지난 개찰 1~5위
-  const rivalList = useMemo(() => {
+  const rivalRaw = useMemo(() => {
     if (!bid) return [];
     if (D2B) return d2bRaw ? rankCandidates(d2bPastOf(d2b.data?.results ?? [], d2bRaw).slice(0, 30), d2bNear(d2b.data?.results ?? [], d2bRaw), { same: "같은 기관 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" }) : [];
     if (NURI) return nuriRaw ? rankCandidates(nuriPastOf(nuri.data?.results ?? [], nuriRaw).slice(0, 30), similarTitled(bid.title, (nuri.data?.results ?? []).filter((r) => !(r.no === nuriRaw.no && r.ord === nuriRaw.ord)), (r) => r.title, 20), { same: "같은 기관 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" }) : [];
     return naraCandidates(fc, analysis, likelyText);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bid, fc, analysis, d2bRaw, nuriRaw, d2b.data, nuri.data]);
+  // 누리장터·국방전자조달: 개찰 기록으로 만든 후보를 중계 서버에 보내 이 공고의 일을 하는 것이 분명한 업체만 남긴다.
+  // 확인이 끝날 때까지는 목록을 보이지 않고, 확인을 못 하면(서버에 못 닿음) 후보를 그대로 보인다
+  const rivalKey = PRIV && bid && rivalRaw.length ? `${bid.id}|${rivalRaw.map((c) => c.name).join("|")}` : "";
+  const [rivalOk, setRivalOk] = useState<{ k: string; ok: string[] | null } | null>(null);
+  useEffect(() => {
+    if (!rivalKey || !bid) return;
+    if (!STATIC || !CORP_API) { setRivalOk({ k: rivalKey, ok: null }); return; }
+    let alive = true;
+    const body = JSON.stringify({ subject: { title: bid.title, agency: bid.agency }, corps: rivalRaw.map((c) => ({ name: c.name, ranked: c.ranked ?? [] })) });
+    askLikely(`${CORP_API}?likelycheck=list`, body).then((ok) => alive && setRivalOk({ k: rivalKey, ok }));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rivalKey]);
+  const rivalList = useMemo(() => {
+    if (!PRIV) return rivalRaw;
+    if (!rivalOk || rivalOk.k !== rivalKey) return [];
+    if (!rivalOk.ok) return rivalRaw;
+    const ok = new Set(rivalOk.ok);
+    return rivalRaw.filter((c) => ok.has(c.name));
+  }, [PRIV, rivalRaw, rivalOk, rivalKey]);
 
   const { matches, matchTotal } = useMemo(() => {
     if (!bids || !query.trim()) return { matches: [], matchTotal: 0 };

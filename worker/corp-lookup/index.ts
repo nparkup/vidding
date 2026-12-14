@@ -50,6 +50,7 @@ import { fetchOpening } from "../../src/lib/awards/opening";
 import Anthropic from "@anthropic-ai/sdk";
 import { RELATE_VERSION, relateAll, relateHash, type RelateResult } from "../../src/lib/awards/relate";
 import type { AwardAnalysis } from "../../src/lib/awards/analysis";
+import { LIKELY_CHECK_VERSION, checkLikelyWithAI, cleanLikelyList, likelyCheckHash, likelyCheckNames, likelyEvidence, type LikelyCheckResult, type LikelySubject } from "../../src/lib/awards/likelyCheck";
 import { AI_SHEET_VERSION, readAiInput, type AiInput, type AiSheetResult } from "../../src/lib/nara/aiSheet";
 import { liveKey, readSheetLive, type LiveDocs } from "../../src/lib/nara/liveSheet";
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
@@ -235,7 +236,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const q = new URL(req.url).searchParams;
       const act = q.get("account") ?? q.get("admin") ?? "";
       const auth = (q.has("account") && ["login", "signup", "claim", "password", "withdraw", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
-      const ai = q.has("aisheet") || q.has("relate");
+      const ai = q.has("aisheet") || q.has("relate") || q.has("likelycheck");
       const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence") && !q.has("ipcheck");
       const rl = auth ? env.RL_AUTH : ai ? env.RL_AI : api ? env.RL_API : undefined;
       // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
@@ -265,6 +266,52 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       if (sp0.has("mailing") || sp0.has("mailoff")) {
         // 맞춤 공고 메일: 받을 회원 목록(메일 작업 키 필요)·수신 거부 링크 (mailing.ts). 메일 링크라 Origin 검사는 하지 않는다
         return handleMailing(req, env, json);
+      }
+      if (sp0.has("likelycheck")) {
+        // 참가 예상 기업 확인 (src/lib/awards/likelyCheck.ts). 사이트에서 온 요청만 받는다
+        if (!cors["Access-Control-Allow-Origin"] && (origin || req.method !== "GET")) return json({ error: "허용되지 않은 사이트입니다." }, 403);
+        if (req.method !== "GET" && req.method !== "POST") return json({ error: "지원하지 않는 방식입니다." }, 405);
+        if (!env.ANTHROPIC_API_KEY || !env.SITE_URL) return json({ status: "off", ok: [], no: [] }, 503);
+        try {
+          let subject: LikelySubject | undefined;
+          let corps: { name: string; ranked?: string[] }[] = [];
+          let kinds: Record<string, string> | undefined;
+          let key = "";
+          if (req.method === "GET") {
+            // 나라장터: 후보는 사이트의 분석 파일에서만 읽는다
+            const id = sp0.get("likelycheck") ?? "";
+            if (!/^[A-Za-z0-9-]{6,40}$/.test(id)) return json({ error: "올바른 공고번호가 아닙니다." }, 400);
+            const r = await fetch(`${env.SITE_URL.replace(/\/$/, "")}/award-analysis/${encodeURIComponent(id)}.json`, { cf: { cacheTtl: 600 } } as RequestInit);
+            if (!r.ok) return json({ status: "none", ok: [], no: [] });
+            const a = (await r.json()) as AwardAnalysis | null;
+            const names = a?.subject ? likelyCheckNames(a) : [];
+            if (!a || !names.length) return json({ status: "none", ok: [], no: [] });
+            subject = a.subject;
+            corps = names.map((name) => ({ name }));
+            kinds = a.neighbors?.kinds;
+            key = `ai-likely/v${LIKELY_CHECK_VERSION}/${id}-${likelyCheckHash(names)}.json`;
+          } else {
+            // 누리장터·국방전자조달: 분석 파일이 없어 화면이 개찰 기록으로 만든 후보를 받는다 (길이·개수를 자르고, 같은 입력만 같은 캐시를 쓴다)
+            const body = (await req.text()).slice(0, 20000);
+            let raw: unknown;
+            try { raw = JSON.parse(body); } catch { return json({ error: "잘못된 요청입니다." }, 400); }
+            const list = cleanLikelyList(raw);
+            if (!list) return json({ status: "none", ok: [], no: [] });
+            subject = list.subject;
+            corps = list.corps;
+            key = `ai-likely/v${LIKELY_CHECK_VERSION}/list-${likelyCheckHash(corps.map((c) => c.name), JSON.stringify(list))}-${likelyCheckHash([subject.title, subject.agency], String(body.length))}.json`;
+          }
+          const hit = await env.AWARDS?.get(key);
+          if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
+          if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", ok: [], no: [], reason: "오늘 판정 한도에 다다랐습니다." }, 429);
+          const ev = await likelyEvidence(env.AWARDS, kinds, corps);
+          const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
+          const result: LikelyCheckResult = await checkLikelyWithAI(client, subject, ev, env.AI_SHEET_MODEL || undefined);
+          if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));
+          return json(result);
+        } catch (e) {
+          return json({ status: "error", ok: [], no: [], reason: (e as Error).message.slice(0, 200) }, 502);
+        }
       }
       if (sp0.has("pv")) {
         // 페이지 조회 (src/components/PageBeacon.tsx). 경로·유입 사이트만 받고, 순 방문은 그날만 쓰는 해시로 센다

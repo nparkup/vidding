@@ -269,6 +269,8 @@ export interface AwardAnalysis {
   neighbors?: NeighborLikely;
   /** 비슷한 공고 묶음 낙찰 예 중 공고명 핵심어가 같은 종류의 일인 것의 업체 (참가 예상 기업 예비용) */
   similarKin?: SimilarKin;
+  /** 참가 예상 기업 확인(likelyCheck.ts)에서 이 공고의 일을 하는 것이 분명하다고 본 업체 이름. 값이 있으면 같은 사업 업체와 이 업체들만 보여 준다. 화면에서 중계 서버 결과로 채운다 */
+  likelyOk?: string[];
   /** 애매한 후보 확인용 지금 공고 정보 */
   subject?: { title: string; agency: string; baseAmount: number; postedAt: string };
   /** 애매한 후보 중 같은 사업으로 확인되어 이력에 넣은 공고번호 */
@@ -889,6 +891,19 @@ export function likelyFromNeighbors(h: PastAward[], nb: NeighborLikely, n = nb.s
 
 const fmt = (n: number, d = 3) => String(Math.round(n * 10 ** d) / 10 ** d);
 
+/** 참가 예상 기업 확인(likelyCheck.ts)에 물어볼 업체: 같은 사업 업체를 뺀 후보 전체 (비슷한 공고 후보는 보이는 수보다 넉넉히, 빠진 자리를 다음 후보가 채우게) */
+export function likelyToCheck(a: AwardAnalysis): string[] {
+  const raw = { ...a, likelyOk: undefined };
+  const shown = forecast(raw, { contractMethod: "" }).likely ?? [];
+  const same = new Set(shown.filter((b) => b.from === "same").map((b) => normCorpName(b.name) || b.name));
+  const out = new Map<string, string>();
+  for (const n of [...shown.filter((b) => b.from !== "same").map((b) => b.name), ...(a.neighbors?.corps ?? []).map((c) => c[0])]) {
+    const k = normCorpName(n) || n;
+    if (!same.has(k) && !out.has(k)) out.set(k, n);
+  }
+  return [...out.values()];
+}
+
 /**
  * 같은 업체가 표기만 달라(예: "(주)가나" 와 "주식회사 가나") 두 줄로 나오지 않게 합친다.
  * 먼저 나온 줄(순위가 높은 쪽)의 이름·출처를 두고 횟수는 더하며, 참가 확률은 큰 값을 쓴다
@@ -1061,7 +1076,12 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
   // 건강검진 공고에 정보시스템·교육 업체가 나오는 식으로 사업 내용이 다른 업체가 섞인다
   const kin = rel ? { winners: rel.winners, ranked: rel.ranked } : a.kindOk ?? a.similarKin;
   // 공고 특징 코사인 결과가 있으면 같은 사업 다음을 그것으로 채운다 (되짚어 보기에서 낙찰자 포함 25.3% → 28.7%)
-  const likely = a.neighbors?.corps.length ? likelyFromNeighbors(all, a.neighbors) : likelyBidders(all, kin, 8, !rel && classLikelyOk(a.similar) ? st : undefined);
+  // 참가 예상 기업 확인을 거쳤으면(likelyOk) 같은 사업 업체(실제 참가 기록)와 확인된 업체만 남긴다
+  const okSet = a.likelyOk ? new Set(a.likelyOk.map((n) => normCorpName(n) || n)) : null;
+  const drop = (n: string) => !!okSet && !okSet.has(normCorpName(n) || n);
+  const nbs = a.neighbors && okSet ? { ...a.neighbors, corps: a.neighbors.corps.filter((c) => !drop(c[0])) } : a.neighbors;
+  const likely = (a.neighbors?.corps.length ? likelyFromNeighbors(all, nbs!) : likelyBidders(all, kin, 8, !rel && classLikelyOk(a.similar) ? st : undefined))
+    .filter((b) => b.from === "same" || !drop(b.name));
   if (likely.length) out.likely = mergeLikely(likely);
   if (a.neighbors?.lots?.length) {
     out.likelyLots = a.neighbors.lots.map(([name, corps]) => ({ name, likely: mergeLikely(corps.map(([n, wins, top]): LikelyBidder => ({ name: n, wins, top, from: "similar" }))) }));

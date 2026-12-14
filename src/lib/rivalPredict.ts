@@ -21,6 +21,8 @@ export interface RivalCandidate {
   why?: string;
   /** 이 출처의 과거 개찰에서 이 업체가 쓴 투찰률 (같은 사업·같은 기관, 최근순) */
   pastRates?: { rate: number; floor?: number; date?: string }[];
+  /** 이 업체가 개찰 1~5위에 든 공고명 (누리장터·국방전자조달, 참가 예상 기업 확인의 근거) */
+  ranked?: string[];
 }
 
 /** 업체 한 곳을 조회한 자료 */
@@ -193,12 +195,12 @@ export function naraCandidates(fc: Forecast, a: AwardAnalysis | null | undefined
 
 /** 개찰 순위 목록(국방전자조달·누리장터)에서 자주 나온 업체: 같은 기관 개찰을 먼저, 그다음 비슷한 공고 개찰 */
 export function rankCandidates(
-  same: { openedAt: string; ranks: { rank: number; name: string; bizno?: string; rate?: number }[] }[],
-  near: { openedAt: string; ranks: { rank: number; name: string; bizno?: string; rate?: number }[] }[],
+  same: { openedAt: string; title?: string; ranks: { rank: number; name: string; bizno?: string; rate?: number }[] }[],
+  near: { openedAt: string; title?: string; ranks: { rank: number; name: string; bizno?: string; rate?: number }[] }[],
   labels: { same: string; near: string },
   n = 12,
 ): RivalCandidate[] {
-  const m = new Map<string, { name: string; bizno?: string; same: number; near: number; wins: number; last: string; rates: { rate: number; date: string }[] }>();
+  const m = new Map<string, { name: string; bizno?: string; same: number; near: number; wins: number; last: string; rates: { rate: number; date: string }[]; titles: string[] }>();
   const seen = new Set<unknown>();
   const add = (rows: typeof same, key: "same" | "near") => {
     for (const r of rows) {
@@ -208,7 +210,8 @@ export function rankCandidates(
         const name = x.name?.trim();
         if (!name) continue;
         const nk = normCorpName(name) || name;
-        const v = m.get(nk) ?? { name, same: 0, near: 0, wins: 0, last: "", rates: [] };
+        const v = m.get(nk) ?? { name, same: 0, near: 0, wins: 0, last: "", rates: [], titles: [] };
+        if (r.title && v.titles.length < 4 && !v.titles.includes(r.title)) v.titles.push(r.title);
         v[key]++;
         if (x.rank === 1) v.wins++;
         if (!v.bizno && x.bizno) v.bizno = x.bizno.replace(/\D/g, "");
@@ -229,5 +232,6 @@ export function rankCandidates(
       name: v.name, bizno: v.bizno,
       why: [v.same ? `${labels.same} ${v.same}회` : "", v.near ? `${labels.near} ${v.near}회` : "", v.wins ? `1순위 ${v.wins}회` : ""].filter(Boolean).join(" · "),
       pastRates: v.rates.sort((a, b) => b.date.localeCompare(a.date)),
+      ...(v.titles.length ? { ranked: v.titles } : {}),
     }));
 }

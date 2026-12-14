@@ -993,6 +993,8 @@ async function buildIndexes(all: ShardRow[], upload: (key: string, body: Buffer)
   }
   console.log(`분석 색인: 공고명 핵심어 ${kwCount.toLocaleString()}개 (공고 ${kwN.toLocaleString()}건, ${fmtGB(kwBytes)})`);
   const kw: KwLookup = { n: kwN, get: (k: string): KwPosting | undefined => kwFiles[Number(kwBucket(k))].kw[k] };
+  // 시험용(NEIGHBORS_DRY): 올리지 않고 참가 예상 기업만 계산해 로그(LIKELY_CASE·LIKELY_WHY·되짚어 보기)를 찍는다
+  if (ctx.light && process.env.NEIGHBORS_DRY) await buildNeighbors(rows, upload, ctx.lots);
   if (ctx.light) return { rows, buckets, similar: out, kw };
   // 기업명 색인은 10년치 업체 27만 곳을 1,024개 파일로 다시 올려 10분 넘게 걸린다. 업체 이름이 시간 단위로 바뀔 일은 없어 하루 한 번만 만든다
   if (fullRun) await buildCorpIndex(all, upload);
@@ -1174,6 +1176,8 @@ async function buildNeighbors(rows: ShardRow[], upload: (key: string, body: Buff
       profDrop += before - q.corps.length; if (before) profN++;
     }
     if (q) { q.kinds = kindsOf(q.corps.map((c) => c[0]), b.licGroups); const pl = lotsOfBid(b.bidNtceNo); if (pl) q.lots = pl; out.items[b.bidNtceNo] = q; }
+    // 확인용(LIKELY_WHY=업체명 일부): 그 업체가 어느 과거 낙찰 때문에 후보가 됐는지 찍는다
+    if (cases.has(b.bidNtceNo) && process.env.LIKELY_WHY) for (const w of process.env.LIKELY_WHY.split(",")) console.log(`LIKELY_WHY ${b.bidNtceNo} ${w} | ${model.why(tg, w.trim()).join(" / ") || "없음"}`);
     if (cases.has(b.bidNtceNo)) console.log(`LIKELY_CASE ${b.bidNtceNo} ${b.title} | ${(q?.corps ?? []).map((c) => `${c[0]}[${q?.kinds?.[c[0]] ?? "-"}](${c[1]}/${c[2]})`).join(", ")}`);
   }
   // 조달청에 등록 업종이 없는 업체(협회 지부·병원 등): 최근 3년 낙찰·개찰 1~5위 공고명에서 가장 자주 나온 일로 유형을 채운다 ("건강검진 실적 8건")

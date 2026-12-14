@@ -93,6 +93,25 @@ export function isOrgKeyword(k: string, agency = ""): boolean {
   return ORG_KW.test(k) || (!!a && (a.includes(k) || k.includes(a)));
 }
 
+/**
+ * 사업 내용을 가르지 못하는 넓은 낱말. 공고명에 이것 말고 다른 핵심어가 있으면 사업 내용 비교에서 뺀다.
+ * 사용자 사례 R26BK01872791(IBK기업은행 건강검진 위탁운영 서비스)에 교육 업체 마이에듀: '서비스'만 겹친 같은 은행의
+ * 교육·연수 서비스 공고가 사업 내용이 같은 공고로 잡혔고, 업체가 주로 하는 일 비교도 '서비스'로 통과했다 (2026-12-14).
+ * 핵심어가 이런 낱말뿐인 공고는 지금처럼 그 낱말로 비교한다.
+ */
+export const GENERIC_KW = new Set([
+  "서비스", "임직원", "직원", "청사", "기관", "업체", "제공", "종합", "업무", "전문", "전문기관", "수행기관", "운영사", "운영업체", "제휴", "제휴업체",
+  "이용", "도입", "실시", "시행", "활용", "대상", "전체", "본사", "본점", "본부", "센터", "프로그램", "프로젝트", "플랫폼",
+]);
+/** 넓은 낱말을 뺀 핵심어. 넓은 낱말뿐이면 그대로 돌려준다 */
+export function specificKws(kws: string[]): string[] {
+  const s = kws.filter((k) => !GENERIC_KW.has(k));
+  return s.length ? s : kws;
+}
+/** 시험용: 넓은 낱말 거르기를 끈다 (되짚어 보기에서 전·후를 견줄 때) */
+// 되짚어 보기 비교가 끝날 때까지는 GENERIC_KW_ON=1 일 때만 켠다
+const GENERIC_OFF = !(typeof process !== "undefined" && !!process.env?.GENERIC_KW_ON);
+
 export interface NeighborOpt { clsContent?: boolean; title?: "kw" | "gram" | "both"; orgFree?: boolean; contentMin?: number; corpMode?: "cos" | "share" | "none"; corpMin?: number }
 
 export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) {
@@ -133,17 +152,22 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
   // 기관 이름처럼 보이는 핵심어
   const org = new Uint8Array(fid.size + 1);
   for (const [k, x] of fid) if (k.startsWith("k:") && ORG_KW.test(k.slice(2))) org[x] = 1;
-  const norm = new Float32Array(past.length), kwNorm = new Float32Array(past.length), bizF = new Uint32Array(past.length);
+  // 사업 내용을 가르지 못하는 넓은 낱말 (GENERIC_KW)
+  const gen = new Uint8Array(fid.size + 1);
+  if (!GENERIC_OFF) for (const [k, x] of fid) if (k.startsWith("k:") && GENERIC_KW.has(k.slice(2))) gen[x] = 1;
+  // kwNorm: 기관 이름을 뺀 핵심어 전체, kwNormS: 넓은 낱말도 뺀 것 (지금 공고에 넓은 낱말 말고 다른 핵심어가 있을 때 쓴다)
+  const norm = new Float32Array(past.length), kwNorm = new Float32Array(past.length), kwNormS = new Float32Array(past.length), bizF = new Uint32Array(past.length);
   for (let i = 0; i < past.length; i++) {
-    let s = 0, k = 0;
+    let s = 0, k = 0, ks = 0;
     for (let o = start[i]; o < start[i + 1]; o++) {
       const w2 = idfArr[fArr[o]] ** 2;
       s += w2;
-      if (gArr[o] === GI.kw && !org[fArr[o]]) k += w2;
+      if (gArr[o] === GI.kw && !org[fArr[o]]) { k += w2; if (!gen[fArr[o]]) ks += w2; }
       if (gArr[o] === GI.biz) bizF[i] = fArr[o];
     }
     norm[i] = Math.sqrt(s);
     kwNorm[i] = Math.sqrt(k);
+    kwNormS[i] = Math.sqrt(ks);
   }
   const post = new Map<number, number[]>();
   for (let i = 0; i < past.length; i++) for (let o = start[i]; o < start[i + 1]; o++) {
@@ -168,7 +192,7 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
    * cos: 업체가 참여한 과거 낙찰(최근 CORP_ROWS건) 공고명 핵심어를 모은 벡터와 지금 공고 핵심어의 코사인.
    * share: 그 공고들 중 지금 공고와 핵심어 코사인이 contentMin 이상인 비율.
    */
-  function corpFit(name: string, tk: Map<number, number>, tkn: number): number {
+  function corpFit(name: string, tk: Map<number, number>, tkn: number, specific = false): number {
     const c = corpId.get(name);
     if (c === undefined || !tkn) return 0;
     const end = Math.min(cStart[c + 1], cStart[c] + CORP_ROWS);
@@ -178,14 +202,15 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
         const i = cRows[r];
         let kd = 0;
         for (let o = start[i]; o < start[i + 1]; o++) { const w = tk.get(fArr[o]); if (w) kd += w * idfArr[fArr[o]]; }
-        if (kwNorm[i] && kd / (tkn * kwNorm[i]) >= (opt.contentMin || CONTENT_MIN)) hit++;
+        const kn = specific ? kwNormS[i] : kwNorm[i];
+        if (kn && kd / (tkn * kn) >= (opt.contentMin || CONTENT_MIN)) hit++;
       }
       return hit / (end - cStart[c]);
     }
     const prof = new Map<number, number>();
     for (let r = cStart[c]; r < end; r++) {
       const i = cRows[r];
-      for (let o = start[i]; o < start[i + 1]; o++) if (gArr[o] === GI.kw && !rowOrg(i, fArr[o])) prof.set(fArr[o], (prof.get(fArr[o]) ?? 0) + idfArr[fArr[o]]);
+      for (let o = start[i]; o < start[i + 1]; o++) if (gArr[o] === GI.kw && !rowOrg(i, fArr[o]) && !(specific && gen[fArr[o]])) prof.set(fArr[o], (prof.get(fArr[o]) ?? 0) + idfArr[fArr[o]]);
     }
     let dot = 0, pn = 0;
     for (const [x, w] of prof) { pn += w * w; const t = tk.get(x); if (t) dot += t * w; }
@@ -202,6 +227,10 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
     const tAgency = t.agency;
     const contentKw = new Map<number, number>();
     for (const [g, x] of tf) if (g === GI.kw && !(opt.orgFree && (org[x] || isOrgKeyword(names[x].slice(2), tAgency)))) contentKw.set(x, tv.get(x)!);
+    // 넓은 낱말(서비스·임직원 등) 말고 다른 핵심어가 있으면 넓은 낱말은 사업 내용 비교에서 뺀다
+    const specific = [...contentKw.keys()].some((x) => !gen[x]) && [...contentKw.keys()].some((x) => gen[x]);
+    if (specific) for (const x of [...contentKw.keys()]) if (gen[x]) contentKw.delete(x);
+    const kwN = specific ? kwNormS : kwNorm;
     const tkn = Math.sqrt([...contentKw.values()].reduce((s, w) => s + w * w, 0));
     const cand = new Set<number>();
     for (const [, x] of tf) for (const i of post.get(x) ?? []) cand.add(i);
@@ -222,7 +251,7 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
       }
       if (grams >= 3) content = true;
       if (!dot || !content) continue;
-      if (opt.contentMin && (!tkn || !kwNorm[i] || kdot / (tkn * kwNorm[i]) < opt.contentMin)) continue;
+      if (opt.contentMin && (!tkn || !kwN[i] || kdot / (tkn * kwN[i]) < opt.contentMin)) continue;
       sc.push([i, dot / (tn * norm[i])]);
     }
     if (!sc.length) return undefined;
@@ -246,9 +275,9 @@ export function buildNeighborIndex(past: NeighborPast[], opt: NeighborOpt = {}) 
     const ranked: typeof all = [];
     for (const e of all) {
       if (ranked.length >= max) break;
-      if (opt.corpMode === "none" || !opt.corpMin || corpFit(e[0], contentKw, tkn) >= opt.corpMin) ranked.push(e);
+      if (opt.corpMode === "none" || !opt.corpMin || corpFit(e[0], contentKw, tkn, specific) >= opt.corpMin) ranked.push(e);
     }
-    if (debug) for (const [name] of all.slice(0, 15)) debug.push(`[업체] ${name} ${corpFit(name, contentKw, tkn).toFixed(2)}`);
+    if (debug) for (const [name] of all.slice(0, 15)) debug.push(`[업체] ${name} ${corpFit(name, contentKw, tkn, specific).toFixed(2)}`);
     const corps = ranked.map(([name, v]) => [name, v.w, v.t] as NeighborCorp);
     return corps.length ? { n: near.length, corps } : undefined;
   }

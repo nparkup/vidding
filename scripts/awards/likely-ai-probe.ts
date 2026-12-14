@@ -28,7 +28,7 @@ async function main() {
     for (const e of ev) console.log(`AI_PROBE   후보 ${e.name} | ${e.kind ?? "-"} | 낙찰 ${e.wins} | ${e.titles.slice(0, 3).join(" / ")}`);
     console.log(`AI_PROBE   판정 ${res.reason}`);
     console.log(`AI_PROBE   전 ${(forecast(a, { contractMethod: "" }).likely ?? []).map((b) => `${b.name}(${b.from})`).join(", ")}`);
-    console.log(`AI_PROBE   후 ${(forecast({ ...a, likelyOk: res.ok }, { contractMethod: "" }).likely ?? []).map((b) => `${b.name}(${b.from})`).join(", ")}`);
+    console.log(`AI_PROBE   후 ${(forecast(res.status === "ok" ? { ...a, likelyOk: res.ok } : a, { contractMethod: "" }).likely ?? []).map((b) => `${b.name}(${b.from})`).join(", ")}`);
   }
   console.log(`AI_PROBE 합계 공고 ${n} 후보 ${asked} 뺌 ${dropped} 입력 ${tin} 출력 ${tout}`);
 }

@@ -23,7 +23,7 @@ import { closedLabel, methodProfile } from "@/lib/bidMethod";
 import { estimateRival, MIN_SAMPLES, type AwardStats, type RivalEstimate } from "@/lib/rivalRate";
 import { kstDate, sheetPerfPeriod, yearsBefore } from "@/lib/perfLookup";
 import { PERF_DEFAULT_YEARS } from "@/lib/awards/format";
-import { naraCandidates, rankCandidates } from "@/lib/rivalPredict";
+import { naraCandidates, rankCandidates, rivalRate } from "@/lib/rivalPredict";
 import { similarTitled } from "@/lib/textSim";
 import { RivalPredictCard } from "./RivalPredictCard";
 import { PerfLookup, type PerfSummary } from "./PerfLookup";
@@ -1064,6 +1064,17 @@ null
   // 참가 예상 기업의 예상 점수·투찰금액: 우리 회사 점수를 계산한 뒤(참가 가능)에만, 업체 조회 서버가 있을 때
   // 우리 회사가 참가 불가이거나 아직 조회 전이어도 참가 예상 기업의 예상 점수·투찰금액은 보여 준다 (우리 회사 줄만 점수 단계에서)
   const showRivals = !!CORP_API && rivalList.length > 0;
+  // 낙찰 결과로 본 예측의 참가 예상 기업 줄에 바로 보이는 예상 투찰률: 그 업체가 같은 사업 개찰에서 직접 쓴 투찰률이 있을 때만 (아래 영역과 같은 계산)
+  const likelyRates = ((): Record<string, number> | undefined => {
+    if (PRIV || !bid) return undefined;
+    const out: Record<string, number> = {};
+    for (const c of rivalList) {
+      if (!c.pastRates?.length) continue;
+      const r = rivalRate(c, undefined, { method: bid.contractMethod, bizType: bid.bizType, floor: active?.lowerLimit ?? bid.lowerLimitRate });
+      if (r.rate && r.rateFrom === "own") out[c.name] = r.rate;
+    }
+    return Object.keys(out).length ? out : undefined;
+  })();
   const rivalsN = showRivals ? nextStep() : undefined;
   const rateN = nextStep();
   const scoreN = nextStep();
@@ -1399,7 +1410,7 @@ null
       )}
 
     {/* 낙찰 결과로 본 예측 */}
-    {showForecast && <ForecastCard rivalsLink={showRivals} step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} />}
+    {showForecast && <ForecastCard rivalsLink={showRivals} likelyRates={likelyRates} step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} />}
     {/* 평가표 (전체 폭, 3단계 흐름에서는 2단계 카드 안) */}
     {!flow && (
     <section id="sheet" className="card min-w-0 scroll-mt-24 p-6">

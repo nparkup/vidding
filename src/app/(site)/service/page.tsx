@@ -357,7 +357,7 @@ export default async function ServicePage() {
       <section className="px-2 py-16 sm:px-3 sm:py-20">
         <div className="rounded-[28px] bg-ink-950 text-white sm:rounded-[36px]">
           <div className="container-x flex flex-col justify-between gap-6 py-12 lg:flex-row lg:items-center">
-            <h2 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-4xl">입찰공고 <TrialN />건은 무료로 먼저 분석해 보세요.</h2>
+            <h2 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-4xl">무료체험으로 놀라운 입찰점수 예측을 경험하세요!</h2>
             <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
               <Link href="/apply" className="btn-gold">무료 체험</Link>
               <Link href="/pricing" className="btn-glass">요금제 보기</Link>

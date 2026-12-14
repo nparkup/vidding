@@ -45,7 +45,7 @@ const LEVEL_TONE: Record<string, string> = {
 const exRow = ([no, title, , date, amount, rate, bidders, winner, wr]: NonNullable<SimilarStat["ex"]>[number]) => ({ key: no, date, winner, wr: wr ?? 0, amount, rate, bidders, title });
 
 /** 결과 패널 옆: 낙찰 결과로 본 경쟁 강도·낙찰 가능성·가격 기준 */
-export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis, step, kind }: { fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null; step?: number | string; kind?: { bizType?: string; contractMethod: string } }) {
+export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis, step, kind, rivalsLink }: { /** 아래 '참가 예상 기업의 예상 점수·투찰금액' 영역이 있으면 목록 밑에 바로가기를 둔다 */ rivalsLink?: boolean; fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null; step?: number | string; kind?: { bizType?: string; contractMethod: string } }) {
   if (!fc.competition && !fc.winRate) return null;
   const prePrice = fc.pre && baseAmount ? Math.round((baseAmount * fc.pre.value) / 100) : 0;
   // 비율은 금액을 기준으로 쓴다: 금액 = 공고 기초금액 × 비율 (예정가격은 개찰 때 정해짐), 비율은 그 금액 옆 보조값
@@ -156,6 +156,7 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
                   </li>
                 ))}
               </ul>
+              {rivalsLink && <a href="#rivals" className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">기업별 예상 점수·투찰금액 보기</a>}
               {fc.likely.some((b) => b.prob !== undefined) ? (
                 <p className="mt-1 text-xs text-ink-300">과거 같은 사업에서 낙찰받았거나 개찰 1~5위에 든 업체를 먼저 두고,<br />비슷한 공고의 개찰 참가 기록으로 계산한 참가 확률이 높은 업체로 채웁니다.<br />보여 주는 업체 수는 공고마다 참가 확률 합만큼(1~12곳) 정합니다.</p>
               ) : (

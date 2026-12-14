@@ -1062,7 +1062,8 @@ null
   const forecastN = showForecast ? nextStep() : undefined;
   const awardN = nextStep();
   // 참가 예상 기업의 예상 점수·투찰금액: 우리 회사 점수를 계산한 뒤(참가 가능)에만, 업체 조회 서버가 있을 때
-  const showRivals = !!CORP_API && scoreStage === "score" && rivalList.length > 0;
+  // 우리 회사가 참가 불가이거나 아직 조회 전이어도 참가 예상 기업의 예상 점수·투찰금액은 보여 준다 (우리 회사 줄만 점수 단계에서)
+  const showRivals = !!CORP_API && rivalList.length > 0;
   const rivalsN = showRivals ? nextStep() : undefined;
   const rateN = nextStep();
   const scoreN = nextStep();
@@ -1398,7 +1399,7 @@ null
       )}
 
     {/* 낙찰 결과로 본 예측 */}
-    {showForecast && <ForecastCard step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} />}
+    {showForecast && <ForecastCard rivalsLink={showRivals} step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} />}
     {/* 평가표 (전체 폭, 3단계 흐름에서는 2단계 카드 안) */}
     {!flow && (
     <section id="sheet" className="card min-w-0 scroll-mt-24 p-6">
@@ -1459,7 +1460,7 @@ null
           : isNego
             ? (fc.rival ?? fc.winRate) && { value: (fc.rival ?? fc.winRate)!.value, basis: "같은 사업·비슷한 공고의 개찰 1위 투찰률로 대신함" }
             : (fc.suggestRate ?? fc.winRate) && { value: (fc.suggestRate ?? fc.winRate)!.value, basis: "같은 사업·비슷한 공고 낙찰자의 투찰률로 대신함" }}
-        mine={{ name: corp?.corpName ?? co.corpName ?? "우리 회사", total: result.total, max: result.max, passed: result.passed, rate: co.bidRate }}
+        mine={scoreStage === "score" ? { name: corp?.corpName ?? co.corpName ?? "우리 회사", total: result.total, max: result.max, passed: result.passed, rate: co.bidRate } : undefined}
         listBasis={PRIV
           ? `${D2B ? "국방전자조달" : "누리장터"} 같은 기관과 공고명이 비슷한 공고의 지난 개찰에서 1~5위에 든 업체입니다. 참가 등록 업체 전체가 아닙니다.`
           : "위 '낙찰 결과로 본 예측'의 참가 예상 기업과 같은 목록입니다."}

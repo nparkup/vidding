@@ -244,5 +244,11 @@ export function buildLikelyModel(rows: ShardRow[], today: string, opt: { check?:
       .map(({ f, sh }) => [firms.names[f], sh[0], sh[1]] as NeighborCorp);
     return { n: nb?.n ?? 0, corps };
   }
-  return { query, size: nbIx.size, features: nbIx.features };
+  /** 확인용: 이름에 sub 가 든 업체가 낙찰·1~5위로 나온 '사업 내용이 같은 과거 낙찰' 목록 */
+  function why(t: LikelyTarget, sub: string): string[] {
+    const out: string[] = [];
+    nbIx.query(t, WIDE_CORPS, undefined, WIDE, (p, sim) => { if ([p.winner, ...p.top].some((n) => n && n.includes(sub))) out.push(`${p.title} (${p.agency}, ${sim.toFixed(2)})`); });
+    return out;
+  }
+  return { query, why, size: nbIx.size, features: nbIx.features };
 }

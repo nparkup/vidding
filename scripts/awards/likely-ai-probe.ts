@@ -15,7 +15,8 @@ async function main() {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
   let tin = 0, tout = 0, n = 0, asked = 0, dropped = 0;
   for (const id of ids) {
-    const r = await fetch(`${site}/award-analysis/${id}.json`);
+    let r = await fetch(`${site}/award-analysis/${id}.json`);
+    for (const o of ["-000", "-001", "-002", "-003"]) { if (r.ok) break; r = await fetch(`${site}/award-analysis/${id}${o}.json`); }
     if (!r.ok) { console.log(`AI_PROBE ${id} 분석 파일 없음 ${r.status}`); continue; }
     const a = (await r.json()) as AwardAnalysis | null;
     const names = a?.subject ? likelyCheckNames(a) : [];

@@ -680,6 +680,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     ...co,
     pastPerformance: autoPerf.amount + manualPerf,
     perfSource: autoPerf.count ? `나라장터 낙찰 ${autoPerf.count}건 추정${manualPerf ? " + 직접 입력" : ""}` : undefined,
+    perfWins: autoPerf.wins,
+    perfAsOf: bid?.postedAt?.slice(0, 10),
     patents: patentRes && (patentRes.status === "ok" || patentRes.status === "none") ? patentRes.items.filter((p) => !patentOff.has(p.no)) : undefined,
     patentExtra,
     patentAsOf: bid?.postedAt?.slice(0, 10),

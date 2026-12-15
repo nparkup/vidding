@@ -781,6 +781,10 @@ export interface CompanyInput {
   pastPerformance: number;
   /** 실적 중 나라장터 낙찰 이력에서 자동으로 찾은 금액이 있으면 그 설명 (예: "나라장터 낙찰 4건 추정") */
   perfSource?: string;
+  /** 유사 실적으로 인정한 낙찰 건별 금액·날짜 (건수로 평가하는 공고에서 센다). 없으면 건수를 모른다 */
+  perfWins?: { amount: number; date: string }[];
+  /** 건수 기준 '최근 N년'의 기준일 (공고일 YYYY-MM-DD). 없으면 오늘 */
+  perfAsOf?: string;
   /** 신뢰도 가감점(신인도) 해당 항목 id (trustscore.ts TRUST_ITEMS) */
   trustItems: string[];
   /**
@@ -911,12 +915,36 @@ function scoreByBands(bands: ScoreBand[], value: number): { points: number; band
   return hit ? { points: hit.points, band: hit } : { points: 0 };
 }
 
+/** "5천만원", "1억 5천만원", "3억원" 같은 금액 문구를 원으로 바꾼다 */
+function wonOf(t: string): number | undefined {
+  const m = t.replace(/[,\s]/g, "").match(/(?:(\d+(?:\.\d+)?)억)?(?:(\d+(?:\.\d+)?)천만|(\d+(?:\.\d+)?)백만|(\d+(?:\.\d+)?)만)?원/);
+  if (!m || !(m[1] || m[2] || m[3] || m[4])) return undefined;
+  return Number(m[1] ?? 0) * 1e8 + Number(m[2] ?? 0) * 1e7 + Number(m[3] ?? 0) * 1e6 + Number(m[4] ?? 0) * 1e4;
+}
+
+/** 건수 구간 문구의 조건 (건당 최소 금액, 최근 N년) */
+function perfCountRule(bands: ScoreBand[]): { minEach?: number; years?: number } {
+  const text = bands.map((b) => b.cond).join(" ");
+  const each = text.match(/(?:건당|1건당|단일|건별)[^0-9]{0,12}([0-9.,\s]+(?:억|천만|백만|만)?[^가-힣]{0,3}(?:\d+(?:천만|백만|만))?\s*원)\s*이상/);
+  const yrs = text.match(/최근\s*(\d{1,2})\s*년/);
+  return { minEach: each ? wonOf(each[1]) : undefined, years: yrs ? Number(yrs[1]) : undefined };
+}
+
+/** 건수로 평가하는 실적: 공고 문구의 건당 최소 금액·최근 N년에 맞는 낙찰 건수 */
+function perfCount(bands: ScoreBand[], c: CompanyInput): number {
+  const { minEach, years } = perfCountRule(bands);
+  const asOf = c.perfAsOf ? new Date(`${c.perfAsOf.slice(0, 10)}T00:00:00+09:00`) : new Date();
+  const from = years ? new Date(asOf.getFullYear() - years, asOf.getMonth(), asOf.getDate()).toISOString().slice(0, 10) : "";
+  return (c.perfWins ?? []).filter((w) => (!minEach || w.amount >= minEach) && (!from || w.date.slice(0, 10) >= from)).length;
+}
+
 /** 회사 값을 구간 단위에 맞춰 꺼낸다. 맞는 값이 없으면 undefined (기본 규칙으로 계산) */
 function bandValue(it: EvalItem, c: CompanyInput, amt: number): number | undefined {
   const unit = it.bands?.[0]?.unit;
   if (!unit) return undefined;
   if (unit === "grade") return it.kind === "credit" ? (c.creditGrade === "없음" ? CREDIT_GRADES.length - 1 : CREDIT_GRADES.indexOf(c.creditGrade)) : undefined;
   if (unit === "%") return it.kind === "performance" && amt > 0 ? (c.pastPerformance / amt) * 100 : undefined;
+  if (unit === "건") return it.kind === "performance" ? perfCount(it.bands!, c) : undefined;
   if (unit === "명") return it.kind === "staff" ? c.techStaff : undefined;
   if (unit === "년") return it.kind === "years" ? c.years : undefined;
   return undefined;
@@ -995,7 +1023,9 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
     if (bv !== undefined && it.bands && it.max > 0) {
       const { points, band, merged } = scoreByBands(it.bands, bv);
       const s = Math.min(it.max, points);
-      const what = it.kind === "credit" ? gradeText : it.kind === "performance" ? `유사 실적 ${Math.round(bv)}% (${amtLabel} 대비${c.perfSource ? `, ${c.perfSource}` : ""})` : it.kind === "staff" ? `기술인력 ${c.techStaff}명` : `업력 ${c.years}년`;
+      const cr = it.bands[0].unit === "건" ? perfCountRule(it.bands) : undefined;
+      const countWhat = cr ? `유사 실적 ${bv}건 (${[cr.years ? `최근 ${cr.years}년` : "", cr.minEach ? `건당 ${won(cr.minEach)} 이상` : ""].filter(Boolean).join(", ") || "인정 건"}${c.perfSource ? `, ${c.perfSource}` : ""}${/직접 입력/.test(c.perfSource ?? "") || (!c.perfSource && c.pastPerformance > 0) ? "; 직접 입력 금액은 건수에 넣지 않음" : ""})` : "";
+      const what = it.kind === "credit" ? gradeText : cr ? countWhat : it.kind === "performance" ? `유사 실적 ${Math.round(bv)}% (${amtLabel} 대비${c.perfSource ? `, ${c.perfSource}` : ""})` : it.kind === "staff" ? `기술인력 ${c.techStaff}명` : `업력 ${c.years}년`;
       const where = sheet.source === "extracted" ? "공고 구간" : "기준표 구간";
       return { ...it, score: round2(s), ratio: s / it.max, reason: `${what} → ${where} ${band ? `'${band.cond}' ${round2(band.points)}점${merged ? " (표에서 같은 배점 칸으로 묶인 등급)" : ""}` : "최저 구간 미만"}`, lost: round2(it.max - s) };
     }

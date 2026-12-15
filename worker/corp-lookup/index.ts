@@ -312,11 +312,16 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const hit = await env.AWARDS?.get(key);
           if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
           if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", ok: [], no: [], reason: "오늘 판정 한도에 다다랐습니다." }, 429);
-          const ev = await likelyEvidence(env.AWARDS, kinds, corps, subject?.title ?? "");
-          const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
-          const result: LikelyCheckResult = await checkLikelyWithAI(client, subject, ev, env.AI_SHEET_MODEL || undefined);
-          if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));
-          return json(result);
+          // 업체별 판단까지 20~40초 걸린다: 화면이 기다리다 떠나도 끝까지 판단해 저장하도록 waitUntil 에 건다
+          const run = (async (): Promise<LikelyCheckResult> => {
+            const ev = await likelyEvidence(env.AWARDS, kinds, corps, subject?.title ?? "");
+            const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY!, maxRetries: 2, timeout: 90_000 });
+            const result = await checkLikelyWithAI(client, subject, ev, env.AI_SHEET_MODEL || undefined);
+            if (result.status !== "error" && env.AWARDS) await env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } });
+            return result;
+          })();
+          ctx.waitUntil(run.catch(() => undefined));
+          return json(await run);
         } catch (e) {
           return json({ status: "error", ok: [], no: [], reason: (e as Error).message.slice(0, 200) }, 502);
         }

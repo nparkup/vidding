@@ -45,7 +45,7 @@ const LEVEL_TONE: Record<string, string> = {
 const exRow = ([no, title, , date, amount, rate, bidders, winner, wr]: NonNullable<SimilarStat["ex"]>[number]) => ({ key: no, date, winner, wr: wr ?? 0, amount, rate, bidders, title });
 
 /** 결과 패널 옆: 낙찰 결과로 본 경쟁 강도·낙찰 가능성·가격 기준 */
-export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis, step, kind, rivalsLink, likelyRates }: { /** 아래 '참가 예상 기업의 예상 점수·투찰금액' 영역이 있으면 목록 밑에 바로가기를 둔다 */ rivalsLink?: boolean; /** 업체 이름 → 그 업체가 같은 사업 개찰에서 쓴 투찰률로 낸 예상 투찰률. 있으면 참가 예상 기업 줄에 예상 투찰금액을 보여 준다 */ likelyRates?: Record<string, number>; fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null; step?: number | string; kind?: { bizType?: string; contractMethod: string } }) {
+export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis, step, kind, rivalsLink, likelyRates, checking }: { /** 참가 예상 기업 확인 중: 같은 사업 업체만 보이고 나머지는 확인 뒤에 보인다 */ checking?: boolean; /** 아래 '참가 예상 기업의 예상 점수·투찰금액' 영역이 있으면 목록 밑에 바로가기를 둔다 */ rivalsLink?: boolean; /** 업체 이름 → 그 업체가 같은 사업 개찰에서 쓴 투찰률로 낸 예상 투찰률. 있으면 참가 예상 기업 줄에 예상 투찰금액을 보여 준다 */ likelyRates?: Record<string, number>; fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null; step?: number | string; kind?: { bizType?: string; contractMethod: string } }) {
   if (!fc.competition && !fc.winRate) return null;
   const prePrice = fc.pre && baseAmount ? Math.round((baseAmount * fc.pre.value) / 100) : 0;
   // 비율은 금액을 기준으로 쓴다: 금액 = 공고 기초금액 × 비율 (예정가격은 개찰 때 정해짐), 비율은 그 금액 옆 보조값
@@ -154,10 +154,16 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
               <p className="text-xs text-ink-300">이 공고는 맡는 업체가 서로 다른 업무를 함께 뽑아, 업무마다 과거 낙찰받았거나 개찰 1~5위에 든 업체를 따로 모았습니다.</p>
             </dd>
           </div>
+        ) : checking && !fc.likely?.length ? (
+          <div>
+            <dt className="text-ink-500">참가 예상 기업</dt>
+            <dd className="mt-1 text-xs text-ink-500">참가 예상 기업과 업체별 예상 투찰금액을 확인하고 있습니다. 30초 안팎 걸립니다.</dd>
+          </div>
         ) : fc.likely && fc.likely.length > 0 && (
           <div>
             <dt className="text-ink-500">참가 예상 기업</dt>
             <dd className="mt-1">
+              {checking && <p className="mb-1 text-xs text-ink-500">나머지 참가 예상 기업과 업체별 예상 투찰금액을 확인하고 있습니다. 30초 안팎 걸립니다.</p>}
               <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
                 {fc.likely.slice(0, fc.likely.some((b) => b.prob !== undefined) ? 12 : 6).map((b) => (
                   <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">

@@ -75,7 +75,8 @@ export function sheetIssues(sheet: EvalSheet): SheetIssue[] {
     if (it.bands?.length) {
       const bands = it.bands;
       if (bands[0].unit === "grade") gradeIssues(it, bands).forEach(add);
-      else numberIssues(it, bands).forEach(add);
+      // 점수에 쓰는 구간만 본다 (그 밖의 정량 항목은 거리처럼 값이 작을수록 높은 표도 있고, 준비 수준으로 계산한다)
+      else if (["performance", "staff", "years"].includes(it.kind)) numberIssues(it, bands).forEach(add);
       if (bands.some((b) => b.points > it.max + 0.01)) add("배점보다 큰 구간 점수가 있습니다");
     }
     if (it.lookup?.of === "credit") {

@@ -93,7 +93,7 @@ const SYSTEM = `당신은 한국 공공입찰(나라장터·누리장터) 공고
 3. 항목 종류(kind): performance 실적, credit 신용·경영상태 등급, staff 기술인력 수, years 업력, finance 재무비율, capability 사업수행능력 평가점수,
    plan 확약서·계획서를 내기만 하면 만점인 항목, qualitative 평가위원이 제안 내용을 보고 매기는 정성 평가, other 그 밖의 정량 항목(제휴 기관 수, 거리 등).
    평가위원이 등급(매우우수·우수·보통 등)으로 매기는 항목을 plan 으로 둔 것처럼 종류가 틀렸을 때만 kind 를 적습니다. price(입찰가격)·bonus(가감점) 항목은 고치지 않습니다.
-4. 항목 이름이 평가항목이 아닌 글 조각(숫자, 목차, 조문 번호, 산식 조각)으로 읽혔으면, 그 배점에 해당하는 원문의 평가항목 이름을 label 에 원문 그대로 적습니다. 찾을 수 없으면 label 은 빈 문자열로 두고 problem 에 적습니다.
+4. 항목 이름이 평가항목이 아닌 글 조각(숫자, 목차, 조문 번호, 산식 조각)으로 읽혔으면 problem 에 적고, 그 배점에 해당하는 원문의 평가항목 이름을 확실히 알 때만 label 에 원문 그대로 적습니다.
 - 배점(최대 점수)과 항목 수는 바꾸지 않습니다. 원문에 없는 값을 지어내지 마세요. 확실하지 않으면 그 항목은 답하지 않습니다.
 - 구간 점수는 그 항목 배점보다 클 수 없습니다.
 - '규칙 점검이 찾은 의심'은 참고일 뿐입니다. 원문을 보고 정말 틀렸을 때만 고칩니다.
@@ -141,11 +141,9 @@ const SCHEMA = {
 
 interface OutItem { id: string; problem: string; kind: string; label: string; grade_points: { grade: string; points: number }[]; missing_points: number | null; bands: { unit: string; min: number; points: number; cond: string }[] }
 
-const squash = (s: string) => s.replace(/[\s·ㆍ・,.()\[\]（）「」『』"'“”‘’\-–—:：/]/g, "");
-
 /** 답을 검사해 쓸 수 있는 고칠 점만 남긴다 */
 export function validatePatches(out: { items?: OutItem[] }, sheet: EvalSheet, text: string): { patches: SheetPatch[]; unresolved: SheetIssue[] } {
-  const flat = squash(text);
+  void text;
   const patches: SheetPatch[] = [];
   const unresolved: SheetIssue[] = [];
   const seen = new Set<string>();
@@ -160,12 +158,8 @@ export function validatePatches(out: { items?: OutItem[] }, sheet: EvalSheet, te
       if (SWAP.includes(o.kind as ItemKind) && SWAP.includes(it.kind) && it.max > 0) p.kind = o.kind as ItemKind;
       else bad = true;
     }
-    const label = str(o.label, 80);
-    if (label && label !== it.label) {
-      const words = label.match(/[가-힣A-Za-z]{2,}/g) ?? [];
-      if (words.length && words.every((w) => flat.includes(w))) p.label = label;
-      else bad = true;
-    }
+    // 항목 이름은 바꾸지 않는다: 시험(R26BK01901298)에서 원문에 있는 다른 낱말로 바꾼 일이 있어 '확인 필요' 메모만 남긴다
+    if (str(o.label, 80) && str(o.label, 80) !== it.label) bad = true;
     const kind = p.kind ?? it.kind;
     if (o.grade_points?.length) {
       const pts: Record<string, number> = {};

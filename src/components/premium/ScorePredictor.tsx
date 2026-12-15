@@ -30,6 +30,7 @@ import { similarTitled } from "@/lib/textSim";
 import { RivalPredictCard } from "./RivalPredictCard";
 import { PerfLookup, type PerfSummary } from "./PerfLookup";
 import { LoadingBar } from "./LoadingBar";
+import { StepTitle } from "./StepNo";
 import { AwardAnalysisSection, ForecastCard, likelyText, loadAwardAnalysis } from "./AwardAnalysis";
 import type { LikelyEst } from "@/lib/awards/likelyCheck";
 import { forecast, likelyToCheck, winChance, withConfirmed, withKind, withParts, type AwardAnalysis } from "@/lib/awards/analysis";
@@ -1163,7 +1164,9 @@ null
     }
     return Object.keys(out).length ? out : undefined;
   })();
-  const rivalsN = showRivals ? nextStep() : undefined;
+  // 참가 예상 기업 확인을 기다리는 중이면 같은 자리에 '분석 중입니다' 카드를 둔다
+  const rivalsWaiting = !!CORP_API && !showRivals && (likelyPending || (PRIV && !!rivalKey && rivalOk?.k !== rivalKey));
+  const rivalsN = showRivals || rivalsWaiting ? nextStep() : undefined;
   const rateN = nextStep();
   const scoreN = nextStep();
   // 투찰금액 초기화: 공고를 처음 열었을 때 정한 내 투찰률·예상 최저 경쟁 투찰률
@@ -1543,6 +1546,12 @@ null
     : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard step={awardN} stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
     : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fc} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} /></div>}
     {/* 참가 예상 기업이 입찰한다면: 업체별 예상 평가점수·투찰금액 (우리 회사와 같은 평가표) */}
+    {rivalsWaiting && (
+      <section id="rivals" className="card min-w-0 scroll-mt-24 p-6">
+        <StepTitle n={rivalsN}>참가 예상 기업의 예상 점수·투찰금액</StepTitle>
+        <LoadingBar label="분석 중입니다. 참가 예상 기업마다 지난 개찰·낙찰 기록으로 예상 투찰금액과 점수를 계산하고 있습니다(30초 안팎)." />
+      </section>
+    )}
     {showRivals && (
       <RivalPredictCard
         step={rivalsN}

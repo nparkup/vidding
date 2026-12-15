@@ -605,7 +605,7 @@ export function enrichSheet(extracted: EvalSheet, base: EvalSheet): EvalSheet {
     used.add(twin.id);
     return {
       ...it,
-      bands: it.bands ?? twin.bands,
+      bands: it.bands ?? (it.lookup ? undefined : twin.bands),
       // 원문 배점표 해석 확인이 공고 등급표를 등급별 점수로 바로잡은 항목은 그 표를 쓴다 (sheetCheck.ts)
       lookup: it.lookup ?? (it.bands ? undefined : twin.lookup),
       perfLinear: it.bands ? undefined : twin.perfLinear,

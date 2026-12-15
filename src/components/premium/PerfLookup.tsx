@@ -10,6 +10,7 @@ import type { Bid } from "@/lib/types";
 import { PERF_DEFAULT_YEARS, PERF_MAX_YEARS, firstLicense, metaCovers } from "@/lib/awards/format";
 import type { AwardLookup } from "@/lib/awards/read";
 import { LoadingBar } from "./LoadingBar";
+import { PERF_CHECK_MAX, type PerfCheckResult } from "@/lib/perfCheck";
 
 /** 분류를 조회할 낙찰 건 수 상한. 넘는 건은 공고명 키워드로만 판정한다 */
 const MAX_CLASSIFY = 60;
@@ -39,8 +40,12 @@ const clsOfBid = (bid: Bid): NtceClass | undefined => {
  * 저장소가 아직 그 기간을 다 채우지 못했으면 예전처럼 나라장터 낙찰 이력(최근 PERF_YEARS년, 공고 업무구분 하나)을 7일 단위로 나눠 동시에 가져오고,
  * 선택 공고와 세부품명 → 중분류 → 공고명 키워드 순으로 비교해 유사 실적을 고른다. 사용자가 행마다 인정 여부를 바꿀 수 있다.
  */
-export function PerfLookup({ api, bid, bizno, since, sheetPeriod, onChange }: {
+export function PerfLookup({ api, bid, bizno, since, sheetPeriod, rules, checkApi, onChange }: {
   api: string;
+  /** 공고서·평가표의 실적 인정 기준 문장 (낙찰 건마다 인정 여부를 확인할 때 함께 보낸다) */
+  rules?: string[];
+  /** 낙찰 건 인정 확인 주소 (중계 서버). 없으면 규칙 판정만 쓴다 */
+  checkApi?: string;
   bid: Bid;
   bizno: string;
   /** 조달업체 등록일: 이 전 주는 조회하지 않는다 */
@@ -183,12 +188,56 @@ export function PerfLookup({ api, bid, bizno, since, sheetPeriod, onChange }: {
   }, [api, bid, biz, bizno, since, sheetPeriod, attempt]);
 
   const keyOf = (r: Row) => `${r.bidNtceNo}-${r.bidNtceOrd}-${r.date}-${r.amount}`;
+
+  // 낙찰 건마다 공고서의 실적 인정 기준으로 인정 여부를 확인한다 (최근 PERF_CHECK_MAX건). 실패하면 분류·공고명 판정을 그대로 쓴다
+  const rulesKey = JSON.stringify(rules ?? []);
+  const [judged, setJudged] = useState<{ k: string; map: Map<string, { ok: boolean; why: string }> } | null>(null);
+  const askKey = phase === "done" && checkApi && rows.length ? `${bid.id}|${bizno}|${rulesKey}|${rows.length}|${rows[0] ? keyOf(rows[0]) : ""}` : "";
+  useEffect(() => {
+    if (!askKey) return;
+    let alive = true;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 25000);
+    const ask = [...rows].sort((a, b) => b.date.localeCompare(a.date)).slice(0, PERF_CHECK_MAX);
+    const cls = (c?: NtceClass) => [c?.clsfcNm, c?.midNm, c?.mainWork, c?.lic].filter(Boolean).join(" / ");
+    const body = JSON.stringify({
+      subject: { title: bid.title, agency: bid.agency, biz, item: [bid.cls?.nm, bid.cls?.mid, bid.cls?.work, firstLicense(bid.licenseRaw)].filter(Boolean).join(" / ") },
+      rules: JSON.parse(rulesKey),
+      wins: ask.map((r) => ({ t: r.title, a: r.agency, c: cls(r.cls) })),
+    });
+    const done = (map: Map<string, { ok: boolean; why: string }>) => { if (alive) setJudged({ k: askKey, map }); };
+    fetch(`${checkApi}?perfcheck=1`, { method: "POST", headers: { "Content-Type": "text/plain" }, body, signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: PerfCheckResult | null) => {
+        const map = new Map<string, { ok: boolean; why: string }>();
+        if (j?.status === "ok" && j.items?.length === ask.length) ask.forEach((r, i) => map.set(keyOf(r), j.items![i]));
+        done(map);
+      })
+      .catch(() => done(new Map()))
+      .finally(() => clearTimeout(timer));
+    return () => { alive = false; clearTimeout(timer); ctl.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askKey]);
+  const checking = !!askKey && judged?.k !== askKey;
+  const shown = useMemo<Row[]>(() => {
+    const map = judged?.k === askKey ? judged.map : undefined;
+    if (!map?.size) return rows;
+    return rows.map((r) => {
+      const j = map.get(keyOf(r));
+      if (!j) return r;
+      return { ...r, level: j.ok ? r.level ?? "유사" : null, why: j.why ? `공고 기준 ${j.ok ? "인정" : "제외"}: ${j.why}` : r.why };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, judged, askKey]);
+  const byRule = judged?.k === askKey && !judged.map.size;
+
   const included = (r: Row) => (r.level ? !off.has(keyOf(r)) : on.has(keyOf(r)));
   const summary = useMemo<PerfSummary>(() => {
-    const inc = rows.filter(included);
+    const inc = shown.filter(included);
     return { amount: inc.reduce((n, r) => n + r.amount, 0), count: inc.length };
-  }, [rows, off, on]);
-  useEffect(() => { onChange(phase === "done" ? summary : { amount: 0, count: 0 }); }, [summary, phase, onChange]);
+  }, [shown, off, on]);
+  const ready = phase === "done" && !checking;
+  useEffect(() => { onChange(ready ? summary : { amount: 0, count: 0 }); }, [summary, ready, onChange]);
 
   const toggle = (r: Row) => {
     const k = keyOf(r);
@@ -196,15 +245,15 @@ export function PerfLookup({ api, bid, bizno, since, sheetPeriod, onChange }: {
     if (r.level) setOff(flip); else setOn(flip);
   };
 
-  const similar = rows.filter((r) => r.level);
-  const others = rows.filter((r) => !r.level);
+  const similar = shown.filter((r) => r.level);
+  const others = shown.filter((r) => !r.level);
   const [showOthers, setShowOthers] = useState(false);
 
   return (
     <div className="mt-3 min-w-0 rounded-2xl border border-ink-100 p-4 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-semibold">나라장터 유사 실적 ({dot(from)} 이후 {biz} 낙찰)</p>
-        {phase === "done" && <p className="tabular-nums text-ink-500">인정 {summary.count}건 · {won(summary.amount)} <span className="text-ink-300">추정</span></p>}
+        {ready && <p className="tabular-nums text-ink-500">인정 {summary.count}건 · {won(summary.amount)} <span className="text-ink-300">추정</span></p>}
       </div>
 
       {(phase === "wins" || phase === "classes") && (
@@ -221,14 +270,20 @@ export function PerfLookup({ api, bid, bizno, since, sheetPeriod, onChange }: {
         </div>
       )}
 
-      {phase === "done" && (
+      {phase === "done" && checking && <LoadingBar label="공고서의 실적 인정 기준으로 낙찰 건을 한 건씩 확인하는 중" />}
+
+      {ready && (
         <>
           {rows.length === 0 ? (
             <p className="mt-2 text-xs text-ink-500">{dot(from)} 이후 나라장터 {biz} 낙찰 이력이 없습니다.<br />수의계약·민간 실적은 아래 직접 입력칸에 넣어 주세요.</p>
           ) : (
             <>
               <p className="mt-2 text-xs text-ink-500">
-                낙찰 {rows.length}건 중 유사 {similar.length}건을 찾았습니다.<br />세부품명이 같으면 동일, 중분류가 같으면 유사, 공고명 핵심 낱말이 겹치면 키워드로 표시합니다.<br />체크를 바꿔 인정 여부를 조정할 수 있습니다.
+                낙찰 {rows.length}건 중 유사 {similar.length}건을 찾았습니다.<br />
+                {byRule || !checkApi
+                  ? <>세부품명이 같으면 동일, 중분류가 같으면 유사, 공고명 핵심 낱말이 겹치면 키워드로 표시합니다.<br /></>
+                  : <>공고서의 실적 인정 기준과 낙찰 건의 사업 내용을 한 건씩 맞춰 인정 여부를 정했습니다{rows.length > PERF_CHECK_MAX ? ` (최근 ${PERF_CHECK_MAX}건, 그 이전은 세부품명·공고명 기준)` : ""}.<br /></>}
+                체크를 바꿔 인정 여부를 조정할 수 있습니다.
               </p>
               {similar.length > 0 && <WinList rows={similar} included={included} toggle={toggle} />}
               {others.length > 0 && (

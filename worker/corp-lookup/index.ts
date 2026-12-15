@@ -65,7 +65,9 @@ import { purgeRetained, runBackup, type BBucket } from "./backup";
 import { overLimit, takeAiBudget, withSecurityHeaders, type RateLimiter } from "./security";
 import { keyringOf, readSealState, sealBucket, sealExisting, type Keyring } from "./sealed";
 import { purgePredictions, type PredBucket } from "./predsave";
-import { industryName } from "../../src/lib/industryCodes";
+import { industryCandidates, industryName } from "../../src/lib/industryCodes";
+import { PERF_CHECK_VERSION, checkPerfWithAI, cleanPerfInput, perfCheckHash, type PerfCheckInput } from "../../src/lib/perfCheck";
+import { REQ_CHECK_VERSION, checkReqWithAI, cleanReqInput, reqCheckHash, type ReqCheckInput } from "../../src/lib/reqCheck";
 
 interface Env {
   DATA_GO_KR_SERVICE_KEY: string;
@@ -236,7 +238,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const q = new URL(req.url).searchParams;
       const act = q.get("account") ?? q.get("admin") ?? "";
       const auth = (q.has("account") && ["login", "signup", "claim", "password", "withdraw", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
-      const ai = q.has("aisheet") || q.has("relate") || q.has("likelycheck");
+      const ai = q.has("aisheet") || q.has("relate") || q.has("likelycheck") || q.has("perfcheck") || q.has("reqcheck");
       const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence") && !q.has("ipcheck");
       const rl = auth ? env.RL_AUTH : ai ? env.RL_AI : api ? env.RL_API : undefined;
       // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
@@ -317,6 +319,32 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           return json(result);
         } catch (e) {
           return json({ status: "error", ok: [], no: [], reason: (e as Error).message.slice(0, 200) }, 502);
+        }
+      }
+      if (sp0.has("perfcheck") || sp0.has("reqcheck")) {
+        // 유사 실적 인정 판정 (src/lib/perfCheck.ts)·참가자격 요건 판정 (src/lib/reqCheck.ts). 사이트에서 온 POST 만 받는다
+        if (!cors["Access-Control-Allow-Origin"]) return json({ error: "허용되지 않은 사이트입니다." }, 403);
+        if (req.method !== "POST") return json({ error: "POST만 지원합니다." }, 405);
+        if (!env.ANTHROPIC_API_KEY) return json({ status: "off" }, 503);
+        const perf = sp0.has("perfcheck");
+        try {
+          const body = (await req.text()).slice(0, 40000);
+          let raw: unknown;
+          try { raw = JSON.parse(body); } catch { return json({ error: "잘못된 요청입니다." }, 400); }
+          const input = perf ? cleanPerfInput(raw) : cleanReqInput(raw);
+          if (!input) return json({ status: "none" });
+          const key = perf ? `ai-perf/v${PERF_CHECK_VERSION}/${perfCheckHash(input as PerfCheckInput)}.json` : `ai-req/v${REQ_CHECK_VERSION}/${reqCheckHash(input as ReqCheckInput)}.json`;
+          const hit = await env.AWARDS?.get(key);
+          if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
+          if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", reason: "오늘 판정 한도에 다다랐습니다." }, 429);
+          const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
+          const result = perf
+            ? await checkPerfWithAI(client, input as PerfCheckInput, env.AI_SHEET_MODEL || undefined)
+            : await checkReqWithAI(client, input as ReqCheckInput, industryCandidates((input as ReqCheckInput).reqs.map((r) => r.quote).join(" ")), env.AI_SHEET_MODEL || undefined);
+          if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));
+          return json(result);
+        } catch (e) {
+          return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
         }
       }
       if (sp0.has("pv")) {
@@ -591,7 +619,7 @@ function routeOf(req: Request): string {
   const sp = new URL(req.url).searchParams;
   if (sp.has("admin") || sp.has("adminlogin") || sp.has("members")) return `admin:${(sp.get("admin") ?? (sp.has("adminlogin") ? "login" : "members")).slice(0, 20)}`;
   if (sp.has("account")) return `account:${(sp.get("account") ?? "").slice(0, 20)}`;
-  for (const k of ["ipcheck", "health", "mailing", "mailoff", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "find", "aisheet", "relate", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
+  for (const k of ["ipcheck", "health", "mailing", "mailoff", "pv", "config", "signup", "trial", "awards", "awardmeta", "corps", "find", "aisheet", "relate", "perfcheck", "reqcheck", "patents", "perf", "ntce", "opening", "presence", "bizno"]) if (sp.has(k)) return k;
   return "other";
 }
 

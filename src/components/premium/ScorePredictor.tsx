@@ -876,7 +876,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     return [...new Set(out)].slice(0, 12);
   }, [active, docs]);
   const sheetPeriod = useMemo(() => active
-    ? sheetPerfPeriod(active.items.filter((i) => i.kind === "performance").flatMap((i) => [i.label, i.basis ?? "", ...(i.recognition ?? [])]), active.recognition ?? [])
+    ? sheetPerfPeriod(active.items.filter((i) => i.kind === "performance").flatMap((i) => [i.label, i.basis ?? "", ...(i.bands ?? []).map((b) => b.cond), ...(i.recognition ?? [])]), active.recognition ?? [])
     : undefined, [active]);
   // 참가 예상 기업 (업체별 예상 점수·투찰금액 계산용): 나라장터는 낙찰 결과로 본 예측의 목록, 국방전자조달·누리장터는 같은 기관·비슷한 공고의 지난 개찰 1~5위
   const rivalRaw = useMemo(() => {

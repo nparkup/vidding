@@ -100,18 +100,20 @@ const bidCls = (bid: Bid): NtceClass | undefined => {
 };
 
 /** 나라장터 낙찰 이력에서 이 공고와 같은 종류의 실적 합 (우리 회사 유사 실적과 같은 판정) */
-export function rivalPerf(bid: Bid, wins: AwardWin[], from: string): { amount: number; count: number } {
+export function rivalPerf(bid: Bid, wins: AwardWin[], from: string): { amount: number; count: number; wins: { amount: number; date: string }[] } {
   const t = { title: bid.title, cls: bidCls(bid) };
   const seen = new Set<string>();
   let amount = 0, count = 0;
+  const list: { amount: number; date: string }[] = [];
   for (const w of wins) {
     if (w.date < from || w.bidNtceNo === bid.bidNtceNo || seen.has(w.bidNtceNo)) continue;
     if (!judgeSimilarity(t, { title: w.title, cls: w.cls }).level) continue;
     seen.add(w.bidNtceNo);
     amount += w.amount;
     count++;
+    list.push({ amount: w.amount, date: w.date });
   }
-  return { amount, count };
+  return { amount, count, wins: list };
 }
 
 const ASSUMED: Partial<Record<ItemKind, (c: CompanyInput) => string>> = {
@@ -155,6 +157,8 @@ export function estimateRivalBid(c: RivalCandidate, d: RivalData, ctx: {
     const p = rivalPerf(bid, d.wins, ctx.perfFrom);
     co.pastPerformance = p.amount;
     co.perfSource = p.count ? `나라장터 낙찰 ${p.count}건 추정` : undefined;
+    co.perfWins = p.wins;
+    co.perfAsOf = bid.postedAt?.slice(0, 10);
     if (kinds.has("performance")) out.facts.push(p.count ? `나라장터 유사 실적 ${p.count}건` : "나라장터 유사 실적 없음");
   } else if (kinds.has("performance")) out.assumed.push("유사 실적 없음");
   for (const k of ["credit", "staff", "capability", "techGrade", "qualitative", "bonus"] as ItemKind[]) {

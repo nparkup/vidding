@@ -15,7 +15,7 @@ import { PERF_CHECK_MAX, type PerfCheckResult } from "@/lib/perfCheck";
 /** 분류를 조회할 낙찰 건 수 상한. 넘는 건은 공고명 키워드로만 판정한다 */
 const MAX_CLASSIFY = 60;
 
-export interface PerfSummary { amount: number; count: number }
+export interface PerfSummary { amount: number; count: number; wins?: { amount: number; date: string }[] }
 
 interface Row extends PerfWin { cls?: NtceClass; level: SimLevel | null; why: string }
 
@@ -234,7 +234,7 @@ export function PerfLookup({ api, bid, bizno, since, sheetPeriod, rules, checkAp
   const included = (r: Row) => (r.level ? !off.has(keyOf(r)) : on.has(keyOf(r)));
   const summary = useMemo<PerfSummary>(() => {
     const inc = shown.filter(included);
-    return { amount: inc.reduce((n, r) => n + r.amount, 0), count: inc.length };
+    return { amount: inc.reduce((n, r) => n + r.amount, 0), count: inc.length, wins: inc.map((r) => ({ amount: r.amount, date: r.date })) };
   }, [shown, off, on]);
   const ready = phase === "done" && !checking;
   useEffect(() => { onChange(ready ? summary : { amount: 0, count: 0 }); }, [summary, ready, onChange]);

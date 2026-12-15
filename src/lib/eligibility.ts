@@ -14,7 +14,8 @@ import type { EvalBasis } from "./criteria";
 import type { CorpLookup } from "./corpLookup";
 import type { NoticeInfo } from "./noticeInfo";
 import type { NoticeCriteria } from "./noticeCriteria";
-import { REQ_TITLE, codesText, reqCodesText } from "./noticeReqs";
+import { REQ_TITLE, codesText, reqCodesText, type NoticeReq } from "./noticeReqs";
+import { reqKey, type ReqJudgment } from "./reqCheck";
 
 /** 업종의 근거법령 (조달청 업종 및 근거법규서비스) */
 export interface IndustryLaw {
@@ -142,7 +143,7 @@ export interface GoodsInfo {
   smallBizOnly?: boolean;
 }
 
-export function judgeEligibility(q: BidQual | undefined, corp: CorpLookup, bizType?: string, now = new Date(), goods?: GoodsInfo, notice?: Pick<NoticeCriteria, "reqs" | "smeExempt">): Eligibility {
+export function judgeEligibility(q: BidQual | undefined, corp: CorpLookup, bizType?: string, now = new Date(), goods?: GoodsInfo, notice?: Pick<NoticeCriteria, "reqs" | "smeExempt">, judged?: Record<string, ReqJudgment>): Eligibility {
   const checks: Check[] = [];
   const { nts, nara, errors } = corp;
   const by = q?.registerBy ? ` 입찰참가자격 등록 마감(${q.registerBy})까지` : " 입찰참가자격 등록 마감 전까지";
@@ -257,6 +258,15 @@ export function judgeEligibility(q: BidQual | undefined, corp: CorpLookup, bizTy
   const today = now.toISOString().slice(0, 10);
   const held = new Set((nara?.industries ?? []).filter((i) => i.code && (!i.expiresAt || i.expiresAt >= today)).map((i) => i.code));
   const front: Check[] = [];
+  // 업종코드 없이 글로 적은 요건: 요건 판정(reqCheck.ts)이 회사 등록 업종으로 분명히 가린 것만 가능·불가로 쓴다
+  const byJudged = (r: NoticeReq, label: string): Check | undefined => {
+    const j = judged?.[reqKey(r)];
+    if (!j || j.verdict === "모름" || !j.codes.length) return undefined;
+    const what = j.codes.map((c, i) => `${c} ${j.names[i] ?? ""}`.trim()).join(", ");
+    return j.verdict === "가능"
+      ? { label, verdict: "가능", detail: `공고서가 요구한 ${r.label}을 나라장터 등록 업종 ${what}으로 갖춘 것으로 확인했습니다.` }
+      : { label, verdict: "불가", detail: `공고서가 요구한 ${r.label}은 업종 ${what}에 해당하는데, 나라장터 등록 업종에 없습니다. 이 요건을 갖췄다면 업종을 등록했는지 확인하세요.` };
+  };
   for (const r of notice?.reqs ?? []) {
     const label = `공고서 요건: ${REQ_TITLE[r.kind]}`;
     const who = r.who ? ` 참가 대상은 ${r.who}입니다.` : "";
@@ -265,9 +275,9 @@ export function judgeEligibility(q: BidQual | undefined, corp: CorpLookup, bizTy
         const have = r.codes.filter((c) => held.has(c));
         if (have.length === r.codes.length || (r.anyCode && have.length)) front.push({ label, verdict: "가능", detail: `공고서가 요구한 ${r.label}(업종코드 ${reqCodesText(r)})${r.anyCode ? " 중 하나" : ""}이 나라장터 등록 업종에 있습니다.` });
         else if (!have.length) front.push({ label, verdict: "불가", detail: `공고서는 ${r.label}(업종코드 ${reqCodesText(r)})을 갖춘 업체만 참가할 수 있다고 적었는데, 나라장터 등록 업종에 없습니다.${who}` });
-        else front.push({ label, verdict: "확인 필요", detail: `공고서가 요구한 업종코드 ${codesText(r.codes, r.names)} 중 ${codesText(have, r.names)}만 등록되어 있습니다.${who}` });
+        else front.push(byJudged(r, label) ?? { label, verdict: "확인 필요", detail: `공고서가 요구한 업종코드 ${codesText(r.codes, r.names)} 중 ${codesText(have, r.names)}만 등록되어 있습니다.${who}` });
       } else {
-        front.push({ label, verdict: "확인 필요", detail: `공고서는 ${r.label} 업체만 참가할 수 있다고 적었습니다.${who} 조회 자료로는 확인할 수 없어, 이 요건이 없으면 다른 조건을 갖춰도 참가할 수 없습니다.` });
+        front.push((nara?.industries.length ? byJudged(r, label) : undefined) ?? { label, verdict: "확인 필요", detail: `공고서는 ${r.label} 업체만 참가할 수 있다고 적었습니다.${who} 조회 자료로는 확인할 수 없어, 이 요건이 없으면 다른 조건을 갖춰도 참가할 수 없습니다.` });
       }
     } else if (r.kind === "direct") {
       const recs = corp.directProduction;
@@ -281,6 +291,8 @@ export function judgeEligibility(q: BidQual | undefined, corp: CorpLookup, bizTy
       if (c?.valid) front.push({ label, verdict: "가능", detail: `${r.label}이 유효합니다.` });
       else if (c === null) front.push({ label, verdict: "불가", detail: `공고서는 ${r.label}을 가진 업체만 참가할 수 있다고 적었는데, 조회된 확인서가 없습니다.` });
       else front.push({ label, verdict: "확인 필요", detail: `공고서는 ${r.label}을 가진 업체만 참가할 수 있다고 적었습니다.` });
+    } else if (r.kind === "bizscope" && nara?.industries.length && byJudged(r, label)) {
+      front.push(byJudged(r, label)!);
     } else {
       const what: Record<string, string> = {
         sme: `공고서는 ${r.label}를 가진 업체만 참가할 수 있다고 적었습니다. 공공구매종합정보망에서 확인서 발급과 유효기간을 확인하세요.`,

@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Bid } from "../types";
 import { adoptable } from "../criteria";
 import { CREDIT_GRADES, tidyItemLabel, type EvalItem, type EvalSheet, type ItemKind, type ScoreBand } from "../evalscore";
+import type { NoticeCriteria } from "../noticeCriteria";
 
 /**
  * 규칙 파서가 배점표를 못 읽은 공고의 첨부 본문을 Claude에 보내 그 공고의 배점표를 읽는다.
@@ -13,7 +14,7 @@ import { CREDIT_GRADES, tidyItemLabel, type EvalItem, type EvalSheet, type ItemK
  */
 
 /** 프롬프트·검증 규칙을 바꾸면 올린다 (캐시가 새로 만들어진다) */
-export const AI_SHEET_VERSION = 11;
+export const AI_SHEET_VERSION = 12;
 export const DEFAULT_AI_MODEL = "claude-haiku-5-5";
 
 /** 판독에 함께 보내는 공고 정보. estimated: 추정가격 (금액 구간별 표에서 열을 고를 때) */
@@ -37,9 +38,14 @@ export interface AiSheetResult {
   at: string;
   status: "ok" | "none" | "rejected" | "error";
   sheet?: EvalSheet;
+  /** 공고서 기준 문장에서 함께 읽은 값 (기준금액·낙찰하한율·실적 인정 기간·범위). 원문에 있는 문장만. 화면은 규칙으로 못 찾은 값만 채운다 */
+  facts?: AiFacts;
   reason?: string;
   usage?: { input: number; output: number };
 }
+
+/** 판독이 함께 읽는 공고서 기준 값 (NoticeCriteria 와 같은 모양) */
+export type AiFacts = Pick<NoticeCriteria, "refAmount" | "lowerLimit" | "recognition">;
 
 /* ---------- 보낼 본문 고르기 ---------- */
 
@@ -88,8 +94,22 @@ const nullable = (t: string) => ({ type: [t, "null"] });
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["found", "decides_award", "reason", "table_quote", "stated_total", "tech_total", "price_total", "tech_scale", "pass", "panel_rule", "items"],
+  required: ["found", "decides_award", "reason", "table_quote", "stated_total", "tech_total", "price_total", "tech_scale", "pass", "panel_rule", "items", "facts"],
   properties: {
+    facts: {
+      type: "object",
+      additionalProperties: false,
+      description: "배점표와 별도로 공고서·평가기준 문장에 적힌 값. 본문에 없으면 null·빈 문자열",
+      required: ["ref_amount", "ref_amount_quote", "lower_limit", "lower_limit_quote", "perf_period_quote", "perf_scope_quote"],
+      properties: {
+        ref_amount: { ...nullable("number"), description: "이행실적·수행실적 평가의 기준금액(원). 예: '기준금액은 추정가격의 1배' 처럼 금액이 아니라 배수만 적혀 있으면 null" },
+        ref_amount_quote: { type: "string", description: "기준금액을 적은 원문 문장 그대로" },
+        lower_limit: { ...nullable("number"), description: "이 공고의 낙찰하한율(%). 예: 87.745" },
+        lower_limit_quote: { type: "string", description: "낙찰하한율을 적은 원문 문장 그대로" },
+        perf_period_quote: { type: "string", description: "실적 인정 기간을 적은 원문 문장 그대로 (예: '최근 5년 이내 준공된 실적', '2021.1.1 이후 실적')" },
+        perf_scope_quote: { type: "string", description: "실적으로 인정하는 사업의 범위(동일·유사 용역의 정의)를 적은 원문 문장 그대로 (예: '유사용역이란 건물위생관리 용역을 말한다')" },
+      },
+    },
     found: { type: "boolean", description: "이 공고에 적용되는 배점표(평가항목별 배점)가 본문에 있으면 true" },
     decides_award: { type: "boolean", description: "이 배점표로 낙찰자(또는 협상적격자·적격자·선정 대상)를 정하면 true. 계약 뒤 착공 전 안전수준 평가, 계약이행 실적평가처럼 낙찰 이후에 쓰는 표면 false" },
     reason: { type: "string", description: "판단 근거 한두 문장. 못 찾았으면 그 이유" },
@@ -177,7 +197,8 @@ const SYSTEM = `당신은 한국 공공조달(나라장터) 입찰공고의 첨�
 - 공고에 붙은 기준(세부기준 지침 전문)에 여러 용역 종류의 표가 있으면, 공고서가 적용한다고 적은 표(예: 별표 1-1 단순노무 용역)를 고릅니다.
 - "재무비율 또는 신용평가등급(입찰자 선택)", "택1"처럼 둘 중 하나로 평가하는 항목은 한 항목(배점 한 번)으로 쓰고 다른 평가 방식은 criteria 에 적습니다. 두 방식을 따로 더하지 않습니다.
 - 지역업체 참여도처럼 표에 배점이 있는 항목은 다른 항목에 합산해 평가한다고 적혀 있어도 항목으로 씁니다.
-- 기술평가표가 100점 만점이고 공고 문장이 기술평가 점수를 N점 만점(기술 N%)으로 환산한다고 적었으면, 표 배점은 원문 그대로 쓰고 tech_scale 에 N과 그 문장을 적고, 입찰가격 배점(100−N)은 price_total 에 적습니다.`;
+- 기술평가표가 100점 만점이고 공고 문장이 기술평가 점수를 N점 만점(기술 N%)으로 환산한다고 적었으면, 표 배점은 원문 그대로 쓰고 tech_scale 에 N과 그 문장을 적고, 입찰가격 배점(100−N)은 price_total 에 적습니다.
+- facts 에는 배점표를 찾았든 못 찾았든 공고서·평가기준 문장에 적힌 기준금액, 낙찰하한율, 실적 인정 기간, 실적 인정 범위(동일·유사 사업의 정의)를 원문 문장 그대로 적습니다. 다른 공고·다른 금액 구간의 값이나 일반 설명은 적지 않습니다. 없으면 null·빈 문자열입니다.`;
 
 export async function readSheetWithAI(
   client: Anthropic,
@@ -208,15 +229,17 @@ export async function readSheetWithAI(
   let out: AiOut;
   try { out = JSON.parse(raw) as AiOut; } catch { return { model, status: "error", reason: "JSON 해석 실패", usage }; }
   opts.onRaw?.(out);
-  if (!out.found) return { model, status: "none", reason: out.reason.slice(0, 200), usage };
-  if (!out.decides_award) return { model, status: "none", reason: `낙찰자 결정용 평가표가 아님: ${out.reason}`.slice(0, 200), usage };
+  const facts = factsOf(out, text);
+  const fx = facts ? { facts } : {};
+  if (!out.found) return { model, status: "none", reason: out.reason.slice(0, 200), usage, ...fx };
+  if (!out.decides_award) return { model, status: "none", reason: `낙찰자 결정용 평가표가 아님: ${out.reason}`.slice(0, 200), usage, ...fx };
   const r = toSheet(out, text, bid, model);
-  if (!r.sheet) return { model, status: "rejected", reason: r.reason, usage };
+  if (!r.sheet) return { model, status: "rejected", reason: r.reason, usage, ...fx };
   // 나라장터에 등록된 기술·가격 배점과도 맞아야 화면에서 쓴다
   if (!adoptable(r.sheet, { techRatio: opts.techRatio, priceRatio: opts.priceRatio, method: bid.contractMethod === "적격심사" ? "적격심사" : undefined })) {
-    return { model, status: "rejected", reason: bid.contractMethod === "적격심사" && !r.sheet.items.some((i) => i.kind === "price") ? "적격심사인데 입찰가격 배점이 없는 표 (계약 전 안전보건 평가표 등)" : "나라장터 기술·가격 배점과 다름", usage };
+    return { model, status: "rejected", reason: bid.contractMethod === "적격심사" && !r.sheet.items.some((i) => i.kind === "price") ? "적격심사인데 입찰가격 배점이 없는 표 (계약 전 안전보건 평가표 등)" : "나라장터 기술·가격 배점과 다름", usage, ...fx };
   }
-  return { model, status: "ok", sheet: r.sheet, usage };
+  return { model, status: "ok", sheet: r.sheet, usage, ...fx };
 }
 
 /** 중계 서버가 쓰는 진입점: 빌드가 만든 입력 하나를 읽는다 */
@@ -241,6 +264,25 @@ export interface AiOut {
   pass: { kind: "total" | "techRatio" | "none"; value: number | null; quote: string };
   panel_rule: string | null;
   items: AiItem[];
+  facts?: { ref_amount: number | null; ref_amount_quote: string; lower_limit: number | null; lower_limit_quote: string; perf_period_quote: string; perf_scope_quote: string };
+}
+
+/** 판독이 함께 읽은 공고서 값: 원문에 그 문장이 있고 숫자가 문장에 있을 때만 받는다 */
+export function factsOf(out: AiOut, text: string): AiFacts | undefined {
+  const f = out.facts;
+  if (!f) return undefined;
+  const flat = squash(text);
+  const inText = (q: string) => {
+    const pieces = q.split(/\.{3,}|…/).map(squash).filter((p) => p.length >= 6);
+    return pieces.length > 0 && pieces.reduce((a, p) => a + p.length, 0) >= 8 && pieces.every((p) => flat.includes(p));
+  };
+  const tidy = (q: string) => q.replace(/\s+/g, " ").trim().slice(0, 160);
+  const r: AiFacts = {};
+  if (f.ref_amount && f.ref_amount >= 1_000_000 && f.ref_amount <= 1e13 && inText(f.ref_amount_quote)) r.refAmount = { value: Math.round(f.ref_amount), quote: tidy(f.ref_amount_quote) };
+  if (f.lower_limit && f.lower_limit >= 60 && f.lower_limit < 100 && inText(f.lower_limit_quote) && f.lower_limit_quote.replace(/\s/g, "").includes(String(f.lower_limit))) r.lowerLimit = { value: f.lower_limit, quote: tidy(f.lower_limit_quote) };
+  const recog = [f.perf_scope_quote, f.perf_period_quote].filter((q) => q && inText(q) && /(실적|용역|공사|납품|준공|이행)/.test(q)).map(tidy);
+  if (recog.length) r.recognition = [...new Set(recog)];
+  return Object.keys(r).length ? r : undefined;
 }
 
 const squash = (s: string) => s.replace(/[\s·ㆍ・,.()\[\]（）「」『』"'“”‘’\-–—:：/]/g, "");

@@ -1,5 +1,6 @@
 import CODES from "./industryCodes.json";
 import type { NoticeReq } from "./noticeReqs";
+import { pickCandidates } from "./reqCheck";
 
 /**
  * 나라장터 업종코드 → 업종명 (조달청 나라장터 업종 및 근거법규서비스 getIndstrytyBaseLawrgltInfoList).
@@ -21,4 +22,9 @@ export function nameReqCodes(reqs?: NoticeReq[]): void {
     r.names = names;
     if (/^업종코드 [\d, ]+$/.test(r.label)) r.label = r.codes.map((c) => names[c] ?? `업종코드 ${c}`).join(r.anyCode ? " 또는 " : "·");
   }
+}
+
+/** 참가자격 요건 판정(reqCheck.ts)에 붙이는 업종 후보: 요건 문장과 이름 낱말이 겹치는 업종 */
+export function industryCandidates(text: string): { code: string; name: string }[] {
+  return pickCandidates(TABLE, text);
 }

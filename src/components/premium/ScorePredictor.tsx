@@ -12,10 +12,12 @@ import {
 } from "@/lib/evalscore";
 import { adoptable, bidSheet, coarseSheet, TECH_GRADES } from "@/lib/criteria";
 import type { NoticeCriteria } from "@/lib/noticeCriteria";
+import type { AiFacts } from "@/lib/nara/aiSheet";
 import { won, wonFull } from "@/lib/format";
 import { normalizeBizno, validBizno, type CorpLookup } from "@/lib/corpLookup";
 import { CorpSearch } from "@/components/CorpSearch";
 import { judgeEligibility, type BidQual, type Eligibility, type Verdict } from "@/lib/eligibility";
+import { reqKey, reqsToAsk, type ReqCheckResult, type ReqJudgment } from "@/lib/reqCheck";
 import type { Bid, BidAttachment } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
 import { bidNoOf, findBidById, g2bBidUrl } from "@/lib/findBid";
@@ -129,12 +131,30 @@ async function loadAiSheet(bid: Bid): Promise<{ sheet: EvalSheet | null; notice?
   const r = await fetch(`${CORP_API}?${new URLSearchParams({ aisheet: bid.id })}`);
   if (!r.ok) throw new Error(`배점표 판독 ${r.status}`);
   // 빌드가 첨부를 다 읽지 못한 공고는 중계 서버가 공고서 문장 기준(통과점수·하한율 등)과 정량평가 표도 함께 읽어 준다
-  const j = (await r.json()) as { status: string; sheet?: EvalSheet; notice?: NoticeCriteria; quant?: BidDocs["quant"] };
-  const extra = { notice: j.notice, quant: j.quant };
+  const j = (await r.json()) as { status: string; sheet?: EvalSheet; notice?: NoticeCriteria; quant?: BidDocs["quant"]; facts?: AiFacts };
+  const extra = { notice: withFacts(j.notice, j.facts), quant: j.quant };
   if (j.status !== "ok" || !j.sheet) return { sheet: null, ...extra };
   // 예전에 저장된 판독 결과의 제목·메모에 남은 'AI 판독' 표기를 지운다
   const clean = (s: string) => s.replace(/\s*\(AI 판독\)/g, "").replace(/^AI 판독:\s*/, "배점표 원문: ");
   return { sheet: { ...j.sheet, title: clean(j.sheet.title), notes: j.sheet.notes.map(clean) }, ...extra };
+}
+
+/** 공고서 기준 문장: 규칙으로 찾은 값을 먼저 쓰고, 못 찾은 값(기준금액·하한율)만 판독 값으로 채운다. 실적 인정 문장은 합친다 */
+function withFacts(notice: NoticeCriteria | undefined, facts: Partial<NoticeCriteria> | undefined): NoticeCriteria | undefined {
+  if (!facts) return notice;
+  const n: NoticeCriteria = { ...(notice ?? {}) };
+  if (!n.refAmount && facts.refAmount) n.refAmount = facts.refAmount;
+  if (!n.lowerLimit && facts.lowerLimit) n.lowerLimit = facts.lowerLimit;
+  if (!n.pass && facts.pass) n.pass = facts.pass;
+  if (facts.recognition?.length) n.recognition = [...new Set([...(n.recognition ?? []), ...facts.recognition])];
+  if (!n.reqs && facts.reqs) n.reqs = facts.reqs;
+  if (!n.qualify && facts.qualify) n.qualify = facts.qualify;
+  if (!n.standard && facts.standard) n.standard = facts.standard;
+  if (!n.tier && facts.tier) n.tier = facts.tier;
+  if (!n.trustRange && facts.trustRange) n.trustRange = facts.trustRange;
+  if (!n.financeBase && facts.financeBase) n.financeBase = facts.financeBase;
+  if (!n.smeExempt && facts.smeExempt) n.smeExempt = facts.smeExempt;
+  return n;
 }
 
 /**
@@ -562,7 +582,11 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
       if (!d.sheet && d.ai && STATIC && CORP_API) {
         setAiRead("reading");
         loadAiSheet(bid)
-          .then(({ sheet: s }) => { if (!alive) return; if (s) { setDocs({ ...d, sheet: s, sheetFile: undefined }); setAiRead("done"); } else setAiRead("none"); })
+          .then(({ sheet: s, notice }) => {
+            if (!alive) return;
+            const nd = notice ? { ...d, notice: withFacts(d.notice, notice) } : d;
+            if (s) { setDocs({ ...nd, sheet: s, sheetFile: undefined }); setAiRead("done"); } else { if (notice) setDocs(nd); setAiRead("none"); }
+          })
           .catch(() => alive && setAiRead("fail"));
       } else if (!d.sheet) setAiRead("none");
       return () => { alive = false; };
@@ -579,7 +603,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
         loadAiSheet(bid)
           .then(({ sheet: s, notice, quant }) => {
             if (!alive) return;
-            const more = { notice: d.notice ?? notice, quant: d.quant ?? quant };
+            const more = { notice: d.notice ? withFacts(d.notice, notice) : notice, quant: d.quant ?? quant };
             if (s) { setDocs({ ...d, ...more, sheet: s, sheetFile: undefined }); setAiRead("done"); } else { if (notice || quant) setDocs({ ...d, ...more }); setAiRead(d.sheet ? "done" : "none"); }
           })
           .catch(() => alive && setAiRead("fail"));
@@ -660,7 +684,34 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     });
   }, [bid, analysis, result, fc, co.bidRate, co.proposal, active]);
   // 참가자격 판정: 사업자번호를 조회하고 공고 자료가 오면 판정한다. 불가면 예상 점수 대신 사유를 보여 준다
-  const eligibility = useMemo(() => (corp && docs && bid ? judgeEligibility(docs.qual, corp, bid.bizType ?? "용역", new Date(), { itemNo: bid.cls?.no, itemName: bid.cls?.nm, smallBizOnly: bid.smallBizOnly }, docs.notice) : null), [corp, docs, bid]);
+  // 업종코드 없이 글로 적은 허가·지정 요건: 회사 등록 업종과 맞춰 본 판정을 받는다 (받는 동안은 참가자격을 '확인 중'으로 둔다, 최대 15초)
+  const reqAsk = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const held = (corp?.nara?.industries ?? []).filter((i) => i.code && (!i.expiresAt || i.expiresAt >= today));
+    const reqs = reqsToAsk(docs?.notice?.reqs, new Set(held.map((i) => i.code)));
+    if (!reqs.length || !held.length) return null;
+    return { key: `${bid?.id}|${corp?.bizno}|${reqs.map(reqKey).join("~")}`, reqs, body: JSON.stringify({ reqs: reqs.map((r) => ({ kind: r.kind, label: r.label, quote: r.quote })), held: held.map((i) => ({ code: i.code, name: i.name })) }) };
+  }, [corp, docs, bid]);
+  const [reqJudged, setReqJudged] = useState<{ k: string; map: Record<string, ReqJudgment> } | null>(null);
+  useEffect(() => {
+    if (!reqAsk) return;
+    if (!STATIC || !CORP_API) { setReqJudged({ k: reqAsk.key, map: {} }); return; }
+    let alive = true;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 15000);
+    fetch(`${CORP_API}?reqcheck=1`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: reqAsk.body, signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: ReqCheckResult | null) => {
+        const map: Record<string, ReqJudgment> = {};
+        if (j?.status === "ok" && j.items) reqAsk.reqs.forEach((r, i) => { if (j.items![i]) map[reqKey(r)] = j.items![i]; });
+        if (alive) setReqJudged({ k: reqAsk.key, map });
+      })
+      .catch(() => alive && setReqJudged({ k: reqAsk.key, map: {} }))
+      .finally(() => clearTimeout(timer));
+    return () => { alive = false; clearTimeout(timer); ctl.abort(); };
+  }, [reqAsk]);
+  const reqPending = !!reqAsk && reqJudged?.k !== reqAsk.key;
+  const eligibility = useMemo(() => (corp && docs && bid && !reqPending ? judgeEligibility(docs.qual, corp, bid.bizType ?? "용역", new Date(), { itemNo: bid.cls?.no, itemName: bid.cls?.nm, smallBizOnly: bid.smallBizOnly }, docs.notice, reqJudged?.map) : null), [corp, docs, bid, reqPending, reqJudged]);
   /** 예상 점수를 보여 줄 단계: 조회 기능이 없는 미리보기는 직접 입력값으로 바로 계산한다 */
   const scoreStage: "criteria" | "checking" | "blocked" | "score" = !CORP_API
     ? "score"
@@ -793,6 +844,17 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needPatent, patentNo]);
+  // 실적 인정 기준 문장: 평가표 실적 항목(이름·원문·인정 기준·세부 기준), 평가표·공고서의 인정 문장, 참가자격의 실적 줄
+  const perfRules = useMemo(() => {
+    const perf = (active?.items ?? []).filter((i) => i.kind === "performance");
+    const out = [
+      ...perf.flatMap((i) => [`${i.label}${i.max ? ` (${i.max}점)` : ""}${i.basis ? `: ${i.basis}` : ""}`, ...(i.recognition ?? []), ...(i.criteria ?? [])]),
+      ...(active?.recognition ?? []),
+      ...(docs?.notice?.recognition ?? []),
+      ...(docs?.notice?.qualify ?? []).filter((q) => /실적/.test(q)),
+    ].map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t.length >= 4);
+    return [...new Set(out)].slice(0, 12);
+  }, [active, docs]);
   const sheetPeriod = useMemo(() => active
     ? sheetPerfPeriod(active.items.filter((i) => i.kind === "performance").flatMap((i) => [i.label, i.basis ?? "", ...(i.recognition ?? [])]), active.recognition ?? [])
     : undefined, [active]);
@@ -1284,7 +1346,7 @@ null
         <h3 className="text-lg font-bold">입찰 기업 참가자격</h3>
         <p className="mt-1 text-sm text-ink-500">1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 정보에 채웠습니다.</p>
         {corp && <EligibilityPanel result={eligibility} />}
-        {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} onChange={onPerf} />}
+        {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} rules={perfRules} checkApi={STATIC && CORP_API ? CORP_API : undefined} onChange={onPerf} />}
       </div>
       <div className="min-w-0">
           <TrialNote state={trial} />
@@ -1404,7 +1466,7 @@ null
             {corp && (
               <CorpPanel corp={corp} />
             )}
-            {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} onChange={onPerf} />}
+            {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} rules={perfRules} checkApi={STATIC && CORP_API ? CORP_API : undefined} onChange={onPerf} />}
           </div>
         </div>
       </section>

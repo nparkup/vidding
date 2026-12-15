@@ -915,27 +915,72 @@ function scoreByBands(bands: ScoreBand[], value: number): { points: number; band
   return hit ? { points: hit.points, band: hit } : { points: 0 };
 }
 
-/** "5천만원", "1억 5천만원", "3억원" 같은 금액 문구를 원으로 바꾼다 */
+/** "5천만원", "1억 5천만원", "10억 이상", "500,000,000원" 같은 금액 문구를 원으로 바꾼다 */
 function wonOf(t: string): number | undefined {
-  const m = t.replace(/[,\s]/g, "").match(/(?:(\d+(?:\.\d+)?)억)?(?:(\d+(?:\.\d+)?)천만|(\d+(?:\.\d+)?)백만|(\d+(?:\.\d+)?)만)?원/);
-  if (!m || !(m[1] || m[2] || m[3] || m[4])) return undefined;
-  return Number(m[1] ?? 0) * 1e8 + Number(m[2] ?? 0) * 1e7 + Number(m[3] ?? 0) * 1e6 + Number(m[4] ?? 0) * 1e4;
+  const f = t.replace(/[,\s]/g, "");
+  const m = f.match(/(?:(\d+(?:\.\d+)?)억)?(?:(\d+(?:\.\d+)?)천만|(\d+(?:\.\d+)?)백만|(\d+(?:\.\d+)?)만)?원?/g)?.find((x) => /억|만/.test(x));
+  if (m) {
+    const g = m.match(/(?:(\d+(?:\.\d+)?)억)?(?:(\d+(?:\.\d+)?)천만|(\d+(?:\.\d+)?)백만|(\d+(?:\.\d+)?)만)?/)!;
+    const v = Number(g[1] ?? 0) * 1e8 + Number(g[2] ?? 0) * 1e7 + Number(g[3] ?? 0) * 1e6 + Number(g[4] ?? 0) * 1e4;
+    if (v > 0) return v;
+  }
+  const raw = f.match(/(\d{5,})원/);
+  return raw ? Number(raw[1]) : undefined;
 }
 
-/** 건수 구간 문구의 조건 (건당 최소 금액, 최근 N년) */
-function perfCountRule(bands: ScoreBand[]): { minEach?: number; years?: number } {
-  const text = bands.map((b) => b.cond).join(" ");
-  const each = text.match(/(?:건당|1건당|단일|건별)[^0-9]{0,12}([0-9.,\s]+(?:억|천만|백만|만)?[^가-힣]{0,3}(?:\d+(?:천만|백만|만))?\s*원)\s*이상/);
+/**
+ * 공고가 정한 유사 실적 계산 방식. 배점표 구간 문구·항목 설명·세부 기준에서 읽는다.
+ * - count: 인정 실적 건수 ("N건 이상", 건당 최소 금액이 있으면 그 이상만)
+ * - single: 단일 계약(1건) 중 가장 큰 실적 ("단일 실적", "1건의 실적")
+ * - sum: 인정 실적 금액 합계 (기본, "누적·합산")
+ * 구간이 금액(원)이면 wonBands 에 구간별 하한 금액, 비율(%·배)이면 기준금액 대비 % 로 비교한다
+ */
+interface PerfMethod { how: "count" | "single" | "sum"; years?: number; minEach?: number; wonBands?: number[] }
+
+const PERF_SINGLE_RE = /단일\s*(계약|용역|공사|사업|실적|건)|1\s*건의?\s*(실적|계약|금액|용역|공사)|한\s*건의?\s*(실적|계약|금액)|최대\s*(단일\s*)?실적|건별\s*최고/;
+const PERF_SUM_RE = /누적|합산|합계|총\s*실적|실적\s*총액/;
+
+function perfMethod(it: EvalItem): PerfMethod {
+  const bands = it.bands ?? [];
+  const condText = bands.map((b) => b.cond).join(" ");
+  const text = [condText, it.label, it.basis ?? "", ...(it.criteria ?? []), ...(it.recognition ?? [])].join(" ");
   const yrs = text.match(/최근\s*(\d{1,2})\s*년/);
-  return { minEach: each ? wonOf(each[1]) : undefined, years: yrs ? Number(yrs[1]) : undefined };
+  const years = yrs ? Number(yrs[1]) : undefined;
+  if (bands[0]?.unit === "건" || (bands.length && bands.every((b) => /\d+\s*(건|개)\s*(이상|이하|미만|초과)?/.test(b.cond)) && !/%|배/.test(condText))) {
+    const each = text.match(/(?:건당|1건당|단일|건별)[^0-9]{0,12}([0-9.,\s]+(?:억|천만|백만|만)?[^가-힣]{0,3}(?:\d+(?:천만|백만|만))?\s*원)\s*이상/);
+    return { how: "count", years, minEach: each ? wonOf(each[1]) : undefined };
+  }
+  const how = PERF_SINGLE_RE.test(text) && !PERF_SUM_RE.test(condText) ? "single" : "sum";
+  // 구간이 기준금액 대비 비율이 아니라 금액(원)으로 적힌 표: "10억원 이상 10점 / 5억원 이상 8점 / 5억원 미만 6점"
+  const wonBands = bands.length && !/%|배/.test(condText) && bands.every((b) => wonOf(b.cond) !== undefined)
+    ? bands.map((b) => (/이상|초과/.test(b.cond) ? wonOf(b.cond) ?? 0 : 0))
+    : undefined;
+  return { how, years, wonBands };
 }
 
-/** 건수로 평가하는 실적: 공고 문구의 건당 최소 금액·최근 N년에 맞는 낙찰 건수 */
-function perfCount(bands: ScoreBand[], c: CompanyInput): number {
-  const { minEach, years } = perfCountRule(bands);
+/** 공고 방식대로 센 실적: 인정 기간 안의 낙찰 건과 직접 입력 금액 */
+function perfOf(m: PerfMethod, c: CompanyInput): { value: number; n: number; manual: number } {
+  const all = c.perfWins ?? [];
+  const manual = Math.max(0, c.pastPerformance - all.reduce((n, w) => n + w.amount, 0));
   const asOf = c.perfAsOf ? new Date(`${c.perfAsOf.slice(0, 10)}T00:00:00+09:00`) : new Date();
-  const from = years ? new Date(asOf.getFullYear() - years, asOf.getMonth(), asOf.getDate()).toISOString().slice(0, 10) : "";
-  return (c.perfWins ?? []).filter((w) => (!minEach || w.amount >= minEach) && (!from || w.date.slice(0, 10) >= from)).length;
+  const from = m.years ? new Date(asOf.getFullYear() - m.years, asOf.getMonth(), asOf.getDate()).toISOString().slice(0, 10) : "";
+  const wins = all.filter((w) => !from || w.date.slice(0, 10) >= from);
+  if (m.how === "count") {
+    const n = wins.filter((w) => !m.minEach || w.amount >= m.minEach).length;
+    return { value: n, n, manual };
+  }
+  if (m.how === "single") return { value: Math.max(0, manual, ...wins.map((w) => w.amount)), n: wins.length, manual };
+  return { value: wins.reduce((n, w) => n + w.amount, 0) + manual, n: wins.length, manual };
+}
+
+/** 실적 계산 방식 설명 (화면 근거 문구) */
+function perfWhat(m: PerfMethod, c: CompanyInput, v: { value: number; manual: number }, amt: number, amtLabel: string): string {
+  const cond = [m.years ? `최근 ${m.years}년` : "", m.minEach ? `건당 ${won(m.minEach)} 이상` : ""].filter(Boolean).join(", ");
+  const src = c.perfSource ? `, ${c.perfSource}` : "";
+  if (m.how === "count") return `유사 실적 ${v.value}건 (공고 기준: 건수${cond ? `, ${cond}` : ""}${src}${v.manual > 0 ? "; 직접 입력 금액은 건수에 넣지 않음" : ""})`;
+  const kind = m.how === "single" ? "단일 계약 최대 실적" : "유사 실적 합계";
+  const head = m.wonBands || !(amt > 0) ? `${kind} ${won(v.value)}` : `${kind} ${won(v.value)}, ${amtLabel} 대비 ${Math.round((v.value / amt) * 100)}%`;
+  return `${head} (공고 기준: ${m.how === "single" ? "단일 계약 금액" : "금액 합계"}${cond ? `, ${cond}` : ""}${src})`;
 }
 
 /** 회사 값을 구간 단위에 맞춰 꺼낸다. 맞는 값이 없으면 undefined (기본 규칙으로 계산) */
@@ -943,8 +988,12 @@ function bandValue(it: EvalItem, c: CompanyInput, amt: number): number | undefin
   const unit = it.bands?.[0]?.unit;
   if (!unit) return undefined;
   if (unit === "grade") return it.kind === "credit" ? (c.creditGrade === "없음" ? CREDIT_GRADES.length - 1 : CREDIT_GRADES.indexOf(c.creditGrade)) : undefined;
-  if (unit === "%") return it.kind === "performance" && amt > 0 ? (c.pastPerformance / amt) * 100 : undefined;
-  if (unit === "건") return it.kind === "performance" ? perfCount(it.bands!, c) : undefined;
+  if (it.kind === "performance") {
+    const m = perfMethod(it);
+    const v = perfOf(m, c).value;
+    if (m.how === "count" || m.wonBands) return v;
+    return unit === "%" && amt > 0 ? (v / amt) * 100 : undefined;
+  }
   if (unit === "명") return it.kind === "staff" ? c.techStaff : undefined;
   if (unit === "년") return it.kind === "years" ? c.years : undefined;
   return undefined;
@@ -1015,17 +1064,20 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
     // 실적계수 방식 (공사 시공경험)
     if (it.perfLinear && it.kind === "performance" && it.max > 0) {
       if (!(amt > 0)) return { ...it, score: 0, ratio: 0, lost: 0, unknown: true, reason: `${amtLabel}이 없는 공고라 실적계수를 계산할 수 없습니다` };
-      const coef = Math.min(1, c.pastPerformance / (amt * it.perfLinear));
+      const m = perfMethod(it);
+      const pv = perfOf(m.how === "count" ? { ...m, how: "sum" } : m, c).value;
+      const coef = Math.min(1, pv / (amt * it.perfLinear));
       const s = it.max * coef;
-      return { ...it, score: round2(s), ratio: coef, reason: `실적계수 ${coef.toFixed(3)} = 실적 ${won(c.pastPerformance)} ÷ (${amtLabel} × ${it.perfLinear})${c.perfSource ? `, ${c.perfSource}` : ""}`, lost: round2(it.max - s) };
+      return { ...it, score: round2(s), ratio: coef, reason: `실적계수 ${coef.toFixed(3)} = ${m.how === "single" ? "단일 계약 최대 실적" : "실적"} ${won(pv)} ÷ (${amtLabel} × ${it.perfLinear})${m.years ? `, 최근 ${m.years}년` : ""}${c.perfSource ? `, ${c.perfSource}` : ""}`, lost: round2(it.max - s) };
     }
     const bv = it.bands?.length ? bandValue(it, c, amt) : undefined;
     if (bv !== undefined && it.bands && it.max > 0) {
-      const { points, band, merged } = scoreByBands(it.bands, bv);
+      const pm = it.kind === "performance" ? perfMethod(it) : undefined;
+      // 금액(원) 구간 표는 구간 하한을 원으로 바꿔 비교한다
+      const cmpBands = pm?.wonBands ? it.bands.map((b, i) => ({ ...b, min: pm.wonBands![i] })) : pm?.how === "count" ? it.bands.map((b) => ({ ...b, unit: "건" as const })) : it.bands;
+      const { points, band, merged } = scoreByBands(cmpBands, bv);
       const s = Math.min(it.max, points);
-      const cr = it.bands[0].unit === "건" ? perfCountRule(it.bands) : undefined;
-      const countWhat = cr ? `유사 실적 ${bv}건 (${[cr.years ? `최근 ${cr.years}년` : "", cr.minEach ? `건당 ${won(cr.minEach)} 이상` : ""].filter(Boolean).join(", ") || "인정 건"}${c.perfSource ? `, ${c.perfSource}` : ""}${/직접 입력/.test(c.perfSource ?? "") || (!c.perfSource && c.pastPerformance > 0) ? "; 직접 입력 금액은 건수에 넣지 않음" : ""})` : "";
-      const what = it.kind === "credit" ? gradeText : cr ? countWhat : it.kind === "performance" ? `유사 실적 ${Math.round(bv)}% (${amtLabel} 대비${c.perfSource ? `, ${c.perfSource}` : ""})` : it.kind === "staff" ? `기술인력 ${c.techStaff}명` : `업력 ${c.years}년`;
+      const what = it.kind === "credit" ? gradeText : pm ? perfWhat(pm, c, perfOf(pm, c), amt, amtLabel) : it.kind === "staff" ? `기술인력 ${c.techStaff}명` : `업력 ${c.years}년`;
       const where = sheet.source === "extracted" ? "공고 구간" : "기준표 구간";
       return { ...it, score: round2(s), ratio: s / it.max, reason: `${what} → ${where} ${band ? `'${band.cond}' ${round2(band.points)}점${merged ? " (표에서 같은 배점 칸으로 묶인 등급)" : ""}` : "최저 구간 미만"}`, lost: round2(it.max - s) };
     }
@@ -1043,9 +1095,11 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
             reason: `${amtLabel}이 없는 공고라 ${amtLabel} 대비 실적 비율로 계산할 수 없습니다${c.perfSource ? ` (인정 실적: ${c.perfSource})` : ""}. 공고서의 실적 평가 기준(건수·금액)을 확인하세요`,
           };
         }
-        ratio = performanceRatio(c.pastPerformance, amt);
-        reason = c.pastPerformance
-          ? `유사 실적 ${Math.round((c.pastPerformance / amt) * 100)}% (${amtLabel} 대비${c.perfSource ? `, ${c.perfSource}` : ""})`
+        const pm = perfMethod(it);
+        const pv = perfOf(pm.how === "count" ? { ...pm, how: "sum" } : pm, c);
+        ratio = performanceRatio(pv.value, amt);
+        reason = pv.value
+          ? `${perfWhat(pm.how === "count" ? { ...pm, how: "sum" } : pm, c, pv, amt, amtLabel)}, 배점 구간이 없어 표준 비율로 추정`
           : "유사 실적 미입력: 0점으로 계산";
         break;
       }

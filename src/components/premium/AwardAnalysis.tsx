@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingBar } from "./LoadingBar";
 import { useShowMore } from "@/components/ShowMore";
 import { LineChart } from "@/components/charts/LineChart";
 import { StepTitle } from "./StepNo";
@@ -157,13 +158,13 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
         ) : checking && !fc.likely?.length ? (
           <div>
             <dt className="text-ink-500">참가 예상 기업</dt>
-            <dd className="mt-1 text-xs text-ink-500">참가 예상 기업과 업체별 예상 투찰금액을 확인하고 있습니다. 30초 안팎 걸립니다.</dd>
+            <dd className="mt-1"><LoadingBar label="분석 중입니다. 참가 예상 기업과 업체별 예상 투찰금액을 확인하고 있습니다(30초 안팎)." /></dd>
           </div>
         ) : fc.likely && fc.likely.length > 0 && (
           <div>
             <dt className="text-ink-500">참가 예상 기업</dt>
             <dd className="mt-1">
-              {checking && <p className="mb-1 text-xs text-ink-500">나머지 참가 예상 기업과 업체별 예상 투찰금액을 확인하고 있습니다. 30초 안팎 걸립니다.</p>}
+              {checking && <div className="mb-2"><LoadingBar label="분석 중입니다. 나머지 참가 예상 기업과 업체별 예상 투찰금액을 확인하고 있습니다(30초 안팎)." /></div>}
               <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
                 {fc.likely.slice(0, fc.likely.some((b) => b.prob !== undefined) ? 12 : 6).map((b) => (
                   <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
@@ -286,7 +287,7 @@ export function AwardAnalysisSection({ analysis, loading, fc, bidRate, floor, is
         나라장터 낙찰 10년치에서 같은 수요기관의 같은 사업과 비슷한 공고의 낙찰 결과를 찾았습니다.<br />권역·노선·학년 같은 대상이나 사업 종류(유지관리·구축·감리 등)가 다르거나 금액이 3배 넘게 차이 나는 공고는 같은 사업에서 뺐습니다.<br />아래 값은 위 예상 점수의 가격점수 기본값과 경쟁 강도·낙찰 가능성에 반영됩니다.{baseAmount ? " 비율 옆 금액은 이 공고 기초금액에 그 비율을 곱한 값입니다." : ""}
       </p>
       {loading ? (
-        <p className="mt-4 text-sm text-ink-300">낙찰 결과를 불러오는 중…</p>
+        <div className="mt-4"><LoadingBar label="분석 중입니다. 낙찰 결과를 불러오고 있습니다." /></div>
       ) : !analysis ? (
         <p className="mt-4 rounded-xl bg-paper px-4 py-3 text-sm text-ink-500">이 공고는 아직 낙찰 결과 분석이 없습니다.<br />사이트가 다시 만들어질 때(영업일 하루 세 번) 채워집니다.</p>
       ) : (

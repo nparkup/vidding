@@ -29,6 +29,7 @@ import { RivalPredictCard } from "./RivalPredictCard";
 import { PerfLookup, type PerfSummary } from "./PerfLookup";
 import { LoadingBar } from "./LoadingBar";
 import { AwardAnalysisSection, ForecastCard, likelyText, loadAwardAnalysis } from "./AwardAnalysis";
+import type { LikelyEst } from "@/lib/awards/likelyCheck";
 import { forecast, likelyToCheck, winChance, withConfirmed, withKind, withParts, type AwardAnalysis } from "@/lib/awards/analysis";
 import { CloseDay } from "../CloseDay";
 import { TrustPicker } from "./TrustPicker";
@@ -164,20 +165,23 @@ async function confirmRelated(bid: Bid, a: AwardAnalysis | null): Promise<AwardA
  * 참가 예상 기업 확인: 중계 서버가 후보 업체마다 등록 업종·낙찰 이력을 붙여 이 공고의 일을 하는 것이 분명한 업체만 알려 준다.
  * 같은 사업 업체와 그 업체들만 목록에 남긴다 (analysis.likelyOk). 서버에 못 닿거나 판정이 실패하면 목록을 그대로 둔다
  */
-async function confirmLikely(bid: Bid, a: AwardAnalysis | null): Promise<string[] | null> {
-  if (!a || !STATIC || !CORP_API || !likelyToCheck(a).length) return null;
-  return askLikely(`${CORP_API}?${new URLSearchParams({ likelycheck: bid.id })}`);
+async function confirmLikely(bid: Bid, a: AwardAnalysis | null): Promise<LikelyAnswer | null> {
+  if (!a || !STATIC || !CORP_API || !(likelyToCheck(a).length || a.history?.length)) return null;
+  return askLikely(`${CORP_API}?${new URLSearchParams({ likelycheck: bid.id, method: bid.contractMethod ?? "", ...(bid.lowerLimitRate ? { floor: String(bid.lowerLimitRate) } : {}) })}`);
 }
 
-async function askLikely(url: string, body?: string): Promise<string[] | null> {
+/** 참가 예상 기업 확인 결과: 남길 업체와 업체별 예상 투찰률·제안 수준 판단 */
+interface LikelyAnswer { ok: string[]; est?: Record<string, LikelyEst> }
+
+async function askLikely(url: string, body?: string): Promise<LikelyAnswer | null> {
   try {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 20000);
     const r = await fetch(url, { signal: ctl.signal, ...(body ? { method: "POST", headers: { "Content-Type": "text/plain" }, body } : {}) });
     clearTimeout(timer);
     if (!r.ok) return null;
-    const j = (await r.json()) as { status: string; ok?: string[] };
-    return j.status === "ok" && Array.isArray(j.ok) ? j.ok : null;
+    const j = (await r.json()) as { status: string; ok?: string[]; est?: Record<string, LikelyEst> };
+    return j.status === "ok" && Array.isArray(j.ok) ? { ok: j.ok, est: j.est } : null;
   } catch {
     return null;
   }
@@ -608,7 +612,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     setAnalysisLoading(true);
     loadAwardAnalysis(bid.id)
       .then((a) => Promise.all([confirmRelated(bid, a), confirmLikely(bid, a)]))
-      .then(([a, ok]) => (a && ok ? { ...a, likelyOk: ok } : a))
+      .then(([a, l]) => (a && l ? { ...a, likelyOk: l.ok, likelyEst: l.est } : a))
       .then((a) => alive && setAnalysis(a))
       .catch(() => undefined)
       .finally(() => alive && setAnalysisLoading(false));
@@ -803,12 +807,16 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   // 누리장터·국방전자조달: 개찰 기록으로 만든 후보를 중계 서버에 보내 이 공고의 일을 하는 것이 분명한 업체만 남긴다.
   // 확인이 끝날 때까지는 목록을 보이지 않고, 확인을 못 하면(서버에 못 닿음) 후보를 그대로 보인다
   const rivalKey = PRIV && bid && rivalRaw.length ? `${bid.id}|${rivalRaw.map((c) => c.name).join("|")}` : "";
-  const [rivalOk, setRivalOk] = useState<{ k: string; ok: string[] | null } | null>(null);
+  const [rivalOk, setRivalOk] = useState<{ k: string; ok: LikelyAnswer | null } | null>(null);
   useEffect(() => {
     if (!rivalKey || !bid) return;
     if (!STATIC || !CORP_API) { setRivalOk({ k: rivalKey, ok: null }); return; }
     let alive = true;
-    const body = JSON.stringify({ subject: { title: bid.title, agency: bid.agency }, corps: rivalRaw.map((c) => ({ name: c.name, ranked: c.ranked ?? [] })) });
+    const ref = (D2B ? d2bRate : nuriRate)?.p50;
+    const body = JSON.stringify({
+      subject: { title: bid.title, agency: bid.agency, baseAmount: bid.baseAmount || undefined, method: bid.contractMethod, floor: bid.lowerLimitRate || undefined, refRate: ref },
+      corps: rivalRaw.map((c) => ({ name: c.name, ranked: c.ranked ?? [], rates: (c.pastRates ?? []).slice(0, 5).map((p) => p.rate) })),
+    });
     askLikely(`${CORP_API}?likelycheck=list`, body).then((ok) => alive && setRivalOk({ k: rivalKey, ok }));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -817,8 +825,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (!PRIV) return rivalRaw;
     if (!rivalOk || rivalOk.k !== rivalKey) return [];
     if (!rivalOk.ok) return rivalRaw;
-    const ok = new Set(rivalOk.ok);
-    return rivalRaw.filter((c) => ok.has(c.name));
+    const ok = new Set(rivalOk.ok.ok);
+    const est = rivalOk.ok.est ?? {};
+    return rivalRaw.filter((c) => ok.has(c.name)).map((c) => (est[c.name] ? { ...c, judged: est[c.name] } : c));
   }, [PRIV, rivalRaw, rivalOk, rivalKey]);
 
   const { matches, matchTotal } = useMemo(() => {
@@ -1069,9 +1078,9 @@ null
     if (PRIV || !bid) return undefined;
     const out: Record<string, number> = {};
     for (const c of rivalList) {
-      if (!c.pastRates?.length) continue;
+      if (!c.pastRates?.length && !c.judged?.rate) continue;
       const r = rivalRate(c, undefined, { method: bid.contractMethod, bizType: bid.bizType, floor: active?.lowerLimit ?? bid.lowerLimitRate });
-      if (r.rate && r.rateFrom === "own") out[c.name] = r.rate;
+      if (r.rate && (r.rateFrom === "own" || r.rateFrom === "judged")) out[c.name] = r.rate;
     }
     return Object.keys(out).length ? out : undefined;
   })();
@@ -1471,7 +1480,7 @@ null
           : isNego
             ? (fc.rival ?? fc.winRate) && { value: (fc.rival ?? fc.winRate)!.value, basis: "같은 사업·비슷한 공고의 개찰 1위 투찰률로 대신함" }
             : (fc.suggestRate ?? fc.winRate) && { value: (fc.suggestRate ?? fc.winRate)!.value, basis: "같은 사업·비슷한 공고 낙찰자의 투찰률로 대신함" }}
-        mine={scoreStage === "score" ? { name: corp?.corpName ?? co.corpName ?? "우리 회사", total: result.total, max: result.max, passed: result.passed, rate: co.bidRate } : undefined}
+        mine={scoreStage === "score" ? { name: corp?.corpName ?? co.corpName ?? "우리 회사", bizno: corp?.bizno ?? co.bizno, total: result.total, max: result.max, passed: result.passed, rate: co.bidRate } : undefined}
         listBasis={PRIV
           ? `${D2B ? "국방전자조달" : "누리장터"} 같은 기관과 공고명이 비슷한 공고의 지난 개찰에서 1~5위에 든 업체입니다. 참가 등록 업체 전체가 아닙니다.`
           : "위 '낙찰 결과로 본 예측'의 참가 예상 기업과 같은 목록입니다."}

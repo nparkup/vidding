@@ -49,8 +49,8 @@ import { searchCorps } from "../../src/lib/awards/corps";
 import { fetchOpening } from "../../src/lib/awards/opening";
 import Anthropic from "@anthropic-ai/sdk";
 import { RELATE_VERSION, relateAll, relateHash, type RelateResult } from "../../src/lib/awards/relate";
-import type { AwardAnalysis } from "../../src/lib/awards/analysis";
-import { LIKELY_CHECK_VERSION, checkLikelyWithAI, cleanLikelyList, likelyCheckHash, likelyCheckNames, likelyEvidence, type LikelyCheckResult, type LikelySubject } from "../../src/lib/awards/likelyCheck";
+import { forecast, type AwardAnalysis } from "../../src/lib/awards/analysis";
+import { LIKELY_CHECK_VERSION, checkLikelyWithAI, cleanLikelyList, likelyCheckHash, likelyCheckNames, likelyEvidence, sameProjectBids, type LikelyCheckResult, type LikelySubject } from "../../src/lib/awards/likelyCheck";
 import { AI_SHEET_VERSION, readAiInput, type AiInput, type AiSheetResult } from "../../src/lib/nara/aiSheet";
 import { liveKey, readSheetLive, type LiveDocs } from "../../src/lib/nara/liveSheet";
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
@@ -274,7 +274,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         if (!env.ANTHROPIC_API_KEY || !env.SITE_URL) return json({ status: "off", ok: [], no: [] }, 503);
         try {
           let subject: LikelySubject | undefined;
-          let corps: { name: string; ranked?: string[] }[] = [];
+          let corps: { name: string; ranked?: string[]; same?: boolean; bids?: string[]; rates?: number[] }[] = [];
           let kinds: Record<string, string> | undefined;
           let key = "";
           if (req.method === "GET") {
@@ -286,10 +286,16 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
             const a = (await r.json()) as AwardAnalysis | null;
             const names = a?.subject ? likelyCheckNames(a) : [];
             if (!a || !names.length) return json({ status: "none", ok: [], no: [] });
-            subject = a.subject;
-            corps = names.map((name) => ({ name }));
+            // 계약 방법·낙찰하한율은 화면이 알려 준다 (판단 참고값, 길이·범위를 자르고 캐시 열쇠에 넣는다)
+            const method = (sp0.get("method") ?? "").replace(/[^가-힣A-Za-z0-9 ·()]/g, "").slice(0, 40);
+            const fl = Number(sp0.get("floor"));
+            const floor = fl >= 50 && fl <= 100 ? fl : undefined;
+            const fc = forecast({ ...a, likelyOk: undefined }, { contractMethod: method });
+            const ref = (/협상|종합/.test(method) ? fc.rival ?? fc.winRate : fc.suggestRate ?? fc.winRate)?.value;
+            subject = { ...a.subject!, method: method || undefined, floor, refRate: ref && ref > 50 && ref <= 110 ? ref : undefined };
+            corps = names.map((n) => ({ ...n, bids: sameProjectBids(a, n.name) }));
             kinds = a.neighbors?.kinds;
-            key = `ai-likely/v${LIKELY_CHECK_VERSION}/${id}-${likelyCheckHash(names)}.json`;
+            key = `ai-likely/v${LIKELY_CHECK_VERSION}/${id}-${likelyCheckHash(names.map((n) => n.name), `${method}|${floor ?? ""}`)}.json`;
           } else {
             // 누리장터·국방전자조달: 분석 파일이 없어 화면이 개찰 기록으로 만든 후보를 받는다 (길이·개수를 자르고, 같은 입력만 같은 캐시를 쓴다)
             const body = (await req.text()).slice(0, 20000);
@@ -304,7 +310,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const hit = await env.AWARDS?.get(key);
           if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
           if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", ok: [], no: [], reason: "오늘 판정 한도에 다다랐습니다." }, 429);
-          const ev = await likelyEvidence(env.AWARDS, kinds, corps);
+          const ev = await likelyEvidence(env.AWARDS, kinds, corps, subject?.title ?? "");
           const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
           const result: LikelyCheckResult = await checkLikelyWithAI(client, subject, ev, env.AI_SHEET_MODEL || undefined);
           if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));

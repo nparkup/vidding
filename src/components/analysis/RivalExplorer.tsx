@@ -313,7 +313,7 @@ function RivalDetail({ wins, bizno, from, mine, onPick, src = "g2b", name: given
         <p className="mt-1 text-sm text-ink-500">{from ? `${from} 이후 ` : ""}{label} 낙찰 기준입니다.<br />{other ? "낙찰받은 공고만 모았습니다." : "떨어진 입찰은 공개 자료에 없어 넣지 않았습니다."}{p.firstShare !== undefined && !isApt ? ` 개찰 순위를 아는 낙찰 중 1위로 낙찰받은 비율 ${Math.round(p.firstShare * 100)}%.` : ""}</p>
         {mine && <CorpIndustryLine list={inds} />}
         <YearChart years={p.years.slice(-10).map(([y, n, a]) => [y, n, a])} title="연도별 낙찰" />
-        <Link href={other ? `/contracts?src=${src}&corp=${encodeURIComponent(name)}` : `/contracts?corp=${bizno}`} className="btn-ghost btn-sm mt-4 inline-flex">{other ? "이 업체의 최근 계약 보기" : "이 업체의 최근 2주 계약 보기"}</Link>
+        <Link href={other ? `/contracts?src=${src}&corp=${encodeURIComponent(name)}` : `/contracts?corp=${bizno}`} className="btn-ghost btn-sm mt-4 inline-flex">{`${mine ? "우리 회사" : "이 업체"}의 ${other ? "최근" : "최근 2주"} 계약 보기`}</Link>
       </section>
       <section className="card p-6">
         <h3 className="font-bold">계약방법별 투찰</h3>
@@ -336,10 +336,10 @@ function RivalDetail({ wins, bizno, from, mine, onPick, src = "g2b", name: given
         {p.groups.length > 6 && !groupsAll && <MoreButton left={p.groups.length - 6} step={p.groups.length - 6} unit="개" onClick={() => setGroupsAll(true)} />}
       </section>
       <section className="card p-6">
-        <h3 className="font-bold">이 업체가 쓴 사정율 <span className="text-sm font-normal text-ink-400">낙찰금액 ÷ (기초금액 × 하한율)</span></h3>
+        <h3 className="font-bold">{mine ? "우리 회사가" : "이 업체가"} 쓴 사정율 <span className="text-sm font-normal text-ink-400">낙찰금액 ÷ (기초금액 × 하한율)</span></h3>
         {st && p.assess ? (
           <>
-            <p className="mt-1 text-sm text-ink-500">이 업체가 낙찰받은 가격 경쟁 공고에서 예정가격을 얼마로 보고 넣었는지입니다.<br />떨어진 입찰은 공개 자료에 없어 낙찰 {st.n}건만으로 봅니다.</p>
+            <p className="mt-1 text-sm text-ink-500">{mine ? "우리 회사가" : "이 업체가"} 낙찰받은 가격 경쟁 공고에서 예정가격을 얼마로 보고 넣었는지입니다.<br />떨어진 입찰은 공개 자료에 없어 낙찰 {st.n}건만으로 봅니다.</p>
             <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <AssessStat k="사정율 가운데 값" v={pct(st.q[2])} sub={`${pct(st.q[1], 2)} ~ ${pct(st.q[3], 2)}`} />
               <AssessStat k="최근 10건 평균" v={pct(st.recent)} sub={`${st.to} 까지`} />
@@ -366,7 +366,7 @@ function RivalDetail({ wins, bizno, from, mine, onPick, src = "g2b", name: given
                   </li>
                 ))}
               </ol>
-              <p className="mt-1 text-xs text-ink-400">최근 낙찰일수록 무겁게(2년마다 절반) 셉니다.<br />공고 상세의 사정율(발주처 예정가격 ÷ 기초금액)과 달리, 이 업체가 투찰할 때 고른 값입니다.</p>
+              <p className="mt-1 text-xs text-ink-400">최근 낙찰일수록 무겁게(2년마다 절반) 셉니다.<br />공고 상세의 사정율(발주처 예정가격 ÷ 기초금액)과 달리, {mine ? "우리 회사가" : "이 업체가"} 투찰할 때 고른 값입니다.</p>
             </div>
           </>
         ) : <p className="mt-3 text-sm text-ink-500">{other ? `${label}는 기초금액·낙찰하한율을 공개하지 않아 이 업체가 쓴 사정율을 계산할 수 없습니다.` : "기초금액·하한율이 공개된 가격 경쟁 낙찰이 적어 분포를 만들지 못했습니다."}</p>}
@@ -374,9 +374,9 @@ function RivalDetail({ wins, bizno, from, mine, onPick, src = "g2b", name: given
       <section className="card p-6">
         <h3 className="font-bold">주요 발주처</h3>
         <MoreBars rows={p.agencies.map(([n, c, a]) => ({ label: n, value: c, text: `${c}건 · ${won(a)}` }))} numbered findId="rv-ag-q" findPlaceholder="발주처 이름으로 찾기" />
-        <NameCountLine label={isApt ? "이 업체가 낙찰받을 때 함께 응찰한 업체" : "이 업체가 낙찰받을 때 개찰 1~5위에 함께 든 업체"} items={p.rivals} show={8} />
+        <NameCountLine label={`${mine ? "우리 회사가" : "이 업체가"} 낙찰받을 때 ${isApt ? "함께 응찰한" : "개찰 1~5위에 함께 든"} 업체`} items={p.rivals} show={8} />
       </section>
-      <RivalNetwork p={p} name={name || "이 업체"} onPick={onPick} mine={mine} src={src} />
+      <RivalNetwork p={p} name={name || (mine ? "우리 회사" : "이 업체")} onPick={onPick} mine={mine} src={src} />
       {mine && <Diagnosis p={p} st={st} />}
       <div className="grid gap-6 lg:grid-cols-2">
         {(!other || isApt) && <section className="card p-6">

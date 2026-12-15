@@ -185,7 +185,7 @@ async function confirmRelated(bid: Bid, a: AwardAnalysis | null): Promise<AwardA
  * 참가 예상 기업 확인: 중계 서버가 후보 업체마다 등록 업종·낙찰 이력을 붙여 이 공고의 일을 하는 것이 분명한 업체만 알려 준다.
  * 같은 사업 업체와 그 업체들만 목록에 남긴다 (analysis.likelyOk). 서버에 못 닿거나 판정이 실패하면 목록을 그대로 둔다
  */
-async function confirmLikely(bid: Bid, a: AwardAnalysis | null): Promise<LikelyAnswer | null> {
+function confirmLikely(bid: Bid, a: AwardAnalysis | null): Promise<LikelyAnswer | null> | null {
   if (!a || !STATIC || !CORP_API || !(likelyToCheck(a).length || a.history?.length)) return null;
   return askLikely(`${CORP_API}?${new URLSearchParams({ likelycheck: bid.id, method: bid.contractMethod ?? "", ...(bid.lowerLimitRate ? { floor: String(bid.lowerLimitRate) } : {}) })}`);
 }
@@ -196,7 +196,7 @@ interface LikelyAnswer { ok: string[]; est?: Record<string, LikelyEst> }
 async function askLikely(url: string, body?: string): Promise<LikelyAnswer | null> {
   try {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 20000);
+    const timer = setTimeout(() => ctl.abort(), 75000);
     const r = await fetch(url, { signal: ctl.signal, ...(body ? { method: "POST", headers: { "Content-Type": "text/plain" }, body } : {}) });
     clearTimeout(timer);
     if (!r.ok) return null;
@@ -627,6 +627,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   // 낙찰 결과 분석 (직전 낙찰, 과거 같은 사업 추이, 비슷한 공고): 가격점수 기본값·경쟁 강도·낙찰 가능성에 반영한다
   const [analysis, setAnalysis] = useState<AwardAnalysis | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [likelyPending, setLikelyPending] = useState(false);
   useEffect(() => {
     if (!bid || PRIV) return;
     // 저장한 예측 결과: 저장 당시 낙찰 결과 분석(같은 사업 확인 포함)을 그대로 쓴다
@@ -634,10 +635,26 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     let alive = true;
     setAnalysis(null);
     setAnalysisLoading(true);
+    setLikelyPending(false);
+    // 참가 예상 기업 확인은 업체별 판단까지 하느라 20~40초 걸린다. 분석은 먼저 보이고, 확인이 끝날 때까지
+    // 참가 예상 기업은 같은 사업 업체만 두고(likelyOk 빈 목록) '확인 중'으로 둔다. 실패하면 목록을 그대로 둔다
     loadAwardAnalysis(bid.id)
-      .then((a) => Promise.all([confirmRelated(bid, a), confirmLikely(bid, a)]))
-      .then(([a, l]) => (a && l ? { ...a, likelyOk: l.ok, likelyEst: l.est } : a))
-      .then((a) => alive && setAnalysis(a))
+      .then((a) => {
+        const lp = confirmLikely(bid, a);
+        return confirmRelated(bid, a).then((r) => {
+          if (!alive) return;
+          const wait = !!lp && !!r;
+          setAnalysis(r && wait ? { ...r, likelyOk: [] } : r);
+          setAnalysisLoading(false);
+          if (!wait) return;
+          setLikelyPending(true);
+          return lp!.then((l) => {
+            if (!alive) return;
+            setAnalysis((cur) => (cur ? (l ? { ...cur, likelyOk: l.ok, likelyEst: l.est } : { ...cur, likelyOk: undefined }) : cur));
+            setLikelyPending(false);
+          });
+        });
+      })
       .catch(() => undefined)
       .finally(() => alive && setAnalysisLoading(false));
     return () => { alive = false; };
@@ -1134,7 +1151,7 @@ null
   const awardN = nextStep();
   // 참가 예상 기업의 예상 점수·투찰금액: 우리 회사 점수를 계산한 뒤(참가 가능)에만, 업체 조회 서버가 있을 때
   // 우리 회사가 참가 불가이거나 아직 조회 전이어도 참가 예상 기업의 예상 점수·투찰금액은 보여 준다 (우리 회사 줄만 점수 단계에서)
-  const showRivals = !!CORP_API && rivalList.length > 0;
+  const showRivals = !!CORP_API && rivalList.length > 0 && !likelyPending;
   // 낙찰 결과로 본 예측의 참가 예상 기업 줄에 바로 보이는 예상 투찰률: 그 업체가 같은 사업 개찰에서 직접 쓴 투찰률이 있을 때만 (아래 영역과 같은 계산)
   const likelyRates = ((): Record<string, number> | undefined => {
     if (PRIV || !bid) return undefined;
@@ -1481,7 +1498,7 @@ null
       )}
 
     {/* 낙찰 결과로 본 예측 */}
-    {showForecast && <ForecastCard rivalsLink={showRivals} likelyRates={likelyRates} step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} />}
+    {showForecast && <ForecastCard checking={likelyPending} rivalsLink={showRivals} likelyRates={likelyRates} step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} />}
     {/* 평가표 (전체 폭, 3단계 흐름에서는 2단계 카드 안) */}
     {!flow && (
     <section id="sheet" className="card min-w-0 scroll-mt-24 p-6">

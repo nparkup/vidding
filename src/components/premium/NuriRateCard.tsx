@@ -53,7 +53,7 @@ export function NuriRateCard({ stat, award, biz, from, baseAmount, amountLabel, 
                 <p className="mt-1 font-semibold [overflow-wrap:anywhere]">{r.title}</p>
                 {r.ranks.length > 0 && (
                   <ol className="mt-2 space-y-1">
-                    {r.ranks.slice(0, 3).map((x) => (
+                    {r.ranks.slice(0, 5).map((x) => (
                       <li key={x.rank} className="grid min-w-0 grid-cols-[2.5rem_1fr_auto] gap-2">
                         <span className="text-ink-500">{x.rank}위</span>
                         <span className="min-w-0 truncate">{x.name}</span>

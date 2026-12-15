@@ -218,6 +218,8 @@ export const SAME_PROJECT = 0.6;
 export interface PastAward {
   no: string;
   title: string;
+  /** 업무 구분 (공사·용역·물품·외자). 예전 저장본엔 없다 */
+  biz?: AwardBiz;
   date: string;
   amount: number;
   rate: number;
@@ -361,7 +363,7 @@ function rateOf(r: AgencyRow): { rate: number; derived?: boolean } {
 }
 
 const toPast = (r: AgencyRow, s: number): PastAward => ({
-  no: r[0], title: r[1], date: r[2], amount: r[4], ...rateOf(r), bidders: r[6], method: r[7], price: r[8], base: r[9], plnprc: r[10],
+  no: r[0], title: r[1], date: r[2], biz: r[3], amount: r[4], ...rateOf(r), bidders: r[6], method: r[7], price: r[8], base: r[9], plnprc: r[10],
   lwlt: r[11], winner: r[12], wr: r[13], top: r[14], similarity: Math.round(s * 100) / 100,
   ...(r[21]?.length ? { lots: r[21], ...(r[22] ? { lotItem: r[22] } : {}) } : {}),
 });

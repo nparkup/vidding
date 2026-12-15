@@ -9,9 +9,11 @@ import { won, wonRate } from "@/lib/format";
 import { accountCall, hasSession } from "@/lib/account";
 import type { Scorecard } from "@/lib/scorecard";
 import { useEffect, useState } from "react";
+import type { OpeningDetail } from "@/lib/awards/opening";
 import { METHOD_NAME, methodCode, priorOf, type AwardAnalysis, type Forecast, type LikelyBidder, type PartGroup, type PastAward, type Related, type SimilarStat, type WinChance } from "@/lib/awards/analysis";
 
 const STATIC = process.env.NEXT_PUBLIC_STATIC_SITE === "1";
+const OPENING_API = STATIC ? process.env.NEXT_PUBLIC_CORP_API ?? "" : "";
 
 /**
  * 빌드 때 만든 공고별 낙찰 결과 분석. 없으면 null.
@@ -326,19 +328,23 @@ export function likelyText(b: LikelyBidder) {
   return [b.simWins ? `낙찰 ${b.simWins}회` : "", b.simTop ? `상위 5위 ${b.simTop}회` : ""].filter(Boolean).join(" · ") + (b.from === "class" ? " (같은 분류 공고)" : " (비슷한 공고)");
 }
 
-function RankList({ top, winner, plnprc }: { top: PastAward["top"]; winner?: string; plnprc?: number }) {
-  if (!top.length) return <p className="text-xs text-ink-300">개찰 순위는 아직 받는 중입니다.</p>;
+/** 개찰 순위 한 줄: [순위(0 = 순위 없음), 업체명, 투찰률, 투찰금액, 비고] */
+type RankLine = [rank: number, name: string, rate: number, amount: number, note: string];
+
+function RankList({ rows, winner, plnprc }: { rows: RankLine[]; winner?: string; plnprc?: number }) {
+  if (!rows.length) return <p className="text-xs text-ink-300">개찰 순위는 아직 받는 중입니다.</p>;
   return (
     <ol className="divide-y divide-ink-100 rounded-xl border border-ink-100 text-sm">
-      {top.map(([name, rate, amount], i) => (
+      {rows.map(([rank, name, rate, amount, note], i) => (
         <li key={`${i}-${name}`} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-1.5">
-          <span className="flex min-w-[9rem] flex-1 items-center gap-2">
-            <span className="w-8 shrink-0 text-xs text-ink-300 tabular-nums">{i + 1}위</span>
+          <span className="flex min-w-[9rem] flex-1 flex-wrap items-center gap-x-2">
+            <span className="w-8 shrink-0 text-xs text-ink-300 tabular-nums">{rank ? `${rank}위` : "-"}</span>
             <span className={`min-w-0 ${name === winner ? "font-bold" : ""}`}>{name}</span>
             {name === winner && <span className="shrink-0 rounded bg-mint-50 px-1.5 text-xs font-semibold text-mint-700">낙찰</span>}
+            {note && <span className="shrink-0 text-xs text-ink-400">{note}</span>}
           </span>
           <span className="ml-auto shrink-0 text-right">
-            <AmountRate amount={amount || (plnprc && rate ? Math.round((plnprc * rate) / 100) : 0)} rate={rate} label={amount ? "투찰률" : "투찰률, 금액 추정"} stack />
+            {amount || (plnprc && rate) ? <AmountRate amount={amount || Math.round((plnprc! * rate) / 100)} rate={rate} label={amount ? "투찰률" : "투찰률, 금액 추정"} stack /> : <span className="text-xs text-ink-300">투찰금액 없음</span>}
           </span>
         </li>
       ))}
@@ -346,8 +352,32 @@ function RankList({ top, winner, plnprc }: { top: PastAward["top"]; winner?: str
   );
 }
 
+/**
+ * 저장된 개찰 순위가 참가업체 수보다 적으면(협상 계약에서 순위 없이 남은 업체 등) 중계 서버에서
+ * 그 공고의 개찰 결과 전체를 받아 1~5위(순위 없는 업체는 뒤에)를 채운다. 실패하면 저장된 순위만.
+ */
+function usePriorRanks(prior?: PastAward): { rows: RankLine[]; open?: OpeningDetail | null } {
+  const stored: RankLine[] = (prior?.top ?? []).map(([name, rate, amount], i) => [i + 1, name, rate, amount ?? 0, ""]);
+  const need = !!prior && !!OPENING_API && (prior.bidders || 0) > stored.length && stored.length < 5;
+  const [open, setOpen] = useState<OpeningDetail | null | undefined>();
+  const no = prior?.no;
+  const biz = prior?.biz ?? "";
+  useEffect(() => {
+    if (!need || !no) { setOpen(undefined); return; }
+    let alive = true;
+    fetch(`${OPENING_API}?opening=${encodeURIComponent(no)}&biz=${encodeURIComponent(biz)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: OpeningDetail | null) => alive && setOpen(d && Array.isArray(d.rows) ? d : null))
+      .catch(() => alive && setOpen(null));
+    return () => { alive = false; };
+  }, [need, no, biz]);
+  if (!open?.rows.length || open.rows.length <= stored.length) return { rows: stored, open };
+  return { rows: open.rows.slice(0, 5).map(([rank, name, , amount, rate, note]) => [rank, name, rate, amount, note]), open };
+}
+
 function PriorCard({ prior }: { prior?: PastAward }) {
   const title = "이 공고의 직전 낙찰";
+  const { rows, open } = usePriorRanks(prior);
   if (!prior) {
     return (
       <Box title={title} sub="같은 수요기관의 같은 사업 중 가장 최근 낙찰">
@@ -355,19 +385,23 @@ function PriorCard({ prior }: { prior?: PastAward }) {
       </Box>
     );
   }
-  const pre = prior.plnprc && prior.base ? (prior.plnprc / prior.base) * 100 : 0;
+  const base = prior.base || open?.base || 0;
+  const plnprc = prior.plnprc || open?.plnprc || 0;
+  const pre = plnprc && base ? (plnprc / base) * 100 : 0;
+  const bidders = Math.max(prior.bidders || 0, open?.total || 0);
   return (
     <Box title={title} sub={`${prior.date} 낙찰 · 공고번호 ${prior.no} · 공고명 유사도 ${Math.round(prior.similarity * 100)}%`}>
       <p className="text-sm font-semibold leading-snug">{prior.title}</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <Fact wide label="낙찰금액" value={prior.amount > 100 ? won(prior.amount) : "-"} note={[prior.rate ? `낙찰률 ${pct(prior.rate)}${prior.derived ? " (낙찰금액 ÷ 예정가격)" : ""}` : "", prior.lwlt ? `하한율 ${pct(prior.lwlt)}` : METHOD_NAME[prior.method]].filter(Boolean).join(" · ")} />
         <Fact label="낙찰업체" value={prior.winner} note={prior.wr ? `개찰 ${prior.wr}위` : undefined} />
-        <Fact label="참가업체" value={prior.bidders ? `${prior.bidders.toLocaleString()}곳` : "-"} />
-        <Fact wide label="기초금액" value={prior.base ? won(prior.base) : "-"} />
-        {pre > 0 && <Fact wide label="예정가격" value={won(prior.plnprc!)} note={`기초금액의 ${pct(pre)}`} />}
+        <Fact label="참가업체" value={bidders ? `${bidders.toLocaleString()}곳` : "-"} />
+        <Fact wide label="기초금액" value={base ? won(base) : "-"} />
+        {pre > 0 && <Fact wide label="예정가격" value={won(plnprc)} note={`기초금액의 ${pct(pre)}`} />}
       </div>
-      <p className="mb-2 mt-4 text-xs font-semibold text-ink-500">개찰 순위 1~5위</p>
-      <RankList top={prior.top} winner={prior.winner} plnprc={prior.plnprc} />
+      <p className="mb-2 mt-4 text-xs font-semibold text-ink-500">개찰 순위 1~5위{bidders > rows.length && rows.length > 0 ? ` (참가 ${bidders.toLocaleString()}곳 중 ${rows.length}곳)` : ""}</p>
+      <RankList rows={rows} winner={prior.winner} plnprc={plnprc} />
+      {rows.some((r) => !r[0]) && <p className="mt-1.5 text-xs text-ink-300">순위가 - 인 업체는 개찰 결과에 순위가 매겨지지 않은 업체입니다(협상 계약의 평가 미달 등). 비고는 개찰 결과 원문 그대로입니다.</p>}
     </Box>
   );
 }

@@ -8,7 +8,7 @@ const pct = (n: number) => `${n.toFixed(3).replace(/\.?0+$/, "")}%`;
 const ymd = (iso: string) => iso.slice(0, 10);
 
 /**
- * 국방전자조달 예측의 '지난 개찰 결과': 같은 기관(또는 같은 구분) 공고의 개찰 1순위 투찰률 분포와 같은 기관의 지난 개찰 1~3위.
+ * 국방전자조달 예측의 '지난 개찰 결과': 같은 기관(또는 같은 구분) 공고의 개찰 1순위 투찰률 분포와 같은 기관의 지난 개찰 1~5위.
  * 투찰률은 방위사업청 입찰결과의 업체별 투찰률(기초예비가격 기준) 그대로다.
  */
 export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }: { step?: number | string;
@@ -53,7 +53,7 @@ export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }
                 <p className="mt-1 font-semibold [overflow-wrap:anywhere]">{r.title}</p>
                 {r.ranks.length > 0 && (
                   <ol className="mt-2 space-y-1">
-                    {r.ranks.slice(0, 3).map((x, i) => (
+                    {r.ranks.slice(0, 5).map((x, i) => (
                       <li key={`${x.rank}-${i}`} className="grid min-w-0 grid-cols-[2.5rem_1fr_auto] gap-2">
                         <span className="text-ink-500">{x.rank}위</span>
                         <span className="min-w-0 truncate">{x.name}</span>

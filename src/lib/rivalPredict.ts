@@ -25,6 +25,8 @@ export interface RivalCandidate {
   ranked?: string[];
   /** 참가 예상 기업 확인에서 이 업체의 개찰 기록으로 판단한 예상 투찰률(%)·제안 수준·근거. 있으면 이 값을 쓴다 */
   judged?: { rate?: number; level?: "상" | "중" | "하"; basis?: string };
+  /** 참가 예상 기업 목록 기업명 옆에 보이는 업종(등록 업종 또는 실적 핵심어) */
+  kind?: string;
 }
 
 /** 업체 한 곳을 조회한 자료 */
@@ -38,6 +40,8 @@ export interface RivalBidEstimate {
   name: string;
   bizno?: string;
   why?: string;
+  /** 기업명 옆 업종 표시: 참가 예상 기업 목록과 같은 값, 없으면 나라장터 대표 등록 업종 */
+  kind?: string;
   /** 예상 투찰률(%)과 근거. 낼 수 없으면 없음 */
   rate?: number;
   rateBasis?: string;
@@ -141,6 +145,8 @@ export function estimateRivalBid(c: RivalCandidate, d: RivalData, ctx: {
   if (out.rate && ctx.priceBase > 0) out.amount = Math.floor((ctx.priceBase * out.rate) / 100);
   if (d.wins) out.wins = new Set(d.wins.map((w) => w.bidNtceNo)).size;
   const corp = d.corp;
+  const rep = corp?.nara?.industries?.find((x) => x.representative && !/기타자유업종/.test(x.name))?.name;
+  if (c.kind || rep) out.kind = c.kind || rep;
   if (!corp) return out;
 
   const co: CompanyInput = { ...DEFAULT_COMPANY, corpName: corp.corpName ?? c.name, bizno: corp.bizno, trustItems: [] };
@@ -198,7 +204,7 @@ export function naraCandidates(fc: Forecast, a: AwardAnalysis | null | undefined
       if (rate > 0) pastRates.push({ rate, floor: h.lwlt || undefined, date: h.date });
     }
     const judged = a?.likelyEst?.[b.name];
-    out.set(key, { name: b.name, why: [g.label, text(b)].filter(Boolean).join(" · "), pastRates, ...(judged ? { judged } : {}) });
+    out.set(key, { name: b.name, why: [g.label, text(b)].filter(Boolean).join(" · "), pastRates, ...(b.kind ? { kind: b.kind } : {}), ...(judged ? { judged } : {}) });
   }
   return [...out.values()];
 }

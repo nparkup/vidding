@@ -133,7 +133,7 @@ export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor,
         {rows.map((r) => (
           <li key={r.name} className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_9rem_minmax(0,14rem)] sm:items-start">
             <div className="min-w-0">
-              <p className="font-bold [overflow-wrap:anywhere]">{r.name}</p>
+              <p className="font-bold [overflow-wrap:anywhere]">{r.name}{r.kind && <span className="ml-1.5 whitespace-nowrap rounded bg-ink-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-500">{r.kind}</span>}</p>
               {r.why && <p className="text-xs text-ink-500">{r.why}</p>}
             </div>
             {r.score

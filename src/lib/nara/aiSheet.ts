@@ -164,7 +164,7 @@ const SCHEMA = {
                 unit: { type: "string", enum: UNITS as unknown as string[] },
                 min: { ...nullable("number"), description: "이 구간의 하한 값 (실적은 기준금액 대비 %, 건수, 명, 년). 등급이면 null" },
                 best_grade: { ...nullable("string"), description: "등급 구간의 가장 높은 등급 (예: AAA)" },
-                worst_grade: { ...nullable("string"), description: "등급 구간의 가장 낮은 등급 (예: A-). 'CCC+ 이하'면 D" },
+                worst_grade: { ...nullable("string"), description: "등급 구간의 가장 낮은 등급 (예: A-). 'CCC+ 이하'면 D. 배점 칸이 여러 등급 줄에 걸쳐 합쳐져 첫 줄에만 점수가 있으면, 점수 없는 아래 등급 줄까지 같은 구간으로 넣는다 (예: AAA 5 / AA+ / A- / BBB+ 4 이면 AAA~A- 가 5점)" },
               },
             },
           },

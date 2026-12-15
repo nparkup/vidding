@@ -894,12 +894,17 @@ function ratioPoints(v: number | undefined, base: number): number {
 }
 
 /** 공고의 점수 구간으로 채점한다. 값에 맞는 구간이 없으면(최저 구간 미만) 0점 */
-function scoreByBands(bands: ScoreBand[], value: number): { points: number; band?: ScoreBand } {
+function scoreByBands(bands: ScoreBand[], value: number): { points: number; band?: ScoreBand; merged?: boolean } {
   if (bands[0].unit === "grade") {
     const hit = bands.find((b) => value >= (b.best ?? 0) && value <= (b.worst ?? 99));
     if (hit) return { points: hit.points, band: hit };
     const bestBand = [...bands].sort((a, b) => (a.best ?? 0) - (b.best ?? 0))[0];
     if (value < (bestBand.best ?? 0)) return { points: bestBand.points, band: bestBand };
+    // 등급표 중간에 배점이 비어 있는 등급: 배점 칸이 여러 등급 줄에 걸쳐 합쳐져(셀 병합) 첫 줄에만 숫자가 찍힌 표다.
+    // 예) AAA 5점 / AA+~A- (빈칸) / BBB+ 4점 → AA+~A- 도 AAA 와 같은 5점. 바로 위(더 높은 등급) 구간의 배점을 쓴다
+    const above = bands.filter((b) => (b.worst ?? 99) < value).sort((a, b) => (b.worst ?? 0) - (a.worst ?? 0))[0];
+    const below = bands.some((b) => (b.best ?? 0) > value);
+    if (above && below) return { points: above.points, band: above, merged: true };
     return { points: 0 };
   }
   const hit = [...bands].sort((a, b) => b.min - a.min).find((b) => value >= b.min);
@@ -988,11 +993,11 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
     }
     const bv = it.bands?.length ? bandValue(it, c, amt) : undefined;
     if (bv !== undefined && it.bands && it.max > 0) {
-      const { points, band } = scoreByBands(it.bands, bv);
+      const { points, band, merged } = scoreByBands(it.bands, bv);
       const s = Math.min(it.max, points);
       const what = it.kind === "credit" ? gradeText : it.kind === "performance" ? `유사 실적 ${Math.round(bv)}% (${amtLabel} 대비${c.perfSource ? `, ${c.perfSource}` : ""})` : it.kind === "staff" ? `기술인력 ${c.techStaff}명` : `업력 ${c.years}년`;
       const where = sheet.source === "extracted" ? "공고 구간" : "기준표 구간";
-      return { ...it, score: round2(s), ratio: s / it.max, reason: `${what} → ${where} ${band ? `'${band.cond}' ${round2(band.points)}점` : "최저 구간 미만"}`, lost: round2(it.max - s) };
+      return { ...it, score: round2(s), ratio: s / it.max, reason: `${what} → ${where} ${band ? `'${band.cond}' ${round2(band.points)}점${merged ? " (표에서 같은 배점 칸으로 묶인 등급)" : ""}` : "최저 구간 미만"}`, lost: round2(it.max - s) };
     }
     if ((it.kind === "qualitative" || it.kind === "other") && sheet.scale?.length) {
       const lv = scaleLevel(sheet.scale, c.proposal);

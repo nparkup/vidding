@@ -20,6 +20,8 @@ export async function extractNuriSheets(
   bids: NuriBid[], cache: TextCache, budgetMs = 5 * 60_000,
   /** 규칙 파서가 쓸 수 있는 표를 못 읽은 공고의 본문을 넘긴다 (배점표 판독 입력, scripts/aiSheets.ts makeAiInputs). 돌려주는 값이 참이면 판독 입력을 만든 것 */
   collect?: (bid: Bid, text: string) => boolean,
+  /** 규칙으로 쓸 수 있는 표를 읽은 공고의 본문 (배점표 해석 확인용, scripts/aiSheets.ts collectVerify) */
+  verify?: (bid: Bid, text: string) => void,
 ): Promise<{ found: number; targets: number; read: number; failed: number; timedOut: boolean; ai: number; docs: Record<string, NuriDocs> }> {
   const until = Date.now() + budgetMs;
   const targets = bids.filter((b) => NURI_SHEET_AWARD.test(b.award ?? "") && b.files.length && new Date(b.closeAt).getTime() > Date.now());
@@ -58,6 +60,7 @@ export async function extractNuriSheets(
       // 민간 예측(/premium/nuri)이 쓰는 전체 평가표: 점수 구간·인정 범위·평가 요소와 공고서 문장 기준(통과점수·하한율 등)
       const notice = readNoticeCriteria(texts.join("\n"));
       st.docs[nuriKey(b)] = { sheet: best.sheet, sheetFile: best.file, ...(notice ? { notice } : {}) };
+      verify?.(aiBid(b), named.join("\n"));
     } else if (texts.length && collect?.(aiBid(b), named.join("\n"))) {
       // 합계가 맞지 않는 표(묶음 머리글·점수 구간 줄이 항목으로 읽힌 표 등)와 규칙으로 못 읽은 표: 고를 때 배점표 판독으로 읽는다
       b.aiSheet = true;

@@ -13,6 +13,9 @@ on:
       zip:
         description: "압축 첨부 시험: 최근 영업일 수,최대 공고 수 (예: 10,40)"
         required: false
+      verify:
+        description: "ids 시험에서 배점표 해석 확인도 함께 (1이면 켬)"
+        required: false
       per:
         description: "묶음(업무 × 지자체/국가)당 공고 수"
         default: "4"
@@ -38,6 +41,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           AI_SHEET_MODEL: ${{ vars.AI_SHEET_MODEL }}
           IDS: ${{ inputs.ids }}
+          VERIFY: ${{ inputs.verify }}
         run: npx tsx --conditions=react-server scripts/score/ai-sheet-try.ts "$IDS"
       - name: 압축 첨부 시험
         if: inputs.zip != ''

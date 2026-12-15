@@ -34,6 +34,8 @@ export interface LiveResult extends AiSheetResult {
   notice?: NoticeCriteria;
   /** 협상 제안요청서의 정량평가 표 */
   quant?: { items: EvalItem[]; total: number; quote: string };
+  /** 읽은 첨부의 평가 관련 본문 (배점표 해석 확인용, 화면에는 보내지 않는다) */
+  text?: string;
 }
 
 /** 즉석 판독 결과 모양을 바꾸면 올린다 (2: 공고서 문장 기준·정량평가 표를 함께 돌려줌) */
@@ -42,21 +44,8 @@ export const LIVE_VERSION = 3;
 /** 첨부 주소만 보고 만든 캐시 키 (첨부가 바뀌면 새로 읽는다) */
 export const liveKey = (docs: LiveDocs) => createHash("sha1").update(`${AI_SHEET_VERSION}\nlive${LIVE_VERSION}\n${rankFiles(docs.files).map((f) => `${f.name}\t${f.url}`).join("\n")}`).digest("hex").slice(0, 16);
 
-export async function readSheetLive(
-  client: Anthropic | undefined,
-  docs: LiveDocs,
-  opts: { id: string; model?: string; allowUrl: (url: string) => boolean; timeoutMs?: number },
-): Promise<LiveResult> {
-  const base = { v: AI_SHEET_VERSION, hash: liveKey(docs), at: new Date().toISOString(), model: opts.model ?? "" };
-  const basis = docs.qual?.basis;
-  // 공고 정보가 없는 예전 사이트 파일이면 참가자격 자료(낙찰방법·추정가격)로 채운다
-  const bid = docs.bid ?? (basis?.method ? {
-    id: opts.id, title: "", agency: basis.agency ?? "", bizType: basis.srvceDiv ? "용역" : undefined, category: "기타 용역",
-    contractMethod: /^협상/.test(basis.method) ? "협상에 의한 계약" : "적격심사", baseAmount: basis.presmpt, lowerLimitRate: basis.lwlt,
-  } as unknown as NonNullable<LiveDocs["bid"]> : undefined);
-  const files = rankFiles(docs.files).filter((f) => opts.allowUrl(f.url));
-  if (!files.length) return { ...base, status: "none", reason: "읽을 첨부 없음", read: [], failed: [] };
-  if (!bid) return { ...base, status: "error", reason: "공고 정보 없음", read: [], failed: [] };
+/** 첨부를 동시에 3개씩 받아 본문을 읽는다. 같은 파일명·사전규격 중복은 뺀다 (readSheetLive·배점표 해석 확인이 함께 쓴다) */
+export async function downloadTexts(files: BidAttachment[], timeoutMs?: number): Promise<{ got: ({ name: string; text: string } | null)[]; why: string[] }> {
   // 동시에 3개씩 받는다
   const got: ({ name: string; text: string } | null)[] = new Array(files.length).fill(null);
   const why: string[] = new Array(files.length).fill("받지 못함");
@@ -67,10 +56,10 @@ export async function readSheetLive(
       try {
         if (files[i].kind === "사전규격") {
           // 사전규격 규격서: 없는 순번이면 빈 본문 (실패로 세지 않는다)
-          got[i] = { name: files[i].name, text: (await preSpecText(files[i].url, opts.timeoutMs ?? 25_000)) ?? "" };
+          got[i] = { name: files[i].name, text: (await preSpecText(files[i].url, timeoutMs ?? 25_000)) ?? "" };
           continue;
         }
-        const buf = await download(files[i].url, opts.timeoutMs ?? 25_000);
+        const buf = await download(files[i].url, timeoutMs ?? 25_000);
         if (buf) got[i] = { name: files[i].name, text: await textOf(files[i], buf) };
       } catch (e) { why[i] = (e as Error).message.slice(0, 120); }
     }
@@ -88,6 +77,25 @@ export async function readSheetLive(
     g.name = `${g.name} (${d.name})`;
     g.text = d.text;
   });
+  return { got, why };
+}
+
+export async function readSheetLive(
+  client: Anthropic | undefined,
+  docs: LiveDocs,
+  opts: { id: string; model?: string; allowUrl: (url: string) => boolean; timeoutMs?: number },
+): Promise<LiveResult> {
+  const base = { v: AI_SHEET_VERSION, hash: liveKey(docs), at: new Date().toISOString(), model: opts.model ?? "" };
+  const basis = docs.qual?.basis;
+  // 공고 정보가 없는 예전 사이트 파일이면 참가자격 자료(낙찰방법·추정가격)로 채운다
+  const bid = docs.bid ?? (basis?.method ? {
+    id: opts.id, title: "", agency: basis.agency ?? "", bizType: basis.srvceDiv ? "용역" : undefined, category: "기타 용역",
+    contractMethod: /^협상/.test(basis.method) ? "협상에 의한 계약" : "적격심사", baseAmount: basis.presmpt, lowerLimitRate: basis.lwlt,
+  } as unknown as NonNullable<LiveDocs["bid"]> : undefined);
+  const files = rankFiles(docs.files).filter((f) => opts.allowUrl(f.url));
+  if (!files.length) return { ...base, status: "none", reason: "읽을 첨부 없음", read: [], failed: [] };
+  if (!bid) return { ...base, status: "error", reason: "공고 정보 없음", read: [], failed: [] };
+  const { got, why } = await downloadTexts(files, opts.timeoutMs);
   const read = files.filter((_, i) => got[i]).map((f) => f.name);
   // 사전규격 규격서를 받지 못한 것은 실패로 세지 않는다 (본공고 첨부가 기준, 다음에 고를 때 다시 읽지 않아도 된다)
   const failed = files.flatMap((f, i) => (got[i] || f.kind === "사전규격" ? [] : [`${f.name} (${why[i]})`]));
@@ -98,7 +106,8 @@ export async function readSheetLive(
   // 배점표와 별개로 공고서 문장 기준과 협상 정량평가 표도 읽는다 (빌드 추출과 같게)
   const notice = readNoticeCriteria(all);
   const quant = bid.contractMethod === "협상에 의한 계약" ? extractQuantBlock(all) : undefined;
-  const extra = { ...(notice ? { notice } : {}), ...(quant ? { quant } : {}) };
+  // text: 배점표 해석 확인이 쓸 본문 (중계 서버가 R2 에 두고, 화면에는 보내지 않는다)
+  const extra = { ...(notice ? { notice } : {}), ...(quant ? { quant } : {}), text: excerpt(named) };
   const like = { contractMethod: bid.contractMethod, bizType: bid.bizType, baseAmount: bid.baseAmount ?? 0, category: bid.category, lowerLimitRate: bid.lowerLimitRate } as Pick<Bid, "contractMethod" | "bizType" | "baseAmount" | "category" | "lowerLimitRate">;
   const template = templateSheet(like, basis);
   const rule0 = extractSheet(all, template);

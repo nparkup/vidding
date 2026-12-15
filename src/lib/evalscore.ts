@@ -64,7 +64,7 @@ export interface EvalItem {
   /** 정성 항목의 평가 요소 (원문 문장) */
   criteria?: string[];
   /** 기준표의 등급별 점수 (신용평가등급, 기술등급). missing 이 −1 이면 자료가 없을 때 최저등급 점수 */
-  lookup?: { of: "credit" | "techGrade"; points: Record<string, number>; missing: number };
+  lookup?: { of: "credit" | "techGrade"; points: Record<string, number>; missing: number; /** 공고 원문 등급표에서 옮긴 점수 (기준표가 아님) */ notice?: boolean };
   /** 실적계수 방식: 점수 = 배점 × min(1, 실적 ÷ (기준금액 × perfLinear)) */
   perfLinear?: number;
   /** 창업기업·소기업·소상공인이면 만점 (물품 고시금액 미만 경영상태) */
@@ -137,6 +137,8 @@ export interface EvalSheet {
   financeBase?: { equity?: number; current?: number };
   /** 원문에 가격 배점이 없어 100점에서 나머지를 가격으로 채웠는지 */
   priceFilled?: boolean;
+  /** 원문 배점표 해석 확인을 마쳤는지 (sheetCheck.ts SHEET_CHECK_MARK, 다시 확인하지 않는다) */
+  checked?: number;
 }
 
 /** 공고서에서 읽은 기준 한 가지 */
@@ -1053,7 +1055,9 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
       } else if (it.lookup.of === "credit") {
         const missing = c.creditGrade === "없음";
         s = missing ? (it.lookup.missing < 0 ? lowest : it.lookup.missing) : pts[c.creditGrade] ?? lowest;
-        why = missing ? `${gradeText}: 기준표상 ${it.lookup.missing < 0 ? "최저등급" : `${it.lookup.missing}점`}` : `${gradeText} → 기준표 ${round2(s)}점`;
+        // 공고 원문 등급표를 등급별 점수로 옮긴 항목(배점표 해석 확인, sheetCheck.ts)은 '공고 등급표', 그 밖에는 기준표
+        const tbl = it.lookup.notice ? "공고 등급표" : "기준표";
+        why = missing ? `${gradeText}: ${tbl}상 ${it.lookup.missing < 0 ? "최저등급" : `${it.lookup.missing}점`}` : `${gradeText} → ${tbl} ${round2(s)}점`;
       } else {
         s = pts[c.techGrade] ?? (it.lookup.missing < 0 ? lowest : it.lookup.missing);
         why = `기술등급 ${c.techGrade} → 기준표 ${round2(s)}점`;

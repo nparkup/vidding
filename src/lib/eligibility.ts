@@ -263,9 +263,10 @@ export function judgeEligibility(q: BidQual | undefined, corp: CorpLookup, bizTy
     const j = judged?.[reqKey(r)];
     if (!j || j.verdict === "모름" || !j.codes.length) return undefined;
     const what = j.codes.map((c, i) => `${c} ${j.names[i] ?? ""}`.trim()).join(", ");
+    // 없다고 본 경우도 '불가'로 막지 않는다: 공고가 공동수급이나 다른 자격(기술사 사무소 등)을 함께 허용할 수 있어서다 (2026-12-15 시험)
     return j.verdict === "가능"
       ? { label, verdict: "가능", detail: `공고서가 요구한 ${r.label}을 나라장터 등록 업종 ${what}으로 갖춘 것으로 확인했습니다.` }
-      : { label, verdict: "불가", detail: `공고서가 요구한 ${r.label}은 업종 ${what}에 해당하는데, 나라장터 등록 업종에 없습니다. 이 요건을 갖췄다면 업종을 등록했는지 확인하세요.` };
+      : { label, verdict: "확인 필요", detail: `공고서가 요구한 ${r.label}은 업종 ${what}에 해당하는데, 나라장터 등록 업종에 없습니다. 이 요건 없이 참가할 수 있는 길(공동수급, 공고서의 다른 자격)이 있는지 확인하세요.` };
   };
   for (const r of notice?.reqs ?? []) {
     const label = `공고서 요건: ${REQ_TITLE[r.kind]}`;

@@ -19,6 +19,6 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npx tsx --conditions=react-server scripts/tmp/apt-scale-probe.ts
+      - run: npx tsx --conditions=react-server scripts/tmp/ai-check-probe.ts
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}

@@ -35,7 +35,7 @@ async function main() {
   const now = new Date().toISOString();
   const pool = shuffle(bids.filter((b) => (b.closeAt ?? "") > now && /적격|협상/.test(b.contractMethod ?? "")));
   console.log("PROBE bids", bids.length, "pool", pool.length);
-  let perfN = 0, reqN = 0, factN = 0;
+  let perfN = 0, reqN = 10, factN = 10;
   const totals = { rule: 0, ai: 0, both: 0, ruleOnly: 0, aiOnly: 0, wins: 0 };
   const reqTotals: Record<string, number> = {};
   const factTotals = { inputs: 0, regexRef: 0, aiRef: 0, aiRefNew: 0, regexLow: 0, aiLow: 0, aiLowNew: 0, regexRecog: 0, aiRecog: 0, aiRecogNew: 0 };

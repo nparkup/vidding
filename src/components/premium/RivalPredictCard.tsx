@@ -6,6 +6,7 @@ import type { CorpSearchResult } from "@/lib/awards/corps";
 import type { AwardLookup } from "@/lib/awards/read";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
 import type { EvalSheet } from "@/lib/evalscore";
+import { normCorpName } from "@/lib/awards/corps";
 import { estimateRivalBid, pickCorpHit, type RivalCandidate, type RivalData, type RivalBidEstimate } from "@/lib/rivalPredict";
 import type { Bid } from "@/lib/types";
 import { LoadingBar } from "./LoadingBar";
@@ -49,7 +50,7 @@ function loadRival(api: string, c: RivalCandidate): Promise<RivalData> {
   return p;
 }
 
-export interface RivalMine { name: string; total: number; max: number; passed?: boolean; rate: number }
+export interface RivalMine { name: string; /** 우리 회사 사업자번호: 참가 예상 기업 목록에 우리 회사가 있으면 그 줄은 빼고 이 줄 하나만 보인다 */ bizno?: string; total: number; max: number; passed?: boolean; rate: number }
 
 /**
  * 참가 예상 기업별 예상 평가점수·투찰금액.
@@ -75,7 +76,11 @@ export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor,
   const [limit, setLimit] = useState(FIRST);
   const listKey = candidates.map((c) => c.name).join("|");
   useEffect(() => { setLimit(FIRST); }, [bid.id, listKey]);
-  const shown = useMemo(() => candidates.slice(0, limit), [candidates, limit]);
+  // 우리 회사는 맨 위 '우리 회사' 줄(내가 정한 투찰금액 기준) 하나만 보인다
+  const mineKey = mine ? normCorpName(mine.name) : "";
+  const mineNo = mine?.bizno?.replace(/\D/g, "") ?? "";
+  const others = useMemo(() => candidates.filter((c) => !(mineKey && normCorpName(c.name) === mineKey) && !(mineNo && c.bizno?.replace(/\D/g, "") === mineNo)), [candidates, mineKey, mineNo]);
+  const shown = useMemo(() => others.slice(0, limit), [others, limit]);
   const [data, setData] = useState<Record<string, RivalData>>({});
   useEffect(() => {
     let alive = true;
@@ -92,8 +97,8 @@ export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor,
     const lowest = rates.length ? Math.min(...rates) : undefined;
     // 표기가 달라도 사업자번호가 같으면 같은 업체다: 먼저 나온 줄만 남긴다
     const seen = new Set<string>();
-    return shown.filter((c) => data[c.name]).map((c) => estimateRivalBid(c, data[c.name], { ...ctx, lowest })).filter((r) => (r.bizno ? (seen.has(r.bizno) ? false : (seen.add(r.bizno), true)) : true));
-  }, [shown, data, sheet, bid, perfFrom, floor, priceBase, fallback, mine?.rate]);
+    return shown.filter((c) => data[c.name]).map((c) => estimateRivalBid(c, data[c.name], { ...ctx, lowest })).filter((r) => (r.bizno ? (r.bizno === mineNo || seen.has(r.bizno) ? false : (seen.add(r.bizno), true)) : true));
+  }, [shown, data, sheet, bid, perfFrom, floor, priceBase, fallback, mine?.rate, mineNo]);
 
   if (!candidates.length) return null;
   const isNego = sheet.method === "협상에 의한 계약" || sheet.method === "종합심사";
@@ -147,14 +152,14 @@ export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor,
         ))}
       </ul>
       {loading > 0 && <LoadingBar label={`참가 예상 기업 ${loading}곳의 기업 정보·낙찰 이력을 조회하는 중`} />}
-      {candidates.length > limit && loading === 0 && (
-        <button type="button" onClick={() => setLimit((l) => l + STEP)} className="btn-ghost btn-sm mt-3 w-full">나머지 {candidates.length - limit}곳 중 {Math.min(STEP, candidates.length - limit)}곳 더 계산</button>
+      {others.length > limit && loading === 0 && (
+        <button type="button" onClick={() => setLimit((l) => l + STEP)} className="btn-ghost btn-sm mt-3 w-full">나머지 {others.length - limit}곳 중 {Math.min(STEP, others.length - limit)}곳 더 계산</button>
       )}
 
       <div className="mt-4 space-y-1 text-xs leading-relaxed text-ink-500">
         <p>참가 예상 기업: {listBasis}</p>
-        <p>예상 평가점수: 국세청·나라장터·금융위원회 기업 정보와 나라장터 낙찰 이력으로 확인한 값만 그 업체 값으로 넣고, 확인할 수 없는 항목은 모든 업체에 같은 표준 값을 넣었습니다. 실제 제안서 평가·제출 서류에 따라 달라집니다.</p>
-        <p>예상 투찰금액: {priceLabel}{priceBase > 0 ? "에 그 업체가 과거에 쓴 투찰률을 곱한 값입니다." : "이 없어 투찰률만 보여 줍니다."} 실제 참가 여부와 투찰금액은 업체가 정하므로 참고용으로만 보세요.</p>
+        <p>예상 평가점수: 국세청·나라장터·금융위원회 기업 정보와 나라장터 낙찰 이력으로 확인한 값만 그 업체 값으로 넣고, 제안 수준은 비슷한 공고의 낙찰 기록으로 판단했습니다. 확인할 수 없는 항목은 모든 업체에 같은 표준 값을 넣었습니다. 실제 제안서 평가·제출 서류에 따라 달라집니다.</p>
+        <p>예상 투찰금액: {priceLabel}{priceBase > 0 ? "에 그 업체의 지난 개찰 기록으로 판단한 투찰률을 곱한 값입니다. 기록이 없는 업체는 같은 종류 공고의 값으로 대신하고 그렇게 적었습니다." : "이 없어 투찰률만 보여 줍니다."} 실제 참가 여부와 투찰금액은 업체가 정하므로 참고용으로만 보세요.</p>
       </div>
     </section>
   );

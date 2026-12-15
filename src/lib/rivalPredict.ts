@@ -23,6 +23,8 @@ export interface RivalCandidate {
   pastRates?: { rate: number; floor?: number; date?: string }[];
   /** 이 업체가 개찰 1~5위에 든 공고명 (누리장터·국방전자조달, 참가 예상 기업 확인의 근거) */
   ranked?: string[];
+  /** 참가 예상 기업 확인에서 이 업체의 개찰 기록으로 판단한 예상 투찰률(%)·제안 수준·근거. 있으면 이 값을 쓴다 */
+  judged?: { rate?: number; level?: "상" | "중" | "하"; basis?: string };
 }
 
 /** 업체 한 곳을 조회한 자료 */
@@ -39,8 +41,8 @@ export interface RivalBidEstimate {
   /** 예상 투찰률(%)과 근거. 낼 수 없으면 없음 */
   rate?: number;
   rateBasis?: string;
-  /** 업체 자료로 낸 값이면 "own", 같은 종류 공고 값으로 대신했으면 "group" */
-  rateFrom?: "own" | "group";
+  /** 업체가 직접 쓴 투찰률로 낸 값이면 "own", 업체의 개찰 기록으로 판단한 값이면 "judged", 같은 종류 공고 값으로 대신했으면 "group" */
+  rateFrom?: "own" | "judged" | "group";
   amount?: number;
   /** 예상 평가점수. 기업 자료를 찾지 못하면 없음 */
   score?: { total: number; max: number; passed?: boolean; pending: number; tech?: number; techMax?: number };
@@ -72,6 +74,8 @@ export function rivalRate(c: RivalCandidate, wins: AwardWin[] | undefined, ctx: 
   const clampRate = (r: number) => r3(Math.min(100, Math.max(floor ?? 50, r)));
   // 하한율이 있는 방식은 '하한율보다 얼마나 위에 썼는지'를 이번 하한율에 더한다 (하한율이 공고마다 달라서)
   const useGap = m === "Q" && !!floor;
+  // 참가 예상 기업 확인에서 이 업체의 개찰 기록으로 판단한 값이 있으면 그 값이 최종이다
+  if (c.judged?.rate && validRate(c.judged.rate)) return { rate: clampRate(c.judged.rate), rateBasis: c.judged.basis || "이 업체의 비슷한 공고 개찰 기록으로 판단", rateFrom: "judged" };
   const past = (c.pastRates ?? []).filter((p) => validRate(p.rate));
   if (past.length) {
     const gaps = past.filter((p) => p.floor && p.floor > 0).map((p) => p.rate - p.floor!);
@@ -157,6 +161,7 @@ export function estimateRivalBid(c: RivalCandidate, d: RivalData, ctx: {
     if (!kinds.has(k)) continue;
     // 소기업 만점 규칙이 있는 신용 항목은 금융위원회 자료의 중소기업 구분을 쓴다
     if (k === "credit" && co.smallFirm && sheet.items.some((i) => i.smallFirmFull)) { out.facts.push("중소기업 (금융위원회 기업기본정보)"); continue; }
+    if (k === "qualitative" && c.judged?.level) { co.proposal = c.judged.level; out.facts.push(`제안 수준 '${c.judged.level}' (비슷한 공고 낙찰 기록 기준)`); continue; }
     out.assumed.push(ASSUMED[k]!(co));
   }
   if (out.rate) co.bidRate = out.rate;
@@ -188,7 +193,8 @@ export function naraCandidates(fc: Forecast, a: AwardAnalysis | null | undefined
       const rate = cell?.[1] || (normCorpName(h.winner) === key ? h.rate : 0);
       if (rate > 0) pastRates.push({ rate, floor: h.lwlt || undefined, date: h.date });
     }
-    out.set(key, { name: b.name, why: [g.label, text(b)].filter(Boolean).join(" · "), pastRates });
+    const judged = a?.likelyEst?.[b.name];
+    out.set(key, { name: b.name, why: [g.label, text(b)].filter(Boolean).join(" · "), pastRates, ...(judged ? { judged } : {}) });
   }
   return [...out.values()];
 }

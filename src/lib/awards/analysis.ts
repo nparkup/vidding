@@ -271,6 +271,8 @@ export interface AwardAnalysis {
   similarKin?: SimilarKin;
   /** 참가 예상 기업 확인(likelyCheck.ts)에서 이 공고의 일을 하는 것이 분명하다고 본 업체 이름. 값이 있으면 같은 사업 업체와 이 업체들만 보여 준다. 화면에서 중계 서버 결과로 채운다 */
   likelyOk?: string[];
+  /** 참가 예상 기업 확인에서 업체별로 판단한 예상 투찰률(%)·제안 수준·근거. 화면에서 중계 서버 결과로 채운다 */
+  likelyEst?: Record<string, { rate?: number; level?: "상" | "중" | "하"; basis?: string }>;
   /** 애매한 후보 확인용 지금 공고 정보 */
   subject?: { title: string; agency: string; baseAmount: number; postedAt: string };
   /** 애매한 후보 중 같은 사업으로 확인되어 이력에 넣은 공고번호 */

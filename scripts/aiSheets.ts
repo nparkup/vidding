@@ -31,5 +31,17 @@ export function makeAiInputs(quals: Record<string, { basis?: EvalBasis } | undef
     };
     return true;
   };
-  return { inputs, collect };
+  /** 규칙으로 쓸 수 있는 표를 읽은 공고도 본문을 남긴다: 입찰점수 예측의 배점표 해석 확인(worker ?sheetverify)이 원문과 맞춰 본다.
+   *  누리장터만 쓴다 (나라장터는 사이트 첨부 목록으로 중계 서버가 첨부를 받아 읽는다. bids.json 크기 때문) */
+  const collectVerify = (bid: Bid, text: string): void => {
+    if (!text || !hasTableSignal(text) || inputs[bid.id]) return;
+    const body = excerpt(text);
+    inputs[bid.id] = {
+      v: AI_SHEET_VERSION,
+      hash: hashOf(`${AI_SHEET_VERSION}\n${body}`),
+      text: body,
+      bid: { id: bid.id, title: bid.title, contractMethod: bid.contractMethod, agency: bid.agency, baseAmount: bid.baseAmount || undefined },
+    };
+  };
+  return { inputs, collect, collectVerify };
 }

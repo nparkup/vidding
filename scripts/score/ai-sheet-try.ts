@@ -13,6 +13,10 @@ import { extractSheet, templateSheet, type EvalSheet } from "../../src/lib/evals
 import { download, rankFiles, textOf } from "../../src/lib/nara/docExtract";
 import { methodProfile } from "../../src/lib/bidMethod";
 import { DEFAULT_AI_MODEL, excerpt, hasTableSignal, readSheetWithAI } from "../../src/lib/nara/aiSheet";
+import { bidSheet } from "../../src/lib/criteria";
+import { DEFAULT_COMPANY, predict, type CompanyInput } from "../../src/lib/evalscore";
+import { applySheetPatches, sheetIssues } from "../../src/lib/sheetCheck";
+import { sheetLines, verifySheetWithAI } from "../../src/lib/nara/sheetVerify";
 
 type Item = Record<string, string | undefined>;
 const KEY = process.env.DATA_GO_KR_SERVICE_KEY ?? "";
@@ -129,7 +133,7 @@ async function one(label: string, bid: Bid, files: { name: string; text: string 
   const ruleOk = !!rule && adoptable(rule, basis);
   const signal = hasTableSignal(named);
   const tag = `${label.split(" ")[0]} | ${bid.bizType ?? ""} | ${(bid as unknown as { method?: string }).method ?? bid.contractMethod} | ${bid.title.slice(0, 40)}`;
-  if (ruleOk) { summary.push(`원문(규칙) | ${tag}`); console.log("--- 규칙 파서로 화면 사용 가능: AI 생략"); return; }
+  if (ruleOk) { summary.push(`원문(규칙) | ${tag}`); console.log("--- 규칙 파서로 화면 사용 가능: AI 생략"); await tryVerify(bid, basis, rule!, named, client); return; }
   if (!files.length) { summary.push(`추정 | ${tag} | 첨부를 받지 못함`); return; }
   if (!signal) { summary.push(`추정 | ${tag} | 첨부에 배점표 신호 없음`); console.log("--- 배점표 신호 없음: AI 생략"); return; }
   const ex = excerpt(named);
@@ -150,7 +154,37 @@ async function one(label: string, bid: Bid, files: { name: string; text: string 
     console.log(`--- 본문 (배점표 머리 부근)\n${lines.slice(Math.max(0, at - 5), at + 70).map((l) => `| ${l.slice(0, 160)}`).join("\n")}`);
   }
   if (r.sheet) console.log(`통과 ${JSON.stringify(r.sheet.pass)} | 위원 ${r.sheet.panelRule ?? "-"} | ${r.sheet.notes.join(" / ")}\n${fmt(r.sheet)}`);
+  if (r.sheet && ok) await tryVerify(bid, basis, r.sheet, named, client);
 }
+
+/** 배점표 해석 확인 시험 (VERIFY=1): 화면이 쓸 평가표를 원문 본문과 맞춰 보고, 가상 업체 점수를 확인 전후로 비교한다 */
+async function tryVerify(bid: Bid, basis: EvalBasis | undefined, extracted: EvalSheet, named: string, client: Anthropic | undefined) {
+  if (!process.env.VERIFY || !client) return;
+  const final = bidSheet(bid, basis, { extracted, trusted: true });
+  if (final.source !== "extracted") { console.log("--- 확인: 원문 평가표가 아님, 건너뜀"); return; }
+  const issues = sheetIssues(final);
+  console.log(`--- 규칙 점검: ${issues.length ? issues.map((i) => `[${i.id}] ${i.text}`).join(" / ") : "의심 없음"}`);
+  console.log(`--- 확인에 보내는 평가표\n${sheetLines(final)}`);
+  const t0 = Date.now();
+  const v = await verifySheetWithAI(client, { bid: { title: bid.title, contractMethod: bid.contractMethod, agency: bid.agency }, text: excerpt(named), sheet: final, issues }, process.env.AI_SHEET_MODEL || undefined);
+  const sec = ((Date.now() - t0) / 1000).toFixed(0);
+  console.log(`--- 해석 확인 (${v.model}, ${sec}초, 토큰 입력 ${v.usage?.input} / 출력 ${v.usage?.output}): ${v.status}${v.reason ? ` - ${v.reason}` : ""}, 고칠 항목 ${v.patches?.length ?? 0}, 확인 필요 ${v.unresolved?.length ?? 0}`);
+  for (const p of v.patches ?? []) console.log(`  고침 [${p.id}] ${p.why}${p.kind ? ` | 종류→${p.kind}` : ""}${p.label ? ` | 이름→${p.label}` : ""}${p.grades ? ` | 등급표 ${Object.entries(p.grades.points).map(([g, n]) => `${g}=${n}`).join(",")} 없음=${p.grades.missing}` : ""}${p.bands ? ` | 구간 ${p.bands.map((b) => `${b.min}${b.unit}→${b.points}(${b.cond})`).join("; ")}` : ""}`);
+  for (const u of v.unresolved ?? []) console.log(`  확인 필요 [${u.id}] ${u.text}`);
+  verifyStats.push(`${bid.id} | 의심 ${issues.length} | 고침 ${v.patches?.length ?? 0} | 확인 필요 ${v.unresolved?.length ?? 0} | ${sec}초 | 토큰 ${v.usage?.input}/${v.usage?.output}`);
+  if (!v.patches?.length) return;
+  const after = bidSheet(bid, basis, { extracted: applySheetPatches(extracted, v.patches), trusted: true });
+  const cos: [string, Partial<CompanyInput>][] = [["AAA·실적 15건", { creditGrade: "AAA", pastPerformance: (bid.baseAmount || 1e8) * 3 }], ["A0·실적 4건", { creditGrade: "A0", pastPerformance: bid.baseAmount || 1e8 }], ["BBB+·실적 1건", { creditGrade: "BBB+", pastPerformance: (bid.baseAmount || 1e8) * 0.3 }], ["BB0·실적 0", { creditGrade: "BB0", pastPerformance: 0 }], ["등급 없음", { creditGrade: "없음", pastPerformance: 0 }]];
+  for (const [name, c] of cos) {
+    const wins = Array.from({ length: name.includes("15건") ? 15 : name.includes("4건") ? 4 : name.includes("1건") ? 1 : 0 }, () => ({ amount: 6e7, date: new Date().toISOString().slice(0, 10) }));
+    const co = { ...DEFAULT_COMPANY, ...c, perfWins: wins } as CompanyInput;
+    const a = predict(final, bid, co), b2 = predict(after, bid, co);
+    const diff = a.items.flatMap((x, i) => (Math.abs(x.score - b2.items[i].score) > 0.001 ? [`${x.label} ${x.score}→${b2.items[i].score}`] : []));
+    console.log(`  업체 ${name}: 총점 ${a.total} → ${b2.total}${diff.length ? ` (${diff.join(", ")})` : ""}`);
+  }
+}
+
+const verifyStats: string[] = [];
 
 async function main() {
   let args = (process.argv[2] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -181,5 +215,6 @@ async function main() {
     try { await one(`${bid.id} ${it.ntceInsttNm} (${it.sucsfbidMthdNm})`, bid, files, evalBasisOf(it), client); } catch (e) { summary.push(`오류 | ${bid.id} | ${e instanceof Error ? e.message : e}`); }
   }
   console.log(`\n==================== 요약 ${summary.length}건\n${summary.join("\n")}`);
+  if (verifyStats.length) console.log(`\n==================== 해석 확인 ${verifyStats.length}건\n${verifyStats.join("\n")}`);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

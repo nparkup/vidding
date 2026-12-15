@@ -52,7 +52,11 @@ import { RELATE_VERSION, relateAll, relateHash, type RelateResult } from "../../
 import { forecast, type AwardAnalysis } from "../../src/lib/awards/analysis";
 import { LIKELY_CHECK_VERSION, checkLikelyWithAI, cleanLikelyList, likelyCheckHash, likelyCheckNames, likelyEvidence, sameProjectBids, type LikelyCheckResult, type LikelySubject } from "../../src/lib/awards/likelyCheck";
 import { AI_SHEET_VERSION, readAiInput, type AiInput, type AiSheetResult } from "../../src/lib/nara/aiSheet";
-import { liveKey, readSheetLive, type LiveDocs } from "../../src/lib/nara/liveSheet";
+import { downloadTexts, liveKey, readSheetLive, type LiveDocs } from "../../src/lib/nara/liveSheet";
+import { SHEET_VERIFY_VERSION, cleanVerifySheet, verifyHash, verifySheetWithAI, type VerifyBid } from "../../src/lib/nara/sheetVerify";
+import { sheetIssues } from "../../src/lib/sheetCheck";
+import { excerpt, hasTableSignal } from "../../src/lib/nara/aiSheet";
+import { rankFiles } from "../../src/lib/nara/attachText";
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
 import { handleAdmin, readSiteConfig } from "./admin";
 import { matchRule, readIpRules } from "./ipblock";
@@ -155,6 +159,43 @@ async function sealedEnv(env: Env): Promise<Env> {
   return { ...env, AWARDS: sealBucket(env.AWARDS, ring), AWARDS_RAW: env.AWARDS, SEAL_RING: ring };
 }
 
+/** 배점표 해석 확인이 쓰는 공고 본문 (R2): 즉석 판독이나 지난 확인이 첨부에서 읽어 둔 것 */
+const verifyTextKey = (id: string) => `ai-text/v${AI_SHEET_VERSION}/${id}.json`;
+
+/**
+ * 배점표 해석 확인에 쓸 공고 본문: 사이트가 만든 판독 입력(/ai-input) > R2 에 둔 본문 > 사이트 첨부 목록(/attachments)의 첨부를 받아 읽은 본문.
+ * 본문은 사이트 파일과 허용된 첨부 주소에서만 읽는다 (브라우저가 보낸 글은 쓰지 않는다)
+ */
+async function verifyText(env: Env, id: string, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<{ hash: string; text: string; bid?: { title?: string; contractMethod?: string; agency?: string } } | undefined> {
+  const site = (env.SITE_URL ?? "").replace(/\/$/, "");
+  const r = await fetch(`${site}/ai-input/${encodeURIComponent(id)}.json`, { cf: { cacheTtl: 600 } } as RequestInit);
+  const input = r.ok ? ((await r.json().catch(() => undefined)) as (AiInput & { none?: boolean }) | undefined) : undefined;
+  if (input && !input.none && input.text) return { hash: input.hash, text: input.text, bid: input.bid };
+  const d = await fetch(`${site}/attachments/${encodeURIComponent(id)}.json`, { cf: { cacheTtl: 600 } } as RequestInit);
+  const docs = d.ok ? ((await d.json().catch(() => undefined)) as LiveDocs | undefined) : undefined;
+  const bid = docs?.bid ? { title: docs.bid.title, contractMethod: docs.bid.contractMethod, agency: docs.bid.agency } : undefined;
+  const kept = await env.AWARDS?.get(verifyTextKey(id));
+  if (kept) {
+    const k = JSON.parse(new TextDecoder().decode(await kept.arrayBuffer())) as { hash: string; text: string };
+    if (k.text) return { ...k, bid };
+  }
+  if (!docs?.files?.length) return undefined;
+  const hosts = (env.ATTACH_HOSTS ?? "www.g2b.go.kr").split(",").map((h) => h.trim());
+  const allowUrl = (u: string) => { try { const x = new URL(u); return (x.protocol === "https:" || x.protocol === "http:") && hosts.includes(x.hostname); } catch { return false; } };
+  const files = rankFiles(docs.files).filter((f) => allowUrl(f.url));
+  if (!files.length) return undefined;
+  const { got } = await downloadTexts(files, 25_000);
+  const named = got.filter((g): g is { name: string; text: string } => !!g && !!g.text.trim()).map((g) => `=== 파일: ${g.name} ===\n${g.text}`).join("\n");
+  if (!named || !hasTableSignal(named)) return undefined;
+  const text = excerpt(named);
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const hash = `t${(h >>> 0).toString(36)}${text.length.toString(36)}`;
+  // 받지 못한 첨부가 있으면 두지 않는다 (다음에 다시 받는다)
+  if (env.AWARDS && got.every((g, i) => g || files[i].kind === "사전규격")) ctx.waitUntil(env.AWARDS.put(verifyTextKey(id), JSON.stringify({ hash, text }), { httpMetadata: { contentType: "application/json" } }));
+  return { hash, text, bid };
+}
+
 export default {
   /** 요청마다 경로·상태·처리 시간과 그 사이 바깥 호출(공공데이터포털·Anthropic)을 지표 저장소(Metrics)에 남긴다 */
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
@@ -238,7 +279,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const q = new URL(req.url).searchParams;
       const act = q.get("account") ?? q.get("admin") ?? "";
       const auth = (q.has("account") && ["login", "signup", "claim", "password", "withdraw", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
-      const ai = q.has("aisheet") || q.has("relate") || q.has("likelycheck") || q.has("perfcheck") || q.has("reqcheck");
+      const ai = q.has("aisheet") || q.has("relate") || q.has("likelycheck") || q.has("perfcheck") || q.has("reqcheck") || q.has("sheetverify");
       const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence") && !q.has("ipcheck");
       const rl = auth ? env.RL_AUTH : ai ? env.RL_AI : api ? env.RL_API : undefined;
       // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
@@ -324,6 +365,35 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           return json(await run);
         } catch (e) {
           return json({ status: "error", ok: [], no: [], reason: (e as Error).message.slice(0, 200) }, 502);
+        }
+      }
+      if (sp0.has("sheetverify")) {
+        // 배점표 해석 확인 (src/lib/nara/sheetVerify.ts): 화면이 쓰는 원문 평가표를 공고 본문과 맞춰 본다. 사이트에서 온 POST 만 받는다
+        if (!cors["Access-Control-Allow-Origin"]) return json({ error: "허용되지 않은 사이트입니다." }, 403);
+        if (req.method !== "POST") return json({ error: "POST만 지원합니다." }, 405);
+        const id = sp0.get("sheetverify") ?? "";
+        if (!/^[A-Za-z0-9-]{6,40}$/.test(id)) return json({ error: "올바른 공고번호가 아닙니다." }, 400);
+        if (!env.ANTHROPIC_API_KEY || !env.SITE_URL) return json({ status: "off" }, 503);
+        try {
+          const body = (await req.text()).slice(0, 60000);
+          let raw: { sheet?: unknown; bid?: { title?: unknown; contractMethod?: unknown; agency?: unknown } };
+          try { raw = JSON.parse(body); } catch { return json({ error: "잘못된 요청입니다." }, 400); }
+          const sheet = cleanVerifySheet(raw.sheet);
+          if (!sheet) return json({ status: "none", reason: "확인할 평가표 없음" });
+          const src = await verifyText(env, id, ctx);
+          if (!src) return json({ status: "none", reason: "확인할 본문 없음" });
+          const key = `ai-verify/v${SHEET_VERIFY_VERSION}/${id}-${verifyHash(src.hash, sheet)}.json`;
+          const hit = await env.AWARDS?.get(key);
+          if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
+          if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", reason: "오늘 확인 한도에 다다랐습니다." }, 429);
+          const t = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
+          const bid: VerifyBid = { title: src.bid?.title || t(raw.bid?.title, 150), contractMethod: src.bid?.contractMethod || t(raw.bid?.contractMethod, 30) || undefined, agency: src.bid?.agency || t(raw.bid?.agency, 60) || undefined };
+          const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
+          const result = await verifySheetWithAI(client, { bid, text: src.text, sheet, issues: sheetIssues(sheet) }, env.AI_SHEET_MODEL || undefined);
+          if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));
+          return json(result);
+        } catch (e) {
+          return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
         }
       }
       if (sp0.has("perfcheck") || sp0.has("reqcheck")) {
@@ -491,7 +561,9 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const hosts = (env.ATTACH_HOSTS ?? "www.g2b.go.kr").split(",").map((h) => h.trim());
           const allowUrl = (u: string) => { try { const x = new URL(u); return (x.protocol === "https:" || x.protocol === "http:") && hosts.includes(x.hostname); } catch { return false; } };
           const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
-          const live = await readSheetLive(client, docs, { id, model: env.AI_SHEET_MODEL || undefined, allowUrl });
+          const { text: liveText, ...live } = await readSheetLive(client, docs, { id, model: env.AI_SHEET_MODEL || undefined, allowUrl });
+          // 읽은 본문은 배점표 해석 확인(?sheetverify)이 다시 받지 않도록 R2 에 둔다 (화면에는 보내지 않는다)
+          if (liveText && env.AWARDS) ctx.waitUntil(env.AWARDS.put(verifyTextKey(id), JSON.stringify({ hash: live.hash, text: liveText }), { httpMetadata: { contentType: "application/json" } }));
           // 일시 오류, 받지 못한 첨부, 공고 정보가 없는 예전 사이트 파일이면 캐시하지 않는다 (다음에 고를 때 다시 읽는다)
           if (live.status !== "error" && !live.failed.length && docs.bid && env.AWARDS) ctx.waitUntil(env.AWARDS.put(lkey, JSON.stringify(live), { httpMetadata: { contentType: "application/json" } }));
           return json(live);

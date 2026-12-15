@@ -13,6 +13,7 @@ import {
 import { adoptable, bidSheet, coarseSheet, TECH_GRADES } from "@/lib/criteria";
 import type { NoticeCriteria } from "@/lib/noticeCriteria";
 import type { AiFacts } from "@/lib/nara/aiSheet";
+import { applySheetPatches, noteIssues, sheetIssues, type SheetIssue, type SheetPatch } from "@/lib/sheetCheck";
 import { won, wonFull } from "@/lib/format";
 import { normalizeBizno, validBizno, type CorpLookup } from "@/lib/corpLookup";
 import { CorpSearch } from "@/components/CorpSearch";
@@ -138,6 +139,27 @@ async function loadAiSheet(bid: Bid): Promise<{ sheet: EvalSheet | null; notice?
   // 예전에 저장된 판독 결과의 제목·메모에 남은 'AI 판독' 표기를 지운다
   const clean = (s: string) => s.replace(/\s*\(AI 판독\)/g, "").replace(/^AI 판독:\s*/, "배점표 원문: ");
   return { sheet: { ...j.sheet, title: clean(j.sheet.title), notes: j.sheet.notes.map(clean) }, ...extra };
+}
+
+/**
+ * 배점표 해석 확인: 화면이 쓰는 원문 평가표를 중계 서버에 보내 공고 본문과 맞춰 보고, 바로잡을 항목을 받는다 (src/lib/nara/sheetVerify.ts).
+ * 공고당 한 번 묻고 서버가 결과를 저장한다. 실패하거나 75초 안에 답이 없으면 null (화면은 규칙 점검 메모만 남긴다)
+ */
+async function verifySheet(bid: Bid, sheet: EvalSheet): Promise<{ patches: SheetPatch[]; unresolved: SheetIssue[] } | null> {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 75000);
+    const r = await fetch(`${CORP_API}?${new URLSearchParams({ sheetverify: bid.id })}`, {
+      method: "POST", headers: { "Content-Type": "text/plain" }, signal: ctl.signal,
+      body: JSON.stringify({ bid: { title: bid.title, contractMethod: bid.contractMethod, agency: bid.agency }, sheet: { method: sheet.method, title: sheet.title, items: sheet.items } }),
+    });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const j = (await r.json()) as { status: string; patches?: SheetPatch[]; unresolved?: SheetIssue[] };
+    return j.status === "ok" ? { patches: j.patches ?? [], unresolved: j.unresolved ?? [] } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 공고서 기준 문장: 규칙으로 찾은 값을 먼저 쓰고, 못 찾은 값(기준금액·하한율)만 판독 값으로 채운다. 실적 인정 문장은 합친다 */
@@ -532,6 +554,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   // 공고를 고르면 첨부 목록과, 첨부에서 미리 추출해 둔 평가표를 불러온다 (없으면 표준 평가표)
   const [docs, setDocs] = useState<BidDocs | null>(null);
   const [aiRead, setAiRead] = useState<AiRead>("idle");
+  // 배점표 해석 확인 (원문 평가표를 공고 본문과 맞춰 봄): checking 동안은 결과 저장을 미룬다
+  const [sheetCheck, setSheetCheck] = useState<"idle" | "checking" | "done">("idle");
   // 공고의 낙찰방법 세부·낙찰하한율·추정가격으로 그 공고에 맞는 기준표를 고른다
   const basis = docs?.qual?.basis;
   const template = useMemo(() => (bid ? templateSheet(bid, basis) : null), [bid, basis]);
@@ -539,6 +563,28 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const bidCriteria = useMemo(() => (bid && docs ? bidSheet(bid, basis, { extracted: docs.sheet, notice: docs.notice, quant: docs.quant, trusted: NURI }) : null), [bid, docs, basis]);
   // 민간 공고는 기준표가 없어 공고 원문 배점표(규칙 파서 또는 판독)를 읽었을 때만 계산한다
   const active = sheet ?? (NURI ? (docs?.sheet ? bidCriteria : null) : bidCriteria ?? template);
+  // 원문 배점표로 계산하는 공고: 해석(등급별 점수·구간·항목 종류)을 공고 본문과 한 번 맞춰 보고, 틀린 항목은 바로잡는다.
+  // 기준표에 맞춰 보탠 값까지 포함한 평가표(bidCriteria)를 보내고, 고칠 점은 첨부에서 읽은 평가표(docs.sheet)에 같은 id 로 반영한다
+  useEffect(() => {
+    const ex = docs?.sheet;
+    if (!bid || !ex || ex.checked || !bidCriteria || bidCriteria.source !== "extracted" || savedCommon || aiRead === "reading") return;
+    const issues = sheetIssues(bidCriteria);
+    if (!STATIC || !CORP_API) { setDocs((d) => (d && d.sheet === ex ? { ...d, sheet: noteIssues(ex, issues) } : d)); return; }
+    let alive = true;
+    setSheetCheck("checking");
+    verifySheet(bid, bidCriteria).then((v) => {
+      if (!alive) return;
+      setDocs((d) => {
+        if (!d || d.sheet !== ex) return d;
+        let next = v ? applySheetPatches(ex, v.patches) : noteIssues(ex, issues);
+        if (v?.unresolved.length) next = noteIssues(next, v.unresolved);
+        return { ...d, sheet: next };
+      });
+      setSheetCheck("done");
+    });
+    return () => { alive = false; setSheetCheck("idle"); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bid, docs?.sheet, bidCriteria, aiRead]);
   // 공고서에 경영상태 기준비율이 있으면 입력 칸 기본값으로 쓴다
   const finBase = active?.financeBase;
   useEffect(() => {
@@ -795,10 +841,10 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
 
   // 점수를 계산하면 저장한다 (로그인 회원). 값을 고치면 2.5초 뒤 다시 저장하고, 공고 공용 결과는 공고마다 처음 한 번만 보낸다.
   // 다른 화면으로 떠날 때는 저장 안내 창을 띄우고 저장을 마친 뒤 이동한다 (lib/predLeave.ts)
-  const predShown = !!bid && !!active && !!result && !!docs && scoreStage === "score" && !analysisLoading && aiRead !== "reading" && savedReady && predSaveOn();
+  const predShown = !!bid && !!active && !!result && !!docs && scoreStage === "score" && !analysisLoading && aiRead !== "reading" && sheetCheck !== "checking" && savedReady && predSaveOn();
   const saver = usePredSaver(predShown);
   useEffect(() => {
-    if (!bid || !active || !result || !docs || scoreStage !== "score" || analysisLoading || aiRead === "reading" || !savedReady || !predSaveOn()) return;
+    if (!bid || !active || !result || !docs || scoreStage !== "score" || analysisLoading || aiRead === "reading" || sheetCheck === "checking" || !savedReady || !predSaveOn()) return;
     if (savedPred && restored.current !== predKey) return;
     const k = `${SRC}:${bid.id}`;
     const mine: PredMine = {
@@ -818,7 +864,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
       return true;
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bid, active, result, docs, scoreStage, analysisLoading, aiRead, savedReady, savedPred, predKey, co, sheet, perfEok, manualPerf, patentOff, patentExtra, members, corp]);
+  }, [bid, active, result, docs, scoreStage, analysisLoading, aiRead, sheetCheck, savedReady, savedPred, predKey, co, sheet, perfEok, manualPerf, patentOff, patentExtra, members, corp]);
 
   /** 저장한 결과를 버리고 지금 공고 자료로 다시 계산한다 (지금 공고 목록에 있는 공고만) */
   const canRecalc = !!savedPred && !!bids && !!bidId && !!findBidById(bids, bidId);
@@ -1309,6 +1355,7 @@ null
                         : `이 공고의 첨부에서 평가 배점표를 ${aiRead === "fail" ? "읽지 못했습니다(판독 일시 오류)" : "찾지 못했습니다"}. 공고의 낙찰방법·금액에 맞는 기준표(${template?.criteria?.name ?? bid.contractMethod})로 계산합니다.`}
                   </p>
                 )}
+                {sheetCheck === "checking" && docs.sheet && <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">배점표의 등급별 점수와 구간을 원문 표와 한 번 더 맞춰 보고 있습니다. 바로잡을 항목이 있으면 점수가 바뀝니다.</p>}
                 {docs.files.length > 0 && (
                   <details className="group mt-3">
                   <summary className="cursor-pointer select-none text-sm font-semibold text-ink-500 hover:text-ink">첨부파일 {docs.files.length}개 <span className="group-open:hidden">펼치기</span><span className="hidden group-open:inline">접기</span></summary>
@@ -1447,6 +1494,7 @@ null
                       : `이 공고의 첨부에서 평가 배점표를 ${aiRead === "fail" ? "읽지 못했습니다(판독 일시 오류)" : "찾지 못했습니다"}. 공고의 낙찰방법·금액에 맞는 기준표(${template?.criteria?.name ?? bid.contractMethod})로 계산합니다.`}
                 </p>
               )}
+              {sheetCheck === "checking" && docs.sheet && <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">배점표의 등급별 점수와 구간을 원문 표와 한 번 더 맞춰 보고 있습니다. 바로잡을 항목이 있으면 점수가 바뀝니다.</p>}
               {docs.files.length > 0 && (
                 <details className="group mt-3">
                 <summary className="cursor-pointer select-none text-sm font-semibold text-ink-500 hover:text-ink">첨부파일 {docs.files.length}개 <span className="group-open:hidden">펼치기</span><span className="hidden group-open:inline">접기</span></summary>

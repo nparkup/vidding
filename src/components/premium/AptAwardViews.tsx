@@ -85,22 +85,6 @@ export function AptForecastCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast 
             <dd className="text-right"><b className="tabular-nums">{wonFull(round(f.low))}</b><span className="text-ink-300"> ~ </span><b className="tabular-nums">{wonFull(round(f.high))}</b> <span className="block text-xs text-ink-300">과거 낙찰 10~90% ({signed(f.stat.low)} ~ {signed(f.stat.high)})</span></dd>
           </div>
         )}
-        {h?.likely && h.likely.length > 0 && (
-          <div>
-            <dt className="text-ink-500">참가 예상 기업</dt>
-            <dd className="mt-1">
-              <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
-                {h.likely.map((b) => (
-                  <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
-                    <span className="min-w-0 font-semibold">{b.name}</span>
-                    <span className="text-xs text-ink-500">{likelyText(b)}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-1 text-xs text-ink-300">같은 단지에 응찰·낙찰했던 업체를 먼저, 그다음 같은 지역·업종 비슷한 규모 낙찰에 자주 응찰·낙찰한 업체 순서입니다.</p>
-            </dd>
-          </div>
-        )}
         {recent.length > 0 && (
           <div>
             <dt className="text-ink-500">{h!.same.length > 1 ? "같은 단지 이전 계약" : "비슷한 단지 최근 낙찰"}</dt>
@@ -408,11 +392,13 @@ export function AptRivalCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast }) 
                 ? `직전 계약금액 ${wonFull(prior!.amount)}에 ${f.basis} 계약의 직전 대비 변화(${signed(centerOf(f.stat))})를 적용 · 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))}`
                 : f ? `예상 낙찰금액 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))} 참고` : "같은 단지 직전 계약 자료가 없습니다."}
             </p>
+            {likelyText(b) && <p className="text-xs text-ink-500">{likelyText(b)}</p>}
             {past.length > 0 && <p className="text-xs text-ink-300">이 업체의 낙찰 기록: {past.map((d) => `${d.date} ${d.apt ?? "같은 단지"} ${wonFull(d.amount)}`).join(" / ")}</p>}
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-xs leading-relaxed text-ink-300">공동주택(K-apt) 입찰결과는 업체별 투찰금액·순위·평가점수를 공개하지 않습니다. 그래서 업체별 예상 평가점수는 계산하지 않고, 투찰금액도 직전 계약 업체만 따로 냅니다. 실제 참가 여부와 금액은 업체가 정하므로 참고용으로만 보세요.</p>
+      <p className="mt-2 text-xs leading-relaxed text-ink-300">같은 단지에 응찰·낙찰했던 업체를 먼저, 그다음 같은 지역·업종 비슷한 규모 낙찰에 자주 응찰·낙찰한 업체 순서입니다.</p>
+      <p className="mt-1 text-xs leading-relaxed text-ink-300">공동주택(K-apt) 입찰결과는 업체별 투찰금액·순위·평가점수를 공개하지 않습니다. 그래서 업체별 예상 평가점수는 계산하지 않고, 투찰금액도 직전 계약 업체만 따로 냅니다. 실제 참가 여부와 금액은 업체가 정하므로 참고용으로만 보세요.</p>
     </section>
   );
 }

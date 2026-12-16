@@ -45,37 +45,17 @@ const LEVEL_TONE: Record<string, string> = {
   "매우 높음": "bg-coral-100 text-ink",
 };
 
-const exRow = ([no, title, , date, amount, rate, bidders, winner, wr]: NonNullable<SimilarStat["ex"]>[number]) => ({ key: no, date, winner, wr: wr ?? 0, amount, rate, bidders, title });
-
-/** 결과 패널 옆: 낙찰 결과로 본 경쟁 강도·낙찰 가능성·가격 기준 */
-export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis, step, kind, rivalsLink, likelyRates, checking }: { /** 참가 예상 기업 확인 중: 같은 사업 업체만 보이고 나머지는 확인 뒤에 보인다 */ checking?: boolean; /** 아래 '참가 예상 기업의 예상 점수·투찰금액' 영역이 있으면 목록 밑에 바로가기를 둔다 */ rivalsLink?: boolean; /** 업체 이름 → 그 업체가 같은 사업 개찰에서 쓴 투찰률로 낸 예상 투찰률. 있으면 참가 예상 기업 줄에 예상 투찰금액을 보여 준다 */ likelyRates?: Record<string, number>; fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number; analysis?: AwardAnalysis | null; step?: number | string; kind?: { bizType?: string; contractMethod: string } }) {
+/**
+ * 낙찰 결과 분석 맨 위: 낙찰 결과로 본 경쟁 강도·가격 기준·낙찰 가능성·예상 예정가격.
+ * 직전 낙찰은 아래 '이 공고의 직전 낙찰' 카드에, 참가 예상 기업은 '참가 예상 기업의 예상 점수·투찰금액' 영역에 한 번만 보여 준다
+ */
+export function ForecastFacts({ fc, chance, isNego, bidRate, baseAmount }: { fc: Forecast; chance?: WinChance; isNego: boolean; bidRate: number; baseAmount: number }) {
   if (!fc.competition && !fc.winRate) return null;
   const prePrice = fc.pre && baseAmount ? Math.round((baseAmount * fc.pre.value) / 100) : 0;
   // 비율은 금액을 기준으로 쓴다: 금액 = 공고 기초금액 × 비율 (예정가격은 개찰 때 정해짐), 비율은 그 금액 옆 보조값
   const amountOf = (rate: number) => (baseAmount > 0 ? Math.floor((baseAmount * rate) / 100) : 0);
-  // 참가 예상 기업 줄 오른쪽: 예상 투찰금액(같은 사업에서 쓴 투찰률 기준)이 있으면 금액을 먼저, 근거는 그 아래
-  const likelyCell = (b: LikelyBidder, text: string) => {
-    const r = likelyRates?.[b.name];
-    return (
-      <span className="ml-auto text-right text-xs text-ink-500">
-        {r ? <span className="block text-sm text-ink-900"><span className="mr-1 text-xs text-ink-500">예상 투찰금액</span><AmountRate amount={amountOf(r)} rate={r} label="투찰률" /></span> : null}
-        {text}
-      </span>
-    );
-  };
-  // 최근 낙찰 결과: 같은 사업 이력이 있으면 그것, 없으면 비슷한 공고의 최근 낙찰
-  const prior = priorOf(analysis);
-  const recent: { key: string; date: string; winner: string; wr: number; amount: number; rate: number; bidders: number; title?: string }[] = analysis?.history.length
-    ? analysis.history.filter((h) => h.no !== prior?.no).slice(0, 3).map((h) => ({ key: h.no, date: h.date, winner: h.winner, wr: h.wr, amount: h.amount, rate: h.rate, bidders: h.bidders }))
-    : (analysis?.related?.ex ?? analysis?.similar?.stat.ex ?? []).slice(0, 3).map(exRow);
-  // 묶음 공고이고 같은 사업 이력이 없으면 업무마다 최근 낙찰 2건
-  const recentGroups = !analysis?.history.length && analysis?.parts
-    ? analysis.parts.map((p) => ({ label: `${p.name} 최근 낙찰`, rows: [...ownEx(p.own), ...(p.related?.ex ?? [])].sort((a, b) => b[3].localeCompare(a[3])).slice(0, 2).map(exRow) }))
-    : [{ label: analysis?.history.length ? "같은 사업 최근 낙찰" : "비슷한 공고 최근 낙찰", rows: recent }];
   return (
-    <section className="card min-w-0 p-6">
-      <StepTitle n={step}>낙찰 결과로 본 예측</StepTitle>
-      <dl className="mt-3 space-y-3 text-sm">
+      <dl className="mt-4 space-y-3 rounded-2xl border border-ink-100 p-4 text-sm">
         {fc.competition && (
           <div>
             <dt className="flex items-center justify-between gap-2">
@@ -83,40 +63,6 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
               <span className={`rounded-lg px-2 py-0.5 text-xs font-bold ${LEVEL_TONE[fc.competition.level]}`}>{fc.competition.level}</span>
             </dt>
             <dd className="mt-0.5 text-xs text-ink-500">{fc.competition.text}</dd>
-          </div>
-        )}
-        {analysis && (
-          <div>
-            <dt className="text-ink-500">이 공고의 직전 낙찰</dt>
-            {prior ? (
-              <dd className="mt-1 rounded-xl border border-ink-100 bg-ink-50 px-3 py-2">
-                <div className="flex min-w-0 items-baseline justify-between gap-2">
-                  <span className="min-w-0 text-base font-bold">{prior.winner || "업체명 없음"}</span>
-                  <span className="shrink-0 text-right text-base">{prior.amount > 100 ? <AmountRate amount={prior.amount} rate={prior.rate} label="낙찰률" stack /> : "금액 없음"}</span>
-                </div>
-                <p className="mt-0.5 text-xs text-ink-500">
-                  {[prior.date, prior.wr ? `개찰 ${prior.wr}위` : "", prior.rate && !(prior.amount > 100) ? `낙찰률 ${pct(prior.rate)}` : "", prior.bidders ? `${prior.bidders.toLocaleString()}곳 참가` : ""].filter(Boolean).join(" · ")}
-                </p>
-                <p className="text-xs text-ink-300">{prior.title}</p>
-                {prior.lots && prior.lots.length > 0 && (
-                  <div className="mt-2 border-t border-ink-100 pt-2">
-                    {prior.lotItem && <p className="mb-1 text-xs text-ink-500">{prior.winner} 낙찰 품목: {prior.lotItem}</p>}
-                    <p className="text-xs font-semibold text-ink-500">이 공고는 여러 업체가 몫을 나눠 낙찰받았습니다. 다른 몫의 낙찰 업체</p>
-                    <ul className="mt-1 space-y-0.5 text-xs">
-                      {prior.lots.slice(0, 5).map(([name, amount, rate, item]) => (
-                        <li key={name} className="flex min-w-0 items-baseline justify-between gap-2">
-                          <span className="min-w-0 font-semibold text-ink-700">{name}{item && <span className="ml-1.5 font-normal text-ink-500">{item}</span>}</span>
-                          <span className="shrink-0 text-right tabular-nums text-ink-500">{amount > 100 ? won(amount) : ""}{rate > 0 ? ` (낙찰률 ${pct(rate)})` : ""}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    {prior.lots.length > 5 && <p className="mt-0.5 text-xs text-ink-300">외 {prior.lots.length - 5}곳</p>}
-                  </div>
-                )}
-              </dd>
-            ) : (
-              <dd className="mt-0.5 text-xs text-ink-500">같은 수요기관의 같은 사업 낙찰 기록을 찾지 못했습니다.</dd>
-            )}
           </div>
         )}
         {fc.winRate && (
@@ -137,97 +83,6 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
             <dd className="min-w-0 text-right"><AmountRate amount={amountOf(fc.suggestRate.value)} rate={fc.suggestRate.value} label="투찰률" /> <span className="block text-xs text-ink-300">{baseAmount > 0 ? `${won(amountOf(fc.suggestRate.low))} ~ ${won(amountOf(fc.suggestRate.high))} (${pct(fc.suggestRate.low)} ~ ${pct(fc.suggestRate.high)})` : `${pct(fc.suggestRate.low)} ~ ${pct(fc.suggestRate.high)}`} · 투찰률 기본값{baseAmount > 0 ? " · 금액은 기초금액 기준" : ""}</span></dd>
           </div>
         )}
-        {fc.likelyParts ? (
-          <div>
-            <dt className="text-ink-500">참가 예상 기업 (업무별)</dt>
-            <dd className="mt-1 space-y-2">
-              {fc.likelyParts.map((p) => (
-                <div key={p.name}>
-                  <p className="mb-1 text-xs font-semibold text-ink-500">{p.name}</p>
-                  <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
-                    {p.likely.slice(0, 4).map((b) => (
-                      <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
-                        <span className="min-w-0 font-semibold">{b.name}</span>
-                        {likelyCell(b, likelyText(b))}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-              <p className="text-xs text-ink-300">이 공고는 맡는 업체가 서로 다른 업무를 함께 뽑아, 업무마다 과거 낙찰받았거나 개찰 1~5위에 든 업체를 따로 모았습니다.</p>
-            </dd>
-          </div>
-        ) : checking && !fc.likely?.length ? (
-          <div>
-            <dt className="text-ink-500">참가 예상 기업</dt>
-            <dd className="mt-1"><LoadingBar label="분석 중입니다. 참가 예상 기업과 업체별 예상 투찰금액을 확인하고 있습니다(30초 안팎)." /></dd>
-          </div>
-        ) : fc.likely && fc.likely.length > 0 && (
-          <div>
-            <dt className="text-ink-500">참가 예상 기업</dt>
-            <dd className="mt-1">
-              {checking && <div className="mb-2"><LoadingBar label="분석 중입니다. 나머지 참가 예상 기업과 업체별 예상 투찰금액을 확인하고 있습니다(30초 안팎)." /></div>}
-              <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
-                {fc.likely.slice(0, fc.likely.some((b) => b.prob !== undefined) ? 12 : 6).map((b) => (
-                  <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
-                    <span className="min-w-0 font-semibold">{b.name}{b.kind && <span className="ml-1.5 whitespace-nowrap rounded bg-ink-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-500">{b.kind}</span>}</span>
-                    {likelyCell(b, likelyText(b))}
-                  </li>
-                ))}
-              </ul>
-              {rivalsLink && <a href="#rivals" className="mt-2 inline-block text-xs font-semibold text-mint-700 hover:underline">기업별 예상 점수·투찰금액 보기</a>}
-              {likelyRates && fc.likely.some((b) => likelyRates[b.name]) && <p className="mt-1 text-xs text-ink-300">예상 투찰금액은 그 업체가 과거 같은 사업 개찰에서 쓴 투찰률을 이번 기초금액에 적용한 값입니다. 기록이 없는 업체는 비워 둡니다.</p>}
-              {fc.likely.some((b) => b.prob !== undefined) ? (
-                <p className="mt-1 text-xs text-ink-300">과거 같은 사업에서 낙찰받았거나 개찰 1~5위에 든 업체를 먼저 두고,<br />비슷한 공고의 개찰 참가 기록으로 계산한 참가 확률이 높은 업체로 채웁니다.<br />보여 주는 업체 수는 공고마다 참가 확률 합만큼(1~12곳) 정합니다.</p>
-              ) : (
-                <p className="mt-1 text-xs text-ink-300">과거 같은 사업에서 낙찰받았거나 개찰 1~5위에 든 업체 순서입니다.<br />모자라면 공고명이 비슷한 다른 낙찰에서 자주 낙찰·상위에 든 업체로 채웁니다.<br />개찰 순위는 1~5위까지만 모읍니다.</p>
-              )}
-            </dd>
-          </div>
-        )}
-        {fc.likelyLots && fc.likelyLots.length > 0 && (
-          <div>
-            <dt className="text-ink-500">참가 예상 기업 (품목별)</dt>
-            <dd className="mt-1 space-y-2">
-              {fc.likelyLots.slice(0, 6).map((p) => (
-                <div key={p.name}>
-                  <p className="mb-1 text-xs font-semibold text-ink-500">{p.name}</p>
-                  <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
-                    {p.likely.map((b) => (
-                      <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
-                        <span className="min-w-0 font-semibold">{b.name}</span>
-                        <span className="ml-auto text-right text-xs text-ink-500">{[b.wins ? `같은 품목 낙찰 ${b.wins}회` : "", b.top ? `개찰 1~5위 ${b.top}회` : ""].filter(Boolean).join(" · ")}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-              {fc.likelyLots.length > 6 && <p className="text-xs text-ink-300">외 {fc.likelyLots.length - 6}개 품목</p>}
-              <p className="text-xs text-ink-300">이 공고는 품목마다 낙찰 업체를 따로 정합니다.<br />품목별로 최근 3년에 같은 품목을 낙찰받았거나 개찰 1~5위에 든 업체를 모았습니다.</p>
-            </dd>
-          </div>
-        )}
-        {recentGroups.map((g) => g.rows.length > 0 && (
-          <div key={g.label}>
-            <dt className="text-ink-500">{g.label}</dt>
-            <dd className="mt-1">
-              <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
-                {g.rows.map((r) => (
-                  <li key={r.key} className="min-w-0 px-3 py-1.5">
-                    <div className="flex min-w-0 items-baseline justify-between gap-2">
-                      <span className="min-w-0 font-semibold">{r.winner}</span>
-                      <span className="shrink-0 text-right">{r.amount > 100 ? <AmountRate amount={r.amount} rate={r.rate} label="낙찰률" stack /> : "금액 없음"}</span>
-                    </div>
-                    <p className="text-xs text-ink-500">
-                      {[r.date, r.wr ? `개찰 ${r.wr}위` : "순위 확인 중", r.rate && !(r.amount > 100) ? `낙찰률 ${pct(r.rate)}` : "", `${r.bidders}곳`].filter(Boolean).join(" · ")}
-                    </p>
-                    {r.title && <p className="text-xs text-ink-300">{r.title}</p>}
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </div>
-        ))}
         {chance && (
           <div>
             <dt className="flex items-center justify-between gap-2">
@@ -249,8 +104,47 @@ export function ForecastCard({ fc, chance, isNego, bidRate, baseAmount, analysis
           </div>
         )}
       </dl>
-      {analysis?.rateBand && kind && methodCode(kind.contractMethod) === "S" && <BidChanceTable band={analysis.rateBand} priceBase={prePrice || baseAmount} fromPre={prePrice > 0} />}
-      {analysis && kind && <AccuracyNote bizType={kind.bizType} contractMethod={kind.contractMethod} />}
+  );
+}
+
+/** 참가 예상 기업을 고른 방법 (참가 예상 기업 영역 아래 설명) */
+export function likelyBasis(fc: Forecast): string[] {
+  if (fc.likelyParts) return ["이 공고는 맡는 업체가 서로 다른 업무를 함께 뽑아, 업무마다 과거 낙찰받았거나 개찰 1~5위에 든 업체를 따로 모았습니다."];
+  if (fc.likely?.length) {
+    return fc.likely.some((b) => b.prob !== undefined)
+      ? ["과거 같은 사업에서 낙찰받았거나 개찰 1~5위에 든 업체를 먼저 두고, 비슷한 공고의 개찰 참가 기록으로 계산한 참가 확률이 높은 업체로 채웁니다.", "보여 주는 업체 수는 공고마다 참가 확률 합만큼(1~12곳) 정합니다."]
+      : ["과거 같은 사업에서 낙찰받았거나 개찰 1~5위에 든 업체 순서입니다.", "모자라면 공고명이 비슷한 다른 낙찰에서 자주 낙찰·상위에 든 업체로 채웁니다. 개찰 순위는 1~5위까지만 모읍니다."];
+  }
+  if (fc.likelyLots?.length) return ["이 공고는 품목마다 낙찰 업체를 따로 정합니다. 품목별로 최근 3년에 같은 품목을 낙찰받았거나 개찰 1~5위에 든 업체를 모았습니다."];
+  return [];
+}
+
+/** 업체별 점수를 계산할 수 없을 때(업체 조회 서버 없음) 참가 예상 기업 목록만 */
+export function LikelyListSection({ fc, step }: { fc: Forecast; step?: number | string }) {
+  const groups = fc.likelyParts
+    ? fc.likelyParts.map((p) => ({ label: p.name, likely: p.likely.slice(0, 4) }))
+    : fc.likely?.length ? [{ label: "", likely: fc.likely.slice(0, fc.likely.some((b) => b.prob !== undefined) ? 12 : 6) }]
+      : (fc.likelyLots ?? []).slice(0, 6).map((p) => ({ label: p.name, likely: p.likely }));
+  if (!groups.length) return null;
+  return (
+    <section id="rivals" className="card min-w-0 scroll-mt-24 p-6">
+      <StepTitle n={step}>참가 예상 기업</StepTitle>
+      <div className="mt-4 space-y-3">
+        {groups.map((g) => (
+          <div key={g.label || "all"}>
+            {g.label && <p className="mb-1 text-xs font-semibold text-ink-500">{g.label}</p>}
+            <ul className="divide-y divide-ink-100 overflow-hidden rounded-xl border border-ink-100 text-sm">
+              {g.likely.map((b) => (
+                <li key={b.name} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3 py-1.5">
+                  <span className="min-w-0 font-semibold">{b.name}{b.kind && <span className="ml-1.5 whitespace-nowrap rounded bg-ink-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-500">{b.kind}</span>}</span>
+                  <span className="ml-auto text-right text-xs text-ink-500">{likelyText(b)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 space-y-0.5 text-xs text-ink-300">{likelyBasis(fc).map((t) => <p key={t}>{t}</p>)}</div>
     </section>
   );
 }
@@ -281,13 +175,15 @@ function AccuracyNote({ bizType, contractMethod }: { bizType?: string; contractM
 }
 
 /** 평가 기준 아래: 이 공고의 직전 낙찰, 과거 같은 사업 추이, 비슷한 공고의 낙찰 결과 */
-export function AwardAnalysisSection({ analysis, loading, fc, bidRate, floor, isNego, baseAmount, step }: { analysis: AwardAnalysis | null; loading: boolean; fc: Forecast; bidRate: number; floor?: number; isNego: boolean; baseAmount?: number; step?: number | string }) {
+export function AwardAnalysisSection({ analysis, loading, fc, bidRate, floor, isNego, baseAmount, step, chance, showFacts, kind }: { analysis: AwardAnalysis | null; loading: boolean; fc: Forecast; bidRate: number; floor?: number; isNego: boolean; baseAmount?: number; step?: number | string; /** 낙찰 가능성 (점수 계산 뒤) */ chance?: WinChance; /** 경쟁 강도·가격 기준 같은 요약을 맨 위에 보여 줄지 */ showFacts?: boolean; kind?: { bizType?: string; contractMethod: string } }) {
+  const prePrice = fc.pre && baseAmount ? Math.round((baseAmount * fc.pre.value) / 100) : 0;
   return (
     <section className="card min-w-0 p-6">
       <StepTitle n={step}>낙찰 결과 분석</StepTitle>
       <p className="mt-1 text-sm text-ink-500">
-        나라장터 낙찰 10년치에서 같은 수요기관의 같은 사업과 비슷한 공고의 낙찰 결과를 찾았습니다.<br />권역·노선·학년 같은 대상이나 사업 종류(유지관리·구축·감리 등)가 다르거나 금액이 3배 넘게 차이 나는 공고는 같은 사업에서 뺐습니다.<br />아래 값은 위 예상 점수의 가격점수 기본값과 경쟁 강도·낙찰 가능성에 반영됩니다.{baseAmount ? " 비율 옆 금액은 이 공고 기초금액에 그 비율을 곱한 값입니다." : ""}
+        나라장터 낙찰 10년치에서 같은 수요기관의 같은 사업과 비슷한 공고의 낙찰 결과를 찾았습니다.<br />권역·노선·학년 같은 대상이나 사업 종류(유지관리·구축·감리 등)가 다르거나 금액이 3배 넘게 차이 나는 공고는 같은 사업에서 뺐습니다.<br />이 값은 예상 평가점수의 가격점수 기본값과 경쟁 강도·낙찰 가능성에 반영됩니다.{baseAmount ? " 비율 옆 금액은 이 공고 기초금액에 그 비율을 곱한 값입니다." : ""}
       </p>
+      {showFacts && <ForecastFacts fc={fc} chance={chance} isNego={isNego} bidRate={bidRate} baseAmount={baseAmount ?? 0} />}
       {loading ? (
         <div className="mt-4"><LoadingBar label="분석 중입니다. 낙찰 결과를 불러오고 있습니다." /></div>
       ) : !analysis ? (
@@ -313,6 +209,8 @@ export function AwardAnalysisSection({ analysis, loading, fc, bidRate, floor, is
           {/* '비슷한 공고 낙찰 결과' 카드는 사용자 요청으로 화면에서 숨김(2026-12-08). analysis.similar는 예측 계산에 그대로 쓴다 */}
         </div>
       )}
+      {showFacts && analysis?.rateBand && kind && methodCode(kind.contractMethod) === "S" && <BidChanceTable band={analysis.rateBand} priceBase={prePrice || baseAmount || 0} fromPre={prePrice > 0} />}
+      {showFacts && analysis && kind && <AccuracyNote bizType={kind.bizType} contractMethod={kind.contractMethod} />}
     </section>
   );
 }

@@ -15,7 +15,11 @@ import { PERF_CHECK_MAX, type PerfCheckResult } from "@/lib/perfCheck";
 /** 분류를 조회할 낙찰 건 수 상한. 넘는 건은 공고명 키워드로만 판정한다 */
 const MAX_CLASSIFY = 60;
 
-export interface PerfSummary { amount: number; count: number; wins?: { amount: number; date: string }[] }
+export interface PerfSummary {
+  amount: number; count: number; wins?: { amount: number; date: string }[];
+  /** 낙찰 이력 조회·인정 확인이 아직 끝나지 않음 (끝나기 전 점수는 바뀔 수 있어 화면이 '확인 중'으로 둔다) */
+  pending?: boolean;
+}
 
 interface Row extends PerfWin { cls?: NtceClass; level: SimLevel | null; why: string }
 
@@ -197,7 +201,8 @@ export function PerfLookup({ api, bid, bizno, since, sheetPeriod, rules, checkAp
     if (!askKey) return;
     let alive = true;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 25000);
+    // 처음 판단은 20초 넘게 걸릴 수 있다: 일찍 끊으면 규칙 판정으로 바뀌어 다시 계산할 때마다 점수가 달라진다 (서버는 끊겨도 판단을 저장한다)
+    const timer = setTimeout(() => ctl.abort(), 60000);
     const ask = [...rows].sort((a, b) => b.date.localeCompare(a.date)).slice(0, PERF_CHECK_MAX);
     const cls = (c?: NtceClass) => [c?.clsfcNm, c?.midNm, c?.mainWork, c?.lic].filter(Boolean).join(" / ");
     const body = JSON.stringify({
@@ -237,7 +242,9 @@ export function PerfLookup({ api, bid, bizno, since, sheetPeriod, rules, checkAp
     return { amount: inc.reduce((n, r) => n + r.amount, 0), count: inc.length, wins: inc.map((r) => ({ amount: r.amount, date: r.date })) };
   }, [shown, off, on]);
   const ready = phase === "done" && !checking;
-  useEffect(() => { onChange(ready ? summary : { amount: 0, count: 0 }); }, [summary, ready, onChange]);
+  useEffect(() => { onChange(ready ? summary : { amount: 0, count: 0, pending: phase !== "error" }); }, [summary, ready, phase, onChange]);
+  // 화면에서 빠지면 '확인 중'을 풀어 둔다 (점수 화면이 계속 기다리지 않게)
+  useEffect(() => () => onChange({ amount: 0, count: 0 }), [onChange]);
 
   const toggle = (r: Row) => {
     const k = keyOf(r);

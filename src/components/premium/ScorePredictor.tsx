@@ -32,7 +32,7 @@ import { RivalPredictCard } from "./RivalPredictCard";
 import { PerfLookup, type PerfSummary } from "./PerfLookup";
 import { LoadingBar } from "./LoadingBar";
 import { StepTitle } from "./StepNo";
-import { AwardAnalysisSection, ForecastCard, likelyText, loadAwardAnalysis } from "./AwardAnalysis";
+import { AwardAnalysisSection, LikelyListSection, likelyBasis, likelyText, loadAwardAnalysis } from "./AwardAnalysis";
 import type { LikelyEst } from "@/lib/awards/likelyCheck";
 import { forecast, likelyToCheck, winChance, withConfirmed, withKind, withParts, type AwardAnalysis } from "@/lib/awards/analysis";
 import { CloseDay } from "../CloseDay";
@@ -1178,6 +1178,7 @@ null
               ["예상 평가점수", "항목별 점수와 통과 여부, 점수를 올릴 수 있는 곳"],
               ["투찰률", "통과 가능한 투찰률과 그 금액, 과거 낙찰자 투찰률"],
               NURI ? ["지난 개찰 결과", "같은 업무·낙찰방법 누리장터 공고의 개찰 1순위 투찰률과 참가 업체 수"] : D2B ? ["지난 개찰 결과", "같은 기관 국방전자조달 공고의 개찰 1순위 투찰률과 1~3위 업체"] : ["낙찰 결과 분석", "이 공고의 직전 낙찰·같은 사업·비슷한 공고의 낙찰 업체와 경쟁 강도"],
+              ["참가 예상 기업", "참가 예상 기업별 예상 평가점수와 투찰금액"],
             ].map(([t, d], n) => (
               <li key={t} className="flex gap-3">
                 <span className="w-5 shrink-0 font-bold tabular-nums text-mint-600">{n + 1}</span>
@@ -1192,29 +1193,20 @@ null
   }
 
   const isNego = active.method === "협상에 의한 계약" || active.method === "종합심사";
-  // 3단계 소단계 번호: 낙찰 결과로 본 예측 → 낙찰 결과 분석 → 투찰금액 정하기 → 예상 평가점수 (없는 구성은 건너뛴다)
+  // 3단계 소단계 번호: 낙찰 결과 분석 → 참가 예상 기업의 예상 점수·투찰금액 → 투찰금액 정하기 → 예상 평가점수 (없는 구성은 건너뛴다)
+  // 경쟁 강도·과거 낙찰금액·예상 최저 경쟁 투찰금액 같은 요약은 낙찰 결과 분석 맨 위에 둔다
   const showForecast = !PRIV && (scoreStage === "criteria" || scoreStage === "score") && !!(fc.competition || fc.winRate);
   let stepK = 0;
   const nextStep = () => (flow ? `3-${++stepK}` : 3 + ++stepK);
-  const forecastN = showForecast ? nextStep() : undefined;
   const awardN = nextStep();
   // 참가 예상 기업의 예상 점수·투찰금액: 우리 회사 점수를 계산한 뒤(참가 가능)에만, 업체 조회 서버가 있을 때
   // 우리 회사가 참가 불가이거나 아직 조회 전이어도 참가 예상 기업의 예상 점수·투찰금액은 보여 준다 (우리 회사 줄만 점수 단계에서)
   const showRivals = !!CORP_API && rivalList.length > 0 && !likelyPending;
-  // 낙찰 결과로 본 예측의 참가 예상 기업 줄에 바로 보이는 예상 투찰률: 그 업체가 같은 사업 개찰에서 직접 쓴 투찰률이 있을 때만 (아래 영역과 같은 계산)
-  const likelyRates = ((): Record<string, number> | undefined => {
-    if (PRIV || !bid) return undefined;
-    const out: Record<string, number> = {};
-    for (const c of rivalList) {
-      if (!c.pastRates?.length && !c.judged?.rate) continue;
-      const r = rivalRate(c, undefined, { method: bid.contractMethod, bizType: bid.bizType, floor: active?.lowerLimit ?? bid.lowerLimitRate });
-      if (r.rate && (r.rateFrom === "own" || r.rateFrom === "judged")) out[c.name] = r.rate;
-    }
-    return Object.keys(out).length ? out : undefined;
-  })();
   // 참가 예상 기업 확인을 기다리는 중이면 같은 자리에 '분석 중입니다' 카드를 둔다
   const rivalsWaiting = !!CORP_API && !showRivals && (likelyPending || (PRIV && !!rivalKey && rivalOk?.k !== rivalKey));
-  const rivalsN = showRivals || rivalsWaiting ? nextStep() : undefined;
+  // 업체 조회 서버가 없으면 참가 예상 기업 목록만
+  const likelyOnly = !PRIV && !CORP_API && !!(fc.likely?.length || fc.likelyParts || fc.likelyLots?.length);
+  const rivalsN = showRivals || rivalsWaiting || likelyOnly ? nextStep() : undefined;
   const rateN = nextStep();
   const scoreN = nextStep();
   // 투찰금액 초기화: 공고를 처음 열었을 때 정한 내 투찰률·예상 최저 경쟁 투찰률
@@ -1448,10 +1440,10 @@ null
         { href: "#rate", label: "투찰률 조정" },
         { href: "#sheet", label: "평가표" },
         { href: "#award", label: PRIV ? "지난 개찰 결과" : "낙찰 결과 분석" },
-        ...(showRivals ? [{ href: "#rivals", label: "참가 예상 기업 점수" }] : []),
+        ...(rivalsN ? [{ href: "#rivals", label: "참가 예상 기업" }] : []),
       ]}
     />
-    {/* 한 영역에 한 구성씩 세로로: 낙찰 결과로 본 예측 → 낙찰 결과 분석 → 투찰금액 정하기 → 예상 평가점수 */}
+    {/* 한 영역에 한 구성씩 세로로: 낙찰 결과 분석 → 참가 예상 기업 → 투찰금액 정하기 → 예상 평가점수 */}
       {/* 1. 공고: 3단계 흐름에서는 2단계 '입찰 공고 선택' 카드 안(pickSlot)에 그린다 */}
       {!flow && (
       <section className="card p-6">
@@ -1550,8 +1542,6 @@ null
       </section>
       )}
 
-    {/* 낙찰 결과로 본 예측 */}
-    {showForecast && <ForecastCard checking={likelyPending} rivalsLink={showRivals} likelyRates={likelyRates} step={forecastN} fc={fc} chance={scoreStage === "score" ? chance : undefined} isNego={isNego} bidRate={co.bidRate} baseAmount={bid.baseAmount} analysis={analysis} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} />}
     {/* 평가표 (전체 폭, 3단계 흐름에서는 2단계 카드 안) */}
     {!flow && (
     <section id="sheet" className="card min-w-0 scroll-mt-24 p-6">
@@ -1594,7 +1584,7 @@ null
     {/* 평가 기준 아래: 직전 낙찰·과거 같은 사업·비슷한 공고의 낙찰 결과 */}
     {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard step={awardN} stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} /></div>
     : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard step={awardN} stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
-    : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fc} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} /></div>}
+    : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fc} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} showFacts={showForecast} chance={scoreStage === "score" ? chance : undefined} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} /></div>}
     {/* 참가 예상 기업이 입찰한다면: 업체별 예상 평가점수·투찰금액 (우리 회사와 같은 평가표) */}
     {rivalsWaiting && (
       <section id="rivals" className="card min-w-0 scroll-mt-24 p-6">
@@ -1602,6 +1592,7 @@ null
         <LoadingBar label="분석 중입니다. 참가 예상 기업마다 지난 개찰·낙찰 기록으로 예상 투찰금액과 점수를 계산하고 있습니다(30초 안팎)." />
       </section>
     )}
+    {likelyOnly && <LikelyListSection fc={fc} step={rivalsN} />}
     {showRivals && (
       <RivalPredictCard
         step={rivalsN}
@@ -1621,7 +1612,7 @@ null
         mine={scoreStage === "score" ? { name: corp?.corpName ?? co.corpName ?? "우리 회사", bizno: corp?.bizno ?? co.bizno, total: result.total, max: result.max, passed: result.passed, rate: co.bidRate } : undefined}
         listBasis={PRIV
           ? `${D2B ? "국방전자조달" : "누리장터"} 같은 기관과 공고명이 비슷한 공고의 지난 개찰에서 1~5위에 든 업체입니다. 참가 등록 업체 전체가 아닙니다.`
-          : "위 '낙찰 결과로 본 예측'의 참가 예상 기업과 같은 목록입니다."}
+          : likelyBasis(fc).join(" ") || "같은 사업과 비슷한 공고의 낙찰·개찰 기록으로 고른 업체입니다."}
       />
     )}
       {/* 4. 투찰금액: 낙찰 기준 금액을 먼저 보여 주고, 조절바로 내 투찰금액을 고른다 */}

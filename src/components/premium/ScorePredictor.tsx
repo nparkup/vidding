@@ -145,6 +145,9 @@ async function loadAiSheet(bid: Bid): Promise<{ sheet: EvalSheet | null; notice?
  * 배점표 해석 확인: 화면이 쓰는 원문 평가표를 중계 서버에 보내 공고 본문과 맞춰 보고, 바로잡을 항목을 받는다 (src/lib/nara/sheetVerify.ts).
  * 공고당 한 번 묻고 서버가 결과를 저장한다. 실패하거나 75초 안에 답이 없으면 null (화면은 규칙 점검 메모만 남긴다)
  */
+/** 범위 표기: 양 끝이 같으면 한 값만 (0~0% → 0%) */
+const pctRange = (low: number, high: number) => (low === high ? `${low}%` : `${low}~${high}%`);
+
 async function verifySheet(bid: Bid, sheet: EvalSheet): Promise<{ patches: SheetPatch[]; unresolved: SheetIssue[] } | null> {
   try {
     const ctl = new AbortController();
@@ -189,7 +192,8 @@ async function confirmRelated(bid: Bid, a: AwardAnalysis | null): Promise<AwardA
   if ((!a?.maybe?.length && !a?.related?.rows?.length) || !STATIC || !CORP_API) return a;
   try {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 12000);
+    // 처음 판정은 10~30초 걸릴 수 있다: 일찍 끊으면 확인 전 목록으로 계산돼 다시 계산할 때마다 결과가 달라진다
+    const timer = setTimeout(() => ctl.abort(), 45000);
     const r = await fetch(`${CORP_API}?${new URLSearchParams({ relate: bid.id })}`, { signal: ctl.signal });
     clearTimeout(timer);
     if (!r.ok) return a;
@@ -487,7 +491,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [patentLoading, setPatentLoading] = useState(false);
   const [patentOff, setPatentOff] = useState<Set<string>>(new Set());
   const [patentExtra, setPatentExtra] = useState(0);
-  const onPerf = useCallback((s: PerfSummary) => setAutoPerf((p) => (p.amount === s.amount && p.count === s.count ? p : s)), []);
+  const onPerf = useCallback((s: PerfSummary) => setAutoPerf((p) => (p.amount === s.amount && p.count === s.count && !p.pending === !s.pending ? p : s)), []);
 
   // 저장한 예측 결과 (로그인 회원): 공고를 고르면 먼저 확인하고, 있으면 저장 당시 자료·입력값으로 보여 준다.
   // 마감된 공고도 저장 결과가 있으면 마감일 기준 3개월 동안 다시 볼 수 있다
@@ -678,8 +682,26 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   useEffect(() => {
     if (!bid || PRIV) return;
     // 저장한 예측 결과: 저장 당시 낙찰 결과 분석(같은 사업 확인 포함)을 그대로 쓴다
-    if (savedCommon) { setAnalysis(savedCommon.analysis ?? null); setAnalysisLoading(false); return; }
     let alive = true;
+    if (savedCommon) {
+      const a = savedCommon.analysis ?? null;
+      setAnalysis(a);
+      setAnalysisLoading(false);
+      setLikelyPending(false);
+      // 예전에는 참가 예상 기업 확인이 끝나기 전에 저장된 결과가 있었다 (확인 전 빈 목록 likelyOk: []): 확인 결과를 다시 받아 채운다 (서버에 저장된 같은 판단)
+      if (a && a.likelyOk && !a.likelyOk.length) {
+        const lp = confirmLikely(bid, a);
+        if (lp) {
+          setLikelyPending(true);
+          lp.then((l) => {
+            if (!alive) return;
+            setAnalysis((cur) => (cur ? (l ? { ...cur, likelyOk: l.ok, likelyEst: l.est } : { ...cur, likelyOk: undefined }) : cur));
+            setLikelyPending(false);
+          });
+        }
+      }
+      return () => { alive = false; };
+    }
     setAnalysis(null);
     setAnalysisLoading(true);
     setLikelyPending(false);
@@ -750,7 +772,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     });
   }, [bid, analysis, result, fc, co.bidRate, co.proposal, active]);
   // 참가자격 판정: 사업자번호를 조회하고 공고 자료가 오면 판정한다. 불가면 예상 점수 대신 사유를 보여 준다
-  // 업종코드 없이 글로 적은 허가·지정 요건: 회사 등록 업종과 맞춰 본 판정을 받는다 (받는 동안은 참가자격을 '확인 중'으로 둔다, 최대 15초)
+  // 업종코드 없이 글로 적은 허가·지정 요건: 회사 등록 업종과 맞춰 본 판정을 받는다 (받는 동안은 참가자격을 '확인 중'으로 둔다, 최대 40초)
   const reqAsk = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     const held = (corp?.nara?.industries ?? []).filter((i) => i.code && (!i.expiresAt || i.expiresAt >= today));
@@ -764,7 +786,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (!STATIC || !CORP_API) { setReqJudged({ k: reqAsk.key, map: {} }); return; }
     let alive = true;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 15000);
+    const timer = setTimeout(() => ctl.abort(), 40000);
     fetch(`${CORP_API}?reqcheck=1`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: reqAsk.body, signal: ctl.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: ReqCheckResult | null) => {
@@ -841,10 +863,19 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
 
   // 점수를 계산하면 저장한다 (로그인 회원). 값을 고치면 2.5초 뒤 다시 저장하고, 공고 공용 결과는 공고마다 처음 한 번만 보낸다.
   // 다른 화면으로 떠날 때는 저장 안내 창을 띄우고 저장을 마친 뒤 이동한다 (lib/predLeave.ts)
-  const predShown = !!bid && !!active && !!result && !!docs && scoreStage === "score" && !analysisLoading && aiRead !== "reading" && sheetCheck !== "checking" && savedReady && predSaveOn();
+  // 늦게 오는 확인(유사 실적 인정·참가 예상 기업·배점표 해석·특허)이 끝나기 전에는 점수가 바뀔 수 있다:
+  // 그동안은 한눈에 보기 점수를 '확인 중'으로 두고 저장도 미룬다 (끝난 값만 저장해야 다시 열거나 다시 계산해도 같은 결과가 나온다)
+  const settling = scoreStage === "score" && ((!!perfBizno && !!autoPerf.pending) || likelyPending || sheetCheck === "checking" || aiRead === "reading" || patentLoading);
+  const settlingWhat = [
+    !!perfBizno && autoPerf.pending ? "유사 실적 인정" : "",
+    likelyPending ? "참가 예상 기업" : "",
+    sheetCheck === "checking" || aiRead === "reading" ? "배점표 해석" : "",
+    patentLoading ? "특허" : "",
+  ].filter(Boolean);
+  const predShown = !!bid && !!active && !!result && !!docs && scoreStage === "score" && !analysisLoading && aiRead !== "reading" && sheetCheck !== "checking" && !settling && savedReady && predSaveOn();
   const saver = usePredSaver(predShown);
   useEffect(() => {
-    if (!bid || !active || !result || !docs || scoreStage !== "score" || analysisLoading || aiRead === "reading" || sheetCheck === "checking" || !savedReady || !predSaveOn()) return;
+    if (!bid || !active || !result || !docs || scoreStage !== "score" || analysisLoading || aiRead === "reading" || sheetCheck === "checking" || settling || !savedReady || !predSaveOn()) return;
     if (savedPred && restored.current !== predKey) return;
     const k = `${SRC}:${bid.id}`;
     const mine: PredMine = {
@@ -864,7 +895,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
       return true;
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bid, active, result, docs, scoreStage, analysisLoading, aiRead, sheetCheck, savedReady, savedPred, predKey, co, sheet, perfEok, manualPerf, patentOff, patentExtra, members, corp]);
+  }, [bid, active, result, docs, scoreStage, analysisLoading, aiRead, sheetCheck, settling, savedReady, savedPred, predKey, co, sheet, perfEok, manualPerf, patentOff, patentExtra, members, corp]);
 
   /** 저장한 결과를 버리고 지금 공고 자료로 다시 계산한다 (지금 공고 목록에 있는 공고만) */
   const canRecalc = !!savedPred && !!bids && !!bidId && !!findBidById(bids, bidId);
@@ -1251,8 +1282,8 @@ null
         : { label: "예상 최저 경쟁 투찰률", value: `${co.rivalRate.toFixed(2)}%`, tone: "ink" });
   } else if (scoreStage === "score" && result.rateWindow) {
     tiles.push(baseAmt
-      ? { label: "통과 가능한 투찰금액", value: <>{amtVal(result.rateWindow.low)}<span className="text-sm font-semibold text-ink-500"> 부터</span></>, tone: "ink", sub: `투찰률 ${result.rateWindow.low}~${result.rateWindow.high}% · ${amountLabel} 기준` }
-      : { label: "통과 가능한 투찰률", value: `${result.rateWindow.low}~${result.rateWindow.high}%`, tone: "ink" });
+      ? { label: "통과 가능한 투찰금액", value: <>{amtVal(result.rateWindow.low)}<span className="text-sm font-semibold text-ink-500"> 부터</span></>, tone: "ink", sub: `투찰률 ${pctRange(result.rateWindow.low, result.rateWindow.high)} · ${amountLabel} 기준` }
+      : { label: "통과 가능한 투찰률", value: pctRange(result.rateWindow.low, result.rateWindow.high), tone: "ink" });
   } else if (fc.suggestRate) {
     tiles.push(baseAmt
       ? { label: "과거 낙찰자 투찰금액", value: amtVal(fc.suggestRate.value), tone: "ink", sub: `투찰률 ${fc.suggestRate.value}% · 가운데 절반 ${fc.suggestRate.low}~${fc.suggestRate.high}% · ${amountLabel} 기준` }
@@ -1266,7 +1297,7 @@ null
   // 예상 예정가격: 기초금액 × 과거 예정가격 비율 (낙찰 결과 분석과 같은 값)
   if (fc.pre && baseAmt) tiles.push({ label: "예상 예정가격", value: <span className="text-base sm:text-lg">{wonFull(Math.round((baseAmt * fc.pre.value) / 100))}</span>, tone: "mint", sub: `기초금액의 ${fc.pre.value.toFixed(3)}% · ${fc.pre.basis}` });
   tiles.push(chance && scoreStage === "score"
-    ? { label: "낙찰 가능성", value: `${chance.low}~${chance.high}%`, tone: chance.low > 0 ? "ink" : "coral", sub: `${fc.competition ? `경쟁 강도 ${fc.competition.level} · ` : ""}${chance.ifPassed ? `통과 기준을 채우면 ${chance.ifPassed.low}~${chance.ifPassed.high}%` : "같은 조건 과거 낙찰로 낸 범위"}` }
+    ? { label: "낙찰 가능성", value: pctRange(chance.low, chance.high), tone: chance.low > 0 ? "ink" : "coral", sub: `${fc.competition ? `경쟁 강도 ${fc.competition.level} · ` : ""}${chance.ifPassed ? (chance.ifPassed.high > 0 ? `통과 기준을 채우면 ${pctRange(chance.ifPassed.low, chance.ifPassed.high)}` : "통과 기준을 채워도 낮음") : "같은 조건 과거 낙찰로 낸 범위"}` }
     : D2B
       ? d2bRate ? { label: "지난 개찰 참가 업체", value: d2bRate.bidders ? `평균 ${d2bRate.bidders}곳` : `${d2bRate.n}건`, tone: "ink", sub: `${d2bRate.scope === "near" ? "가까운" : d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 개찰 ${d2bRate.n}건 · 1순위 투찰률 가운데 ${d2bRate.p50}%` } : { label: "지난 개찰 결과", value: "자료 부족", tone: "muted", sub: "같은 구분의 국방전자조달 개찰 순위 자료가 적습니다." }
     : NURI
@@ -1276,6 +1307,11 @@ null
       : analysisLoading
         ? { label: "경쟁 강도", value: "분석 중", tone: "muted" }
         : { label: "경쟁 강도", value: "자료 부족", tone: "muted", sub: "같은 사업·비슷한 공고의 낙찰 자료가 적습니다." });
+  if (settling) {
+    // 확인이 끝나기 전 숫자는 바뀔 수 있어 보여 주지 않는다
+    const SETTLE = new Set(["예상 평가점수", "기술 점수", "낙찰 가능성", "통과 가능한 투찰금액", "통과 가능한 투찰률"]);
+    tiles.forEach((t, i) => { if (SETTLE.has(t.label)) tiles[i] = { label: t.label, value: "확인 중", tone: "muted", sub: `${settlingWhat.join("·") || "자료"} 확인이 끝나면 정해집니다.` }; });
+  }
   const corpDone = !CORP_API || !!corp;
 
   const inputsGrid = (

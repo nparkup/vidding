@@ -153,6 +153,30 @@ const HOURLY_CRON = "25 * * * *";
 patchFetch();
 
 /** 회원 자료 경로를 암호화해 읽고 쓰는 버킷으로 바꾼 env (sealed.ts). 원래 버킷은 AWARDS_RAW 로 남긴다 */
+/**
+ * Claude 판단을 새로 부르기 전 관문: IP별 분당 한도(RL_AI)와 하루 상한.
+ * 캐시에 있는 판단은 여기를 거치지 않는다 (같은 공고를 여러 번 다시 계산해도 캐시 응답은 막지 않아, 한도에 걸려 규칙 판정으로 바뀌는 일이 없게)
+ */
+async function aiBudget(req: Request, env: Env): Promise<boolean> {
+  const ip = req.headers.get("CF-Connecting-IP") ?? "";
+  if (ip && (await overLimit(env.RL_AI, `ai:${ip}`))) return false;
+  return takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT);
+}
+
+/**
+ * Claude 판단을 화면 응답과 떼어 끝까지 돌리고 저장한다: 화면이 기다리다 끊어도(시간 초과·다시 계산) 판단은 캐시에 남아
+ * 다음 요청은 같은 답을 받는다. 일시 오류(status error)는 저장하지 않는다
+ */
+async function runAndCache<T extends { status: string }>(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (async () => {
+    const result = await fn();
+    if (result.status !== "error" && env.AWARDS) await env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } });
+    return result;
+  })();
+  ctx.waitUntil(run.catch(() => undefined));
+  return run;
+}
+
 async function sealedEnv(env: Env): Promise<Env> {
   if (!env.AWARDS) return env;
   const ring = await keyringOf(env);
@@ -281,9 +305,10 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const auth = (q.has("account") && ["login", "signup", "claim", "password", "withdraw", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
       const ai = q.has("aisheet") || q.has("relate") || q.has("likelycheck") || q.has("perfcheck") || q.has("reqcheck") || q.has("sheetverify");
       const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence") && !q.has("ipcheck");
-      const rl = auth ? env.RL_AUTH : ai ? env.RL_AI : api ? env.RL_API : undefined;
+      // Claude 판단 요청은 캐시 응답까지 RL_AI 로 세면 다시 계산 몇 번에 한도에 걸려 결과가 바뀌므로, 여기서는 일반 조회 한도로 세고 새 판단만 aiBudget 에서 RL_AI 로 센다
+      const rl = auth ? env.RL_AUTH : ai || api ? env.RL_API : undefined;
       // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
-      if (ip && rl && (await overLimit(rl, `${auth ? "auth" : ai ? "ai" : q.has("find") ? "find" : "api"}:${ip}`))) {
+      if (ip && rl && (await overLimit(rl, `${auth ? "auth" : ai ? "aiq" : q.has("find") ? "find" : "api"}:${ip}`))) {
         return json({ error: "요청이 너무 많습니다. 1분 뒤에 다시 시도해 주세요.", code: "rate-limit" }, 429, { "Retry-After": "60", "Cache-Control": "no-store" });
       }
     }
@@ -352,7 +377,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           }
           const hit = await env.AWARDS?.get(key);
           if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
-          if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", ok: [], no: [], reason: "오늘 판정 한도에 다다랐습니다." }, 429);
+          if (!(await aiBudget(req, env))) return json({ status: "error", ok: [], no: [], reason: "오늘 판정 한도에 다다랐습니다." }, 429);
           // 업체별 판단까지 20~40초 걸린다: 화면이 기다리다 떠나도 끝까지 판단해 저장하도록 waitUntil 에 건다
           const run = (async (): Promise<LikelyCheckResult> => {
             const ev = await likelyEvidence(env.AWARDS, kinds, corps, subject?.title ?? "");
@@ -385,13 +410,11 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const key = `ai-verify/v${SHEET_VERIFY_VERSION}/${id}-${verifyHash(src.hash, sheet)}.json`;
           const hit = await env.AWARDS?.get(key);
           if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
-          if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", reason: "오늘 확인 한도에 다다랐습니다." }, 429);
+          if (!(await aiBudget(req, env))) return json({ status: "error", reason: "오늘 확인 한도에 다다랐습니다." }, 429);
           const t = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
           const bid: VerifyBid = { title: src.bid?.title || t(raw.bid?.title, 150), contractMethod: src.bid?.contractMethod || t(raw.bid?.contractMethod, 30) || undefined, agency: src.bid?.agency || t(raw.bid?.agency, 60) || undefined };
           const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
-          const result = await verifySheetWithAI(client, { bid, text: src.text, sheet, issues: sheetIssues(sheet) }, env.AI_SHEET_MODEL || undefined);
-          if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));
-          return json(result);
+          return json(await runAndCache(env, ctx, key, () => verifySheetWithAI(client, { bid, text: src.text, sheet, issues: sheetIssues(sheet) }, env.AI_SHEET_MODEL || undefined)));
         } catch (e) {
           return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
         }
@@ -411,13 +434,11 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const key = perf ? `ai-perf/v${PERF_CHECK_VERSION}/${perfCheckHash(input as PerfCheckInput)}.json` : `ai-req/v${REQ_CHECK_VERSION}/${reqCheckHash(input as ReqCheckInput)}.json`;
           const hit = await env.AWARDS?.get(key);
           if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
-          if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", reason: "오늘 판정 한도에 다다랐습니다." }, 429);
+          if (!(await aiBudget(req, env))) return json({ status: "error", reason: "오늘 판정 한도에 다다랐습니다." }, 429);
           const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
-          const result = perf
-            ? await checkPerfWithAI(client, input as PerfCheckInput, env.AI_SHEET_MODEL || undefined)
-            : await checkReqWithAI(client, input as ReqCheckInput, industryCandidates((input as ReqCheckInput).reqs.map((r) => r.quote).join(" ")), env.AI_SHEET_MODEL || undefined);
-          if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));
-          return json(result);
+          return json(await runAndCache<{ status: string }>(env, ctx, key, (): Promise<{ status: string }> => (perf
+            ? checkPerfWithAI(client, input as PerfCheckInput, env.AI_SHEET_MODEL || undefined)
+            : checkReqWithAI(client, input as ReqCheckInput, industryCandidates((input as ReqCheckInput).reqs.map((r) => r.quote).join(" ")), env.AI_SHEET_MODEL || undefined))));
         } catch (e) {
           return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
         }
@@ -557,26 +578,29 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const lkey = `ai-sheets/v${AI_SHEET_VERSION}/${id}-live-${liveKey(docs)}.json`;
           const lhit = await env.AWARDS?.get(lkey);
           if (lhit) return json(JSON.parse(new TextDecoder().decode(await lhit.arrayBuffer())), 200, { "X-Cache": "HIT" });
-          if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", reason: "오늘 배점표 판독 한도에 다다랐습니다. 내일 다시 시도해 주세요." }, 429);
+          if (!(await aiBudget(req, env))) return json({ status: "error", reason: "오늘 배점표 판독 한도에 다다랐습니다. 내일 다시 시도해 주세요." }, 429);
           const hosts = (env.ATTACH_HOSTS ?? "www.g2b.go.kr").split(",").map((h) => h.trim());
           const allowUrl = (u: string) => { try { const x = new URL(u); return (x.protocol === "https:" || x.protocol === "http:") && hosts.includes(x.hostname); } catch { return false; } };
           const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
-          const { text: liveText, ...live } = await readSheetLive(client, docs, { id, model: env.AI_SHEET_MODEL || undefined, allowUrl });
-          // 읽은 본문은 배점표 해석 확인(?sheetverify)이 다시 받지 않도록 R2 에 둔다 (화면에는 보내지 않는다)
-          if (liveText && env.AWARDS) ctx.waitUntil(env.AWARDS.put(verifyTextKey(id), JSON.stringify({ hash: live.hash, text: liveText }), { httpMetadata: { contentType: "application/json" } }));
-          // 일시 오류, 받지 못한 첨부, 공고 정보가 없는 예전 사이트 파일이면 캐시하지 않는다 (다음에 고를 때 다시 읽는다)
-          if (live.status !== "error" && !live.failed.length && docs.bid && env.AWARDS) ctx.waitUntil(env.AWARDS.put(lkey, JSON.stringify(live), { httpMetadata: { contentType: "application/json" } }));
-          return json(live);
+          // 화면이 기다리다 끊어도 끝까지 읽고 저장한다 (다음 요청은 같은 판독 결과를 받는다)
+          const run = (async () => {
+            const { text: liveText, ...live } = await readSheetLive(client, docs, { id, model: env.AI_SHEET_MODEL || undefined, allowUrl });
+            // 읽은 본문은 배점표 해석 확인(?sheetverify)이 다시 받지 않도록 R2 에 둔다 (화면에는 보내지 않는다)
+            if (liveText && env.AWARDS) await env.AWARDS.put(verifyTextKey(id), JSON.stringify({ hash: live.hash, text: liveText }), { httpMetadata: { contentType: "application/json" } });
+            // 일시 오류, 받지 못한 첨부, 공고 정보가 없는 예전 사이트 파일이면 캐시하지 않는다 (다음에 고를 때 다시 읽는다)
+            if (live.status !== "error" && !live.failed.length && docs.bid && env.AWARDS) await env.AWARDS.put(lkey, JSON.stringify(live), { httpMetadata: { contentType: "application/json" } });
+            return live;
+          })();
+          ctx.waitUntil(run.catch(() => undefined));
+          return json(await run);
         }
         const key = `ai-sheets/v${AI_SHEET_VERSION}/${id}-${input.hash}.json`;
         const hit = await env.AWARDS?.get(key);
         if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
-        if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", reason: "오늘 배점표 판독 한도에 다다랐습니다. 내일 다시 시도해 주세요." }, 429);
+        if (!(await aiBudget(req, env))) return json({ status: "error", reason: "오늘 배점표 판독 한도에 다다랐습니다. 내일 다시 시도해 주세요." }, 429);
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
-        const result: AiSheetResult = await readAiInput(client, input, env.AI_SHEET_MODEL || undefined);
         // 일시 오류는 캐시하지 않는다. 표 없음·검증 탈락은 다시 불러도 같으므로 캐시해 비용을 막는다
-        if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));
-        return json(result);
+        return json(await runAndCache<AiSheetResult>(env, ctx, key, () => readAiInput(client, input, env.AI_SHEET_MODEL || undefined)));
       } catch (e) {
         return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
       }
@@ -594,11 +618,9 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const key = `ai-relate/v${RELATE_VERSION}/${id}-${relateHash(a)}.json`;
         const hit = await env.AWARDS?.get(key);
         if (hit) return json(JSON.parse(new TextDecoder().decode(await hit.arrayBuffer())), 200, { "X-Cache": "HIT" });
-        if (!(await takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT))) return json({ status: "error", same: [], reason: "오늘 판정 한도에 다다랐습니다." }, 429);
+        if (!(await aiBudget(req, env))) return json({ status: "error", same: [], reason: "오늘 판정 한도에 다다랐습니다." }, 429);
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
-        const result: RelateResult = await relateAll(client, a, env.AI_SHEET_MODEL || undefined);
-        if (result.status !== "error" && env.AWARDS) ctx.waitUntil(env.AWARDS.put(key, JSON.stringify(result), { httpMetadata: { contentType: "application/json" } }));
-        return json(result);
+        return json(await runAndCache<RelateResult>(env, ctx, key, () => relateAll(client, a, env.AI_SHEET_MODEL || undefined)));
       } catch (e) {
         return json({ status: "error", same: [], reason: (e as Error).message.slice(0, 200) }, 502);
       }

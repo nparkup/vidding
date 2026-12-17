@@ -16,6 +16,7 @@ import { closedLabel } from "@/lib/bidMethod";
 import { EXCLUDE_CLOSED_LABEL } from "@/lib/openBid";
 import type { ListVerdict } from "@/lib/listEligibility";
 import { SortButtons } from "@/components/SortButtons";
+import { useListState } from "@/lib/useListState";
 
 /**
  * 공고 고르기 모드 (입찰점수 예측 2단계): 검색 조건을 주소 대신 화면 안에 두고,
@@ -112,7 +113,8 @@ function Explorer({ bids: allBids, picker, hrefOf }: { bids: Bid[]; picker?: Bid
   const rawSort = get("sort") as SortKey;
   const sort: SortKey = SORTS.some((o) => o.v === rawSort) && (rawSort !== "score" || hasProfile) ? rawSort : "new";
 
-  const [limit, setLimit] = useState(PAGE);
+  // 더 보기로 펼친 건수: 상세 화면에 갔다 목록으로 돌아와도 보던 위치까지 그대로 펼쳐 둔다 (목록 화면별로 따로)
+  const [limit, setLimit] = useListState(`${picker ? "pick" : "list"}.${pathname}.limit`, PAGE);
   const go = (patch: Record<string, string>) => {
     setLimit(PAGE);
     const next = new URLSearchParams(sp.toString());

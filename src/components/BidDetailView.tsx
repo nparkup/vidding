@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BackToList } from "./BackToList";
 import { AgencyLogo } from "./AgencyLogo";
 import { type ReactNode, useEffect, useState } from "react";
 import { CloseDdayBadge } from "@/components/Badges";
@@ -148,7 +149,7 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
 
   return (
     <div className="container-x py-6 sm:py-8">
-      <Link href={src?.listHref ?? "/bids"} className="text-sm text-ink-500 hover:text-ink">{src?.listLabel ?? "공고 목록으로"}</Link>
+      <BackToList href={src?.listHref ?? "/bids"} label={src?.listLabel ?? "공고 목록으로"} />
 
       <header className="mt-3">
         <div className="min-w-0">

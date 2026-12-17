@@ -11,7 +11,7 @@
  * "계약 규모(기간·범위)가 직전과 같을 때"의 비율을 따로 만들고, 규모가 바뀐 비율은 함께 알린다.
  * 빌드 때 지난해까지의 짝으로 비율을 만들고 올해 낙찰에 맞춰 본 적중률을 함께 낸다.
  */
-import type { AptPrior } from "./apt";
+import { aptNoticeMonths, type AptPrior } from "./apt";
 
 /** 규모가 직전과 같다고 보는 비율 범위 */
 export const SAME_SCALE: [number, number] = [0.75, 1.33];
@@ -26,6 +26,8 @@ export interface AptPriceStat {
    * 직전 금액 그대로(1)가 가장 잘 맞는 분야는 1이 된다. 예전 자료에는 없을 수 있다.
    */
   center?: number;
+  /** 업종마다 고른 방식: 가장 많이 맞던 변화율(최빈)·변화율 가운데값·직전 금액 그대로 (예전 자료에는 없다) */
+  method?: "최빈" | "가운데값" | "직전 그대로";
   /** 10%·90% 지점 (예상 구간) */
   low: number;
   high: number;
@@ -61,8 +63,15 @@ export interface AptPriceModel {
   byCat: Record<string, AptPriceStat>;
   /** `${분야}|${낙찰방법}` */
   byCatAward: Record<string, AptPriceStat>;
-  /** 검증: cutoff 이전 짝으로 만든 비율로 cutoff 이후 낙찰(규모가 같은 짝)을 맞춰 본 결과 */
-  check: { cutoff: string; all: AptPriceCheck; byCat: Record<string, AptPriceCheck> };
+  /**
+   * 검증: cutoff 이전 짝으로 만든 비율로 cutoff 이후 낙찰(공고 때 알던 계약기간으로 맞춘 규모가 같은 짝)을 맞춰 본 결과.
+   * every = 규모를 가리지 않은 모든 짝, changed = 계약기간이 바뀐 걸 공고 때 알 수 있던 짝, periods = 계약기간을 안 비율
+   */
+  check: {
+    cutoff: string; all: AptPriceCheck; byCat: Record<string, AptPriceCheck>;
+    every?: AptPriceCheck; changed?: AptPriceCheck;
+    periods?: { pairs: number; priorKnown: number; nowKnown: number; changed: number };
+  };
 }
 
 /** 계약기간 개월 수 (2026-01-01 ~ 2026-12-31 → 12). 이상하면 undefined */
@@ -118,6 +127,67 @@ export function forecastAptPrice(model: AptPriceModel, category: string, award: 
   };
 }
 
+/* ---------- 계약기간 ---------- */
+
+/**
+ * 공고명에 적힌 계약기간(개월): "2년 계약", "(24개월)", "계약기간 2026.01.01~2027.12.31".
+ * 연도 범위("2025~2026년도")는 1년인지 2년인지 알 수 없어 쓰지 않는다.
+ */
+export function aptTitleMonths(t?: string): number | undefined {
+  if (!t) return undefined;
+  const n = aptNoticeMonths(t);
+  if (n) return n;
+  const mo = t.match(/(?<![\d.])(\d{1,2})\s*개월/);
+  if (mo && +mo[1] >= 1 && +mo[1] <= 60) return +mo[1];
+  const y = t.match(/(?<![\d.])([1-5])\s*년(?!\s*\d|\s*도|\s*차|\s*이상|\s*이내)/);
+  if (y) return +y[1] * 12;
+  return undefined;
+}
+
+/** 표준 계약기간: 간격이 이 값 가까이면 이 값으로 본다 (입찰 마감일은 계약 시작보다 몇 주씩 들쭉날쭉하다) */
+const TERMS: [number, number][] = [[12, 2.5], [24, 3], [36, 3.5], [6, 1.2], [18, 2]];
+
+/**
+ * 같은 단지·같은 업종의 앞 계약 입찰(또는 계약일)에서 다음 입찰까지의 간격으로 본 앞 계약의 기간(개월).
+ * 계약이 끝날 때마다 새로 뽑으므로 간격이 곧 계약기간이다. 4개월 미만·40개월 넘게 벌어지면 알 수 없음.
+ */
+export function gapMonths(from?: string, to?: string): number | undefined {
+  if (!from || !to) return undefined;
+  const g = (Date.parse(`${to.slice(0, 10)}T00:00:00Z`) - Date.parse(`${from.slice(0, 10)}T00:00:00Z`)) / (30.437 * 86_400_000);
+  if (!Number.isFinite(g) || g < 4 || g > 40) return undefined;
+  for (const [m, tol] of TERMS) if (Math.abs(g - m) <= tol) return m;
+  return Math.round(g);
+}
+
+/** 계약 한 건의 기간(개월): 공지의 계약 시작·끝 → 공고명 순 */
+export function ownMonths(p: Pick<AptPrior, "start" | "end" | "title">): number | undefined {
+  return contractMonths(p.start, p.end) ?? aptTitleMonths(p.title);
+}
+
+/** 기간을 어디서 알았는지 */
+export type MonthsFrom = "계약기간" | "공고명" | "공고 내용" | "입찰 간격" | "직접 입력" | "직전과 같다고 봄";
+
+/**
+ * 직전 계약과 이번 공고의 계약기간. 직전은 공지의 기간 → 공고명 → 직전 입찰에서 이번 입찰까지 간격,
+ * 이번은 공고 내용·공고명 → 모르면 직전과 같다고 본다.
+ */
+export function aptPeriods(prior: Pick<AptPrior, "start" | "end" | "title" | "closedAt"> | undefined, bid: { title: string; content?: string; closeAt: string }): {
+  prior?: number; priorFrom?: MonthsFrom; now?: number; nowFrom?: MonthsFrom;
+} {
+  let p: number | undefined, pf: MonthsFrom | undefined;
+  if (prior) {
+    const c = contractMonths(prior.start, prior.end);
+    const t = c ? undefined : aptTitleMonths(prior.title);
+    const g = c || t ? undefined : gapMonths(prior.closedAt, bid.closeAt);
+    p = c ?? t ?? g;
+    pf = c ? "계약기간" : t ? "공고명" : g ? "입찰 간격" : undefined;
+  }
+  const nc = aptNoticeMonths(bid.content);
+  const nt = nc ? undefined : aptTitleMonths(bid.title);
+  const n = nc ?? nt;
+  return { prior: p, priorFrom: pf, now: n ?? p, nowFrom: n ? (nc ? "공고 내용" : "공고명") : p ? "직전과 같다고 봄" : undefined };
+}
+
 /* ---------- 빌드: 짝 만들기·비율·검증 ---------- */
 
 export interface AptPriceRecord {
@@ -132,7 +202,14 @@ export interface AptPriceRecord {
   prior: AptPrior;
 }
 
-interface Pair { cat: string; award?: string; ratio: number; at: string }
+/**
+ * (직전 계약 → 다음 낙찰) 짝 하나.
+ * raw = 다음 낙찰 ÷ 직전 계약 (총액끼리).
+ * ma = 직전 계약기간 (공지 기간·공고명·두 입찰 간격), mbKnown = 다음 낙찰 공고 때 알 수 있던 기간 (공지 기간·공고명),
+ * mbFit = 비율을 만들 때 쓰는 다음 계약기간 (mbKnown, 없으면 그다음 입찰까지 간격).
+ * r = 기간을 맞춘 비율 (월 금액끼리), 기간을 모르면 raw.
+ */
+export interface AptPair { key: string; cat: string; award?: string; at: string; raw: number; ma?: number; mbKnown?: number; mbFit?: number; r: number }
 
 const quant = (sorted: number[], q: number) => {
   if (!sorted.length) return 1;
@@ -174,8 +251,9 @@ export const centerOf = (st: AptPriceStat) => st.center ?? st.median;
 function stat(ratios: number[]): AptPriceStat {
   const s = ratios.filter(sameScale).sort((a, b) => a - b);
   const n = ratios.length || 1;
+  const center = r4(bestCenter(s));
   return {
-    n: s.length, median: r4(quant(s, 0.5)), center: r4(bestCenter(s)), low: r4(quant(s, 0.1)), high: r4(quant(s, 0.9)),
+    n: s.length, median: r4(quant(s, 0.5)), center, method: center === 1 ? "직전 그대로" : "최빈", low: r4(quant(s, 0.1)), high: r4(quant(s, 0.9)),
     all: ratios.length,
     same: r3(s.length / n),
     double: r3(ratios.filter((r) => r >= 1.7 && r <= 2.4).length / n),
@@ -183,8 +261,11 @@ function stat(ratios: number[]): AptPriceStat {
   };
 }
 
-/** 같은 단지·분야에서 시간순으로 이어진 (직전 계약 → 다음 낙찰) 짝 */
-function pairsOf(records: AptPriceRecord[]): Pair[] {
+const DAY = 86_400_000;
+const apart = (a: AptPriceRecord, b: AptPriceRecord) => Date.parse(b.prior.closedAt!) - Date.parse(a.prior.closedAt!) >= 120 * DAY;
+
+/** 같은 단지·분야에서 시간순으로 이어진 (직전 계약 → 다음 낙찰) 짝. period=false 면 계약기간을 맞추지 않는다 (예전 방식) */
+export function aptPairs(records: AptPriceRecord[], period = true): AptPair[] {
   const byKey = new Map<string, AptPriceRecord[]>();
   const seen = new Set<string>();
   for (const r of records) {
@@ -195,7 +276,7 @@ function pairsOf(records: AptPriceRecord[]): Pair[] {
     list.push(r);
     byKey.set(r.key, list);
   }
-  const out: Pair[] = [];
+  const out: AptPair[] = [];
   for (const [key, list] of byKey) {
     const cat = key.split("|")[1];
     list.sort((a, b) => (a.prior.closedAt ?? "").localeCompare(b.prior.closedAt ?? ""));
@@ -203,32 +284,51 @@ function pairsOf(records: AptPriceRecord[]): Pair[] {
       const a = list[i - 1], b = list[i];
       if (b.prior.via !== "낙찰") continue;
       // 재공고·분할 발주처럼 넉 달 안에 다시 나온 건은 같은 계약의 반복으로 보고 넘긴다
-      if (Date.parse(b.prior.closedAt!) - Date.parse(a.prior.closedAt!) < 120 * 86_400_000) continue;
-      // 두 건 모두 계약기간이 있으면 같은 기간으로 맞춘다
-      const ma = contractMonths(a.prior.start, a.prior.end), mb = contractMonths(b.prior.start, b.prior.end);
-      out.push({ cat, award: b.award, ratio: (b.prior.amount / a.prior.amount) * (ma && mb ? ma / mb : 1), at: b.prior.closedAt! });
+      if (!apart(a, b)) continue;
+      const raw = b.prior.amount / a.prior.amount;
+      if (!period) {
+        const ma = contractMonths(a.prior.start, a.prior.end), mb = contractMonths(b.prior.start, b.prior.end);
+        out.push({ key, cat, award: b.award, at: b.prior.closedAt!, raw, r: raw * (ma && mb ? ma / mb : 1) });
+        continue;
+      }
+      const ma = ownMonths(a.prior) ?? gapMonths(a.prior.closedAt, b.prior.closedAt);
+      const mbKnown = ownMonths(b.prior);
+      const next = list.slice(i + 1).find((c) => apart(b, c));
+      const mbFit = mbKnown ?? (next ? gapMonths(b.prior.closedAt, next.prior.closedAt) : undefined);
+      out.push({ key, cat, award: b.award, at: b.prior.closedAt!, raw, ma, mbKnown, mbFit, r: ma && mbFit ? raw * (ma / mbFit) : raw });
     }
   }
   return out;
 }
 
-function fit(pairs: Pair[]): Omit<AptPriceModel, "check"> {
-  const group = (f: (p: Pair) => string | undefined) => {
+/** 다음 낙찰 공고 때 알 수 있는 기간 배율 (이번 ÷ 직전, 이번 기간을 모르면 1) */
+export const knownScale = (p: AptPair) => (p.ma && p.mbKnown ? p.mbKnown / p.ma : 1);
+
+function fit(pairs: AptPair[]): Omit<AptPriceModel, "check"> {
+  const group = (f: (p: AptPair) => string | undefined) => {
     const m = new Map<string, number[]>();
-    for (const p of pairs) { const k = f(p); if (!k) continue; const l = m.get(k) ?? []; l.push(p.ratio); m.set(k, l); }
+    for (const p of pairs) { const k = f(p); if (!k) continue; const l = m.get(k) ?? []; l.push(p.r); m.set(k, l); }
     return Object.fromEntries([...m].map(([k, v]) => [k, stat(v)]));
   };
-  return { pairs: pairs.length, all: stat(pairs.map((p) => p.ratio)), byCat: group((p) => p.cat), byCatAward: group((p) => (p.award ? `${p.cat}|${p.award}` : undefined)) };
+  return { pairs: pairs.length, all: stat(pairs.map((p) => p.r)), byCat: group((p) => p.cat), byCatAward: group((p) => (p.award ? `${p.cat}|${p.award}` : undefined)) };
 }
 
-function checkOf(model: Omit<AptPriceModel, "check">, tests: Pair[]): AptPriceCheck {
+const NO_CHECK = { cutoff: "", all: {} as AptPriceCheck, byCat: {} };
+
+/** 짝 하나의 예측 오차 (예상 = 직전 × 기간 배율 × 기준 비율) */
+export function errOf(model: Omit<AptPriceModel, "check">, t: AptPair) {
+  const [st] = pick({ ...model, check: NO_CHECK }, t.cat, t.award);
+  const k = knownScale(t);
+  return { st, k, err: Math.abs((k * centerOf(st)) / t.raw - 1), naive: Math.abs(1 / t.raw - 1) };
+}
+
+function checkOf(model: Omit<AptPriceModel, "check">, tests: AptPair[]): AptPriceCheck {
   let inRange = 0, w3 = 0, w5 = 0, w10 = 0, n3 = 0, n5 = 0, n10 = 0;
   const errs: number[] = [];
   for (const t of tests) {
-    const [st] = pick({ ...model, check: { cutoff: "", all: {} as AptPriceCheck, byCat: {} } }, t.cat, t.award);
-    const err = Math.abs(centerOf(st) / t.ratio - 1), naive = Math.abs(1 / t.ratio - 1);
+    const { st, k, err, naive } = errOf(model, t);
     errs.push(err);
-    if (t.ratio >= st.low && t.ratio <= st.high) inRange++;
+    if (t.raw >= k * st.low && t.raw <= k * st.high) inRange++;
     if (err <= 0.03) w3++;
     if (naive <= 0.03) n3++;
     if (err <= 0.05) w5++;
@@ -247,34 +347,63 @@ const hitScore = (c: number, ratios: number[]) => {
 };
 
 /**
- * fit 한 뒤, 마지막 1년(splitAt 이후) 짝을 남겨 두고 그 앞 짝으로 고른 기준 비율이
- * 직전 금액 그대로(1)보다 못 맞힌 묶음은 기준 비율을 1로 둔다.
- * (가장 많이 맞던 값이 해가 바뀌면 덜 맞는 분야가 있다: 정화조·소독·전기안전 등)
+ * 업종(묶음)마다 더 잘 맞는 방식을 고른다. 마지막 1년(splitAt 이후) 짝을 남겨 두고 그 앞 짝으로 만든 값 중
+ * ① 가장 많이 맞던 변화율(최빈) ② 변화율 가운데값 ③ 직전 금액 그대로(1) 가운데 남겨 둔 짝을 가장 많이 맞힌 방식을 쓴다.
+ * (가장 많이 맞던 값이 해가 바뀌면 덜 맞는 업종이 있다: 정화조·소독·전기안전 등)
  */
-function fitChecked(pairs: Pair[], splitAt: string): Omit<AptPriceModel, "check"> {
+function fitChecked(pairs: AptPair[], splitAt: string): Omit<AptPriceModel, "check"> {
   const model = fit(pairs);
   const pre = fit(pairs.filter((p) => p.at < splitAt));
-  const hold = pairs.filter((p) => p.at >= splitAt && sameScale(p.ratio));
-  const guard = (st: AptPriceStat, preSt: AptPriceStat | undefined, ratios: number[]) => {
+  const hold = pairs.filter((p) => p.at >= splitAt);
+  const target = (p: AptPair) => p.raw / knownScale(p);
+  const choose = (st: AptPriceStat, preSt: AptPriceStat | undefined, ratios: number[]) => {
     if (!preSt || ratios.length < 20) return;
-    if (hitScore(1, ratios) > hitScore(centerOf(preSt), ratios)) st.center = 1;
+    const cands: [AptPriceStat["method"], number, number][] = [
+      ["최빈", centerOf(preSt), st.center ?? st.median],
+      ["가운데값", preSt.median, st.median],
+      ["직전 그대로", 1, 1],
+    ];
+    let best = cands[0], bestScore = -1;
+    for (const c of cands) { const v = hitScore(c[1], ratios); if (v > bestScore) { best = c; bestScore = v; } }
+    st.method = best[0];
+    st.center = best[2];
   };
-  for (const [k, st] of Object.entries(model.byCat)) guard(st, pre.byCat[k], hold.filter((p) => p.cat === k).map((p) => p.ratio));
-  for (const [k, st] of Object.entries(model.byCatAward)) guard(st, pre.byCatAward[k], hold.filter((p) => `${p.cat}|${p.award}` === k).map((p) => p.ratio));
-  guard(model.all, pre.all, hold.map((p) => p.ratio));
+  for (const [k, st] of Object.entries(model.byCat)) choose(st, pre.byCat[k], hold.filter((p) => p.cat === k).map(target));
+  for (const [k, st] of Object.entries(model.byCatAward)) choose(st, pre.byCatAward[k], hold.filter((p) => `${p.cat}|${p.award}` === k).map(target));
+  choose(model.all, pre.all, hold.map(target));
   return model;
+}
+
+/** cutoff 이전 짝만으로 만든 비율 (검증용) */
+export function aptEarlyModel(pairs: AptPair[], cutoff: string) {
+  return fitChecked(pairs.filter((p) => p.at < cutoff), yearBefore(cutoff));
 }
 
 const yearBefore = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
 
-/** 낙찰·수의계약 기록으로 비율을 만들고, cutoff(YYYY-MM-DD) 이후 낙찰 중 규모가 같은 짝으로 맞춰 본다 */
+/** 검증에 쓰는 짝: 공고 때 알 수 있던 기간으로 맞춘 비율이 직전과 비슷한 규모 (과업 범위가 바뀐 짝은 뺀다) */
+const testable = (p: AptPair) => sameScale(p.raw / knownScale(p));
+
+/**
+ * 낙찰·수의계약 기록으로 비율을 만들고, cutoff(YYYY-MM-DD) 이후 낙찰로 맞춰 본다.
+ * 검증은 cutoff 이전 짝만으로 만든 비율을 쓰고, 이번 계약기간은 그 공고 때 알 수 있던 값(공지 기간·공고명)만 쓴다.
+ */
 export function buildAptPriceModel(records: AptPriceRecord[], cutoff: string): AptPriceModel {
-  const pairs = pairsOf(records);
+  const pairs = aptPairs(records);
   const early = fitChecked(pairs.filter((p) => p.at < cutoff), yearBefore(cutoff));
-  const test = pairs.filter((p) => p.at >= cutoff && sameScale(p.ratio));
+  const after = pairs.filter((p) => p.at >= cutoff);
+  const test = after.filter(testable);
   const cats = [...new Set(test.map((t) => t.cat))];
+  // 계약기간이 바뀐 걸 공고 때 알 수 있던 짝 (1년 → 2년 등)
+  const changed = after.filter((p) => knownScale(p) !== 1);
+  const ch = changed.length ? checkOf(early, changed) : undefined;
   return {
     ...fitChecked(pairs, cutoff),
-    check: { cutoff, all: checkOf(early, test), byCat: Object.fromEntries(cats.map((c) => [c, checkOf(early, test.filter((t) => t.cat === c))])) },
+    check: {
+      cutoff, all: checkOf(early, test), byCat: Object.fromEntries(cats.map((c) => [c, checkOf(early, test.filter((t) => t.cat === c))])),
+      every: checkOf(early, after),
+      changed: ch,
+      periods: { pairs: after.length, priorKnown: r3(after.filter((p) => p.ma).length / (after.length || 1)), nowKnown: r3(after.filter((p) => p.mbKnown).length / (after.length || 1)), changed: changed.length },
+    },
   };
 }

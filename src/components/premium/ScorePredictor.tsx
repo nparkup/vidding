@@ -1421,12 +1421,9 @@ null
         {active.reader?.by === "ai" && <AiReadNote />}
         <NoticeFacts sheet={active} />
         <CriteriaInfo sheet={active} />
-        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} />
+        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} onAdd={(label, max) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kindOf(label), group: "추가 항목" }] })} />
         <SheetDetail sheet={active} />
-        <AddItem onAdd={(label, max) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kindOf(label), group: "추가 항목" }] })} />
-        <ul className="mt-4 space-y-1 text-xs leading-relaxed text-ink-500">
-          {active.notes.map((n) => <li key={n}>{n}</li>)}
-        </ul>
+        <SheetNotes notes={active.notes} />
         </div>
       </div>
       <div id="corp" className="min-w-0 scroll-mt-24">
@@ -1581,12 +1578,9 @@ null
         {active.reader?.by === "ai" && <AiReadNote />}
         <NoticeFacts sheet={active} />
         <CriteriaInfo sheet={active} />
-        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} />
+        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} onAdd={(label, max) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kindOf(label), group: "추가 항목" }] })} />
         <SheetDetail sheet={active} />
-        <AddItem onAdd={(label, max) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kindOf(label), group: "추가 항목" }] })} />
-        <ul className="mt-4 space-y-1 text-xs leading-relaxed text-ink-500">
-          {active.notes.map((n) => <li key={n}>{n}</li>)}
-        </ul>
+        <SheetNotes notes={active.notes} />
       </section>
     )}
 
@@ -2200,17 +2194,18 @@ function rivalBasis(e: RivalEstimate) {
 /** base: 금액 환산 기준(원). 예정가격은 개찰 때 정해지므로 공고 기초금액으로 계산한다 */
 const isNegoMethod = (m?: string) => m === "협상에 의한 계약" || m === "종합심사";
 
-function AddItem({ onAdd }: { onAdd: (label: string, max: number) => void }) {
+function AddItem({ onAdd, onClose }: { onAdd: (label: string, max: number) => void; onClose: () => void }) {
   const [label, setLabel] = useState("");
   const [max, setMax] = useState("");
   return (
     <form
-      className="mt-3 flex gap-2"
-      onSubmit={(e) => { e.preventDefault(); if (label.trim() && Number(max) > 0) { onAdd(label.trim(), Number(max)); setLabel(""); setMax(""); } }}
+      className="mt-2 flex flex-wrap gap-2 rounded-2xl border border-ink-100 bg-paper p-3 sm:flex-nowrap"
+      onSubmit={(e) => { e.preventDefault(); if (label.trim() && Number(max) > 0) { onAdd(label.trim(), Number(max)); setLabel(""); setMax(""); onClose(); } }}
     >
-      <input className="input py-2 text-sm" placeholder="빠진 항목 추가 (예: 안전관리 계획)" value={label} onChange={(e) => setLabel(e.target.value)} />
-      <input className="input w-24 py-2 text-sm" placeholder="배점" inputMode="decimal" value={max} onChange={(e) => setMax(e.target.value)} />
-      <button className="btn-ghost btn-sm shrink-0">추가</button>
+      <input autoFocus aria-label="추가할 항목 이름" className="input min-w-0 flex-1 basis-full py-2 text-sm sm:basis-auto" placeholder="항목 이름 (예: 안전관리 계획)" value={label} onChange={(e) => setLabel(e.target.value)} />
+      <input aria-label="추가할 항목 배점" className="input w-24 py-2 text-sm" placeholder="배점" inputMode="decimal" value={max} onChange={(e) => setMax(e.target.value)} />
+      <button className="btn-primary btn-sm shrink-0">추가</button>
+      <button type="button" className="btn-ghost btn-sm shrink-0" onClick={onClose}>취소</button>
     </form>
   );
 }
@@ -2222,26 +2217,49 @@ function NoticeFacts({ sheet }: { sheet: EvalSheet }) {
   const f = sheet.noticeFacts;
   if (!f?.length) return null;
   return (
-    <div className="mt-4 rounded-2xl bg-mint-50 px-4 py-3 text-xs leading-relaxed">
-      <p className="text-sm font-semibold">이 공고의 기준 (공고서에서 읽어 우선 적용)</p>
-      <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[7.5rem_1fr]">
-        {f.map((x, n) => (
-          <div key={x.label} className="contents">
-            <dt className="font-semibold text-ink">{x.label}</dt>
-            <dd className="min-w-0 break-keep text-ink-500">
-              <span className="text-ink">{x.value}</span>
-              {/* 같은 문장에서 읽은 값은 원문을 한 번만 보여 준다 */}
-              {x.quote && x.quote !== x.value && f.findIndex((y) => y.quote === x.quote) === n && <span className="mt-0.5 block text-ink-300">원문: {x.quote}</span>}
+    <TableBox title="이 공고의 기준" sub="공고서에서 읽어 기준표보다 먼저 적용" cols={["기준", "이 공고의 값", "공고서 원문"]} grid="md:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1.2fr)]">
+      {f.map((x, n) => {
+        const quote = x.quote && x.quote !== x.value && f.findIndex((y) => y.quote === x.quote) === n ? x.quote : "";
+        return (
+          <li key={x.label} className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 px-4 py-2.5 text-xs leading-relaxed md:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1.2fr)]">
+            <span className="font-semibold text-ink">{x.label}</span>
+            <div className="min-w-0 break-keep text-sm text-ink">
+              {x.value}
               {x.list && (
-                <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-ink-500">
+                <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-xs text-ink-500">
                   {x.list.map((t) => <li key={t}>{t}</li>)}
                 </ul>
               )}
-            </dd>
-          </div>
-        ))}
-      </dl>
+            </div>
+            <div className="min-w-0">{quote ? <ClampText lines={[{ text: quote }]} short={false} /> : <span className="hidden text-ink-300 md:inline">-</span>}</div>
+          </li>
+        );
+      })}
+    </TableBox>
+  );
+}
+
+/** 평가표 위아래 보조 표의 공통 틀: 제목 줄, 머리줄(넓은 화면), 줄마다 선 */
+function TableBox({ title, sub, badge, cols, grid, children }: { title: string; sub?: string; badge?: React.ReactNode; cols?: string[]; grid?: string; children: React.ReactNode }) {
+  return (
+    <div className="mt-4 overflow-hidden rounded-2xl border border-ink-100">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-2.5">
+        <p className="text-sm font-semibold">{title}{sub && <span className="ml-2 text-xs font-normal text-ink-500">{sub}</span>}</p>
+        {badge}
+      </div>
+      {cols && <div className={`hidden gap-x-4 bg-paper px-4 py-2 text-center text-xs font-semibold text-ink-500 md:grid ${grid ?? ""}`}>{cols.map((c) => <span key={c}>{c}</span>)}</div>}
+      <ul className="divide-y divide-ink-100">{children}</ul>
     </div>
+  );
+}
+
+/** 표의 한 줄: 왼쪽 이름, 오른쪽 내용 */
+function KvRow({ k, children }: { k: string; children: React.ReactNode }) {
+  return (
+    <li className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-0.5 px-4 py-2.5 text-xs leading-relaxed sm:grid-cols-[8rem_minmax(0,1fr)]">
+      <span className="font-semibold text-ink">{k}</span>
+      <div className="min-w-0 break-keep text-ink-500">{children}</div>
+    </li>
   );
 }
 
@@ -2250,25 +2268,14 @@ function CriteriaInfo({ sheet }: { sheet: EvalSheet }) {
   const c = sheet.criteria;
   if (!c) return null;
   return (
-    <div className="mt-4 rounded-2xl border border-ink-100 px-4 py-3 text-xs leading-relaxed">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold">적용 기준표: {c.name}</p>
-        <span className={`rounded-md px-1.5 py-0.5 font-semibold ${STATUS_TONE[c.status]}`}>{c.status}</span>
-      </div>
-      <dl className="mt-2 grid gap-x-4 gap-y-1 text-ink-500 sm:grid-cols-[6.5rem_1fr]">
-        <dt className="font-semibold text-ink">근거</dt><dd className="min-w-0">{c.source}</dd>
-        {c.methodText && (<><dt className="font-semibold text-ink">공고 낙찰방법</dt><dd className="min-w-0 break-keep">{c.methodText}</dd></>)}
-        {sheet.pass && (<><dt className="font-semibold text-ink">통과 기준</dt><dd>{sheet.pass.kind === "total" ? `${sheet.method === "적격심사" ? "종합평점" : "합산점수"} ${sheet.pass.score}점 이상` : `기술점수 배점의 ${Math.round(sheet.pass.ratio * 100)}% 이상`}</dd></>)}
-        {sheet.lowerLimit !== undefined && (<><dt className="font-semibold text-ink">낙찰하한율</dt><dd>{sheet.lowerLimit}%</dd></>)}
-        {sheet.price && (<><dt className="font-semibold text-ink">가격 산식</dt><dd className="min-w-0">{sheet.price.text}{sheet.price.derived ? " (계수 역산)" : ""}</dd></>)}
-      </dl>
-      {c.estimates.length > 0 && (
-        <div className="mt-2 border-t border-ink-100 pt-2 text-ink-500">
-          <p className="font-semibold text-ink">추정한 부분</p>
-          <ul className="mt-0.5 space-y-0.5">{c.estimates.map((e) => <li key={e}>{e}</li>)}</ul>
-        </div>
-      )}
-    </div>
+    <TableBox title={`적용 기준표: ${c.name}`} badge={<span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${STATUS_TONE[c.status]}`}>{c.status}</span>}>
+      <KvRow k="근거">{c.source}</KvRow>
+      {c.methodText && <KvRow k="공고 낙찰방법">{c.methodText}</KvRow>}
+      {sheet.pass && <KvRow k="통과 기준">{sheet.pass.kind === "total" ? `${sheet.method === "적격심사" ? "종합평점" : "합산점수"} ${sheet.pass.score}점 이상` : `기술점수 배점의 ${Math.round(sheet.pass.ratio * 100)}% 이상`}</KvRow>}
+      {sheet.lowerLimit !== undefined && <KvRow k="낙찰하한율">{sheet.lowerLimit}%</KvRow>}
+      {sheet.price && <KvRow k="가격 산식">{sheet.price.text}{sheet.price.derived ? " (계수 역산)" : ""}</KvRow>}
+      {c.estimates.length > 0 && <KvRow k="추정한 부분"><ul className="space-y-0.5">{c.estimates.map((e) => <li key={e}>{e}</li>)}</ul></KvRow>}
+    </TableBox>
   );
 }
 
@@ -2297,14 +2304,14 @@ function splitBands(bands: ScoreBand[]): { head: string; rows: { cond: string; p
 }
 
 /** 긴 평가 요소·인정 범위 글: 기본 두 줄(구간이 있으면 한 줄)만 보이고 펼쳐 본다 */
-function ClampText({ lines, short }: { lines: { label: string; text: string }[]; short: boolean }) {
+function ClampText({ lines, short }: { lines: { label?: string; text: string }[]; short: boolean }) {
   const [open, setOpen] = useState(false);
   if (!lines.length) return null;
   const long = lines.reduce((s, l) => s + l.text.length, 0) > (short ? 40 : 90) || lines.length > 1;
   return (
     <div className="text-xs leading-relaxed text-ink-500">
       <div className={open || !long ? "" : short ? "line-clamp-1" : "line-clamp-2"}>
-        {lines.map((l) => <p key={l.label + l.text}><span className="font-semibold text-ink">{l.label}</span> {l.text}</p>)}
+        {lines.map((l) => <p key={(l.label ?? "") + l.text}>{l.label && <><span className="font-semibold text-ink">{l.label}</span> </>}{l.text}</p>)}
       </div>
       {long && <button type="button" className="mt-0.5 text-xs font-semibold text-mint-700 hover:underline" onClick={() => setOpen(!open)}>{open ? "접기" : "자세히"}</button>}
     </div>
@@ -2342,26 +2349,33 @@ function labelWidth(items: EvalItem[]): string {
   const w = Math.max(0, ...items.map((i) => [...i.label].reduce((s, c) => s + (/[\u3131-\uD7A3]/.test(c) ? 0.95 : c === " " ? 0.3 : 0.6), 0)));
   return `${Math.min(30, Math.max(10, Math.ceil(w * 0.875 + 1)))}rem`;
 }
-const SHEET_COLS = "md:grid-cols-[var(--sheet-lw)_7rem_4.5rem_minmax(0,1fr)_2.5rem]";
+const SHEET_COLS = "md:grid-cols-[7rem_var(--sheet-lw)_4.5rem_minmax(0,1fr)_2.5rem]";
 
 /** 평가표를 표 하나로: 항목 · 구분 · 배점 · 평가 기준, 구분·배점은 고치고 항목은 지울 수 있다 (모바일은 항목마다 두세 줄) */
-function SheetTable({ sheet, onEdit, onRemove }: { sheet: EvalSheet; onEdit: (id: string, patch: Partial<EvalItem>) => void; onRemove: (id: string) => void }) {
+function SheetTable({ sheet, onEdit, onRemove, onAdd }: { sheet: EvalSheet; onEdit: (id: string, patch: Partial<EvalItem>) => void; onRemove: (id: string) => void; onAdd: (label: string, max: number) => void }) {
   const total = Math.round(sheet.items.reduce((s, i) => s + Math.max(0, i.max), 0) * 10) / 10;
+  const [adding, setAdding] = useState(false);
   return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-ink-100" style={{ "--sheet-lw": labelWidth(sheet.items) } as React.CSSProperties}>
+    <div className="mt-5">
+    <div className="flex items-center justify-between gap-2">
+      <p className="text-sm font-semibold">항목별 배점</p>
+      {!adding && <button type="button" className="btn-ghost btn-sm" onClick={() => setAdding(true)}>빠진 항목 추가</button>}
+    </div>
+    {adding && <AddItem onAdd={onAdd} onClose={() => setAdding(false)} />}
+    <div className="mt-2 overflow-hidden rounded-2xl border border-ink-100" style={{ "--sheet-lw": labelWidth(sheet.items) } as React.CSSProperties}>
       <div className={`hidden gap-3 bg-paper px-4 py-2 text-center text-xs font-semibold text-ink-500 md:grid ${SHEET_COLS}`}>
-        <span>평가 항목</span><span>구분</span><span>배점</span><span>평가 기준</span><span />
+        <span>구분</span><span>평가 항목</span><span>배점</span><span>평가 기준</span><span />
       </div>
       <ul className="divide-y divide-ink-100 md:border-t md:border-ink-100">
         {sheet.items.map((i) => (
           <li key={i.id} className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-2 gap-y-1.5 px-4 py-3 md:gap-x-3 ${SHEET_COLS}`}>
-            <div className="order-1 min-w-0 md:order-1">
+            <div className="order-1 min-w-0 md:order-2">
               <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{i.label}</p>
               {i.group && <p className="text-xs text-ink-300">{i.group}</p>}
             </div>
-            <input aria-label={`${i.label} 배점`} type="number" step="0.5" min={0} className="order-2 w-16 rounded-lg border border-ink-100 px-2 py-1 text-right text-sm tabular-nums md:order-3 md:w-full" value={i.max} onChange={(e) => onEdit(i.id, { max: Number(e.target.value) || 0 })} />
+            <input aria-label={`${i.label} 배점`} type="number" step="0.5" min={0} className="order-2 w-16 rounded-lg border border-ink-100 px-2 py-1 text-right text-sm font-bold tabular-nums md:order-3 md:w-full" value={i.max} onChange={(e) => onEdit(i.id, { max: Number(e.target.value) || 0 })} />
             <button type="button" className="order-3 py-1 text-xs text-ink-300 hover:text-coral md:order-5" onClick={() => onRemove(i.id)}>삭제</button>
-            <select aria-label={`${i.label} 구분`} className="order-4 col-span-3 justify-self-start rounded-lg border border-ink-100 bg-white px-2 py-1 text-xs md:order-2 md:col-span-1 md:w-full" value={i.kind} onChange={(e) => onEdit(i.id, { kind: e.target.value as ItemKind })}>
+            <select aria-label={`${i.label} 구분`} className="order-4 col-span-3 justify-self-start rounded-lg border border-ink-100 bg-white px-2 py-1 text-xs md:order-1 md:col-span-1 md:w-full" value={i.kind} onChange={(e) => onEdit(i.id, { kind: e.target.value as ItemKind })}>
               {(Object.keys(KIND_LABEL) as ItemKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
             </select>
             <div className="order-5 col-span-3 min-w-0 md:order-4 md:col-span-1">
@@ -2375,6 +2389,7 @@ function SheetTable({ sheet, onEdit, onRemove }: { sheet: EvalSheet; onEdit: (id
         <span className="font-bold tabular-nums">{total}점</span>
       </div>
     </div>
+    </div>
   );
 }
 
@@ -2382,21 +2397,32 @@ function SheetTable({ sheet, onEdit, onRemove }: { sheet: EvalSheet; onEdit: (id
 function SheetDetail({ sheet }: { sheet: EvalSheet }) {
   if (!sheet.scale && !sheet.panelRule && !sheet.recognition) return null;
   return (
-    <div className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
+    <>
       {(sheet.scale || sheet.panelRule) && (
-        <div className="rounded-2xl bg-ink-50 px-4 py-3 text-xs leading-relaxed">
-          <p className="text-sm font-semibold">정성평가 방식</p>
-          {sheet.scale && <p className="mt-1 tabular-nums text-ink-500">등급 {sheet.scale.map((l) => `${l.label} ${Math.round(l.ratio * 100)}%`).join(" · ")}</p>}
-          {sheet.panelRule && <p className="mt-1 text-ink-500">{sheet.panelRule}</p>}
-          <p className="mt-1 text-ink-300">제안 준비 수준 상·중·하를 이 등급에 대응시켜 계산합니다.<br />위원별 실제 판단은 알 수 없어 예상치입니다.</p>
-        </div>
+        <TableBox title="정성평가 방식">
+          {sheet.scale && <KvRow k="등급"><span className="tabular-nums">{sheet.scale.map((l) => `${l.label} ${Math.round(l.ratio * 100)}%`).join(" · ")}</span></KvRow>}
+          {sheet.panelRule && <KvRow k="위원 점수">{sheet.panelRule}</KvRow>}
+          <KvRow k="계산">제안 준비 수준 상·중·하를 이 등급에 대응시켜 계산합니다. 위원별 실제 판단은 알 수 없어 예상치입니다.</KvRow>
+        </TableBox>
       )}
       {sheet.recognition && (
-        <div className="rounded-2xl bg-ink-50 px-4 py-3 text-xs leading-relaxed">
-          <p className="text-sm font-semibold">서류 인정 기준</p>
-          <ul className="mt-1 space-y-0.5 text-ink-500">{sheet.recognition.map((r) => <li key={r}>{r}</li>)}</ul>
-        </div>
+        <TableBox title="서류 인정 기준">
+          {sheet.recognition.map((r) => (
+            <li key={r} className="px-4 py-2.5 text-xs leading-relaxed text-ink-500 break-keep">{r}</li>
+          ))}
+        </TableBox>
       )}
+    </>
+  );
+}
+
+/** 평가표 판독·확인 메모: 긴 원문은 두 줄만 */
+function SheetNotes({ notes }: { notes: string[] }) {
+  if (!notes.length) return null;
+  return (
+    <div className="mt-4 space-y-1.5 rounded-2xl bg-paper px-4 py-3">
+      <p className="text-xs font-semibold text-ink">평가표 메모</p>
+      {notes.map((n) => <ClampText key={n} lines={[{ text: n }]} short={false} />)}
     </div>
   );
 }

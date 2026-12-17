@@ -53,7 +53,7 @@ import { PredictSummary, StepBar, type SummaryTile, type Tone } from "./PredictS
 import { PatentBox } from "./PatentBox";
 import { isPatentItem, type PatentLookup } from "@/lib/patents";
 import { nuriAmountLabel, nuriPastOf, nuriRateOf, useNuriPredict } from "@/lib/nuriPredict";
-import { d2bNear, d2bPastOf, d2bRateOf, useD2bPredict } from "@/lib/d2bPredict";
+import { d2bAssessOf, d2bNear, d2bPastOf, d2bRateOf, useD2bPredict } from "@/lib/d2bPredict";
 import type { D2bBid } from "@/lib/d2b";
 import { D2bRateCard } from "./D2bRateCard";
 import { NuriRateCard } from "./NuriRateCard";
@@ -1255,8 +1255,16 @@ null
   const bidRate0 = rec.rate;
   const rival0 = rivalStart;
   // 예상 예정가격 사정율 (한눈에 보기·낙찰 결과 분석·3-3 공통): 같은 수요기관 몰린 구간 1순위 > 같은 사업·비슷한 공고 > 기초금액 그대로
-  const assessIn = PRIV ? undefined : { data: analysis?.assess, locked: analysis?.assessLocked, similar: analysis?.assessSimilar, agency: bid.demandAgency, biz: bid.bizType ?? "용역" };
-  const preUsed: PreRatio | undefined = PRIV ? undefined : preSet ?? defaultPre(assessOf(analysis?.assess, docs?.qual?.info?.baseRange, bid.postedAt), fc.pre, analysis?.assessSimilar);
+  // 국방전자조달: 같은 발주기관 지난 경쟁 계약의 예정가격 ÷ 공고 기초예비가격 (공개 파일에 있어도 로그인 회원만 보여 주고 씀)
+  const d2bAs = D2B ? d2bAssessOf(d2b.data, d2bRaw) : undefined;
+  const member = account.status === "in";
+  const assessIn = NURI ? undefined : d2bAs
+    ? { data: d2bAs.data, locked: !!d2bAs.data, similar: member ? d2bAs.similar : undefined, agency: bid.agency, biz: d2bRaw?.side === "시설" ? "시설 공사·용역" : "국내 물품·용역", rankless: true,
+        note: "같은 발주기관의 최근 4년 국방전자조달 경쟁 계약에서 사정율(계약 예정가격 ÷ 공고 기초예비가격)이 어디에 몰렸는지 보고, 예상 예정가격을 정합니다." }
+    : { data: analysis?.assess, locked: analysis?.assessLocked, similar: analysis?.assessSimilar, agency: bid.demandAgency, biz: bid.bizType ?? "용역" };
+  const preUsed: PreRatio | undefined = NURI ? undefined : preSet ?? (d2bAs
+    ? (member ? defaultPre(assessOf(d2bAs.data, docs?.qual?.info?.baseRange, bid.postedAt), undefined, d2bAs.similar) : undefined)
+    : defaultPre(assessOf(analysis?.assess, docs?.qual?.info?.baseRange, bid.postedAt), fc.pre, analysis?.assessSimilar));
   const fcView = preUsed === fc.pre ? fc : { ...fc, pre: preUsed };
 
   // 맨 위 한눈에 보기: 참가자격 → 예상 점수 → 투찰 → 낙찰 가능성
@@ -1635,7 +1643,7 @@ null
           method={active.method === "협상에 의한 계약" || active.method === "종합심사" || active.method === "적격심사" ? active.method : bid.contractMethod ?? active.method}
           postedAt={bid.postedAt}
           assess={assessIn}
-          priv={PRIV ? (D2B ? "국방전자조달" : "누리장터") : undefined}
+          priv={NURI ? "누리장터" : undefined}
           onPre={setPreSet}
           rec={rec}
           base={bid?.baseAmount ?? 0}

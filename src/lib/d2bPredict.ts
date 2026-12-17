@@ -8,7 +8,8 @@
  */
 import { useEffect, useState } from "react";
 import type { BidQual } from "./eligibility";
-import { d2bAgencyKey, d2bPredId, type D2bBid, type D2bBidsFile, type D2bKind, type D2bResult } from "./d2b";
+import { d2bAgencyKey, d2bPredId, type D2bAssessRow, type D2bBid, type D2bBidsFile, type D2bKind, type D2bResult } from "./d2b";
+import { ASSESS_MIN, type AssessData } from "./awards/assess";
 import type { Bid, BidAttachment, BizType, ContractMethod, License, Region, ServiceCategory } from "./types";
 import { REGIONS } from "./types";
 import { loadSiteJson } from "./useSiteJson";
@@ -33,6 +34,8 @@ export interface D2bPredictData {
   raw: Record<string, D2bBid>;
   results: D2bResult[];
   from?: string;
+  assess?: Record<string, D2bAssessRow[]>;
+  assessAll?: D2bBidsFile["assessAll"];
 }
 
 const bizOf = (k: D2bKind): BizType => (k === "시설공사" ? "공사" : k === "물품" ? "물품" : "용역");
@@ -102,6 +105,8 @@ export function d2bQual(b: D2bBid): BidQual {
     regions: b.regions ?? [],
     registerBy: b.regCloseAt ? b.regCloseAt.slice(0, 16).replace("T", " ") : undefined,
     basis: { method: b.award, lwlt: b.lowerLimit, presmpt: b.estPrice, agency: b.agency },
+    // 사정률 범위(예: -2 ~ +2)는 3-3 사정율 분석의 예비가격 범위
+    info: b.assess && b.assess[1] > b.assess[0] ? { baseRange: b.assess } : undefined,
   };
 }
 
@@ -138,6 +143,25 @@ export function d2bPastOf(results: D2bResult[], b?: D2bBid): D2bResult[] {
   return results.filter((r) => d2bAgencyKey(r.agency) === key && r.no !== b.no).sort((x, y) => y.openedAt.localeCompare(x.openedAt));
 }
 
+/**
+ * 3-3 사정율 표본: 같은 발주기관 지난 경쟁 계약의 예정가격 ÷ 공고 기초예비가격 (수집 d2bAssess).
+ * 같은 구분(국내·시설) 표본이 ASSESS_MIN건보다 적으면 기관 전체. 이 공고 공고일 이후 개찰은 뺀다.
+ * 같은 기관 표본이 없으면 같은 구분 전체 가운데 값을 참고(similar)로 준다
+ */
+export function d2bAssessOf(d: Pick<D2bPredictData, "assess" | "assessAll"> | null | undefined, b?: D2bBid): { data?: AssessData; similar?: { label: string; q: [number, number, number]; n: number } } {
+  if (!d || !b) return {};
+  const posted = (b.postedAt ?? b.closeAt).slice(0, 10);
+  const rows = (d.assess?.[d2bAgencyKey(b.agency)] ?? []).filter((r) => r[0] < posted);
+  const side = b.side === "국내" ? 0 : 1;
+  const same = rows.filter((r) => r[2] === side);
+  const pick = same.length >= ASSESS_MIN || same.length === rows.length ? same : rows;
+  const all = d.assessAll?.[b.side];
+  return {
+    data: pick.length ? { scope: pick === same ? "same" : "agency", samples: pick.map((r) => [r[0], r[1], 0, 0]) } : undefined,
+    similar: all ? { label: `국방전자조달 ${b.side} 경쟁 계약 전체`, q: all.q, n: all.n } : undefined,
+  };
+}
+
 let cache: Promise<D2bPredictData> | null = null;
 
 export function loadD2bPredict(): Promise<D2bPredictData> {
@@ -148,7 +172,7 @@ export function loadD2bPredict(): Promise<D2bPredictData> {
       const docs: Record<string, D2bPredictDocs> = {};
       const raw: Record<string, D2bBid> = {};
       for (const b of live) { const id = d2bPredId(b); raw[id] = b; docs[id] = { files: [], qual: d2bQual(b) }; }
-      return { bids: live.map(d2bToBid), docs, raw, results: f.results, from: f.from };
+      return { bids: live.map(d2bToBid), docs, raw, results: f.results, from: f.from, assess: f.assess, assessAll: f.assessAll };
     })
     .catch((e) => { cache = null; throw e; });
   return cache;

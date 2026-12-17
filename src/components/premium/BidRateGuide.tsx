@@ -21,6 +21,10 @@ export type AssessInput = {
   similar?: { label: string; q: [number, number, number]; n: number };
   agency: string;
   biz: string;
+  /** 표본 설명 (기본: 같은 수요기관 낙찰). 국방전자조달은 계약 예정가격 ÷ 공고 기초예비가격 */
+  note?: string;
+  /** 낙찰자·개찰 1위 사정율을 만들 수 없는 자료 (국방전자조달) */
+  rankless?: boolean;
 };
 
 /** 같은 수요기관 사정율 통계 (예비가격 범위 안, 1건 이상) */
@@ -73,7 +77,7 @@ export function BidRateGuide({
   postedAt: string;
   /** 같은 수요기관 사정율 (나라장터) */
   assess?: AssessInput;
-  /** 누리장터·국방전자조달: 지난 공고의 기초금액·예정가격이 없어 사정율을 계산할 수 없다 */
+  /** 누리장터: 공공데이터에 예정가격·복수예비가격이 없어 사정율을 계산할 수 없다 */
   priv?: string;
   /** 지금 쓰는 사정율 (예정가격 ÷ 기초금액, %) */
   pre?: PreRatio;
@@ -198,7 +202,7 @@ export function BidRateGuide({
           {nego
             ? <p className="text-sm text-ink-500">협상에 의한 계약은 가격 점수가 다른 업체 금액과의 비율로 정해져, 사정율로 투찰금액을 정하지 않습니다. 예상 예정가격만 참고로 계산합니다.</p>
             : priv
-              ? <p className="text-sm text-ink-500">{priv}은 지난 공고의 기초금액·예정가격이 공개되지 않아 사정율(예정가격 ÷ {baseLabel})을 계산할 수 없습니다. 예상 예정가격은 {baseLabel} 그대로 씁니다.</p>
+              ? <p className="text-sm text-ink-500">{priv} 공공데이터에는 예정가격과 복수예비가격이 없어 사정율(예정가격 ÷ {baseLabel})을 계산할 수 없습니다. 예상 예정가격은 {baseLabel} 그대로 씁니다.</p>
               : assess && <AssessArea assess={assess} info={info} postedAt={postedAt} pre={pre} onPre={onPre} money={(r, p) => (b > 0 ? wonFull(amtAt((b * p) / 100, r)) : "")} recRate={rec.rate} />}
           <p className="mt-3 rounded-xl bg-white px-3 py-2 text-sm [overflow-wrap:anywhere]">
             예상 예정가격{b > 0 ? <> <b className="tabular-nums">{wonFull(Math.round(plan))}</b></> : " 계산할 수 없음"}
@@ -281,11 +285,12 @@ function AssessArea({ assess, info, postedAt, pre, onPre, money, recRate }: {
   money: (rate: number, preRatio: number) => string; recRate: number;
 }) {
   const acc = useAccount();
-  const locked = acc.status !== "in" && !assess.data && !!assess.locked;
+  // 사정율 표본은 로그인 회원만 (나라장터는 표본 자체가 로그인 뒤에 오고, 국방전자조달은 공개 파일에 있어도 가린다)
+  const locked = acc.status !== "in" && !!assess.locked;
   const data = locked ? fakeAssess({ id: `${assess.agency}${postedAt}`, postedAt }, info) : assess.data;
   const st = useMemo(() => assessOf(data, info?.baseRange, postedAt), [data, info?.baseRange, postedAt]);
   const few = !!st && st.n < ASSESS_FEW;
-  const intro = <p className="text-sm text-ink-500">같은 수요기관의 {data?.wide ? "저장된 전체 기간" : "최근 4년"} 낙찰에서 사정율(예정가격 ÷ 기초금액)이 어디에 몰렸는지 보고, 예상 예정가격을 정합니다.</p>;
+  const intro = <p className="text-sm text-ink-500">{assess.note ?? <>같은 수요기관의 {data?.wide ? "저장된 전체 기간" : "최근 4년"} 낙찰에서 사정율(예정가격 ÷ 기초금액)이 어디에 몰렸는지 보고, 예상 예정가격을 정합니다.</>}</p>;
 
   if (!st) {
     return (
@@ -320,7 +325,7 @@ function AssessArea({ assess, info, postedAt, pre, onPre, money, recRate }: {
         <Stat k="사정율 가운데 값" v={pct3(st.q[2])} />
         <Stat k="최근 10건 평균" v={pct3(st.recent)} />
         <Stat k="낙찰자 사정율" v={st.winner ? pct3(st.winner.q[1]) : "자료 없음"} />
-        <Stat k="개찰 1위 사정율" v={st.first ? pct3(st.first.q[1]) : "모으는 중"} />
+        <Stat k="개찰 1위 사정율" v={st.first ? pct3(st.first.q[1]) : assess.rankless ? "자료 없음" : "모으는 중"} />
       </dl>
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         <figure className="min-w-0 rounded-xl bg-white p-3">

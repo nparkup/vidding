@@ -11,9 +11,10 @@ async function list(path: string, p: Record<string, string>) {
   }
   return out;
 }
+async function main() {
 const ms = ["202509", "202510", "202511"];
 const last = (m: string) => `${m}${new Date(+m.slice(0, 4), +m.slice(4), 0).getDate()}`;
-const pd = [], pf = [], cd = [], cf = [];
+const pd: Record<string, string>[] = [], pf: Record<string, string>[] = [], cd: Record<string, string>[] = [], cf: Record<string, string>[] = [];
 for (const m of ["202507", "202508", ...ms]) {
   pd.push(...await list("BidPblancInfoService/getDmstcCmpetBidPblancList", { opengDateBegin: `${m}01`, opengDateEnd: last(m) }));
   pf.push(...await list("BidPblancInfoService/getFcltyCmpetBidPblancList", { opengDateBegin: `${m}01`, opengDateEnd: last(m) }));
@@ -31,3 +32,5 @@ for (const [k, v] of top) console.log(k, v.length, v.slice(0, 6).map((x) => x[1]
 const hist: Record<string, number> = {};
 for (const v of Object.values(r.assess)) for (const x of v) { const b = Math.floor(x[1]); hist[b] = (hist[b] ?? 0) + 1; }
 console.log("분포", JSON.stringify(hist));
+}
+main();

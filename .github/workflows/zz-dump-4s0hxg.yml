@@ -17,14 +17,6 @@ jobs:
           path: .cache/attach-text
           key: attach-text-none
           restore-keys: attach-text-
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            data/d2b-bids.json
-            data/src-analysis.json
-            data/synced-at
-          key: bids-data-none
-          restore-keys: bids-data-
       - name: pages artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,8 +24,8 @@ jobs:
           R=$(gh api "repos/${{ github.repository }}/actions/workflows/pages.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
           echo "run $R"
           mkdir -p /tmp/art && gh run download "$R" -n github-pages -D /tmp/art
-          mkdir -p /tmp/site && tar -xf /tmp/art/artifact.tar -C /tmp/site ./nuri-bids-data.json ./nuri-docs-data.json ./d2b-bids-data.json || tar -xf /tmp/art/artifact.tar -C /tmp/site nuri-bids-data.json nuri-docs-data.json d2b-bids-data.json
-          ls -la /tmp/site data
+          mkdir -p /tmp/site && tar -xf /tmp/art/artifact.tar -C /tmp/site ./nuri-bids-data.json ./nuri-docs-data.json ./d2b-bids-data.json ./src-analysis
+          ls -la /tmp/site /tmp/site/src-analysis; du -sh .cache/attach-text; ls .cache/attach-text/v1 | wc -l
       - run: node scripts/tmp/dump4s0.mjs
       - name: print
         run: |

@@ -1251,31 +1251,70 @@ export function yearsSince(iso: string, now = new Date()): number {
   return Math.max(0, Math.floor((now.getTime() - d.getTime()) / (365.25 * 86400000)));
 }
 
-/** 사용자가 직접 고친 항목 점수(id → 점수)를 반영해 합계·통과 여부·통과 투찰률을 다시 낸다.
- *  배점이 있는 항목은 0~배점, 가·감점 항목(배점 0 이하)은 그대로 받는다. 고친 항목은 '확인 필요'가 풀린다 */
-export function applyScoreOverrides(p: Prediction, bid: Pick<Bid, "lowerLimitRate">, overrides: Record<string, number>): Prediction & { edited: Set<string> } {
+/** 사용자가 직접 고친 항목 점수(id → 점수)와 만점(id → 배점)을 반영해 합계·통과 여부·통과 투찰률을 다시 낸다.
+ *  배점이 있는 항목은 0~배점, 가·감점 항목(배점 0 이하)은 그대로 받는다. 고친 항목은 '확인 필요'가 풀린다.
+ *  만점만 고친 항목: 가격 항목은 산식이 배점에 비례하므로 같은 비율로 맞추고, 나머지는 계산 점수를 두되 새 만점을 넘으면 줄인다 */
+export function applyScoreOverrides(
+  p: Prediction,
+  bid: Pick<Bid, "lowerLimitRate">,
+  overrides: Record<string, number>,
+  maxOverrides: Record<string, number> = {},
+): Prediction & { edited: Set<string>; maxEdited: Map<string, number> } {
   const edited = new Set(Object.keys(overrides).filter((id) => p.items.some((i) => i.id === id)));
-  if (!edited.size) return { ...p, edited };
-  const sheet = p.sheet;
+  // 만점은 공고 배점이 있는 항목(배점 > 0)만, 0보다 큰 값으로 바꿀 수 있다. 원래 배점과 같으면 고친 것으로 보지 않는다
+  const maxEdited = new Map<string, number>();
+  for (const i of p.items) {
+    const m = maxOverrides[i.id];
+    if (i.max > 0 && m !== undefined && Number.isFinite(m) && m > 0 && round2(m) !== i.max) maxEdited.set(i.id, round2(m));
+  }
+  if (!edited.size && !maxEdited.size) return { ...p, edited, maxEdited };
   const items = p.items.map((i) => {
-    if (!edited.has(i.id)) return i;
-    const v = overrides[i.id];
-    const score = round2(i.max > 0 ? Math.min(i.max, Math.max(0, v)) : v);
-    return { ...i, score, unknown: false, ratio: i.max > 0 ? score / i.max : i.ratio, lost: i.max > 0 ? round2(i.max - score) : 0, reason: "직접 입력한 점수" };
+    const newMax = maxEdited.get(i.id);
+    if (!edited.has(i.id) && newMax === undefined) return i;
+    const max = newMax ?? i.max;
+    let score: number;
+    let reason = i.reason;
+    let unknown = i.unknown;
+    if (edited.has(i.id)) {
+      const v = overrides[i.id];
+      score = round2(max > 0 ? Math.min(max, Math.max(0, v)) : v);
+      reason = "직접 입력한 점수";
+      unknown = false;
+    } else if (i.kind === "price" && i.max > 0) {
+      score = round2((i.score / i.max) * max);
+    } else {
+      score = round2(Math.min(max, Math.max(0, i.score)));
+    }
+    return { ...i, max, score, unknown, reason, ratio: max > 0 ? score / max : i.ratio, lost: max > 0 ? round2(max - score) : 0 };
   });
+  // 만점을 고쳤으면 통과 투찰률 계산(가격 배점 포함)도 고친 배점표로 한다
+  const sheet: EvalSheet = maxEdited.size
+    ? { ...p.sheet, items: p.sheet.items.map((it) => (maxEdited.has(it.id) ? { ...it, max: maxEdited.get(it.id)! } : it)) }
+    : p.sheet;
   const total = round2(items.reduce((s, i) => s + i.score, 0));
+  const max = round1(items.reduce((s, i) => s + i.max, 0));
   const pending = round1(items.filter((i) => i.unknown).reduce((s, i) => s + Math.max(0, i.max), 0));
-  const techScore = round2(items.filter((i) => i.kind !== "price").reduce((s, i) => s + i.score, 0));
+  const tech = items.filter((i) => i.kind !== "price");
+  const techScore = round2(tech.reduce((s, i) => s + i.score, 0));
+  const techMax = round1(tech.reduce((s, i) => s + Math.max(0, i.max), 0));
   let passed: boolean | undefined = p.passed;
   let gap: number | undefined = p.gap;
+  let passLabel = p.passLabel;
   const judge = (score: number, need: number) => {
     const lo = score >= need - 1e-6, hi = score + pending >= need - 1e-6;
     passed = lo === hi ? lo : undefined;
     gap = pending ? undefined : round2(score - need);
   };
   if (sheet.pass?.kind === "total") judge(total, sheet.pass.score);
-  else if (sheet.pass?.kind === "techRatio") judge(techScore, round1(p.techMax * sheet.pass.ratio));
+  else if (sheet.pass?.kind === "techRatio") {
+    const need = round1(techMax * sheet.pass.ratio);
+    judge(techScore, need);
+    passLabel = `기술점수 ${need}점 이상 (배점의 ${Math.round(sheet.pass.ratio * 100)}%)`;
+  }
   const priceId = sheet.items.find((i) => i.kind === "price")?.id;
   const rateWindow = pending ? undefined : passWindow(sheet, bid, total - (items.find((i) => i.id === priceId)?.score ?? 0));
-  return { ...p, items, total, pending, techScore, passed, gap, rateWindow, edited };
+  // 처음 계산 기준으로 만든 조언 중 직접 고친 항목에 관한 것은 숫자가 맞지 않으므로 뺀다
+  const changed = p.items.filter((i) => edited.has(i.id) || maxEdited.has(i.id));
+  const tips = p.tips.filter((t) => !changed.some((i) => t.includes(`${i.label}에서`) || t.includes(`'${i.label}'`) || t.includes(`${i.label}(`)));
+  return { ...p, sheet, items, total, max, pending, techScore, techMax, passed, passLabel, gap, rateWindow, tips, edited, maxEdited };
 }

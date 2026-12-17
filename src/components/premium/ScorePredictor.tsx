@@ -761,8 +761,15 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const baseResult = useMemo(() => (active && bid ? (jointOk && members.length ? jointPredict(active, bid, coEff, members) : predict(active, bid, coEff)) : null), [active, bid, coEff, jointOk, members]);
   // 예상 평가점수 항목별 직접 입력: 공고가 바뀌면 지운다
   const [scoreEdits, setScoreEdits] = useState<Record<string, number>>({});
-  useEffect(() => { setScoreEdits({}); }, [bidId]);
-  const result = useMemo(() => (baseResult && bid ? applyScoreOverrides(baseResult, bid, scoreEdits) : null), [baseResult, bid, scoreEdits]);
+  // 항목별 만점(배점) 직접 입력: 공고가 바뀌면 지운다
+  const [maxEdits, setMaxEdits] = useState<Record<string, number>>({});
+  useEffect(() => { setScoreEdits({}); setMaxEdits({}); }, [bidId]);
+  const result = useMemo(() => (baseResult && bid ? applyScoreOverrides(baseResult, bid, scoreEdits, maxEdits) : null), [baseResult, bid, scoreEdits, maxEdits]);
+  const resetScores = () => { setScoreEdits({}); setMaxEdits({}); };
+  const resetItem = (id: string) => {
+    setScoreEdits((e) => { const n = { ...e }; delete n[id]; return n; });
+    setMaxEdits((e) => { const n = { ...e }; delete n[id]; return n; });
+  };
   const chance = useMemo(() => {
     if (!bid || !analysis || !result) return undefined;
     const price = result.items.find((i) => i.kind === "price");
@@ -1692,9 +1699,9 @@ null
     <section id="score" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Step n={scoreN} title="예상 평가점수" />
-        {scoreStage === "score" && <ResetButton onClick={() => setScoreEdits({})} disabled={!result.edited.size} />}
+        {scoreStage === "score" && <ResetButton onClick={resetScores} disabled={!result.edited.size && !result.maxEdited.size} />}
       </div>
-      {scoreStage === "score" && <p className="mt-2 text-sm text-ink-500">항목 점수 칸에 입력하거나 막대를 끌어 고칠 수 있습니다. 합계·통과 여부와 맨 위 한눈에 보기에 바로 반영되고, 초기화를 누르면 처음 계산한 점수로 돌아갑니다.</p>}
+      {scoreStage === "score" && <p className="mt-2 text-sm text-ink-500">항목 점수와 만점 칸에 입력하거나 막대를 끌어 고칠 수 있습니다. 합계·통과 여부와 맨 위 한눈에 보기에 바로 반영되고, 초기화를 누르면 처음 계산한 점수와 공고 배점으로 돌아갑니다.</p>}
       <div className="mt-4">
         {scoreStage === "criteria" && <CriteriaPanel sheet={active} passLabel={result.passLabel} />}
         {scoreStage === "checking" && (
@@ -1710,7 +1717,7 @@ null
             <div className="p-5 sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-sm text-ink-300">예상 평가점수</p>
-                <button type="button" onClick={() => setScoreEdits({})} disabled={!result.edited.size}
+                <button type="button" onClick={resetScores} disabled={!result.edited.size && !result.maxEdited.size}
                   className="shrink-0 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent">
                   초기화
                 </button>
@@ -1747,13 +1754,21 @@ null
                           onChange={(v) => setScoreEdits((e) => { const n = { ...e }; if (v === undefined) delete n[i.id]; else n[i.id] = v; return n; })} />점
                       </label>
                       <span className="text-white/30">|</span>
-                      <span>공고 평가항목 기준: {i.max > 0 ? `총 ${i.max}점 만점` : "가·감점 항목"}</span>
+                      {i.max > 0 || result.maxEdited.has(i.id) ? (
+                        <label className="inline-flex items-center gap-1">만점
+                          <ScoreInput score={i.max} max={0} min={0.1} placeholder="만점" label={`${i.label} 만점`} edited={result.maxEdited.has(i.id)}
+                            onChange={(v) => setMaxEdits((e) => { const n = { ...e }; if (v === undefined || v <= 0) delete n[i.id]; else n[i.id] = v; return n; })} />점
+                        </label>
+                      ) : <span>가·감점 항목</span>}
                     </span>
                   </div>
                   {i.max > 0 && <ScoreSlider score={i.unknown ? undefined : i.score} max={i.max} label={`${i.label} 점수 조절`}
                     onChange={(v) => setScoreEdits((e) => ({ ...e, [i.id]: v }))} />}
                   <p className="mt-1 text-xs text-ink-300">
-                    {result.edited.has(i.id) ? <>직접 입력한 점수입니다. <button type="button" className="font-semibold text-mint-300 underline-offset-2 hover:underline" onClick={() => setScoreEdits((e) => { const n = { ...e }; delete n[i.id]; return n; })}>계산값으로 되돌리기</button></> : i.unknown ? `확인 필요: ${i.reason}` : <>{i.max > 0 && i.score >= i.max ? "만점 기준" : "산정 기준"}: {i.reason}{i.max > 0 ? ` ${pct(i.score, i.max)}%` : ""}</>}
+                    {result.edited.has(i.id) || result.maxEdited.has(i.id) ? <>{[
+                      result.edited.has(i.id) ? "직접 입력한 점수" : `산정 점수 ${i.score}점`,
+                      result.maxEdited.has(i.id) ? `직접 입력한 만점 (공고 배점 ${baseResult?.items.find((b) => b.id === i.id)?.max ?? ""}점)` : "",
+                    ].filter(Boolean).join(" · ")}입니다. <button type="button" className="font-semibold text-mint-300 underline-offset-2 hover:underline" onClick={() => resetItem(i.id)}>{result.maxEdited.has(i.id) ? "공고 기준으로 되돌리기" : "계산값으로 되돌리기"}</button></> : i.unknown ? `확인 필요: ${i.reason}` : <>{i.max > 0 && i.score >= i.max ? "만점 기준" : "산정 기준"}: {i.reason}{i.max > 0 ? ` ${pct(i.score, i.max)}%` : ""}</>}
                   </p>
                 </li>
               ))}
@@ -2151,14 +2166,14 @@ function ScoreSlider({ score, max, label, onChange }: { score?: number; max: num
 }
 
 /** 예상 평가점수 항목 점수 직접 입력: 입력 중에는 글자 그대로 두고, 숫자가 되면 바로 반영한다. 비우면 계산값으로 돌아간다 */
-function ScoreInput({ score, max, label, edited, onChange }: { score?: number; max: number; label: string; edited: boolean; onChange: (v: number | undefined) => void }) {
+function ScoreInput({ score, max, min, label, placeholder = "확인 필요", edited, onChange }: { score?: number; max: number; min?: number; label: string; placeholder?: string; edited: boolean; onChange: (v: number | undefined) => void }) {
   const [text, setText] = useState(score === undefined ? "" : String(score));
   const [focus, setFocus] = useState(false);
   useEffect(() => { if (!focus) setText(score === undefined ? "" : String(score)); }, [score, focus]);
   return (
     <input
-      type="number" inputMode="decimal" step="0.1" min={max > 0 ? 0 : undefined} max={max > 0 ? max : undefined}
-      aria-label={label} placeholder="확인 필요" value={text}
+      type="number" inputMode="decimal" step="0.1" min={min ?? (max > 0 ? 0 : undefined)} max={max > 0 ? max : undefined}
+      aria-label={label} placeholder={placeholder} value={text}
       onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
       onChange={(e) => {
         setText(e.target.value);

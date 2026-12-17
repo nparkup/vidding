@@ -5,6 +5,7 @@
  * 자료는 빌드가 만든 출처 파일(/src-analysis/{src}-find{연도}.json, -ag{n}.json)에서 브라우저가 찾는다.
  * 나라장터와 달리 공개되지 않는 값(기초금액·예정가격·낙찰하한율·복수예비가격, 공동주택은 투찰금액·순위도)은 그 까닭을 적는다.
  */
+import { lastWinWhere, type LastWin } from "@/lib/kapt/lastWin";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -192,7 +193,7 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
   const no = (sp.get("no") ?? "").replace(/[^0-9A-Za-z-]/g, "");
   const fromFind = sp.get("from") === "find";
   const label = srcLabel(src);
-  const [d, setD] = useState<{ name: string; row?: AgencyRow; en?: string[]; fail?: [string, string, string, number] } | null | undefined>();
+  const [d, setD] = useState<{ name: string; row?: AgencyRow; en?: string[]; lw?: (LastWin | 0)[]; fail?: [string, string, string, number] } | null | undefined>();
   const [back, setBack] = useState({ href: fromFind ? `/awards/find?src=${src}` : `/analysis/agency?src=${src}&id=${agency}`, label: fromFind ? "낙찰 공고 찾기로" : "발주처 분석으로" });
   useEffect(() => {
     try {
@@ -217,7 +218,7 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
         if (!alive) return;
         if (x) fail = [x[1], x[4], x[11], x[9]];
       }
-      setD(row || fail ? { name: p.name, row, en: p.en?.[no], fail } : null);
+      setD(row || fail ? { name: p.name, row, en: p.en?.[no], lw: p.lw?.[no], fail } : null);
     })().catch(() => alive && setD(null));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -239,7 +240,7 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
         <div className="flex flex-wrap gap-2">
           <Link href={back.href} className="btn-ghost btn-sm">{back.label}</Link>
         </div>
-        {d.row ? <SrcAwardBody src={src} r={d.row} agency={d.name} agencyId={agency} en={d.en} origin={origin} /> : d.fail && (
+        {d.row ? <SrcAwardBody src={src} r={d.row} agency={d.name} agencyId={agency} en={d.en} lw={d.lw} origin={origin} /> : d.fail && (
           <section className="card p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="chip border-coral/30 bg-coral-100/60 text-coral">유찰 · {d.fail[2]}</span>
@@ -256,7 +257,7 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
   );
 }
 
-function SrcAwardBody({ src, r, agency, agencyId, en, origin }: { src: OtherSrc; r: AgencyRow; agency: string; agencyId: string; en?: string[]; origin: string }) {
+function SrcAwardBody({ src, r, agency, agencyId, en, lw, origin }: { src: OtherSrc; r: AgencyRow; agency: string; agencyId: string; en?: string[]; lw?: (LastWin | 0)[]; origin: string }) {
   const [no, title, date, biz, amount, rate, bidders, method, , , , , winner, wr, top] = r;
   const label = srcLabel(src);
   const isApt = src === "apt";
@@ -268,7 +269,7 @@ function SrcAwardBody({ src, r, agency, agencyId, en, origin }: { src: OtherSrc;
     ["낙찰하한 금액", "비공개", "낙찰하한율 미공개"],
     ["계약방법", METHOD_NAME[method] ?? "기타"],
   ];
-  const others = useMemo(() => (en ?? []).filter((n) => n !== winner), [en, winner]);
+  const others = useMemo(() => (en ?? []).map((n, i) => [n, lw?.[i] || undefined] as const).filter(([n]) => n !== winner), [en, lw, winner]);
   return (
     <>
       <section className="card p-5 sm:p-6">
@@ -307,9 +308,20 @@ function SrcAwardBody({ src, r, agency, agencyId, en, origin }: { src: OtherSrc;
             <>
               <ol className="mt-3 divide-y divide-ink-100 text-sm">
                 {winner && <li className="flex min-w-0 flex-wrap gap-x-3 py-2"><span className="w-10 shrink-0 text-mint-700">낙찰</span><span className="min-w-0 flex-1 font-semibold">{winner}</span><span className="tabular-nums">{amount > 100 ? won(amount) : ""}</span></li>}
-                {others.map((n) => <li key={n} className="flex min-w-0 flex-wrap gap-x-3 py-2"><span className="w-10 shrink-0 text-ink-400">응찰</span><span className="min-w-0 flex-1">{n}</span><span className="text-xs text-ink-400">입찰가격 비공개</span></li>)}
+                {others.map(([n, w]) => (
+                  <li key={n} className="flex min-w-0 flex-wrap items-center gap-x-3 py-2">
+                    <span className="w-10 shrink-0 text-ink-400">응찰</span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{n}</span>
+                    {w ? (
+                      <span className="min-w-0 text-right">
+                        <span className="block text-xs text-ink-500">최근 낙찰 <b className="tabular-nums text-ink">{won(w[1])}</b></span>
+                        <span className="block text-[11px] text-ink-400 [overflow-wrap:anywhere]">{lastWinWhere(w)} · {w[0]}</span>
+                      </span>
+                    ) : <span className="text-xs text-ink-400">최근 3년 같은 업종 낙찰 없음</span>}
+                  </li>
+                ))}
               </ol>
-              <p className="mt-2 text-xs text-ink-400">공동주택관리정보시스템(K-apt)은 응찰 업체 이름과 낙찰 여부만 공개하고 업체별 입찰가격·순위는 공개하지 않습니다.</p>
+              <p className="mt-2 text-xs text-ink-400">공동주택관리정보시스템(K-apt)은 응찰 업체 이름과 낙찰 여부만 공개하고 업체별 입찰가격·순위는 공개하지 않습니다.<br />그래서 응찰 업체 옆에는 그 업체가 같은 업종 공고를 가장 최근에 낙찰받은 금액을 적었습니다. 같은 단지 낙찰이 먼저이고, 없으면 다른 단지 낙찰입니다.</p>
             </>
           ) : <p className="mt-3 text-sm text-ink-500">이 공고의 응찰 업체는 아직 조회하지 않았습니다. 응찰 업체는 최근 낙찰부터 차례로 채워집니다.</p>
         ) : top.length ? (

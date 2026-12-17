@@ -316,7 +316,19 @@ function AwardCard({ r, src }: { r: RecentAwardRow; src: Src }) {
           </ol>
         )}
         {unranked.length > 0 && src === "apt" && (
-          <p className="mt-1.5 text-xs text-ink-500">함께 응찰한 업체 {unranked.length.toLocaleString()}곳: {unranked.map((x) => x[1]).join(", ")} <span className="text-ink-400">(입찰가격 비공개)</span></p>
+          <div className="mt-1.5 border-t border-ink-100 pt-1.5 text-xs text-ink-500">
+            <p>함께 응찰한 업체 {unranked.length.toLocaleString()}곳 <span className="text-ink-400">(입찰가격 비공개, 금액은 그 업체의 같은 업종 최근 낙찰)</span></p>
+            <ul className="mt-1 space-y-0.5">
+              {unranked.map((x) => (
+                <li key={x[1]} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{x[1]}</span>
+                  {x[2] > 0
+                    ? <span className="ml-auto text-right"><b className="tabular-nums text-ink">{won(x[2])}</b> <span className="text-ink-400">{x[4]}</span></span>
+                    : <span className="ml-auto text-ink-400">최근 3년 같은 업종 낙찰 없음</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {unranked.length > 0 && src !== "apt" && (
           <ol className="mt-1.5 space-y-0.5 border-t border-ink-100 pt-1.5 text-xs text-ink-500" aria-label="순위 없이 끝난 업체">

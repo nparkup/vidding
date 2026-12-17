@@ -24,6 +24,8 @@ const HISTORY_MONTHS = 60;
 const CONTRACT_MONTHS = 12;
 /** 사정율 표본(지난 공고 기초예비가격 + 계약 예정가격)을 모으는 기간 (달). 나라장터 사정율 분석과 같은 4년 */
 const ASSESS_MONTHS = 48;
+/** 사정율 표본용 지난 달을 한 빌드에서 새로 묻는 최대 수 (목록마다). 처음 4년을 하루 세 빌드쯤에 나눠 채운다 */
+const ASSESS_NEW_MONTHS = 12;
 /** 파일에 남기는 발주기관별 사정율 표본 수 */
 const ASSESS_KEEP = 120;
 /** 한 빌드에서 새로 묻는 공고별 참가업체(순위) 수. 나머지는 다음 빌드와 d2b-fill 워크플로 (운영계정 하루 100,000회) */
@@ -123,13 +125,15 @@ function months(n: number, now = Date.now()): { key: string; from: string; to: s
   });
 }
 
-/** 지난 달 응답은 캐시에서, 최근 두 달은 새로 */
-async function monthly(name: string, path: string, b: string, e: string, n: number): Promise<Item[]> {
+/** 지난 달 응답은 캐시에서, 최근 두 달은 새로. maxNew: 캐시 없는 지난 달을 한 빌드에서 새로 묻는 최대 수 (나머지는 다음 빌드) */
+async function monthly(name: string, path: string, b: string, e: string, n: number, maxNew = Infinity): Promise<Item[]> {
   const out: Item[] = [];
+  let fresh = 0;
   for (const m of months(n)) {
     const file = join(CACHE, "m", `${name}-${m.key}.json`);
     const hit = !m.current ? readJson<Item[]>(file) : undefined;
     if (hit) { out.push(...hit); continue; }
+    if (!m.current && fresh++ >= maxNew) continue;
     const rows = await all(path, { [b]: m.from, [e]: m.to });
     writeJson(file, rows);
     out.push(...rows);
@@ -384,8 +388,8 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const resultsOut = capBy(results, (r) => `${r.agency}|${r.kind}`, PER_AGENCY);
 
   // 3. 계약 (사정율 표본용으로 4년, 화면 계약 목록은 최근 1년. 달별 캐시)
-  const conD = await safe("국내 계약", () => monthly("con-d", "CntrctInfoService/getDmstcCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", ASSESS_MONTHS), [] as Item[]);
-  const conF = await safe("시설 계약", () => monthly("con-f", "CntrctInfoService/getFcltyCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", ASSESS_MONTHS), [] as Item[]);
+  const conD = await safe("국내 계약", () => monthly("con-d", "CntrctInfoService/getDmstcCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", ASSESS_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
+  const conF = await safe("시설 계약", () => monthly("con-f", "CntrctInfoService/getFcltyCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", ASSESS_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
   const conFrom = months(CONTRACT_MONTHS).at(-1)!.from;
   const conSeen = new Set<string>();
   const contracts = [...conD.map((x) => mapContract(x, "국내")), ...conF.map((x) => mapContract(x, "시설"))]
@@ -395,8 +399,8 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const contractsOut = capBy(contracts, (c) => c.agency, PER_AGENCY);
 
   // 4. 사정율 표본: 지난 공고(개찰일 기준 4년, 달별 캐시)의 기초예비가격과 그 공고로 맺은 계약의 예정가격
-  const pastD = await safe("국내 지난 공고", () => monthly("n-d", "BidPblancInfoService/getDmstcCmpetBidPblancList", "opengDateBegin", "opengDateEnd", ASSESS_MONTHS), [] as Item[]);
-  const pastF = await safe("시설 지난 공고", () => monthly("n-f", "BidPblancInfoService/getFcltyCmpetBidPblancList", "opengDateBegin", "opengDateEnd", ASSESS_MONTHS), [] as Item[]);
+  const pastD = await safe("국내 지난 공고", () => monthly("n-d", "BidPblancInfoService/getDmstcCmpetBidPblancList", "opengDateBegin", "opengDateEnd", ASSESS_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
+  const pastF = await safe("시설 지난 공고", () => monthly("n-f", "BidPblancInfoService/getFcltyCmpetBidPblancList", "opengDateBegin", "opengDateEnd", ASSESS_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
   const sa = d2bAssess(pastD, pastF, conD, conF, new Set(items.map((b) => d2bAgencyKey(b.agency))));
 
   const from = months(HISTORY_MONTHS).at(-1)!.from;

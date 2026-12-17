@@ -23,6 +23,8 @@ export type AssessInput = {
   biz: string;
   /** 표본 설명 (기본: 같은 수요기관 낙찰). 국방전자조달은 계약 예정가격 ÷ 공고 기초예비가격 */
   note?: string;
+  /** 표본 단위 이름 (기본 '수요기관 낙찰', 국방전자조달 '발주기관 계약') */
+  unit?: string;
   /** 낙찰자·개찰 1위 사정율을 만들 수 없는 자료 (국방전자조달) */
   rankless?: boolean;
 };
@@ -38,10 +40,10 @@ const winMid = (w: { lo: number; hi: number }) => r3((w.lo + w.hi) / 2);
  * 예상 예정가격의 기준 사정율 (처음 값). 같은 수요기관 표본이 충분하면 낙찰이 많이 몰린 1순위 구간 가운데(공고 상세와 같은 값),
  * 적으면 과거 같은 사업·비슷한 공고 값, 그것도 없으면 같은 수요기관 가운데 값 → 비슷한 공고 묶음 가운데 값 → 기초금액 그대로
  */
-export function defaultPre(st: AssessStats | undefined, fcPre: PreRatio | undefined, similar: AssessInput["similar"] | undefined): PreRatio | undefined {
-  if (st && st.n >= ASSESS_FEW && st.windows[0]) return { value: winMid(st.windows[0]), basis: `같은 수요기관 낙찰 ${st.n}건 중 몰린 구간 1순위 가운데` };
+export function defaultPre(st: AssessStats | undefined, fcPre: PreRatio | undefined, similar: AssessInput["similar"] | undefined, unit = "수요기관 낙찰"): PreRatio | undefined {
+  if (st && st.n >= ASSESS_FEW && st.windows[0]) return { value: winMid(st.windows[0]), basis: `같은 ${unit} ${st.n}건 중 몰린 구간 1순위 가운데` };
   if (fcPre) return fcPre;
-  if (st) return { value: r3(st.q[2]), basis: `같은 수요기관 사정율 가운데 값 (표본 ${st.n}건)` };
+  if (st) return { value: r3(st.q[2]), basis: `같은 ${unit} 사정율 가운데 값 (표본 ${st.n}건)` };
   if (similar) return { value: r3(similar.q[1]), basis: `비슷한 공고 ${similar.n.toLocaleString()}건 사정율 가운데 값` };
   return undefined;
 }
@@ -347,7 +349,7 @@ function AssessArea({ assess, info, postedAt, pre, onPre, money, recRate }: {
               const m = money(recRate, mid);
               return (
                 <li key={w.lo} className={i ? "border-t border-ink-100" : ""}>
-                  <button type="button" disabled={!onPre || locked} onClick={() => onPre?.({ value: mid, basis: `같은 수요기관 낙찰 ${st.n}건 중 몰린 구간 ${i + 1}순위 가운데` })}
+                  <button type="button" disabled={!onPre || locked} onClick={() => onPre?.({ value: mid, basis: `같은 ${assess.unit ?? "수요기관 낙찰"} ${st.n}건 중 몰린 구간 ${i + 1}순위 가운데` })}
                     className={`flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-left text-sm ${on ? "bg-mint-50" : "hover:bg-ink-50/60"}`}>
                     <span className="min-w-0">
                       <b className="tabular-nums">{i + 1}. {pct3(w.lo)} ~ {pct3(w.hi)}</b>
@@ -359,7 +361,7 @@ function AssessArea({ assess, info, postedAt, pre, onPre, money, recRate }: {
               );
             })}
           </ol>
-          <p className="mt-1 text-xs leading-relaxed text-ink-400">최근 낙찰일수록 무겁게(2년마다 절반) 셉니다. 지난 낙찰을 되짚어 보면 1순위 구간에 실제 사정율이 든 비율은 10% 안팎이라, 구간은 참고로 보세요.</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-400">{assess.unit ? "최근 개찰일수록 무겁게(2년마다 절반) 셉니다. 예정가격은 추첨으로 정해지므로 구간은 참고로 보세요." : "최근 낙찰일수록 무겁게(2년마다 절반) 셉니다. 지난 낙찰을 되짚어 보면 1순위 구간에 실제 사정율이 든 비율은 10% 안팎이라, 구간은 참고로 보세요."}</p>
         </div>
       )}
     </>

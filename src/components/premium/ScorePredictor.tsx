@@ -1259,11 +1259,11 @@ null
   const d2bAs = D2B ? d2bAssessOf(d2b.data, d2bRaw) : undefined;
   const member = account.status === "in";
   const assessIn = NURI ? undefined : d2bAs
-    ? { data: d2bAs.data, locked: !!d2bAs.data, similar: member ? d2bAs.similar : undefined, agency: bid.agency, biz: d2bRaw?.side === "시설" ? "시설 공사·용역" : "국내 물품·용역", rankless: true,
+    ? { data: d2bAs.data, locked: !!d2bAs.data, similar: member ? d2bAs.similar : undefined, agency: bid.agency, biz: d2bRaw?.side === "시설" ? "시설 공사·용역" : "국내 물품·용역", rankless: true, unit: "발주기관 계약",
         note: "같은 발주기관의 최근 4년 국방전자조달 경쟁 계약에서 사정율(계약 예정가격 ÷ 공고 기초예비가격)이 어디에 몰렸는지 보고, 예상 예정가격을 정합니다." }
     : { data: analysis?.assess, locked: analysis?.assessLocked, similar: analysis?.assessSimilar, agency: bid.demandAgency, biz: bid.bizType ?? "용역" };
   const preUsed: PreRatio | undefined = NURI ? undefined : preSet ?? (d2bAs
-    ? (member ? defaultPre(assessOf(d2bAs.data, docs?.qual?.info?.baseRange, bid.postedAt), undefined, d2bAs.similar) : undefined)
+    ? (member ? defaultPre(assessOf(d2bAs.data, docs?.qual?.info?.baseRange, bid.postedAt), undefined, d2bAs.similar, "발주기관 계약") : undefined)
     : defaultPre(assessOf(analysis?.assess, docs?.qual?.info?.baseRange, bid.postedAt), fc.pre, analysis?.assessSimilar));
   const fcView = preUsed === fc.pre ? fc : { ...fc, pre: preUsed };
 

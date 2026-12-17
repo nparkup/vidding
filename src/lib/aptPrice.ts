@@ -11,7 +11,7 @@
  * "계약 규모(기간·범위)가 직전과 같을 때"의 비율을 따로 만들고, 규모가 바뀐 비율은 함께 알린다.
  * 빌드 때 지난해까지의 짝으로 비율을 만들고 올해 낙찰에 맞춰 본 적중률을 함께 낸다.
  */
-import { aptNoticeMonths, type AptPrior } from "./apt";
+import { aptNoticeMonths, isSideDeal, type AptPrior } from "./apt";
 
 /** 규모가 직전과 같다고 보는 비율 범위 */
 export const SAME_SCALE: [number, number] = [0.75, 1.33];
@@ -264,37 +264,86 @@ function stat(ratios: number[]): AptPriceStat {
 const DAY = 86_400_000;
 const apart = (a: AptPriceRecord, b: AptPriceRecord) => Date.parse(b.prior.closedAt!) - Date.parse(a.prior.closedAt!) >= 120 * DAY;
 
-/** 같은 단지·분야에서 시간순으로 이어진 (직전 계약 → 다음 낙찰) 짝. period=false 면 계약기간을 맞추지 않는다 (예전 방식) */
-export function aptPairs(records: AptPriceRecord[], period = true): AptPair[] {
+/** 공고명 비교용: 연도·숫자·흔한 낱말·괄호·공백을 뺀다 ("OO아파트 2025년 청소용역 입찰공고" → "OO아파트청소용역") */
+export function aptTitleKey(t: string): string {
+  return t.replace(/\d+\s*(?:년\s*도?|개월|차|월|일)?/g, "")
+    .replace(/재\s*공\s*고|수정|정정|입찰|공고|선정|업체|사업자|모집|안내|계약|위탁|용역|[\s()[\]·,.\-_'"~∼]/g, "");
+}
+function bigrams(s: string): Map<string, number> {
+  const m = new Map<string, number>();
+  for (let i = 0; i < s.length - 1; i++) { const g = s.slice(i, i + 2); m.set(g, (m.get(g) ?? 0) + 1); }
+  return m;
+}
+/** 두 공고명이 얼마나 비슷한지 (0~1, 바이그램 다이스 계수, 한쪽이 다른 쪽을 품으면 1) */
+export function aptTitleSim(a: string, b: string): number {
+  const x0 = aptTitleKey(a), y0 = aptTitleKey(b);
+  if (!x0 || !y0) return 0.5;
+  if (x0 === y0 || x0.includes(y0) || y0.includes(x0)) return 1;
+  const x = bigrams(x0), y = bigrams(y0);
+  let hit = 0, n = 0;
+  for (const [g, c] of x) { hit += Math.min(c, y.get(g) ?? 0); n += c; }
+  for (const c of y.values()) n += c;
+  return n ? (2 * hit) / n : 0;
+}
+
+export interface AptPairOpts {
+  /** 계약기간 맞추기: none = 안 맞춤(예전), own = 공지 기간·공고명으로 둘 다 알 때만, strict = 거기에 12·24·36개월에 딱 맞는 입찰 간격, gap = 모든 입찰 간격 */
+  period?: "none" | "own" | "strict" | "gap";
+  /** 직전 계약을 공고명이 이만큼 비슷한 것 중 가장 최근으로 고른다 (0 = 가장 최근 계약) */
+  sim?: number;
+  /** 비슷한 게 없으면 가장 최근 계약을 쓴다 */
+  fallback?: boolean;
+}
+
+/** 12·24·36개월에 가까운 입찰 간격만 계약기간으로 본다 (±1.5개월) */
+export function strictGap(from?: string, to?: string): number | undefined {
+  const g = gapMonths(from, to);
+  if (!g || !from || !to) return undefined;
+  const raw = (Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10))) / (30.437 * 86_400_000);
+  return [12, 24, 36].includes(g) && Math.abs(raw - g) <= 1.5 ? g : undefined;
+}
+
+/** 같은 단지·분야에서 시간순으로 이어진 (직전 계약 → 다음 낙찰) 짝 */
+export function aptPairs(records: AptPriceRecord[], opt: AptPairOpts = {}): AptPair[] {
+  const { period = "own", sim = 0, fallback = false } = opt;
   const byKey = new Map<string, AptPriceRecord[]>();
   const seen = new Set<string>();
   for (const r of records) {
     const id = `${r.prior.via}|${r.no}`;
     if (seen.has(id) || !r.prior.closedAt || !(r.prior.amount > 0)) continue;
     seen.add(id);
-    const list = byKey.get(r.key) ?? [];
+    // 광고물·재활용품 수거 같은 잡수입 계약은 관리·용역 계약과 따로 본다
+    const k = `${r.key}|${isSideDeal(r.prior.title) ? 1 : 0}`;
+    const list = byKey.get(k) ?? [];
     list.push(r);
-    byKey.set(r.key, list);
+    byKey.set(k, list);
   }
   const out: AptPair[] = [];
-  for (const [key, list] of byKey) {
+  const gapOf = period === "gap" ? gapMonths : period === "strict" ? strictGap : () => undefined;
+  const monthsOf = (p: AptPrior) => (period === "none" ? contractMonths(p.start, p.end) : ownMonths(p));
+  for (const [k, list] of byKey) {
+    const key = k.slice(0, k.lastIndexOf("|"));
     const cat = key.split("|")[1];
     list.sort((a, b) => (a.prior.closedAt ?? "").localeCompare(b.prior.closedAt ?? ""));
     for (let i = 1; i < list.length; i++) {
-      const a = list[i - 1], b = list[i];
+      const b = list[i];
       if (b.prior.via !== "낙찰") continue;
       // 재공고·분할 발주처럼 넉 달 안에 다시 나온 건은 같은 계약의 반복으로 보고 넘긴다
-      if (!apart(a, b)) continue;
-      const raw = b.prior.amount / a.prior.amount;
-      if (!period) {
-        const ma = contractMonths(a.prior.start, a.prior.end), mb = contractMonths(b.prior.start, b.prior.end);
-        out.push({ key, cat, award: b.award, at: b.prior.closedAt!, raw, r: raw * (ma && mb ? ma / mb : 1) });
-        continue;
+      const before = list.slice(0, i).filter((a) => apart(a, b));
+      if (!before.length) continue;
+      let a: AptPriceRecord | undefined = before[before.length - 1];
+      if (sim > 0) {
+        const hit = [...before].reverse().find((x) => aptTitleSim(x.prior.title, b.prior.title) >= sim);
+        a = hit ?? (fallback ? a : undefined);
+        if (!a) continue;
       }
-      const ma = ownMonths(a.prior) ?? gapMonths(a.prior.closedAt, b.prior.closedAt);
-      const mbKnown = ownMonths(b.prior);
+      // 앞 계약이 바로 앞 입찰이 아니면 그 사이 간격은 기간으로 쓰지 않는다
+      const adjacent = a === list[i - 1] || before[before.length - 1] === a;
+      const raw = b.prior.amount / a.prior.amount;
+      const ma = monthsOf(a.prior) ?? (adjacent ? gapOf(a.prior.closedAt, b.prior.closedAt) : undefined);
+      const mbKnown = monthsOf(b.prior);
       const next = list.slice(i + 1).find((c) => apart(b, c));
-      const mbFit = mbKnown ?? (next ? gapMonths(b.prior.closedAt, next.prior.closedAt) : undefined);
+      const mbFit = mbKnown ?? (next ? gapOf(b.prior.closedAt, next.prior.closedAt) : undefined);
       out.push({ key, cat, award: b.award, at: b.prior.closedAt!, raw, ma, mbKnown, mbFit, r: ma && mbFit ? raw * (ma / mbFit) : raw });
     }
   }
@@ -388,8 +437,8 @@ const testable = (p: AptPair) => sameScale(p.raw / knownScale(p));
  * 낙찰·수의계약 기록으로 비율을 만들고, cutoff(YYYY-MM-DD) 이후 낙찰로 맞춰 본다.
  * 검증은 cutoff 이전 짝만으로 만든 비율을 쓰고, 이번 계약기간은 그 공고 때 알 수 있던 값(공지 기간·공고명)만 쓴다.
  */
-export function buildAptPriceModel(records: AptPriceRecord[], cutoff: string): AptPriceModel {
-  const pairs = aptPairs(records);
+export function buildAptPriceModel(records: AptPriceRecord[], cutoff: string, opt?: AptPairOpts): AptPriceModel {
+  const pairs = aptPairs(records, opt);
   const early = fitChecked(pairs.filter((p) => p.at < cutoff), yearBefore(cutoff));
   const after = pairs.filter((p) => p.at >= cutoff);
   const test = after.filter(testable);

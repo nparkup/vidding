@@ -8,7 +8,7 @@ import { CloseDdayBadge } from "@/components/Badges";
 import { readDocument, UnsupportedDocError } from "@/lib/docText";
 import {
   CREDIT_GRADES, DEFAULT_COMPANY, applyScoreOverrides, findCreditGrade, kindOf, predict, templateSheet, yearsSince,
-  type CompanyInput, type CreditGrade, type EvalItem, type EvalSheet, type ItemKind, type Level,
+  type CompanyInput, type CreditGrade, type EvalItem, type EvalSheet, type ScoreBand, type ItemKind, type Level,
 } from "@/lib/evalscore";
 import { adoptable, bidSheet, coarseSheet, TECH_GRADES } from "@/lib/criteria";
 import type { NoticeCriteria } from "@/lib/noticeCriteria";
@@ -1414,24 +1414,7 @@ null
         {active.reader?.by === "ai" && <AiReadNote />}
         <NoticeFacts sheet={active} />
         <CriteriaInfo sheet={active} />
-        <ul className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
-          {active.items.map((i) => (
-            <li key={i.id} className="min-w-0 rounded-2xl border border-ink-100 px-4 py-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <div className="min-w-[10rem] flex-1">
-                  <p className="text-sm font-semibold">{i.label}</p>
-                  <p className="text-xs text-ink-300">{i.group}{active.source === "template" && i.basis ? ` · ${i.basis}` : ""}</p>
-                </div>
-                <select aria-label="항목 유형" className="shrink-0 rounded-lg border border-ink-100 bg-white px-2 py-1 text-xs" value={i.kind} onChange={(e) => editItem(i.id, { kind: e.target.value as ItemKind })}>
-                  {(Object.keys(KIND_LABEL) as ItemKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                </select>
-                <input aria-label="배점" type="number" step="0.5" min={0} className="w-16 shrink-0 rounded-lg border border-ink-100 px-2 py-1 text-right text-sm tabular-nums" value={i.max} onChange={(e) => editItem(i.id, { max: Number(e.target.value) || 0 })} />
-                <button type="button" className="shrink-0 text-xs text-ink-300 hover:text-coral" onClick={() => removeItem(i.id)}>삭제</button>
-              </div>
-              <ItemDetail item={i} />
-            </li>
-          ))}
-        </ul>
+        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} />
         <SheetDetail sheet={active} />
         <AddItem onAdd={(label, max) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kindOf(label), group: "추가 항목" }] })} />
         <ul className="mt-4 space-y-1 text-xs leading-relaxed text-ink-500">
@@ -1591,24 +1574,7 @@ null
         {active.reader?.by === "ai" && <AiReadNote />}
         <NoticeFacts sheet={active} />
         <CriteriaInfo sheet={active} />
-        <ul className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
-          {active.items.map((i) => (
-            <li key={i.id} className="min-w-0 rounded-2xl border border-ink-100 px-4 py-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <div className="min-w-[10rem] flex-1">
-                  <p className="text-sm font-semibold">{i.label}</p>
-                  <p className="text-xs text-ink-300">{i.group}{active.source === "template" && i.basis ? ` · ${i.basis}` : ""}</p>
-                </div>
-                <select aria-label="항목 유형" className="shrink-0 rounded-lg border border-ink-100 bg-white px-2 py-1 text-xs" value={i.kind} onChange={(e) => editItem(i.id, { kind: e.target.value as ItemKind })}>
-                  {(Object.keys(KIND_LABEL) as ItemKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                </select>
-                <input aria-label="배점" type="number" step="0.5" min={0} className="w-16 shrink-0 rounded-lg border border-ink-100 px-2 py-1 text-right text-sm tabular-nums" value={i.max} onChange={(e) => editItem(i.id, { max: Number(e.target.value) || 0 })} />
-                <button type="button" className="shrink-0 text-xs text-ink-300 hover:text-coral" onClick={() => removeItem(i.id)}>삭제</button>
-              </div>
-              <ItemDetail item={i} />
-            </li>
-          ))}
-        </ul>
+        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} />
         <SheetDetail sheet={active} />
         <AddItem onAdd={(label, max) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kindOf(label), group: "추가 항목" }] })} />
         <ul className="mt-4 space-y-1 text-xs leading-relaxed text-ink-500">
@@ -2304,20 +2270,90 @@ function ValidationNote({ v }: { v: Validation }) {
   );
 }
 
-/** 항목별 세부기준: 공고의 점수 구간, 인정 범위, 평가 요소 */
-function ItemDetail({ item }: { item: EvalItem }) {
-  if (!item.bands && !item.recognition && !item.criteria) return null;
+/** 점수 구간 조건에서 모든 구간에 같은 앞부분(예: "최근 2년이내에 … 용역을")을 한 번만 보이게 나눈다 */
+function splitBands(bands: ScoreBand[]): { head: string; rows: { cond: string; points: number }[] } {
+  const toks = bands.map((b) => b.cond.trim().split(/\s+/));
+  let k = 0;
+  if (bands.length >= 2) {
+    while (toks.every((t) => t.length > k + 1 && t[k] === toks[0][k])) k++;
+  }
+  if (k < 2) return { head: "", rows: bands.map((b) => ({ cond: b.cond, points: b.points })) };
+  return { head: toks[0].slice(0, k).join(" "), rows: bands.map((b, n) => ({ cond: toks[n].slice(k).join(" "), points: b.points })) };
+}
+
+/** 긴 평가 요소·인정 범위 글: 기본 두 줄(구간이 있으면 한 줄)만 보이고 펼쳐 본다 */
+function ClampText({ lines, short }: { lines: { label: string; text: string }[]; short: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (!lines.length) return null;
+  const long = lines.reduce((s, l) => s + l.text.length, 0) > (short ? 40 : 90) || lines.length > 1;
   return (
-    <div className="mt-2 space-y-1.5 border-t border-ink-100 pt-2 text-xs leading-relaxed">
-      {item.bands && (
-        <div className="flex flex-wrap gap-1">
-          {item.bands.map((b) => (
-            <span key={b.cond + b.points} className="rounded-md bg-ink-50 px-1.5 py-0.5 tabular-nums text-ink-500">{b.cond} <b className="text-ink">{b.points}</b></span>
-          ))}
+    <div className="text-xs leading-relaxed text-ink-500">
+      <div className={open || !long ? "" : short ? "line-clamp-1" : "line-clamp-2"}>
+        {lines.map((l) => <p key={l.label + l.text}><span className="font-semibold text-ink">{l.label}</span> {l.text}</p>)}
+      </div>
+      {long && <button type="button" className="mt-0.5 text-xs font-semibold text-mint-700 hover:underline" onClick={() => setOpen(!open)}>{open ? "접기" : "자세히"}</button>}
+    </div>
+  );
+}
+
+/** 항목별 기준 칸: 점수 구간(조건 점수)을 한 줄씩, 평가 요소는 접어서 */
+function ItemCriteria({ item, basis }: { item: EvalItem; basis?: string }) {
+  const bands = item.bands?.length ? splitBands(item.bands) : null;
+  const lines = [
+    ...(item.recognition ?? []).map((r) => ({ label: "인정 범위", text: r })),
+    ...(item.criteria?.length ? [{ label: "평가 요소", text: item.criteria.join(" / ") }] : []),
+    ...(basis && !bands && !item.criteria?.length ? [{ label: "근거", text: basis }] : []),
+  ];
+  if (!bands && !lines.length) return <span className="hidden text-xs text-ink-300 md:inline">-</span>;
+  return (
+    <div className="min-w-0 space-y-1">
+      {bands && (
+        <div className="text-xs leading-relaxed">
+          {bands.head && <p className="text-ink-500">{bands.head}</p>}
+          <ul className="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+            {bands.rows.map((r, n) => (
+              <li key={n} className="text-ink-500">{r.cond} <b className="text-ink">{r.points}</b></li>
+            ))}
+          </ul>
         </div>
       )}
-      {item.recognition?.map((r) => <p key={r} className="text-ink-500"><span className="font-semibold text-ink">인정 범위</span> {r}</p>)}
-      {item.criteria && <p className="text-ink-500"><span className="font-semibold text-ink">평가 요소</span> {item.criteria.join(" / ")}</p>}
+      <ClampText lines={lines} short={!!bands} />
+    </div>
+  );
+}
+
+const SHEET_COLS = "md:grid-cols-[minmax(0,1.1fr)_7rem_4.5rem_minmax(0,2.2fr)_2.5rem]";
+
+/** 평가표를 표 하나로: 항목 · 구분 · 배점 · 평가 기준, 구분·배점은 고치고 항목은 지울 수 있다 (모바일은 항목마다 두세 줄) */
+function SheetTable({ sheet, onEdit, onRemove }: { sheet: EvalSheet; onEdit: (id: string, patch: Partial<EvalItem>) => void; onRemove: (id: string) => void }) {
+  const total = Math.round(sheet.items.reduce((s, i) => s + Math.max(0, i.max), 0) * 10) / 10;
+  return (
+    <div className="mt-4 overflow-hidden rounded-2xl border border-ink-100">
+      <div className={`hidden gap-3 bg-paper px-4 py-2 text-xs font-semibold text-ink-500 md:grid ${SHEET_COLS}`}>
+        <span>평가 항목</span><span>구분</span><span className="text-right">배점</span><span>평가 기준</span><span />
+      </div>
+      <ul className="divide-y divide-ink-100 md:border-t md:border-ink-100">
+        {sheet.items.map((i) => (
+          <li key={i.id} className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-2 gap-y-1.5 px-4 py-3 md:gap-x-3 ${SHEET_COLS}`}>
+            <div className="order-1 min-w-0 md:order-1">
+              <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{i.label}</p>
+              {i.group && <p className="text-xs text-ink-300">{i.group}</p>}
+            </div>
+            <input aria-label={`${i.label} 배점`} type="number" step="0.5" min={0} className="order-2 w-16 rounded-lg border border-ink-100 px-2 py-1 text-right text-sm tabular-nums md:order-3 md:w-full" value={i.max} onChange={(e) => onEdit(i.id, { max: Number(e.target.value) || 0 })} />
+            <button type="button" className="order-3 py-1 text-xs text-ink-300 hover:text-coral md:order-5" onClick={() => onRemove(i.id)}>삭제</button>
+            <select aria-label={`${i.label} 구분`} className="order-4 col-span-3 justify-self-start rounded-lg border border-ink-100 bg-white px-2 py-1 text-xs md:order-2 md:col-span-1 md:w-full" value={i.kind} onChange={(e) => onEdit(i.id, { kind: e.target.value as ItemKind })}>
+              {(Object.keys(KIND_LABEL) as ItemKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+            </select>
+            <div className="order-5 col-span-3 min-w-0 md:order-4 md:col-span-1">
+              <ItemCriteria item={i} basis={sheet.source === "template" ? i.basis : undefined} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center justify-between border-t border-ink-100 bg-paper px-4 py-2 text-sm">
+        <span className="font-semibold">합계 {sheet.items.length}개 항목</span>
+        <span className="font-bold tabular-nums">{total}점</span>
+      </div>
     </div>
   );
 }

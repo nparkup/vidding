@@ -1,0 +1,30 @@
+import { createHash } from "crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { gunzipSync } from "zlib";
+mkdirSync("/tmp/out", { recursive: true });
+const nb = JSON.parse(readFileSync("/tmp/site/nuri-bids-data.json", "utf8"));
+const nd = JSON.parse(readFileSync("/tmp/site/nuri-docs-data.json", "utf8"));
+const root = ".cache/attach-text/v1";
+const txt = (url) => { const f = `${root}/${createHash("sha1").update(url).digest("hex")}.txt.gz`; return existsSync(f) ? gunzipSync(readFileSync(f)).toString("utf8") : null; };
+const out = [];
+let miss = 0;
+for (const b of nb.items) {
+  if (!/^(적격심사|제안서)/.test(b.award ?? "") || !b.files?.length) continue;
+  const id = `${b.no}-${b.ord}`;
+  const d = nd[id];
+  const files = b.files.map((f) => { const t = txt(f.url); if (t == null) miss++; return { name: f.name, url: f.url, text: t }; });
+  out.push({ id, title: b.title, award: b.award, biz: b.biz, closeAt: b.closeAt, refAmount: b.refAmount, budget: b.budget, category: b.category, status: d ? (d.ai ? "ai" : "sheet") : "none", files });
+}
+console.log("nuri targets", out.length, "missing texts", miss);
+writeFileSync("/tmp/out/nuri-texts.json", JSON.stringify(out));
+const { items, ...rest } = nb;
+writeFileSync("/tmp/out/nuri-bids-meta.json", JSON.stringify({ ...rest, items: items.map(({ files, ...x }) => x) }));
+writeFileSync("/tmp/out/nuri-docs.json", JSON.stringify(nd));
+const sa = JSON.parse(readFileSync("data/src-analysis.json", "utf8"));
+writeFileSync("/tmp/out/sa-d2b.json", JSON.stringify(sa.d2b?.rows ?? []));
+writeFileSync("/tmp/out/sa-nuri.json", JSON.stringify(sa.nuri?.rows ?? []));
+const d2b = JSON.parse(readFileSync("data/d2b-bids.json", "utf8"));
+const { items: di, results: dr, ...drest } = d2b;
+console.log("d2b keys", Object.keys(d2b), "items", di?.length, "results", dr?.length);
+writeFileSync("/tmp/out/d2b-items.json", JSON.stringify(di ?? []));
+console.log("sa d2b", sa.d2b?.rows?.length, "sa nuri", sa.nuri?.rows?.length);

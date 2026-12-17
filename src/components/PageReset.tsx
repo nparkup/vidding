@@ -11,13 +11,15 @@ const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 const isDetail = (p: string) => /\/view$/.test(p);
 
 const SCROLL_KEY = "bm-back-scroll";
+/** 목록에서 상세로 들어갈 때 적은 목록 주소·위치·들어간 상세 주소 (상세의 '목록으로' 버튼용, components/BackToList.tsx) */
+export const LIST_KEY = "bm-back-list";
 
 /** 상세 화면에서 뒤로 온 목록을 보던 위치로: 목록 자료가 늦게 그려질 수 있어 잠시 동안 다시 맞춘다. 사용자가 스크롤하면 멈춘다 */
-function restoreScroll(at: string) {
+export function restoreScroll(at: string) {
   let y = 0;
   try {
-    const s = JSON.parse(sessionStorage.getItem(SCROLL_KEY) ?? "null") as { at: string; y: number } | null;
-    if (!s || s.at !== at) return;
+    const s = [SCROLL_KEY, LIST_KEY].map((k) => JSON.parse(sessionStorage.getItem(k) ?? "null") as { at: string; y: number } | null).find((v) => v?.at === at);
+    if (!s) return;
     y = s.y;
   } catch { return; }
   let stop = false;
@@ -85,7 +87,10 @@ export function PageReset({ children }: { children: React.ReactNode }) {
       try {
         const to = new URL(a.href, location.href);
         if (to.origin !== location.origin || !isDetail(clean(to.pathname))) return;
-        sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ at: location.pathname + location.search, y: window.scrollY }));
+        const rec = { at: location.pathname + location.search, y: window.scrollY, to: to.pathname + to.search };
+        sessionStorage.setItem(SCROLL_KEY, JSON.stringify(rec));
+        // 상세에서 상세로 옮길 때는 처음 들어온 목록 기록을 남긴다
+        if (!isDetail(clean(location.pathname))) sessionStorage.setItem(LIST_KEY, JSON.stringify(rec));
       } catch { /* 무시 */ }
     };
     window.addEventListener("popstate", onPop, true);

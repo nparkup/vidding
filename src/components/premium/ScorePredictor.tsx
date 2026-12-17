@@ -1421,7 +1421,7 @@ null
         {active.reader?.by === "ai" && <AiReadNote />}
         <NoticeFacts sheet={active} />
         <CriteriaInfo sheet={active} />
-        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} onAdd={(label, max) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kindOf(label), group: "추가 항목" }] })} />
+        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} onAdd={(label, max, kind) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kind ?? kindOf(label), group: "추가 항목" }] })} />
         <SheetDetail sheet={active} />
         <SheetNotes notes={active.notes} />
         </div>
@@ -1578,7 +1578,7 @@ null
         {active.reader?.by === "ai" && <AiReadNote />}
         <NoticeFacts sheet={active} />
         <CriteriaInfo sheet={active} />
-        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} onAdd={(label, max) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kindOf(label), group: "추가 항목" }] })} />
+        <SheetTable sheet={active} onEdit={editItem} onRemove={removeItem} onAdd={(label, max, kind) => active && setSheet({ ...active, items: [...active.items, { id: `u${Date.now()}`, label, max, kind: kind ?? kindOf(label), group: "추가 항목" }] })} />
         <SheetDetail sheet={active} />
         <SheetNotes notes={active.notes} />
       </section>
@@ -2194,15 +2194,20 @@ function rivalBasis(e: RivalEstimate) {
 /** base: 금액 환산 기준(원). 예정가격은 개찰 때 정해지므로 공고 기초금액으로 계산한다 */
 const isNegoMethod = (m?: string) => m === "협상에 의한 계약" || m === "종합심사";
 
-function AddItem({ onAdd, onClose }: { onAdd: (label: string, max: number) => void; onClose: () => void }) {
+function AddItem({ onAdd, onClose }: { onAdd: (label: string, max: number, kind?: ItemKind) => void; onClose: () => void }) {
   const [label, setLabel] = useState("");
   const [max, setMax] = useState("");
+  const [kind, setKind] = useState<ItemKind | "">("");
   return (
     <form
-      className="mt-2 flex flex-wrap gap-2 rounded-2xl border border-ink-100 bg-paper p-3 sm:flex-nowrap"
-      onSubmit={(e) => { e.preventDefault(); if (label.trim() && Number(max) > 0) { onAdd(label.trim(), Number(max)); setLabel(""); setMax(""); onClose(); } }}
+      className="mt-2 flex flex-wrap gap-2 rounded-2xl border border-ink-100 bg-paper p-3 md:flex-nowrap"
+      onSubmit={(e) => { e.preventDefault(); if (label.trim() && Number(max) > 0) { onAdd(label.trim(), Number(max), kind || undefined); setLabel(""); setMax(""); setKind(""); onClose(); } }}
     >
-      <input autoFocus aria-label="추가할 항목 이름" className="input min-w-0 flex-1 basis-full py-2 text-sm sm:basis-auto" placeholder="항목 이름 (예: 안전관리 계획)" value={label} onChange={(e) => setLabel(e.target.value)} />
+      <select aria-label="추가할 항목 구분" className="input w-36 shrink-0 py-2 text-sm" value={kind} onChange={(e) => setKind(e.target.value as ItemKind | "")}>
+        <option value="">구분 자동</option>
+        {(Object.keys(KIND_LABEL) as ItemKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+      </select>
+      <input autoFocus aria-label="추가할 항목 이름" className="input min-w-0 flex-1 basis-full py-2 text-sm md:basis-auto" placeholder="항목 이름 (예: 안전관리 계획)" value={label} onChange={(e) => setLabel(e.target.value)} />
       <input aria-label="추가할 항목 배점" className="input w-24 py-2 text-sm" placeholder="배점" inputMode="decimal" value={max} onChange={(e) => setMax(e.target.value)} />
       <button className="btn-primary btn-sm shrink-0">추가</button>
       <button type="button" className="btn-ghost btn-sm shrink-0" onClick={onClose}>취소</button>
@@ -2352,7 +2357,7 @@ function labelWidth(items: EvalItem[]): string {
 const SHEET_COLS = "md:grid-cols-[7rem_var(--sheet-lw)_4.5rem_minmax(0,1fr)_2.5rem]";
 
 /** 평가표를 표 하나로: 항목 · 구분 · 배점 · 평가 기준, 구분·배점은 고치고 항목은 지울 수 있다 (모바일은 항목마다 두세 줄) */
-function SheetTable({ sheet, onEdit, onRemove, onAdd }: { sheet: EvalSheet; onEdit: (id: string, patch: Partial<EvalItem>) => void; onRemove: (id: string) => void; onAdd: (label: string, max: number) => void }) {
+function SheetTable({ sheet, onEdit, onRemove, onAdd }: { sheet: EvalSheet; onEdit: (id: string, patch: Partial<EvalItem>) => void; onRemove: (id: string) => void; onAdd: (label: string, max: number, kind?: ItemKind) => void }) {
   const total = Math.round(sheet.items.reduce((s, i) => s + Math.max(0, i.max), 0) * 10) / 10;
   const [adding, setAdding] = useState(false);
   return (

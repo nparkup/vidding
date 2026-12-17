@@ -2222,24 +2222,20 @@ function NoticeFacts({ sheet }: { sheet: EvalSheet }) {
   const f = sheet.noticeFacts;
   if (!f?.length) return null;
   return (
-    <TableBox title="이 공고의 기준" sub="공고서에서 읽어 기준표보다 먼저 적용" cols={["기준", "이 공고의 값", "공고서 원문"]} grid="md:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1.2fr)]">
-      {f.map((x, n) => {
-        const quote = x.quote && x.quote !== x.value && f.findIndex((y) => y.quote === x.quote) === n ? x.quote : "";
-        return (
-          <li key={x.label} className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 px-4 py-2.5 text-xs leading-relaxed md:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1.2fr)]">
-            <span className="font-semibold text-ink">{x.label}</span>
-            <div className="min-w-0 break-keep text-sm text-ink">
-              {x.value}
-              {x.list && (
-                <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-xs text-ink-500">
-                  {x.list.map((t) => <li key={t}>{t}</li>)}
-                </ul>
-              )}
-            </div>
-            <div className="min-w-0">{quote ? <ClampText lines={[{ text: quote }]} short={false} /> : <span className="hidden text-ink-300 md:inline">-</span>}</div>
-          </li>
-        );
-      })}
+    <TableBox title="이 공고의 기준" sub="공고서에서 읽어 기준표보다 먼저 적용" cols={["기준", "내용"]} grid="md:grid-cols-[8rem_minmax(0,1fr)]">
+      {f.map((x) => (
+        <li key={x.label} className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 px-4 py-2.5 text-xs leading-relaxed md:grid-cols-[8rem_minmax(0,1fr)]">
+          <span className="font-semibold text-ink">{x.label}</span>
+          <div className="min-w-0 break-keep text-sm text-ink">
+            {x.value}
+            {x.list && (
+              <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-xs text-ink-500">
+                {x.list.map((t) => <li key={t}>{t}</li>)}
+              </ul>
+            )}
+          </div>
+        </li>
+      ))}
     </TableBox>
   );
 }

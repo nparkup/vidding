@@ -242,7 +242,7 @@ export function BidRateGuide({
   );
 }
 
-function Block({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+export function Block({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
     <div>
       <p className="mb-2 flex items-center gap-2 text-sm font-bold">
@@ -254,10 +254,10 @@ function Block({ n, title, children }: { n: number; title: string; children: Rea
   );
 }
 
-type TileProps = { label: string; value?: string; rate?: string; note: string; coral?: boolean; empty?: string };
+export type TileProps = { label: string; value?: string; rate?: string; note: string; coral?: boolean; empty?: string };
 
 /** 낙찰 기준 금액 한 칸: 추천 투찰금액과 같은 흰 카드. 값이 없으면 회색 글자로 이유와 함께 */
-function Tile({ label, value, rate, note, coral, empty }: TileProps) {
+export function Tile({ label, value, rate, note, coral, empty }: TileProps) {
   return (
     <div className="flex min-w-0 flex-col rounded-xl bg-white p-3">
       <dt className="text-xs font-semibold text-ink-500">{label}</dt>

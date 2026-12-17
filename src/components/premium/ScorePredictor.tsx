@@ -31,7 +31,7 @@ import { similarTitled } from "@/lib/textSim";
 import { RivalPredictCard } from "./RivalPredictCard";
 import { PerfLookup, type PerfSummary } from "./PerfLookup";
 import { LoadingBar } from "./LoadingBar";
-import { StepTitle } from "./StepNo";
+import { ResetButton, StepTitle } from "./StepNo";
 import { AwardAnalysisSection, LikelyListSection, likelyBasis, likelyText, loadAwardAnalysis } from "./AwardAnalysis";
 import type { LikelyEst } from "@/lib/awards/likelyCheck";
 import { forecast, likelyToCheck, winChance, withConfirmed, withKind, withParts, type AwardAnalysis } from "@/lib/awards/analysis";
@@ -2108,16 +2108,6 @@ function Row({ title, source, error, empty, edited, children }: { title: string;
         {has ? children : <p className="text-ink-500">{error ? `조회하지 못했습니다. ${friendly(error)}` : empty ?? "정보 없음"}</p>}
       </dd>
     </div>
-  );
-}
-
-/** 단계 머리말 오른쪽 초기화 버튼 (공고 상세 투찰 계산기와 같은 모양, 밝은 카드용) */
-function ResetButton({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
-  return (
-    <button type="button" onClick={onClick} disabled={disabled}
-      className="shrink-0 rounded-lg border border-ink-100 px-3 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-100/60 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent">
-      초기화
-    </button>
   );
 }
 

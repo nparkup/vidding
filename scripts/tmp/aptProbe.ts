@@ -1,7 +1,7 @@
 /** 임시: 공동주택 계약기간 보정·업종별 방식 되짚어 보기 (집계 숫자만 출력, PR 전에 삭제) */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { aptFit, aptPairs, contractMonths, gapMonths, ownMonths, SAME_SCALE, strictGap, type AptPair, type AptPriceRecord, type AptPriceStat } from "../../src/lib/aptPrice";
+import { aptFit, aptPairs, contractMonths, gapMonths, ownMonths, SAME_SCALE, strictGap, type AptPair, type AptPriceRecord } from "../../src/lib/aptPrice";
 import { attachAptFileNames, attachAptNoticeMonths, attachPriors, COMPARABLE, fetchAptNotices } from "../../src/lib/kapt/client";
 
 const C = ".cache/apt";
@@ -42,40 +42,49 @@ async function main() {
   for (const d of diff) { const k = `${Math.round(d.k * 100) / 100}`; ks.set(k, (ks.get(k) ?? 0) + 1); }
   console.log(`RES A 기간 배율 분포 ${[...ks].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k}배 ${n}`).join(", ")}; 업종 ${P.map((c) => `${c} ${diff.filter((d) => d.cat === c).length}`).join(", ")}`);
 
-  // B. 업종별 방식 고르기
+  {
+    const std = [6, 12, 24, 36];
+    const d2 = diff.filter((d) => d.k >= 0.25 && d.k <= 4);
+    console.log(`RES A2 배율 0.25~4배 ${d2.length}건: 직전 그대로 5% ${w(d2.map((d) => 1 / d.raw), 0.05)} 10% ${w(d2.map((d) => 1 / d.raw), 0.1)} 25% ${w(d2.map((d) => 1 / d.raw), 0.25)} → 기간 맞춤 5% ${w(d2.map((d) => d.k / d.raw), 0.05)} 10% ${w(d2.map((d) => d.k / d.raw), 0.1)} 25% ${w(d2.map((d) => d.k / d.raw), 0.25)}`);
+    void std;
+  }
+  // B. 최저임금 인상률 후보
+  const MW: Record<number, number> = { 2016: 6030, 2017: 6470, 2018: 7530, 2019: 8350, 2020: 8590, 2021: 8720, 2022: 9160, 2023: 9620, 2024: 9860, 2025: 10030, 2026: 10320, 2027: 10700 };
+  const yOf = (d: string, lag: number) => new Date(Date.parse(d) + lag * DAY).getUTCFullYear();
   const pairs = aptPairs(recs, { period: "own", sim: 0.3, fallback: true });
   const cut = "2026-01-01", split = "2025-01-01";
+  const atOf = new Map<AptPair, string>();
+  // 직전 계약 날짜: 짝에는 없어 다시 찾는다 (같은 key, raw 로)
+  const prevAt = (p: AptPair) => p.prevAt;
+  const hit5 = (pred: number[], xs: number[]) => xs.filter((r, i) => Math.abs(pred[i] / r - 1) <= 0.05).length;
   const model = aptFit(pairs.filter((p) => p.at < cut));
-  const pre = aptFit(pairs.filter((p) => p.at < split));
-  const hold = pairs.filter((p) => p.at >= split && p.at < cut);
-  const test = pairs.filter((p) => p.at >= cut);
-  const cands = (st: AptPriceStat): [string, number][] => [["직전", 1], ["최빈", st.center ?? st.median], ["가운데", st.median], ["반", (1 + (st.center ?? st.median)) / 2]];
-  const hit5 = (c: number, xs: number[]) => xs.filter((r) => Math.abs(c / r - 1) <= 0.05).length;
-  const hit310 = (c: number, xs: number[]) => xs.reduce((v, r) => v + (Math.abs(c / r - 1) <= 0.03 ? 1 : 0) + (Math.abs(c / r - 1) <= 0.1 ? 1 : 0), 0);
-  for (const [sname, score] of [["3+10", hit310], ["5", hit5]] as const) for (const margin of [0, 0.03, 0.1]) {
-    const rows: string[] = [];
-    let tA = 0, tN = 0, tS = 0, aA = 0, aN = 0, aS = 0;
+  for (const lag of [0, 30, 60]) {
+    const mwr = (p: AptPair) => { const a = MW[yOf(prevAt(p)!, lag)], b = MW[yOf(p.at, lag)]; return a && b ? b / a : 1; };
+    // 업종별 잔차: 지난 짝에서 r ÷ 최저임금비 가운데값
+    const resid: Record<string, number> = {};
     for (const cat of P) {
-      const ps = pre.byCat[cat], ms = model.byCat[cat];
-      if (!ps || !ms) continue;
-      const h = hold.filter((p) => p.cat === cat).map((p) => p.raw);
-      const pc0 = cands(ps), mc = cands(ms);
-      const base = score(1, h);
-      let bi = 0, bv = base;
-      pc0.forEach(([, c], i) => { const v = score(c, h); if (v > bv * (1 + margin) && v > bv) { bi = i; bv = v; } });
-      const c = mc[bi][1];
-      const t = test.filter((p) => p.cat === cat);
-      const tsame = t.filter((p) => ss(p.raw));
-      const s5 = hit5(c, tsame.map((p) => p.raw)), n5 = hit5(1, tsame.map((p) => p.raw));
-      const a5 = hit5(c, t.map((p) => p.raw)), an5 = hit5(1, t.map((p) => p.raw));
-      tA += tsame.length; tS += s5; tN += n5; aA += t.length; aS += a5; aN += an5;
-      rows.push(`${cat}:${mc[bi][0]}(${c.toFixed(3)}) 규모비슷 ${pc(s5, tsame.length)}/직전 ${pc(n5, tsame.length)}, 모든짝 ${pc(a5, t.length)}/직전 ${pc(an5, t.length)}`);
+      const xs = pairs.filter((p) => p.at < cut && p.cat === cat && ss(p.raw)).map((p) => p.raw / mwr(p)).sort((a, b) => a - b);
+      resid[cat] = xs.length ? xs[Math.floor(xs.length / 2)] : 1;
     }
-    console.log(`RES B 점수${sname} 여유${margin}: 합 규모비슷 ${pc(tS, tA)}(직전 ${pc(tN, tA)}) 모든짝 ${pc(aS, aA)}(직전 ${pc(aN, aA)}) | ${rows.join(" | ")}`);
+    const rows: string[] = [];
+    let T = 0, N = 0, M = 0, R = 0, Cc = 0;
+    for (const cat of P) {
+      const t = pairs.filter((p) => p.at >= cut && p.cat === cat && ss(p.raw));
+      const raw = t.map((p) => p.raw);
+      const n = hit5(t.map(() => 1), raw), m = hit5(t.map(mwr), raw), r = hit5(t.map((p) => mwr(p) * resid[cat]), raw), c = hit5(t.map(() => model.byCat[cat]?.center ?? 1), raw);
+      T += t.length; N += n; M += m; R += r; Cc += c;
+      rows.push(`${cat} n${t.length} 직전 ${pc(n, t.length)} 최빈 ${pc(c, t.length)} 최저임금비 ${pc(m, t.length)} 최저임금비×업종 ${pc(r, t.length)}(${resid[cat].toFixed(3)})`);
+    }
+    // 2025년 짝에서도 (방식 고르기 검증용)
+    const h = pairs.filter((p) => p.at >= split && p.at < cut && ss(p.raw));
+    const hm = hit5(h.map(mwr), h.map((p) => p.raw)), hn = hit5(h.map(() => 1), h.map((p) => p.raw));
+    console.log(`RES B 늦춤${lag}일: 2026 규모비슷 합 직전 ${pc(N, T)} 최빈 ${pc(Cc, T)} 최저임금비 ${pc(M, T)} ×업종 ${pc(R, T)} | 2025 직전 ${pc(hn, h.length)} 최저임금비 ${pc(hm, h.length)} | ${rows.join(" | ")}`);
   }
+  void atOf;
 
   // C. 진행 중 공고: 이번 계약기간(공고 내용·첨부)과 직전 계약기간을 아는 비율
-  const open = await fetchAptNotices();
+  let open = await fetchAptNotices();
+  if (!open.length) { await new Promise((r) => setTimeout(r, 30_000)); open = await fetchAptNotices(); }
   const pr = open.filter((b) => COMPARABLE.includes(b.category));
   attachPriors(pr, recs);
   await attachAptFileNames(pr, 60_000);

@@ -165,7 +165,7 @@ export function ownMonths(p: Pick<AptPrior, "start" | "end" | "title">): number 
 }
 
 /** 기간을 어디서 알았는지 */
-export type MonthsFrom = "계약기간" | "공고명" | "공고 내용" | "입찰 간격" | "직접 입력" | "직전과 같다고 봄";
+export type MonthsFrom = "계약기간" | "공고명" | "공고 내용" | "공고문 첨부" | "입찰 간격" | "직접 입력" | "직전과 같다고 봄";
 
 /**
  * 직전 계약과 이번 공고의 계약기간. 직전은 공지의 기간 → 공고명 → 직전 입찰에서 이번 입찰까지 간격,
@@ -209,7 +209,7 @@ export interface AptPriceRecord {
  * mbFit = 비율을 만들 때 쓰는 다음 계약기간 (mbKnown, 없으면 그다음 입찰까지 간격).
  * r = 기간을 맞춘 비율 (월 금액끼리), 기간을 모르면 raw.
  */
-export interface AptPair { key: string; cat: string; award?: string; at: string; raw: number; ma?: number; mbKnown?: number; mbFit?: number; r: number }
+export interface AptPair { key: string; cat: string; award?: string; at: string; prevAt?: string; raw: number; ma?: number; mbKnown?: number; mbFit?: number; r: number }
 
 const quant = (sorted: number[], q: number) => {
   if (!sorted.length) return 1;
@@ -344,7 +344,7 @@ export function aptPairs(records: AptPriceRecord[], opt: AptPairOpts = {}): AptP
       const mbKnown = monthsOf(b.prior);
       const next = list.slice(i + 1).find((c) => apart(b, c));
       const mbFit = mbKnown ?? (next ? gapOf(b.prior.closedAt, next.prior.closedAt) : undefined);
-      out.push({ key, cat, award: b.award, at: b.prior.closedAt!, raw, ma, mbKnown, mbFit, r: ma && mbFit ? raw * (ma / mbFit) : raw });
+      out.push({ key, cat, award: b.award, at: b.prior.closedAt!, prevAt: a.prior.closedAt, raw, ma, mbKnown, mbFit, r: ma && mbFit ? raw * (ma / mbFit) : raw });
     }
   }
   return out;

@@ -5,7 +5,9 @@ async function list(path: string, p: Record<string, string>) {
   const out: Record<string, string>[] = [];
   for (let page = 1; page < 30; page++) {
     const qs = new URLSearchParams({ serviceKey: K, pageNo: String(page), numOfRows: "500", ...p });
-    const r = parseD2bXml(await (await fetch(`https://apis.data.go.kr/1690000/${path}?${qs}`)).text());
+    let t = "";
+    for (let a = 0; a < 5 && !t; a++) { try { t = await (await fetch(`https://apis.data.go.kr/1690000/${path}?${qs}`, { signal: AbortSignal.timeout(60000) })).text(); } catch { await new Promise((r) => setTimeout(r, 3000)); } }
+    const r = parseD2bXml(t);
     out.push(...r.items);
     if (page * 500 >= r.total) break;
   }

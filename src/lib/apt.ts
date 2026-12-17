@@ -88,6 +88,9 @@ export interface AptBid {
   fileNames?: string[];
   /** 같은 단지·같은 분야의 직전 낙찰 (입찰결과공지) */
   prior?: AptPrior;
+  /** 이번 계약기간(개월): 공고 내용 또는 공고문 첨부에서 읽은 값. 빌드 때 attachAptNoticeMonths 가 붙인다 */
+  months?: number;
+  monthsFrom?: "공고 내용" | "공고문 첨부";
   /**
    * 같은 단지 직전 계약(prior)이 없을 때 대신 쓰는 기준 금액: 같은 지역·비슷한 세대수·같은 업종 단지의 최근 낙찰.
    * 빌드 때 src/lib/kapt/refBase.ts 가 붙인다. 화면은 prior 가 있으면 prior 를 먼저 쓴다.
@@ -157,7 +160,8 @@ export const aptDetailUrl = (no: string) => `https://www.k-apt.go.kr/bid/bidDeta
 /** 계약기간(개월)을 공고 내용에서 찾는다: "계약기간 2026.01.01 ~ 2027.12.31", "계약기간: 2년", "용역기간 24개월" */
 export function aptNoticeMonths(text?: string): number | undefined {
   if (!text) return undefined;
-  const re = /(계약\s*기간|용역\s*기간|과업\s*기간|위탁\s*기간|관리\s*기간)([^\n]{0,80})/g;
+  // 첨부 공고문의 표는 값이 다음 줄에 오는 일이 많아 한 줄 더 본다
+  const re = /(계약\s*기간|용역\s*기간|과업\s*기간|위탁\s*기간|관리\s*기간)([^\n]{0,80}(?:\n[^\n]{0,60})?)/g;
   for (const m of text.matchAll(re)) {
     const t = m[2];
     const d = t.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?\D{0,6}?(?:~|∼|부터|-)\s*(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
@@ -166,9 +170,9 @@ export function aptNoticeMonths(text?: string): number | undefined {
       const mo = Math.round((b - a + 86_400_000) / (30.437 * 86_400_000));
       if (mo >= 1 && mo <= 60) return mo;
     }
-    const mo = t.match(/(\d{1,2})\s*개월/);
+    const mo = t.match(/(?<![\d.])(\d{1,2})\s*개월/);
     if (mo && +mo[1] >= 1 && +mo[1] <= 60) return +mo[1];
-    const y = t.match(/(\d)\s*년(?!\s*\d)/);
+    const y = t.match(/(?<![\d.])([1-5])\s*년(?!\s*\d|\s*도|\s*차)/);
     if (y && +y[1] >= 1 && +y[1] <= 5) return +y[1] * 12;
   }
   return undefined;

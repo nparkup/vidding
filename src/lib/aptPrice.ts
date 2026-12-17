@@ -353,7 +353,7 @@ export function aptPairs(records: AptPriceRecord[], opt: AptPairOpts = {}): AptP
 /** 다음 낙찰 공고 때 알 수 있는 기간 배율 (이번 ÷ 직전, 이번 기간을 모르면 1) */
 export const knownScale = (p: AptPair) => (p.ma && p.mbKnown ? p.mbKnown / p.ma : 1);
 
-function fit(pairs: AptPair[]): Omit<AptPriceModel, "check"> {
+export function aptFit(pairs: AptPair[]): Omit<AptPriceModel, "check"> {
   const group = (f: (p: AptPair) => string | undefined) => {
     const m = new Map<string, number[]>();
     for (const p of pairs) { const k = f(p); if (!k) continue; const l = m.get(k) ?? []; l.push(p.r); m.set(k, l); }
@@ -401,8 +401,8 @@ const hitScore = (c: number, ratios: number[]) => {
  * (가장 많이 맞던 값이 해가 바뀌면 덜 맞는 업종이 있다: 정화조·소독·전기안전 등)
  */
 function fitChecked(pairs: AptPair[], splitAt: string): Omit<AptPriceModel, "check"> {
-  const model = fit(pairs);
-  const pre = fit(pairs.filter((p) => p.at < splitAt));
+  const model = aptFit(pairs);
+  const pre = aptFit(pairs.filter((p) => p.at < splitAt));
   const hold = pairs.filter((p) => p.at >= splitAt);
   const target = (p: AptPair) => p.raw / knownScale(p);
   const choose = (st: AptPriceStat, preSt: AptPriceStat | undefined, ratios: number[]) => {

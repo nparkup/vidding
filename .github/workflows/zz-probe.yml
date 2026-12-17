@@ -2,7 +2,7 @@ name: zz-probe (임시)
 on:
   push:
     branches: [claude/project-thread-34he2g]
-    paths: [scripts/tmp/probe.mjs, .github/workflows/zz-probe.yml]
+    paths: [scripts/tmp/probe.ts, .github/workflows/zz-probe.yml]
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node scripts/tmp/probe.mjs
+      - run: npm ci --ignore-scripts && npx tsx --conditions=react-server scripts/tmp/probe.ts
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           D2B_SERVICE_KEY: ${{ secrets.D2B_SERVICE_KEY }}

@@ -11,14 +11,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+        with:
+          node-version: 20
+          cache: npm
       - run: npm ci
       - uses: actions/cache/restore@v4
-        with: { path: .cache/apt, key: apt-x-${{ github.run_id }}, restore-keys: apt- }
+        with:
+          path: .cache/apt
+          key: apt-x-${{ github.run_id }}
+          restore-keys: apt-
       - uses: actions/cache/restore@v4
-        with: { path: .cache/d2b, key: d2b-x-${{ github.run_id }}, restore-keys: d2b- }
+        with:
+          path: .cache/d2b
+          key: d2b-x-${{ github.run_id }}
+          restore-keys: d2b-
       - uses: actions/cache/restore@v4
-        with: { path: .cache/d2b-fill, key: d2bfill-x-${{ github.run_id }}, restore-keys: d2bfill- }
+        with:
+          path: .cache/d2b-fill
+          key: d2bfill-x-${{ github.run_id }}
+          restore-keys: d2bfill-
       - run: node scripts/d2b-cache-merge.mjs .cache/d2b .cache/d2b-fill && rm -rf .cache/d2b-fill
       - run: npx tsx --conditions=react-server scripts/probe/src-scorecard.ts
         env:
@@ -29,4 +40,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: probe, path: src-scorecard-probe.json, if-no-files-found: ignore }
+        with:
+          name: probe
+          path: src-scorecard-probe.json
+          if-no-files-found: ignore

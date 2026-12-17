@@ -41,7 +41,7 @@ import { applyTrustAuto, trustFromCorp, type TrustAuto } from "@/lib/trustAuto";
 import { jointPredict, type JointMember } from "@/lib/joint";
 import { JointMembers } from "./JointMembers";
 import { PassAmount } from "./PassAmount";
-import { BidRateGuide } from "./BidRateGuide";
+import { assessOf, BidRateGuide, defaultPre, recommendRate, type PreRatio } from "./BidRateGuide";
 import { PerfCapCard } from "./PerfCapCard";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
@@ -735,12 +735,16 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   useEffect(() => {
     setCo((c) => ({ ...c, rivalRate: rivalDefault ? Math.min(100, Math.max(50, Math.round(rivalDefault * 100) / 100)) : DEFAULT_COMPANY.rivalRate }));
   }, [rivalDefault]);
-  // 적격: 투찰률 기본값 = 이 공고 하한율 + 과거 낙찰자가 하한율보다 높게 쓴 폭 (중앙값)
-  const suggestRate = fc.suggestRate?.value;
+  // 투찰률 기본값 = 3-3 추천 투찰금액 하나 (적격·최저가: 과거 낙찰자 가운데 값 또는 하한율 + 0.25%p, 협상: 예상 최저 경쟁 투찰률)
+  const negoNow = isNegoMethod(active?.method);
+  const rivalStart = rivalDefault ? Math.min(100, Math.max(50, Math.round(rivalDefault * 100) / 100)) : DEFAULT_COMPANY.rivalRate;
+  const rec = recommendRate({ nego: negoNow, floor: negoNow ? undefined : floorRate ?? bid?.lowerLimitRate, suggest: negoNow ? undefined : fc.suggestRate?.value, rival: rivalStart });
   useEffect(() => {
-    if (suggestRate === undefined) return;
-    setCo((c) => ({ ...c, bidRate: Math.min(100, Math.round(Math.max(floorRate ?? 0, suggestRate) * 1000) / 1000) }));
-  }, [suggestRate, floorRate]);
+    setCo((c) => ({ ...c, bidRate: rec.rate }));
+  }, [rec.rate]);
+  // 예상 예정가격의 사정율: 3-3에서 '낙찰이 많이 몰린 구간'을 누르면 바꾼다. 공고가 바뀌면 처음 값으로
+  const [preSet, setPreSet] = useState<PreRatio | null>(null);
+  useEffect(() => { setPreSet(null); }, [bid?.id]);
 
   // 실적 = 나라장터에서 찾은 유사 낙찰(추정) + 직접 입력(수의계약·민간·하도급 등)
   // 특허 = 특허청 조회 결과에서 고객이 뺀 것을 제외 + 직접 입력
@@ -1248,10 +1252,12 @@ null
   const rateN = nextStep();
   const scoreN = nextStep();
   // 투찰금액 초기화: 공고를 처음 열었을 때 정한 내 투찰률·예상 최저 경쟁 투찰률
-  const bidRate0 = suggestRate !== undefined
-    ? Math.min(100, Math.round(Math.max(floorRate ?? 0, suggestRate) * 1000) / 1000)
-    : floorRate !== undefined && DEFAULT_COMPANY.bidRate < floorRate ? Math.max(floorRate, baseRate ?? floorRate) : DEFAULT_COMPANY.bidRate;
-  const rival0 = rivalDefault ? Math.min(100, Math.max(50, Math.round(rivalDefault * 100) / 100)) : DEFAULT_COMPANY.rivalRate;
+  const bidRate0 = rec.rate;
+  const rival0 = rivalStart;
+  // 예상 예정가격 사정율 (한눈에 보기·낙찰 결과 분석·3-3 공통): 같은 수요기관 몰린 구간 1순위 > 같은 사업·비슷한 공고 > 기초금액 그대로
+  const assessIn = PRIV ? undefined : { data: analysis?.assess, locked: analysis?.assessLocked, similar: analysis?.assessSimilar, agency: bid.demandAgency, biz: bid.bizType ?? "용역" };
+  const preUsed: PreRatio | undefined = PRIV ? undefined : preSet ?? defaultPre(assessOf(analysis?.assess, docs?.qual?.info?.baseRange, bid.postedAt), fc.pre, analysis?.assessSimilar);
+  const fcView = preUsed === fc.pre ? fc : { ...fc, pre: preUsed };
 
   // 맨 위 한눈에 보기: 참가자격 → 예상 점수 → 투찰 → 낙찰 가능성
   const tiles: SummaryTile[] = [];
@@ -1294,7 +1300,7 @@ null
       : { label: "낙찰하한율", value: lw ? `${lw}%` : "공고에 없음", tone: lw ? "ink" : "muted" });
   }
   // 예상 예정가격: 기초금액 × 과거 예정가격 비율 (낙찰 결과 분석과 같은 값)
-  if (fc.pre && baseAmt) tiles.push({ label: "예상 예정가격", value: <span className="text-base sm:text-lg">{wonFull(Math.round((baseAmt * fc.pre.value) / 100))}</span>, tone: "mint", sub: `기초금액의 ${fc.pre.value.toFixed(3)}% · ${fc.pre.basis}` });
+  if (preUsed && baseAmt) tiles.push({ label: "예상 예정가격", value: <span className="text-base sm:text-lg">{wonFull(Math.round((baseAmt * preUsed.value) / 100))}</span>, tone: "mint", sub: `기초금액의 ${preUsed.value.toFixed(3)}% · ${preUsed.basis}` });
   tiles.push(chance && scoreStage === "score"
     ? { label: "낙찰 가능성", value: pctRange(chance.low, chance.high), tone: chance.low > 0 ? "ink" : "coral", sub: `${fc.competition ? `경쟁 강도 ${fc.competition.level} · ` : ""}${chance.ifPassed ? (chance.ifPassed.high > 0 ? `통과 기준을 채우면 ${pctRange(chance.ifPassed.low, chance.ifPassed.high)}` : "통과 기준을 채워도 낮음") : "같은 조건 과거 낙찰로 낸 범위"}` }
     : D2B
@@ -1587,7 +1593,7 @@ null
     {/* 평가 기준 아래: 직전 낙찰·과거 같은 사업·비슷한 공고의 낙찰 결과 */}
     {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard step={awardN} stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} /></div>
     : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard step={awardN} stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
-    : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fc} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} showFacts={showForecast} chance={scoreStage === "score" ? chance : undefined} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} /></div>}
+    : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fcView} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} showFacts={showForecast} chance={scoreStage === "score" ? chance : undefined} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} /></div>}
     {/* 참가 예상 기업이 입찰한다면: 업체별 예상 평가점수·투찰금액 (우리 회사와 같은 평가표) */}
     {rivalsWaiting && (
       <section id="rivals" className="card min-w-0 scroll-mt-24 p-6">
@@ -1622,14 +1628,20 @@ null
       <section id="rate" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Step n={rateN} title="투찰금액 정하기" />
-          <ResetButton onClick={() => setCo((c) => ({ ...c, bidRate: bidRate0, rivalRate: rival0 }))} disabled={co.bidRate === bidRate0 && co.rivalRate === rival0} />
+          <ResetButton onClick={() => { setCo((c) => ({ ...c, bidRate: bidRate0, rivalRate: rival0 })); setPreSet(null); }} disabled={co.bidRate === bidRate0 && co.rivalRate === rival0 && !preSet} />
         </div>
         <BidRateGuide
           kind={isNego ? "nego" : active.method === "적격심사" ? "qual" : "other"}
+          method={active.method === "협상에 의한 계약" || active.method === "종합심사" || active.method === "적격심사" ? active.method : bid.contractMethod ?? active.method}
+          postedAt={bid.postedAt}
+          assess={assessIn}
+          priv={PRIV ? (D2B ? "국방전자조달" : "누리장터") : undefined}
+          onPre={setPreSet}
+          rec={rec}
           base={bid?.baseAmount ?? 0}
           baseLabel={amountLabel}
           info={docs?.qual?.info}
-          pre={PRIV ? undefined : fc.pre}
+          pre={preUsed}
           floor={active.lowerLimit ?? bid?.lowerLimitRate}
           window={scoreStage === "score" ? result.rateWindow : undefined}
           suggest={isNego ? undefined : fc.suggestRate}
@@ -1639,10 +1651,6 @@ null
           firstMean={!PRIV && analysis?.similar?.stat?.ranks && analysis.similar.stat.ranks.mean[0] > 50 ? { value: analysis.similar.stat.ranks.mean[0], n: analysis.similar.stat.ranks.n } : undefined}
           winRate={fc.winRate}
           chanceAt={chanceAt}
-          hideGuide={isNego || /협상/.test(bid?.contractMethod ?? "")}
-          bidHint={!isNego && fc.suggestRate
-            ? `처음 값 = 과거 낙찰자 투찰률 가운데 값. ${fc.suggestRate.basis}.`
-            : !isNego && rivalEst ? `참고: ${rivalBasis(rivalEst)}입니다.` : undefined}
           rivalHint={D2B
             ? d2bRate ? `${d2bRate.scope === "near" ? "공고명·금액·기관이 가까운(최근 가중)" : d2bRate.scope === "agency" ? "같은 기관" : "같은 구분"} 국방전자조달 공고 개찰 1순위 투찰률 가운데 값 (${d2bRate.n}건, ${d2bRate.p25}~${d2bRate.p75}%).` : `같은 구분의 국방전자조달 개찰 순위 자료가 적어 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`
             : NURI

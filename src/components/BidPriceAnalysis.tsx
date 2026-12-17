@@ -26,7 +26,7 @@ export function BidPriceAnalysis(props: { bid: Bid; info?: NoticeInfo; analysis:
 }
 
 /** 흐린 화면용 예시 표본: 실제 값이 아니다. 공고 번호로 정한 의사 난수라 같은 공고는 늘 같은 모양 */
-function fakeAssess(bid: Bid, info?: NoticeInfo): AssessData {
+export function fakeAssess(bid: Pick<Bid, "id" | "postedAt">, info?: NoticeInfo): AssessData {
   let seed = 0;
   for (const c of bid.id) seed = (seed * 31 + c.charCodeAt(0)) % 233280;
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;

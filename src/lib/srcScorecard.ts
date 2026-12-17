@@ -270,7 +270,7 @@ export function aptScorecard(records: AptPriceRecord[], window: { from: string; 
     (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r);
   }
   const t = new Tally();
-  // 여러 단지를 묶은 공고(LH '○○ 외 N개 단지')는 단지마다 같은 공고번호로 나온다: 공고 하나로 한 번만 센다
+  // 여러 단지를 묶은 공고(LH '○○ 외 N개 단지')는 단지마다 같은 공고명·마감일·금액으로 나온다: 공고 하나로 한 번만 센다
   const counted = new Set<string>();
   for (const list of byKey.values()) {
     list.sort((a, b) => a.prior.closedAt!.localeCompare(b.prior.closedAt!));
@@ -279,8 +279,9 @@ export function aptScorecard(records: AptPriceRecord[], window: { from: string; 
       const day = r.prior.closedAt!;
       if (r.prior.via !== "낙찰" || day < window.from || day > window.to) continue;
       const cat = r.key.split("|")[1];
-      if (!APT_PRICEABLE.includes(cat) || counted.has(r.no)) continue;
-      counted.add(r.no);
+      const once = `${r.prior.title}|${day}|${r.prior.amount}`;
+      if (!APT_PRICEABLE.includes(cat) || counted.has(once)) continue;
+      counted.add(once);
       const accs = t.at(["전체", cat]);
       for (const a of accs) a.n++;
       // 사이트처럼 같은 단지·분야의 가장 최근 계약 (같은 공고번호 제외, 마감일보다 앞선 것)

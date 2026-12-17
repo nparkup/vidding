@@ -164,15 +164,15 @@ export function BidRateGuide({
   );
 }
 
+/** 낙찰 기준 금액 한 칸: 위 추천 투찰금액 카드와 같은 흰 카드 (색 띠 없이, 하한선 금액만 경고색) */
 function Fact({ label, value, rate, note, tone }: { label: string; value: string; rate: string; note?: string; tone: "coral" | "mint" | "ink" }) {
-  const bar = tone === "coral" ? "border-coral" : tone === "mint" ? "border-mint" : "border-ink-300";
   return (
-    <div className={`min-w-0 rounded-xl border-l-4 ${bar} bg-white px-3 py-2`}>
+    <div className="flex min-w-0 flex-col rounded-xl bg-white p-3">
       <dt className="text-xs font-semibold text-ink-500">{label}</dt>
       <dd className="mt-0.5">
-        <b className="text-base tabular-nums [overflow-wrap:anywhere]">{value}</b>
-        {rate && <span className="ml-1.5 text-xs font-semibold text-ink-500">({rate})</span>}
-        {note && <p className="mt-1 text-xs leading-relaxed text-ink-500">{note}</p>}
+        <b className={`block text-lg font-extrabold tabular-nums [overflow-wrap:anywhere] ${tone === "coral" ? "text-coral" : "text-ink"}`}>{value}</b>
+        {rate && <p className="text-xs font-semibold text-ink-500">{rate}</p>}
+        {note && <p className="mt-1.5 text-xs leading-relaxed text-ink-500">{note}</p>}
       </dd>
     </div>
   );

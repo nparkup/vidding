@@ -2349,7 +2349,7 @@ function labelWidth(items: EvalItem[]): string {
   const w = Math.max(0, ...items.map((i) => [...i.label].reduce((s, c) => s + (/[\u3131-\uD7A3]/.test(c) ? 0.95 : c === " " ? 0.3 : 0.6), 0)));
   return `${Math.min(30, Math.max(10, Math.ceil(w * 0.875 + 1)))}rem`;
 }
-const SHEET_COLS = "md:grid-cols-[var(--sheet-lw)_7rem_4.5rem_minmax(0,1fr)_2.5rem]";
+const SHEET_COLS = "md:grid-cols-[7rem_var(--sheet-lw)_4.5rem_minmax(0,1fr)_2.5rem]";
 
 /** 평가표를 표 하나로: 항목 · 구분 · 배점 · 평가 기준, 구분·배점은 고치고 항목은 지울 수 있다 (모바일은 항목마다 두세 줄) */
 function SheetTable({ sheet, onEdit, onRemove, onAdd }: { sheet: EvalSheet; onEdit: (id: string, patch: Partial<EvalItem>) => void; onRemove: (id: string) => void; onAdd: (label: string, max: number) => void }) {
@@ -2364,18 +2364,18 @@ function SheetTable({ sheet, onEdit, onRemove, onAdd }: { sheet: EvalSheet; onEd
     {adding && <AddItem onAdd={onAdd} onClose={() => setAdding(false)} />}
     <div className="mt-2 overflow-hidden rounded-2xl border border-ink-100" style={{ "--sheet-lw": labelWidth(sheet.items) } as React.CSSProperties}>
       <div className={`hidden gap-3 bg-paper px-4 py-2 text-center text-xs font-semibold text-ink-500 md:grid ${SHEET_COLS}`}>
-        <span>평가 항목</span><span>구분</span><span>배점</span><span>평가 기준</span><span />
+        <span>구분</span><span>평가 항목</span><span>배점</span><span>평가 기준</span><span />
       </div>
       <ul className="divide-y divide-ink-100 md:border-t md:border-ink-100">
         {sheet.items.map((i) => (
           <li key={i.id} className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-2 gap-y-1.5 px-4 py-3 md:gap-x-3 ${SHEET_COLS}`}>
-            <div className="order-1 min-w-0 md:order-1">
+            <div className="order-1 min-w-0 md:order-2">
               <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{i.label}</p>
               {i.group && <p className="text-xs text-ink-300">{i.group}</p>}
             </div>
-            <input aria-label={`${i.label} 배점`} type="number" step="0.5" min={0} className="order-2 w-16 rounded-lg border border-ink-100 px-2 py-1 text-right text-sm tabular-nums md:order-3 md:w-full" value={i.max} onChange={(e) => onEdit(i.id, { max: Number(e.target.value) || 0 })} />
+            <input aria-label={`${i.label} 배점`} type="number" step="0.5" min={0} className="order-2 w-16 rounded-lg border border-ink-100 px-2 py-1 text-right text-sm font-bold tabular-nums md:order-3 md:w-full" value={i.max} onChange={(e) => onEdit(i.id, { max: Number(e.target.value) || 0 })} />
             <button type="button" className="order-3 py-1 text-xs text-ink-300 hover:text-coral md:order-5" onClick={() => onRemove(i.id)}>삭제</button>
-            <select aria-label={`${i.label} 구분`} className="order-4 col-span-3 justify-self-start rounded-lg border border-ink-100 bg-white px-2 py-1 text-xs md:order-2 md:col-span-1 md:w-full" value={i.kind} onChange={(e) => onEdit(i.id, { kind: e.target.value as ItemKind })}>
+            <select aria-label={`${i.label} 구분`} className="order-4 col-span-3 justify-self-start rounded-lg border border-ink-100 bg-white px-2 py-1 text-xs md:order-1 md:col-span-1 md:w-full" value={i.kind} onChange={(e) => onEdit(i.id, { kind: e.target.value as ItemKind })}>
               {(Object.keys(KIND_LABEL) as ItemKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
             </select>
             <div className="order-5 col-span-3 min-w-0 md:order-4 md:col-span-1">

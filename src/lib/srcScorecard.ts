@@ -39,6 +39,11 @@ export interface SrcKindRow {
   band?: { n: number; in: number };
   /** 공동주택 비교용: 직전 계약금액 그대로라고 봤을 때 ±3%·±10% 안, 오차 가운데 값 */
   naive?: { n: number; in3: number; in10: number; med: number };
+  /**
+   * 공동주택 참고: 실제 낙찰금액이 직전 계약(기간 맞춤)의 0.75~1.33배였던 공고, 곧 일의 범위가 직전과 비슷했던 공고만 본 ±3% 안 건수.
+   * 범위가 바뀐 공고(단지 추가·기간 변경)가 오차를 얼마나 키우는지 보려는 값이다
+   */
+  same?: { n: number; in3: number };
   /** 예상 참가 업체 수가 실제의 ±30% 안 (국방·누리장터), 상대 오차 가운데 값 */
   bidders?: { n: number; in: number; med: number };
   /** 참가 예상 기업(최대 12곳)에 실제 1순위 업체가 있었던 건수 (국방·누리장터) */
@@ -105,8 +110,8 @@ const kstDay = (iso: string) => { const t = Date.parse(iso); return Number.isFin
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const median = (v: number[]) => { if (!v.length) return 0; const s = [...v].sort((a, b) => a - b); const i = (s.length - 1) / 2; return r2((s[Math.floor(i)] + s[Math.ceil(i)]) / 2); };
 
-interface Acc { n: number; pred: number; amt: number[]; rate: number[]; band: number; bandN: number; naive: number[]; bid: number[]; bidIn: number; likely: number; likelyN: number }
-const newAcc = (): Acc => ({ n: 0, pred: 0, amt: [], rate: [], band: 0, bandN: 0, naive: [], bid: [], bidIn: 0, likely: 0, likelyN: 0 });
+interface Acc { n: number; pred: number; amt: number[]; rate: number[]; band: number; bandN: number; naive: number[]; bid: number[]; bidIn: number; likely: number; likelyN: number; sameN: number; same3: number }
+const newAcc = (): Acc => ({ n: 0, pred: 0, amt: [], rate: [], band: 0, bandN: 0, naive: [], bid: [], bidIn: 0, likely: 0, likelyN: 0, sameN: 0, same3: 0 });
 
 class Tally {
   accs = new Map<string, Acc>();
@@ -122,7 +127,10 @@ class Tally {
       const row: SrcKindRow = { key, n: x.n, pred: x.pred, amount: { n: x.amt.length, med: median(x.amt), in: [within(x.amt, 1), within(x.amt, 3), within(x.amt, 5), within(x.amt, 10)] } };
       if (opts.rate) row.rate = { n: x.rate.length, med: median(x.rate), in: [within(x.rate, 0.5), within(x.rate, 1)] };
       if (x.bandN) row.band = { n: x.bandN, in: x.band };
-      if (opts.naive) row.naive = { n: x.naive.length, in3: within(x.naive, 3), in10: within(x.naive, 10), med: median(x.naive) };
+      if (opts.naive) {
+        row.naive = { n: x.naive.length, in3: within(x.naive, 3), in10: within(x.naive, 10), med: median(x.naive) };
+        row.same = { n: x.sameN, in3: x.same3 };
+      }
       if (opts.people) {
         row.bidders = { n: x.bid.length, in: x.bidIn, med: median(x.bid) };
         row.likely = { n: x.likelyN, in: x.likely };
@@ -262,6 +270,8 @@ export function aptScorecard(records: AptPriceRecord[], window: { from: string; 
     (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r);
   }
   const t = new Tally();
+  // 여러 단지를 묶은 공고(LH '○○ 외 N개 단지')는 단지마다 같은 공고번호로 나온다: 공고 하나로 한 번만 센다
+  const counted = new Set<string>();
   for (const list of byKey.values()) {
     list.sort((a, b) => a.prior.closedAt!.localeCompare(b.prior.closedAt!));
     for (let i = 0; i < list.length; i++) {
@@ -269,7 +279,8 @@ export function aptScorecard(records: AptPriceRecord[], window: { from: string; 
       const day = r.prior.closedAt!;
       if (r.prior.via !== "낙찰" || day < window.from || day > window.to) continue;
       const cat = r.key.split("|")[1];
-      if (!APT_PRICEABLE.includes(cat)) continue;
+      if (!APT_PRICEABLE.includes(cat) || counted.has(r.no)) continue;
+      counted.add(r.no);
       const accs = t.at(["전체", cat]);
       for (const a of accs) a.n++;
       // 사이트처럼 같은 단지·분야의 가장 최근 계약 (같은 공고번호 제외, 마감일보다 앞선 것)
@@ -284,7 +295,8 @@ export function aptScorecard(records: AptPriceRecord[], window: { from: string; 
       const err = Math.abs(f.mid / actual - 1) * 100;
       const naive = Math.abs(prior.prior.amount * scale / actual - 1) * 100;
       const inBand = actual >= f.low - 1 && actual <= f.high + 1;
-      for (const a of accs) { a.pred++; a.amt.push(err); a.naive.push(naive); a.bandN++; if (inBand) a.band++; }
+      const same = actual / (prior.prior.amount * scale) >= 0.75 && actual / (prior.prior.amount * scale) <= 1.33;
+      for (const a of accs) { a.pred++; a.amt.push(err); a.naive.push(naive); a.bandN++; if (inBand) a.band++; if (same) { a.sameN++; if (err <= 3) a.same3++; } }
       t.week(day, err);
       t.covered.push({ title: r.prior.title, agency: r.apt ?? "", date: day, kind: cat, pred: Math.round(f.mid), actual, prior: prior.prior.amount });
     }
@@ -301,6 +313,7 @@ export function srcScoreLog(name: string, s?: SrcScore): string {
     + (a.rate ? `, 투찰률 1%p 안 ${p(a.rate.in[1], a.rate.n)}` : "")
     + (a.band ? `, 범위 안 ${p(a.band.in, a.band.n)}` : "")
     + (a.naive ? `, 직전 금액 그대로 ±3% ${p(a.naive.in3, a.naive.n)}·±10% ${p(a.naive.in10, a.naive.n)}` : "")
+    + (a.same ? `, 직전과 규모 비슷한 ${a.same.n}건 ±3% ${p(a.same.in3, a.same.n)}` : "")
     + (a.likely ? `, 1순위 업체가 참가 예상 기업에 ${p(a.likely.in, a.likely.n)}` : "")
     + ` | ${s!.kinds.filter((k) => k.key !== "전체").map((k) => `${k.key} ${k.amount.n}건 ±3% ${p(k.amount.in[1], k.amount.n)}`).join(", ")}`;
 }

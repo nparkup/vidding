@@ -32,7 +32,7 @@ import type { AwardCount } from "../src/lib/awards/format";
 import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
 import { fetchPreSpecs } from "../src/lib/nara/preSpec";
-import { attachAptFileNames, attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptInfo, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
+import { attachAptFileNames, attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptInfo, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward, type AptEntrants } from "../src/lib/kapt/client";
 import { attachRefBases, refInfoCodes } from "../src/lib/kapt/refBase";
 import { loadEntrants, toEntrants } from "./awards/aptEntrantsStore";
 import { aptAnalysis, d2bAnalysis, nuriAnalysis, type SrcAnalysisData } from "../src/lib/nara/srcAnalysis";
@@ -112,8 +112,11 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
       console.warn("공동주택 첨부 파일명 건너뜀:", e instanceof Error ? e.message : e);
     }
     // 낙찰 결과로 본 예측 (아파트 예측): 같은 단지 지난 계약·비슷한 낙찰·응찰 업체 수·참가 예상 기업
+    // 응찰 업체 채우기 작업(.github/workflows/apt-entrants.yml)이 R2에 모아 둔 것 (업체별 최근 낙찰금액·입찰 분석에 쓴다)
+    const stored = new Map<string, AptEntrants>();
+    try { for (const [no, v] of Object.entries(await loadEntrants())) stored.set(no, toEntrants(v)); } catch (e) { console.warn("공동주택 응찰 업체 저장소 읽기 실패:", e instanceof Error ? e.message : e); }
     try {
-      const h = await attachAptHistory(items, prev);
+      const h = await attachAptHistory(items, prev, stored);
       console.log(`공동주택 낙찰 결과로 본 예측: 공고 ${h.attached.toLocaleString()}건, 응찰업체 조회 ${h.asked.toLocaleString()}건·캐시 ${h.cached.toLocaleString()}건${h.failed ? `·실패 ${h.failed}건 (${h.error})` : ""}`);
     } catch (e) {
       console.warn("공동주택 낙찰 결과로 본 예측 건너뜀:", e instanceof Error ? e.message : e);
@@ -124,7 +127,7 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
       const en = await fetchAptEntrants(won.map((a) => a.no), 600, 90_000);
       // 응찰 업체 채우기 작업(.github/workflows/apt-entrants.yml)이 R2에 모아 둔 것을 더한다
       let fromR2 = 0;
-      try { for (const [no, v] of Object.entries(await loadEntrants())) if (!en.map.has(no)) { en.map.set(no, toEntrants(v)); fromR2++; } } catch (e) { console.warn("공동주택 응찰 업체 저장소 읽기 실패:", e instanceof Error ? e.message : e); }
+      for (const [no, v] of stored) if (!en.map.has(no)) { en.map.set(no, v); fromR2++; }
       if (fromR2) console.log(`공동주택 응찰 업체 저장소에서 ${fromR2.toLocaleString()}건 더함`);
       aptAn = aptAnalysis(won, en.map);
       console.log(`입찰 분석(공동주택): 낙찰 ${aptAn.summary.total.toLocaleString()}건, 단지 ${aptAn.summary.agencies.length.toLocaleString()}곳, 응찰 업체 있는 낙찰 ${aptAn.summary.withEntrants.toLocaleString()}건 (이번 조회 ${en.asked}건·실패 ${en.failed}건), 업체 ${aptAn.summary.corps.length.toLocaleString()}곳`);

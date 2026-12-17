@@ -322,6 +322,8 @@ export interface SaAgencyPack {
   rows: import("./awards/analysis").AgencyRow[];
   /** 공고번호 → 응찰 업체 이름 (공동주택) */
   en?: Record<string, string[]>;
+  /** 공고번호 → 응찰 업체(en 순서)별 같은 업종 가장 최근 낙찰, 없거나 이 공고 낙찰 업체면 0 (공동주택) */
+  lw?: Record<string, (import("./kapt/lastWin").LastWin | 0)[]>;
   fail?: import("./awards/fail").FailStat;
 }
 

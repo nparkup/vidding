@@ -133,6 +133,8 @@ export interface AptHistory {
   competition?: { level: "낮음" | "보통" | "높음"; median: number; avg: number; n: number; text: string };
   /** 참가 예상 기업: 같은 단지·비슷한 낙찰에 응찰·낙찰한 업체 */
   likely?: { name: string; sameWins: number; sameBids: number; wins: number; bids: number }[];
+  /** 업체별 같은 업종 공고 가장 최근 낙찰 (같은 단지 먼저, 없으면 다른 단지). src/lib/kapt/lastWin.ts */
+  wins?: Record<string, import("./kapt/lastWin").LastWin>;
 }
 
 export interface AptBidsFile {

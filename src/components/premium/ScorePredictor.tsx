@@ -2337,15 +2337,20 @@ function ItemCriteria({ item, basis }: { item: EvalItem; basis?: string }) {
   );
 }
 
-const SHEET_COLS = "md:grid-cols-[minmax(0,1.1fr)_7rem_4.5rem_minmax(0,2.2fr)_2.5rem]";
+/** 평가 항목 칸 폭: 가장 긴 항목 이름이 한 줄에 들어가게 (글자 폭 어림, 10~30rem) */
+function labelWidth(items: EvalItem[]): string {
+  const w = Math.max(0, ...items.map((i) => [...i.label].reduce((s, c) => s + (/[\u3131-\uD7A3]/.test(c) ? 0.95 : c === " " ? 0.3 : 0.6), 0)));
+  return `${Math.min(30, Math.max(10, Math.ceil(w * 0.875 + 1)))}rem`;
+}
+const SHEET_COLS = "md:grid-cols-[var(--sheet-lw)_7rem_4.5rem_minmax(0,1fr)_2.5rem]";
 
 /** 평가표를 표 하나로: 항목 · 구분 · 배점 · 평가 기준, 구분·배점은 고치고 항목은 지울 수 있다 (모바일은 항목마다 두세 줄) */
 function SheetTable({ sheet, onEdit, onRemove }: { sheet: EvalSheet; onEdit: (id: string, patch: Partial<EvalItem>) => void; onRemove: (id: string) => void }) {
   const total = Math.round(sheet.items.reduce((s, i) => s + Math.max(0, i.max), 0) * 10) / 10;
   return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-ink-100">
-      <div className={`hidden gap-3 bg-paper px-4 py-2 text-xs font-semibold text-ink-500 md:grid ${SHEET_COLS}`}>
-        <span>평가 항목</span><span>구분</span><span className="text-right">배점</span><span>평가 기준</span><span />
+    <div className="mt-4 overflow-hidden rounded-2xl border border-ink-100" style={{ "--sheet-lw": labelWidth(sheet.items) } as React.CSSProperties}>
+      <div className={`hidden gap-3 bg-paper px-4 py-2 text-center text-xs font-semibold text-ink-500 md:grid ${SHEET_COLS}`}>
+        <span>평가 항목</span><span>구분</span><span>배점</span><span>평가 기준</span><span />
       </div>
       <ul className="divide-y divide-ink-100 md:border-t md:border-ink-100">
         {sheet.items.map((i) => (

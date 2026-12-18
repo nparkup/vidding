@@ -344,7 +344,7 @@ const SRC_INFO: Record<"d2b" | "nuri" | "apt", { name: string; what: string; how
   apt: {
     name: "공동주택", what: "낙찰",
     how: "같은 단지·같은 분야의 직전 계약금액에 계약기간 차이와 분야별 기준 비율을 곱해 예상 낙찰금액을 냅니다. 직전 금액을 그대로 쓴 경우와 함께 비교합니다.",
-    weak: "떨어진 업체의 입찰금액이 공개되지 않아 투찰률·경쟁 업체 금액은 맞춰 볼 수 없습니다. 같은 단지 직전 계약이 없으면 예측에서 빠집니다.",
+    weak: "떨어진 업체의 입찰금액이 공개되지 않아 투찰률·경쟁 업체 금액은 맞춰 볼 수 없습니다. 같은 단지 직전 계약이 없는 공고는 비슷한 단지 금액으로 예측하는데, 이 경우는 아직 성적표에 넣지 않았습니다. 일의 범위(단지 수·계약기간)가 직전과 달라진 공고에서 크게 빗나갑니다.",
     href: "/premium/apt",
   },
 };
@@ -377,7 +377,7 @@ function SrcCard({ k, s }: { k: "d2b" | "nuri" | "apt"; s: SrcScore }) {
         <h3 className="min-w-0 text-lg font-bold leading-snug">{info.name}</h3>
         <GradeBadge grade={gradeOf(amt3)} />
       </div>
-      <p className="mt-1 text-xs text-ink-400">{info.what} {num(all.n)}건 중 예측을 낸 {num(all.pred)}건</p>
+      <p className="mt-1 text-xs text-ink-400">{info.what} {num(all.n)}건 중 예측을 낸 {num(all.pred)}건{all.pred < all.n && (k === "apt" ? " (나머지는 같은 단지 직전 계약이 없음)" : " (나머지는 비슷한 지난 개찰이 모자람)")}</p>
       <p className="mt-3"><span className="text-4xl font-extrabold tabular-nums tracking-tight text-mint-600">{amt3}</span><span className="ml-1 text-sm text-ink-400">건 / 100건</span></p>
       <p className="text-sm font-semibold text-ink-700">예상 {what}이 실제와 3% 안</p>
       <p className="mt-3 text-sm leading-relaxed text-ink-500">실제와 차이는 보통 <b>{all.amount.med.toFixed(2)}%</b>입니다. {info.how}</p>
@@ -385,6 +385,7 @@ function SrcCard({ k, s }: { k: "d2b" | "nuri" | "apt"; s: SrcScore }) {
         <Bar label={`예상 ${what} 10% 안`} x={all.amount.in[3]} n={all.amount.n} />
         {all.naive && all.naive.n > 0 && <Bar label="비교: 직전 금액 그대로 3% 안" x={all.naive.in3} n={all.naive.n} />}
         {all.naive && all.naive.n > 0 && <Bar label="비교: 직전 금액 그대로 10% 안" x={all.naive.in10} n={all.naive.n} />}
+        {all.same && all.same.n >= MIN_ROW && <Bar label="일의 범위가 직전과 비슷했던 공고만 3% 안" x={all.same.in3} n={all.same.n} />}
         {all.rate && all.rate.n > 0 && <Bar label="1순위 투찰률 1%p 안" x={all.rate.in[1]} n={all.rate.n} />}
         {all.band && all.band.n > 0 && <Bar label={k === "apt" ? "예상 구간 안에 실제 낙찰금액" : "예상 범위(가운데 절반) 안에 실제 투찰률"} x={all.band.in} n={all.band.n} />}
         {all.bidders && all.bidders.n > 0 && <Bar label="참가 업체 수 30% 안" x={all.bidders.in} n={all.bidders.n} />}

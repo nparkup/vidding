@@ -56,6 +56,7 @@ import { nuriAmountLabel, nuriPastOf, nuriRateOf, useNuriPredict } from "@/lib/n
 import { d2bAssessOf, d2bNear, d2bPastOf, d2bRateOf, useD2bPredict } from "@/lib/d2bPredict";
 import type { D2bBid } from "@/lib/d2b";
 import { D2bRateCard } from "./D2bRateCard";
+import { useSameProject } from "@/lib/srcSame";
 import { NuriRateCard } from "./NuriRateCard";
 import { loadPrediction, predSaveOn, removePrediction, savePrediction, type SavedPrediction } from "@/lib/predSave";
 import { usePredSaver } from "@/lib/predLeave";
@@ -535,6 +536,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const nuriRate = NURI ? nuriRateOf(nuri.data?.rates ?? [], nuriRaw) : undefined;
   const d2bRaw = D2B && bid ? savedCommon?.d2bRaw ?? d2b.data?.raw[bid.id] : undefined;
   const d2bRate = D2B ? d2bRateOf(d2b.data?.results ?? [], d2bRaw) : undefined;
+  // 같은 사업 지난 개찰 (기관 5년 개찰 기록에서 찾음, lib/srcSame.ts). 첫 줄이 이 공고의 직전 개찰
+  const samePast = useSameProject(D2B ? "d2b" : NURI ? "nuri" : undefined, bid && (D2B ? d2bRaw : nuriRaw) ? { no: bid.bidNtceNo, title: bid.title, agency: bid.agency, base: bid.baseAmount || undefined } : undefined);
   const amountLabel = NURI ? nuriAmountLabel(nuriRaw) : D2B && d2bRaw && !d2bRaw.base ? (d2bRaw.budget ? "예산금액" : "추정가격") : "기초금액";
   // 사업자번호를 조회했으면 그 번호로 쓴 체험 건수도 중계 서버에서 맞춘다 (다른 브라우저에서 쓴 공고 포함)
   // 가입한 사업자번호가 있으면 조회 전에도 그 번호로 센다. 조회 칸에도 미리 넣어 둔다
@@ -967,13 +970,26 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     ? sheetPerfPeriod(active.items.filter((i) => i.kind === "performance").flatMap((i) => [i.label, i.basis ?? "", ...(i.bands ?? []).map((b) => b.cond), ...(i.recognition ?? [])]), active.recognition ?? [])
     : undefined, [active]);
   // 참가 예상 기업 (업체별 예상 점수·투찰금액 계산용): 나라장터는 낙찰 결과로 본 예측의 목록, 국방전자조달·누리장터는 같은 기관·비슷한 공고의 지난 개찰 1~5위
+  // 국방전자조달은 같은 사업 지난 개찰이 있으면 그것을, 없으면 같은 기관 최근 개찰을 먼저 본다(2026-12-18 되짚어 보기: 실제 1~5위가 후보에 든 비율 5.3 → 9.3%).
+  // 누리장터는 같은 사업이 드물어(조합마다 한 번씩 내는 일이 대부분) 같은 사업을 앞에 두고 같은 기관 최근 개찰을 이어 붙인다
   const rivalRaw = useMemo(() => {
     if (!bid) return [];
-    if (D2B) return d2bRaw ? rankCandidates(d2bPastOf(d2b.data?.results ?? [], d2bRaw).slice(0, 30), d2bNear(d2b.data?.results ?? [], d2bRaw), { same: "같은 기관 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" }) : [];
-    if (NURI) return nuriRaw ? rankCandidates(nuriPastOf(nuri.data?.results ?? [], nuriRaw).slice(0, 30), similarTitled(bid.title, (nuri.data?.results ?? []).filter((r) => !(r.no === nuriRaw.no && r.ord === nuriRaw.ord)), (r) => r.title, 20), { same: "같은 기관 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" }) : [];
+    if (D2B) {
+      if (!d2bRaw) return [];
+      const near = d2bNear(d2b.data?.results ?? [], d2bRaw);
+      return samePast?.length
+        ? rankCandidates(samePast.slice(0, 30), near, { same: "같은 사업 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" })
+        : rankCandidates(d2bPastOf(d2b.data?.results ?? [], d2bRaw).slice(0, 30), near, { same: "같은 기관 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" });
+    }
+    if (NURI) {
+      if (!nuriRaw) return [];
+      const nos = new Set((samePast ?? []).map((r) => r.no.replace(/-\d+$/, "")));
+      const agency = nuriPastOf(nuri.data?.results ?? [], nuriRaw).filter((r) => !nos.has(r.no));
+      return rankCandidates([...(samePast ?? []), ...agency].slice(0, 30), similarTitled(bid.title, (nuri.data?.results ?? []).filter((r) => !(r.no === nuriRaw.no && r.ord === nuriRaw.ord)), (r) => r.title, 20), { same: samePast?.length ? "같은 사업·기관 개찰 1~5위" : "같은 기관 개찰 1~5위", near: "비슷한 공고 개찰 1~5위" });
+    }
     return naraCandidates(fc, analysis, likelyText);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bid, fc, analysis, d2bRaw, nuriRaw, d2b.data, nuri.data]);
+  }, [bid, fc, analysis, d2bRaw, nuriRaw, d2b.data, nuri.data, samePast]);
   // 누리장터·국방전자조달: 개찰 기록으로 만든 후보를 중계 서버에 보내 이 공고의 일을 하는 것이 분명한 업체만 남긴다.
   // 확인이 끝날 때까지는 목록을 보이지 않고, 확인을 못 하면(서버에 못 닿음) 후보를 그대로 보인다
   const rivalKey = PRIV && bid && rivalRaw.length ? `${bid.id}|${rivalRaw.map((c) => c.name).join("|")}` : "";
@@ -1599,8 +1615,8 @@ null
     )}
 
     {/* 평가 기준 아래: 직전 낙찰·과거 같은 사업·비슷한 공고의 낙찰 결과 */}
-    {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard step={awardN} stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} /></div>
-    : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard step={awardN} stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} /></div>
+    {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard step={awardN} stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} same={samePast ?? []} /></div>
+    : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard step={awardN} stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} same={samePast ?? []} /></div>
     : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fcView} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} showFacts={showForecast} chance={scoreStage === "score" ? chance : undefined} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} /></div>}
     {/* 참가 예상 기업이 입찰한다면: 업체별 예상 평가점수·투찰금액 (우리 회사와 같은 평가표) */}
     {rivalsWaiting && (

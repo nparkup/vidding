@@ -1,7 +1,8 @@
 import "server-only";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { classify, mapLimit } from "./client";
+import { RETAIN_YEARS, keepFromYmd } from "../retention";
 import type { BizType } from "../types";
 import { d2bAgencyKey, type D2bAssessRow, type D2bBid, type D2bBidsFile, type D2bContract, type D2bKind, type D2bResult } from "../d2b";
 
@@ -138,7 +139,20 @@ async function monthly(name: string, path: string, b: string, e: string, n: numb
     writeJson(file, rows);
     out.push(...rows);
   }
+  pruneMonths(name);
   return out;
+}
+
+/** 보관 기간(src/lib/retention.ts: 올해 - 10년의 1월 1일 이후) 밖 달 캐시 파일을 지운다 (해가 바뀌면 한 해치씩) */
+function pruneMonths(name: string) {
+  const dir = join(CACHE, "m");
+  const cut = keepFromYmd(RETAIN_YEARS).slice(0, 6);
+  try {
+    for (const f of readdirSync(dir)) {
+      const m = f.match(/^(.+)-(\d{6})\.json$/);
+      if (m && m[1] === name && m[2] < cut) rmSync(join(dir, f), { force: true });
+    }
+  } catch { /* 캐시 폴더가 없으면 지울 것도 없다 */ }
 }
 
 const bizOf = (k: D2bKind): BizType => (k === "시설공사" ? "공사" : k === "물품" ? "물품" : "용역");

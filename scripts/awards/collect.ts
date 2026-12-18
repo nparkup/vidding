@@ -25,7 +25,7 @@
 // 공공데이터포털 호출 수 (관리자 화면 API 사용량). 다른 모듈보다 먼저 불러 전역 fetch를 감싼다
 import { flushApiCounts } from "../apiCounter";
 import { createHash } from "crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import { gunzipSync, gzipSync } from "zlib";
 import {
@@ -53,6 +53,7 @@ import { buildLikelyModel } from "./likelyModel";
 import { buildPartModel } from "./partModel";
 import { CORP_IND_BUCKETS, corpIndKey, type CorpIndFile } from "./corpInd";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
+import { RETAIN_YEARS, keepFromYear } from "../../src/lib/retention";
 import { buildFindIndex } from "./findIndex";
 import { CUTOFF_DAYS, computeScorecard, liveScore, lwltTableOf, scorecardWindow, shiftDay } from "./scorecard";
 import { LWLT_TABLE_DAYS, LWLT_TABLE_KEY } from "../../src/lib/awards/lwltTable";
@@ -278,6 +279,63 @@ function writeLocal(key: string, body: Buffer) {
   writeFileSync(local(key), body);
 }
 
+/* ---------- 보관 기간 (src/lib/retention.ts) ---------- */
+
+/** 보관 시작 주(월요일 YYYYMMDD): 올해 - years 년 1월 1일이 속한 주. 낙찰 수집 첫 주(awardStartWeek)보다 늘 앞이다 */
+const keepWeek = (years: number) => mondayOf(new Date(Date.UTC(keepFromYear(years), 0, 1)));
+/** 주 파일 키(raw/{종류}/{업무}/{YYYYMMDD}.json.gz)의 주와 종류 */
+const weekOfKey = (key: string) => key.match(/^raw\/([a-z]+)\/[^/]+\/(\d{8})\.json\.gz$/);
+
+async function dropOld(key: string) {
+  await r2Delete(key);
+  rmSync(local(key), { force: true });
+}
+
+/**
+ * 보관 기간 밖 나라장터 원자료(낙찰·공고·기초금액·예정가격·개찰결과·품목)를 R2와 작업 캐시에서 지운다.
+ * 공고 쪽(lead) 자료는 낙찰보다 NOTICE_LEAD_WEEKS주 앞서 받으므로 그만큼 더 남긴다. 해가 바뀐 뒤 첫 전체 실행에서 한 해치를 지우고, 그 밖엔 지울 것이 없다.
+ */
+async function pruneRaw(): Promise<void> {
+  const cut = keepWeek(RETAIN_YEARS);
+  const leadCut = addDays(cut, -7 * NOTICE_LEAD_WEEKS);
+  const old = Object.keys(manifest.raw).filter((k) => {
+    const m = weekOfKey(k);
+    if (!m) return false;
+    const lead = KINDS.find((x) => x.kind === m[1])?.lead ?? false;
+    return m[2] < (lead ? leadCut : cut);
+  });
+  if (!old.length) return;
+  let bytes = 0;
+  for (const k of old) {
+    await dropOld(k);
+    bytes += manifest.raw[k]?.bytes ?? 0;
+    delete manifest.raw[k];
+    delete manifest.files[k];
+  }
+  await saveManifest();
+  console.log(`보관 기간(${keepFromYear(RETAIN_YEARS)}-01-01 이후, ${RETAIN_YEARS}년) 밖 원자료 ${old.length.toLocaleString()}개 지움 (${fmtGB(bytes)})`);
+}
+
+/** 보관 기간 밖 개찰 순위(10년)·참가업체 전체(PART_YEARS년) 주 파일을 지운다. rank-state.json 을 쓰는 rank 실행에서만 부른다 */
+async function pruneRanks(): Promise<void> {
+  const cut = keepWeek(RETAIN_YEARS);
+  const partCut = keepWeek(PART_YEARS);
+  let n = 0, bytes = 0;
+  for (const [map, c] of [[rankState.weeks, cut], [rankState.parts ?? {}, partCut]] as const) {
+    for (const k of Object.keys(map)) {
+      const m = weekOfKey(k);
+      if (!m || m[2] >= c) continue;
+      if (!RANK_DRY) await dropOld(k);
+      bytes += map[k].bytes;
+      delete map[k];
+      n++;
+    }
+  }
+  if (!n) return;
+  await saveRankState();
+  console.log(`보관 기간 밖 개찰 순위·참가업체 파일 ${n.toLocaleString()}개 지움 (${fmtGB(bytes)}; 순위 ${keepFromYear(RETAIN_YEARS)}년·참가업체 ${keepFromYear(PART_YEARS)}년 1월 1일 이후만 남김)`);
+}
+
 async function readRaw(key: string): Promise<unknown[][]> {
   let b: Buffer | null = existsSync(local(key)) ? readFileSync(local(key)) : null;
   if (!b) {
@@ -435,6 +493,7 @@ async function rankMode() {
   const jobs: { op: string; w: string; awardAt: string; rank: boolean; part: boolean }[] = [];
   const partFrom = addDays(mondayOf(today), -365 * PART_YEARS);
   rankState.parts ??= {};
+  await pruneRanks();
   for (const w of weeks) {
     for (const op of AWARD_OPS) {
       const a = manifest.raw[`raw/award/${op}/${w}.json.gz`];
@@ -1785,6 +1844,8 @@ async function main() {
   if (rs) rankState = JSON.parse(rs.toString()) as RankState;
   fullRun = process.env.AWARDS_FULL === "1" || !manifest.fullAt || Date.now() - Date.parse(manifest.fullAt) >= 20 * 3600e3;
   console.log(fullRun ? "전체 실행: 기업명 색인까지 다시 만든다 (하루 한 번)" : `가벼운 실행: 최근 주만 받고 기업명 색인은 건너뜀 (마지막 전체 실행 ${manifest.fullAt})`);
+  // 보관 기간 밖 원자료 정리는 하루 한 번(전체 실행)만 본다
+  if (fullRun && process.argv[2] !== "raw") await pruneRaw();
   r2Measured = (await r2BucketBytes()) ?? 0;
   // 관리자 화면 저장 용량: Cloudflare가 잰 버킷 사용량을 남겨 둔다 (Worker는 이 값을 직접 잴 수 없다)
   if (r2Measured) await r2Put("ops/r2-usage.json", Buffer.from(JSON.stringify({ bytes: r2Measured, approved: APPROVED, at: new Date().toISOString() })), "application/json").catch(() => undefined);

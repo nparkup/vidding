@@ -7,3 +7,13 @@ export function StepNo({ n }: { n: number | string }) {
 export function StepTitle({ n, children, className = "text-lg font-bold" }: { n?: number | string; children: React.ReactNode; className?: string }) {
   return <h3 className={`flex items-center gap-3 ${className}`}>{n !== undefined && <StepNo n={n} />}{children}</h3>;
 }
+
+/** 단계 머리말 오른쪽 초기화 버튼 (공고 상세 투찰 계산기와 같은 모양, 밝은 카드용) */
+export function ResetButton({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className="shrink-0 rounded-lg border border-ink-100 px-3 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-100/60 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent">
+      초기화
+    </button>
+  );
+}

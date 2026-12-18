@@ -6,7 +6,7 @@ import { aptToBid } from "@/lib/aptBid";
 import { aptDetailUrl, aptFileUrl, type AptBid, type AptRefBase, aptPeriodRange } from "@/lib/apt";
 import { aptBidHref } from "@/lib/links";
 import { favOfApt } from "@/lib/favorites";
-import { contractMonths, forecastAptPrice, type AptPriceModel } from "@/lib/aptPrice";
+import { aptPeriods, contractMonths, forecastAptPrice, type AptPriceModel } from "@/lib/aptPrice";
 import { dateTime, won, wonFull } from "@/lib/format";
 import { SrcPriceAnalysis } from "@/components/SrcPriceAnalysis";
 
@@ -60,10 +60,11 @@ const ymd = (d: string) => d.replace(/-/g, ".");
 /** 아파트(K-apt) 공고 상세: 나라장터 공고 분석 화면(BidDetailView)과 같은 배치. K-apt 자료에 있는 항목만 보여 준다 */
 export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: AptPriceModel }) {
   const comparable = COMPARABLE.has(b.category);
-  const forecast = pricing && b.prior && comparable ? forecastAptPrice(pricing, b.category, b.award, b.prior) : undefined;
+  const forecast = pricing && b.prior && comparable ? forecastAptPrice(pricing, b.category, b.award, b.prior, 1, b.closeAt) : undefined;
   // 입찰금액 계산의 변화율 기준: 같은 업종·낙찰방법 → 같은 업종 → 전체 분야 평균 (자료가 없어도 평균으로 제시, 사용자 요청 2026-12-08)
   const rateFc = forecast ?? (pricing ? forecastAptPrice(pricing, b.category, b.award, { amount: b.prior?.amount ?? 1 }) : undefined);
-  const priorMonths = b.prior ? contractMonths(b.prior.start, b.prior.end) : undefined;
+  // 직전 계약기간: 공지 기간 → 공고명 → 직전 입찰에서 이번 입찰까지 간격(12·24·36개월에 딱 맞을 때)
+  const priorMonths = b.prior ? aptPeriods(b.prior, b).prior : undefined;
   const priorLabel = b.prior?.via === "수의계약" ? "직전 수의계약" : "직전 낙찰";
   // 계약기간 변경 팝업의 범위: 공고 내용의 계약기간 → 업종 보통 범위 + 같은 단지 지난 계약기간
   const periodRange = aptPeriodRange(b, contractMonths);

@@ -339,7 +339,7 @@ export function dropRepeatedEntries(text: string, seen: Set<string>): string {
   return out.join("\n");
 }
 
-async function textOfName(name: string, buf: Buffer, depth = 0): Promise<string> {
+export async function textOfName(name: string, buf: Buffer, depth = 0): Promise<string> {
   if (/\.pdf$/i.test(name)) return pdfText(buf);
   if (/\.hwp$/i.test(name)) return hwpText(buf).text;
   if (/\.hwpx$/i.test(name)) return hwpxText(buf);

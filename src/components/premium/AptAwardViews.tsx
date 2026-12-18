@@ -2,9 +2,10 @@
 
 import { useShowMore } from "@/components/ShowMore";
 import type { AptBid, AptHistory, AptPastDeal } from "@/lib/apt";
-import { centerOf, type AptPriceForecast } from "@/lib/aptPrice";
+import type { AptPriceForecast } from "@/lib/aptPrice";
 import { contractMonths } from "@/lib/aptPrice";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
+import { StepTitle } from "./StepNo";
 import { ColumnChart } from "@/components/charts/ColumnChart";
 import { NetworkGraph, type NetEdge, type NetNode } from "@/components/charts/NetworkGraph";
 import { CHART } from "@/components/charts/useWidth";
@@ -37,7 +38,7 @@ function likelyText(b: NonNullable<AptHistory["likely"]>[number]) {
 }
 
 /** 결과 패널: 낙찰 결과로 본 예측 (나라장터 예측과 같은 순서) */
-export function AptForecastCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast }) {
+export function AptForecastCard({ bid, f, bare }: { bid: AptBid; f?: AptPriceForecast; bare?: boolean }) {
   const h = bid.history;
   if (!h && !f) return null;
   const prior = h?.same[0];
@@ -46,7 +47,7 @@ export function AptForecastCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast 
   const recent = h ? (h.same.length > 1 ? h.same.slice(1, 4) : h.similar.slice(0, 3)) : [];
   const chance = h?.competition ? Math.round(100 / Math.max(1, h.competition.median)) : 0;
   return (
-    <section className="card p-6">
+    <section className={bare ? "rounded-2xl border border-ink-100 p-4" : "card p-6"}>
       <h3 className="font-bold">낙찰 결과로 본 예측</h3>
       <dl className="mt-3 space-y-3 text-sm">
         {h?.competition && (
@@ -77,13 +78,13 @@ export function AptForecastCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast 
         {f && (
           <div className="flex items-baseline justify-between gap-2">
             <dt className="shrink-0 text-ink-500">직전 대비 낙찰금액 변화</dt>
-            <dd className="text-right"><b className="tabular-nums">{won(round(f.mid))}</b> <span className="text-xs font-semibold tabular-nums text-ink-500">({signed(centerOf(f.stat))})</span> <span className="block text-xs text-ink-300">{f.basis} 낙찰 {f.stat.n.toLocaleString()}건 기준{f.scale !== 1 ? ` · 직전 대비 ${Math.round(f.scale * 100) / 100}배 규모` : ""}</span></dd>
+            <dd className="text-right"><b className="tabular-nums">{won(round(f.mid))}</b> <span className="text-xs font-semibold tabular-nums text-ink-500">({signed(f.rate)})</span> <span className="block text-xs text-ink-300">{f.basis} 낙찰 {f.stat.n.toLocaleString()}건 기준{f.scale !== 1 ? ` · 직전 대비 ${Math.round(f.scale * 100) / 100}배 규모` : ""}</span></dd>
           </div>
         )}
         {f && (
           <div className="flex items-baseline justify-between gap-2">
             <dt className="shrink-0 text-ink-500">예상 낙찰금액 구간</dt>
-            <dd className="text-right"><b className="tabular-nums">{wonFull(round(f.low))}</b><span className="text-ink-300"> ~ </span><b className="tabular-nums">{wonFull(round(f.high))}</b> <span className="block text-xs text-ink-300">과거 낙찰 10~90% ({signed(f.stat.low)} ~ {signed(f.stat.high)})</span></dd>
+            <dd className="text-right"><b className="tabular-nums">{wonFull(round(f.low))}</b><span className="text-ink-300"> ~ </span><b className="tabular-nums">{wonFull(round(f.high))}</b> <span className="block text-xs text-ink-300">과거 낙찰 10~90% ({signed(f.band[0])} ~ {signed(f.band[1])})</span></dd>
           </div>
         )}
         {recent.length > 0 && (
@@ -177,11 +178,12 @@ function Entrants({ d, wins }: { d: AptPastDeal; wins?: Record<string, LastWin> 
 }
 
 /** 공고 내용 아래: 같은 단지 지난 계약 추이, 비슷한 낙찰, 업체별 응찰·낙찰 */
-export function AptAwardSection({ bid }: { bid: AptBid }) {
+export function AptAwardSection({ bid, step, top }: { bid: AptBid; step?: string; top?: ReactNode }) {
   const h = bid.history;
   return (
     <section className="card min-w-0 p-6">
-      <h3 className="text-lg font-bold">낙찰 결과 분석</h3>
+      <StepTitle n={step}>낙찰 결과 분석</StepTitle>
+      {top && <div className="mt-4">{top}</div>}
       <p className="mt-1 text-sm text-ink-500">
         K-apt 입찰결과·수의계약 공지 최근 3개 연도에서 같은 단지·같은 업종의 지난 계약과, 같은 지역·업종에서 금액이 직전 계약의 0.5~2배인 최근 낙찰을 찾았습니다.<br />응찰 업체는 입찰결과의 응찰업체 목록에서 업체명만 가져옵니다.<br />K-apt는 낙찰 업체의 낙찰금액만 공개하고 다른 응찰 업체의 입찰가격과 순위는 공개하지 않아, 다른 응찰 업체 옆에는 그 업체가 같은 업종 공고를 가장 최근에 낙찰받은 금액을 표시합니다.
       </p>
@@ -373,7 +375,7 @@ function AptNetwork({ apt, h }: { apt: string; h: AptHistory }) {
  * K-apt는 업체별 투찰금액·순위·평가점수를 공개하지 않아, 직전 계약 업체는 직전 계약금액에 같은 업종 변화율을 적용한 값을,
  * 나머지 업체는 그 업체가 과거에 낙찰받은 금액 기록과 예상 낙찰금액 구간만 보여 준다. 평가점수는 계산하지 않는다.
  */
-export function AptRivalCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast }) {
+export function AptRivalCard({ bid, f, step }: { bid: AptBid; f?: AptPriceForecast; step?: string }) {
   const h = bid.history;
   if (!h?.likely?.length) return null;
   const prior = h.same[0];
@@ -384,7 +386,7 @@ export function AptRivalCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast }) 
   return (
     <section id="rivals" className="card min-w-0 scroll-mt-24 p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-bold">참가 예상 기업의 예상 투찰금액</h3>
+        <StepTitle n={step}>참가 예상 기업의 예상 투찰금액</StepTitle>
         <span className="chip">추정값</span>
       </div>
       <p className="mt-1 text-xs text-ink-500">참가 예상 기업이 이 공고에 입찰한다고 보고, 같은 단지·비슷한 낙찰 기록으로 낸 값입니다.</p>
@@ -401,7 +403,7 @@ export function AptRivalCard({ bid, f }: { bid: AptBid; f?: AptPriceForecast }) 
             </div>
             <p className="text-xs text-ink-500">
               {incumbent && f
-                ? `직전 계약금액 ${wonFull(prior!.amount)}에 ${f.basis} 계약의 직전 대비 변화(${signed(centerOf(f.stat))})를 적용 · 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))}`
+                ? `직전 계약금액 ${wonFull(prior!.amount)}에 ${f.basis} 계약의 직전 대비 변화(${signed(f.rate)})를 적용 · 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))}`
                 : f ? `예상 낙찰금액 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))} 참고` : "같은 단지 직전 계약 자료가 없습니다."}
             </p>
             {likelyText(b) && <p className="text-xs text-ink-500">{likelyText(b)}</p>}

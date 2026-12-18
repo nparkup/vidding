@@ -1,6 +1,6 @@
 import "server-only";
-import { isSideDeal, type AptBid, type AptCategory, type AptPrior } from "../apt";
-import type { AptPriceRecord } from "../aptPrice";
+import { aptNoticeMonths, isSideDeal, type AptBid, type AptCategory, type AptPrior } from "../apt";
+import { aptTitleSim, type AptPriceRecord } from "../aptPrice";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mapLimit } from "../nara/client";
@@ -217,6 +217,52 @@ export async function attachAptFileNames(items: AptBid[], budgetMs = 60_000): Pr
   return { named, asked, failed };
 }
 
+/**
+ * 이번 계약기간(개월): 공고 내용에 없으면 공고문 첨부(HWP·PDF 등)를 받아 "계약기간 …"을 읽는다 (사용자 요청 2026-12-18: 계약기간 보정).
+ * 직전 계약과 기간이 다르면(1년 → 2년 등) 예상 금액을 기간 비율로 맞춘다. 공고 하나에 첨부를 최대 4개, 같은 공고는 다시 읽지 않는다
+ * (.cache/apt/notice-months.json, 못 찾으면 0). 받은 파일은 남기지 않고 개월 수만 둔다.
+ */
+export async function attachAptNoticeMonths(items: AptBid[], only: (b: AptBid) => boolean, budgetMs = 3 * 60_000): Promise<{ content: number; file: number; asked: number; failed: number }> {
+  const cache = readCache<Record<string, number>>("notice-months.json", 120 * DAY) ?? {};
+  const { textOfName } = await import("../nara/attachText");
+  let content = 0, file = 0, asked = 0, failed = 0;
+  const todo: AptBid[] = [];
+  for (const b of items) {
+    if (!only(b)) continue;
+    const m = aptNoticeMonths(b.content);
+    if (m) { b.months = m; b.monthsFrom = "공고 내용"; content++; continue; }
+    if (b.no in cache) { if (cache[b.no]) { b.months = cache[b.no]; b.monthsFrom = "공고문 첨부"; file++; } continue; }
+    if (b.files?.length) todo.push(b);
+  }
+  const until = Date.now() + budgetMs;
+  // 공고문 이름이 붙은 첨부부터 (입찰공고문·공고서 > 과업지시서·내역서 > 나머지)
+  const rank = (name: string) => (/공고/.test(name) ? 0 : /과업|지시|시방|내역/.test(name) ? 1 : 2);
+  await mapLimit(todo, 4, async (b) => {
+    if (Date.now() > until) return;
+    asked++;
+    const files = (b.files ?? []).map((n, i) => ({ n, name: b.fileNames?.[i] ?? "" })).sort((x, y) => rank(x.name) - rank(y.name)).slice(0, 4);
+    let found = 0, ok = true;
+    for (const f of files) {
+      if (Date.now() > until) { ok = false; break; }
+      try {
+        const r = await fetch(`https://www.k-apt.go.kr/bid/bidFileDownload.do?file_type=bid&file_num=${encodeURIComponent(f.n)}`, { signal: AbortSignal.timeout(30_000), headers: { "User-Agent": "Mozilla/5.0" } });
+        if (!r.ok) { ok = false; continue; }
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (!buf.length || buf.length > 30_000_000) continue;
+        const name = f.name || fileNameOf(r.headers.get("content-disposition")) || "";
+        const text = await textOfName(name, buf).catch(() => "");
+        const m = aptNoticeMonths(text);
+        if (m) { found = m; break; }
+      } catch { ok = false; }
+    }
+    if (found) { b.months = found; b.monthsFrom = "공고문 첨부"; file++; cache[b.no] = found; }
+    else if (ok) cache[b.no] = 0;
+    else failed++;
+  });
+  if (asked) writeCache("notice-months.json", cache);
+  return { content, file, asked, failed };
+}
+
 /** Content-Disposition 의 파일명 (filename*=UTF-8''… 또는 퍼센트 인코딩된 filename=…) */
 export function fileNameOf(h: string | null): string | undefined {
   if (!h) return undefined;
@@ -364,15 +410,18 @@ export const COMPARABLE: AptCategory[] = ["청소", "경비", "소독", "승강�
 /** 같은 단지·같은 분야의 가장 최근 낙찰·수의계약을 공고에 붙인다. 붙인 건수를 돌려준다 */
 export function attachPriors(bids: AptBid[], awards: AptAward[]): number {
   // 광고물·재활용품 수거 같은 잡수입 계약은 관리·용역 계약과 따로 본다 (isSideDeal)
-  const latest = new Map<string, AptAward>();
+  // 같은 단지·업종 계약 중 공고명이 비슷한(0.3 이상) 가장 최근 계약, 없으면 가장 최근 계약 (aptPairs 와 같은 기준)
+  const byKey = new Map<string, AptAward[]>();
   for (const a of awards) {
+    if (!a.prior.closedAt) continue;
     const k = `${a.key}|${isSideDeal(a.prior.title) ? 1 : 0}`;
-    const cur = latest.get(k);
-    if (!cur || (a.prior.closedAt ?? "") > (cur.prior.closedAt ?? "")) latest.set(k, a);
+    (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(a);
   }
+  for (const l of byKey.values()) l.sort((x, y) => (y.prior.closedAt ?? "").localeCompare(x.prior.closedAt ?? ""));
   let n = 0;
   for (const b of bids) {
-    const a = latest.get(`${b.aptCode}|${b.category}|${isSideDeal(b.title) ? 1 : 0}`);
+    const list = (byKey.get(`${b.aptCode}|${b.category}|${isSideDeal(b.title) ? 1 : 0}`) ?? []).filter((x) => x.no !== b.no);
+    const a = list.find((x) => aptTitleSim(x.prior.title, b.title) >= 0.3) ?? list[0];
     if (!a || a.no === b.no || !COMPARABLE.includes(b.category)) continue;
     b.prior = a.prior;
     n++;

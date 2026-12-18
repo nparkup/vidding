@@ -290,7 +290,7 @@ export function aptScorecard(records: AptPriceRecord[], window: { from: string; 
       if (!prior) continue;
       const mp = contractMonths(prior.prior.start, prior.prior.end), mc = contractMonths(r.prior.start, r.prior.end);
       const scale = mp && mc ? mc / mp : 1;
-      const f = forecastAptPrice(model, cat, r.award, prior.prior, scale);
+      const f = forecastAptPrice(model, cat, r.award, prior.prior, scale, day);
       if (!f) continue;
       const actual = r.prior.amount;
       const err = Math.abs(f.mid / actual - 1) * 100;

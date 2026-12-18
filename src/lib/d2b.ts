@@ -104,7 +104,16 @@ export interface D2bBidsFile {
   from?: string;
   /** 나라장터와 겹쳐 뺀 공고 수 */
   dupG2b?: number;
+  /**
+   * 사정율 표본 (입찰점수 예측 3-3): 발주기관(d2bAgencyKey)별 최근 4년 경쟁 계약의 예정가격 ÷ 공고 기초예비가격 × 100.
+   * [개찰일 YYYY-MM-DD, 사정율 %, 0 국내·1 시설], 최근 순. 진행 중 공고의 발주기관만
+   */
+  assess?: Record<string, D2bAssessRow[]>;
+  /** 국내·시설 전체 사정율 [25%, 50%, 75%]와 표본 수 (같은 기관 표본이 없을 때 참고) */
+  assessAll?: Partial<Record<"국내" | "시설", { q: [number, number, number]; n: number }>>;
 }
+
+export type D2bAssessRow = [date: string, ratio: number, side: 0 | 1];
 
 export const emptyD2b = (): D2bBidsFile => ({ builtAt: new Date().toISOString(), items: [], results: [], contracts: [] });
 

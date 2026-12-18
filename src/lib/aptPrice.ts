@@ -264,6 +264,8 @@ export const centerOf = (st: AptPriceStat) => st.center ?? st.median;
  */
 export const MIN_WAGE: Record<number, number> = { 2016: 6030, 2017: 6470, 2018: 7530, 2019: 8350, 2020: 8590, 2021: 8720, 2022: 9160, 2023: 9620, 2024: 9860, 2025: 10030, 2026: 10320, 2027: 10700 };
 const MW_LAG = 60 * 86_400_000;
+/** 최저임금 인상률을 따르는 업종 */
+const LABOR = new Set(["청소", "경비"]);
 const mwOf = (d: string) => {
   const y = new Date(Date.parse(d.slice(0, 10)) + MW_LAG).getUTCFullYear();
   const ys = Object.keys(MIN_WAGE).map(Number);
@@ -429,7 +431,7 @@ const hitScore = (c: number, ratios: number[]) => {
 };
 
 /**
- * 업종(묶음)마다 더 잘 맞는 방식을 고른다. 마지막 1년(splitAt 이후) 짝을 남겨 두고 그 앞 짝으로 만든 값 중
+ * 업종(묶음)마다 더 잘 맞는 방식을 고른다. 청소·경비는 최저임금 인상률. 마지막 1년(splitAt 이후) 짝을 남겨 두고 그 앞 짝으로 만든 값 중
  * ① 가장 많이 맞던 변화율(최빈) ② 변화율 가운데값 ③ 직전 금액 그대로(1) 가운데 남겨 둔 짝을 가장 많이 맞힌 방식을 쓴다.
  * (가장 많이 맞던 값이 해가 바뀌면 덜 맞는 업종이 있다: 정화조·소독·전기안전 등)
  */
@@ -438,37 +440,30 @@ function fitChecked(pairs: AptPair[], splitAt: string): Omit<AptPriceModel, "che
   const pre = aptFit(pairs.filter((p) => p.at < splitAt));
   const hold = pairs.filter((p) => p.at >= splitAt);
   const target = (p: AptPair) => p.raw / knownScale(p);
-  const mwResid = (ps: AptPair[]) => {
-    const xs = ps.filter((p) => sameScale(target(p))).map((p) => target(p) / minWageRatio(p.prevAt, p.at)).sort((a, b) => a - b);
-    return xs.length ? r4(quant(xs, 0.5)) : 1;
-  };
-  const allBefore = pairs.filter((p) => p.at < splitAt);
-  const choose = (st: AptPriceStat, preSt: AptPriceStat | undefined, h: AptPair[], preAll: AptPair[], all: AptPair[]) => {
+  const choose = (cat: string, st: AptPriceStat, preSt: AptPriceStat | undefined, h: AptPair[]) => {
+    // 청소·경비는 용역비 대부분이 인건비라 다음 낙찰이 그해 최저임금 인상률을 따라간다 (2026년 낙찰로 되짚어 보니
+    // 경비 5% 안 56% → 78%, 청소 75%). 해마다 인상률이 달라 지난 변화율보다 낫다
+    if (LABOR.has(cat)) { st.method = "최저임금"; st.mw = 1; st.center = undefined; return; }
     if (!preSt || h.length < 20) return;
-    const preMw = mwResid(preAll), mw = mwResid(all);
     // [방식, 남겨 둔 짝에 쓸 값(앞 짝으로 만든 값), 최종 값(모든 짝으로 만든 값)]
-    const cands: [NonNullable<AptPriceStat["method"]>, (p: AptPair) => number, number][] = [
-      ["직전 그대로", () => 1, 1],
-      ["최빈", () => centerOf(preSt), st.center ?? st.median],
-      ["가운데값", () => preSt.median, st.median],
-      ["반", () => (1 + centerOf(preSt)) / 2, r4((1 + (st.center ?? st.median)) / 2)],
-      ["최저임금", (p) => minWageRatio(p.prevAt, p.at) * preMw, mw],
+    const cands: [NonNullable<AptPriceStat["method"]>, number, number][] = [
+      ["직전 그대로", 1, 1],
+      ["최빈", centerOf(preSt), st.center ?? st.median],
+      ["가운데값", preSt.median, st.median],
+      ["반", (1 + centerOf(preSt)) / 2, r4((1 + (st.center ?? st.median)) / 2)],
     ];
     // 남겨 둔 짝을 실제 낙찰금액 5% 안으로 가장 많이 맞힌 방식 (같으면 앞쪽: 직전 그대로가 먼저)
     let best = cands[0], bestScore = -1;
     for (const c of cands) {
-      const v = h.reduce((n, p) => n + (Math.abs(c[1](p) / target(p) - 1) <= 0.05 ? 1 : 0), 0);
+      const v = h.reduce((n, p) => n + (Math.abs(c[1] / target(p) - 1) <= 0.05 ? 1 : 0), 0);
       if (v > bestScore) { best = c; bestScore = v; }
     }
     st.method = best[0];
-    if (best[0] === "최저임금") { st.mw = best[2]; st.center = undefined; } else st.center = best[2];
+    st.center = best[2];
   };
-  for (const [k, st] of Object.entries(model.byCat)) choose(st, pre.byCat[k], hold.filter((p) => p.cat === k), allBefore.filter((p) => p.cat === k), pairs.filter((p) => p.cat === k));
-  for (const [k, st] of Object.entries(model.byCatAward)) {
-    const f = (p: AptPair) => `${p.cat}|${p.award}` === k;
-    choose(st, pre.byCatAward[k], hold.filter(f), allBefore.filter(f), pairs.filter(f));
-  }
-  choose(model.all, pre.all, hold, allBefore, pairs);
+  for (const [k, st] of Object.entries(model.byCat)) choose(k, st, pre.byCat[k], hold.filter((p) => p.cat === k));
+  for (const [k, st] of Object.entries(model.byCatAward)) choose(k.split("|")[0], st, pre.byCatAward[k], hold.filter((p) => `${p.cat}|${p.award}` === k));
+  choose("", model.all, pre.all, hold);
   return model;
 }
 

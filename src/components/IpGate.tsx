@@ -2,6 +2,8 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+// 중계 서버 요청에 로그인 정보를 붙인다 (모듈을 읽는 순간 설치되어 화면들의 첫 요청보다 먼저 적용된다)
+import "@/lib/relayAuth";
 
 /** 통과 확인을 이 탭에서 10분 동안 다시 묻지 않는다 */
 const OK_KEY = "bm-ipok";

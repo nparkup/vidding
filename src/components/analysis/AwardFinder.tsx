@@ -1,5 +1,6 @@
 "use client";
 
+import { MemberOnlyNotice } from "@/components/MemberOnlyNotice";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnalysisUsageIntro } from "./AnalysisGate";
@@ -138,6 +139,7 @@ function G2bAwardFinder() {
   const left = found ? found.ids.length - found.next : 0;
   return (
     <div className="container-x py-8">
+      <MemberOnlyNotice what="낙찰 공고 찾기는" className="mb-4" />
       <AnalysisUsageIntro className="mb-4" />
       <form className="card grid grid-cols-1 gap-3 p-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_auto] sm:items-end sm:p-5" onSubmit={(e) => { e.preventDefault(); void search(cond); }}>
         <label className="min-w-0">

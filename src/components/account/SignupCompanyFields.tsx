@@ -105,7 +105,7 @@ export function SignupCompanyFields() {
                     </span>
                     <span className="mt-0.5 block text-xs text-ink-500">
                       {[
-                        h.wins ? `낙찰 ${h.wins.toLocaleString()}건` : "낙찰 없음",
+                        typeof h.wins !== "number" ? "" : h.wins ? `낙찰 ${h.wins.toLocaleString()}건` : "낙찰 없음",
                         h.last ? `최근 ${h.last.slice(0, 7).replace("-", ".")}` : "",
                         h.region ? `주 지역 ${h.region}` : "",
                       ].filter(Boolean).map((t, i) => <Fragment key={t}>{i ? " · " : ""}<span className="whitespace-nowrap">{t}</span></Fragment>)}

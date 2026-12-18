@@ -60,7 +60,7 @@ import { rankFiles } from "../../src/lib/nara/attachText";
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
 import { handleAdmin, readSiteConfig } from "./admin";
 import { matchRule, readIpRules } from "./ipblock";
-import { handleAccount, handleOAuthCallback, processDueWithdrawals } from "./account";
+import { handleAccount, handleOAuthCallback, memberOfToken, memberId, processDueWithdrawals, tokenOf } from "./account";
 import { purgeOAuth } from "./oauth";
 import { handlePayWebhook } from "./payments";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
@@ -128,6 +128,10 @@ interface Env {
   RL_API?: RateLimiter;
   /** 배점표 판독·같은 사업 판정이 하루에 Claude를 새로 부르는 상한 (기본 1500) */
   AI_DAILY_LIMIT?: string;
+  /** 로그인 회원 한 명이 하루에 쓸 수 있는 회원 전용 조회 수 (기본 2000, memberGate) */
+  MEMBER_DAILY_LIMIT?: string;
+  /** 로그인 쿠키 도메인 (wrangler.toml). 있으면 workers.dev 주소를 닫는다 */
+  COOKIE_SITE?: string;
   PRESENCE?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request | string): Promise<Response> } };
 }
 
@@ -276,6 +280,37 @@ export default {
   },
 };
 
+/** 로그인한 회원만 쓰는 조회 (memberGate). ?awardmeta 만 있는 요청(메인 누적 숫자)은 공개 */
+const MEMBER_ONLY = ["awards", "find", "patents", "perf", "aisheet", "relate", "likelycheck", "perfcheck", "reqcheck", "sheetverify"];
+
+/** 요청의 로그인 회원 (토큰·쿠키, 정지 회원 제외). 없으면 null. 같은 요청에서 두 번 읽지 않게 기억한다 */
+const memberMemo = new WeakMap<Request, Promise<Record<string, unknown> | null>>();
+function memberOfReq(req: Request, env: Env): Promise<Record<string, unknown> | null> {
+  let p = memberMemo.get(req);
+  if (!p) {
+    const token = tokenOf(req);
+    p = token && env.AWARDS
+      ? memberOfToken(token, env as never, env.AWARDS as never).then((r) => (r && r.status !== "suspended" ? r : null)).catch(() => null)
+      : Promise.resolve(null);
+    memberMemo.set(req, p);
+  }
+  return p;
+}
+
+/** 회원 전용 조회 확인. 통과면 null, 아니면 돌려줄 응답 내용 */
+async function memberGate(req: Request, env: Env): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  const rec = await memberOfReq(req, env);
+  if (!rec) return { status: 401, body: { error: "로그인한 회원만 이용할 수 있습니다.", code: "login-required", status: "login-required" } };
+  if (!env.METRICS) return null;
+  const limit = Number(env.MEMBER_DAILY_LIMIT) > 0 ? Number(env.MEMBER_DAILY_LIMIT) : 2000;
+  try {
+    const r = await metricsStub(env.METRICS).fetch("https://metrics/take", { method: "POST", body: JSON.stringify({ key: memberId(rec), limit }) });
+    const j = (await r.json()) as { ok?: boolean };
+    if (j.ok === false) return { status: 429, body: { error: "오늘 조회 한도를 모두 썼습니다. 내일 다시 이용해 주세요.", code: "member-daily", status: "error", reason: "오늘 조회 한도를 모두 썼습니다." } };
+  } catch { /* 지표 저장소가 안 되면 막지 않는다 */ }
+  return null;
+}
+
 async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
   {
     const origin = req.headers.get("Origin") ?? "";
@@ -287,6 +322,15 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...cors, ...extra } });
 
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Max-Age": "86400" } });
+    {
+      // 예전 주소(*.workers.dev)는 Cloudflare 보안 규칙(봇 차단·요청 한도)이 걸리지 않는 뒷문이라 닫는다. 사이트는 api.bidmatrix.co.kr 만 쓴다.
+      // 결제 알림·예전 메일의 수신 거부 링크는 계속 받는다. 사용자 도메인을 정하지 않은 환경(COOKIE_SITE 없음)에서는 막지 않는다
+      const host = new URL(req.url).hostname;
+      const sp = new URL(req.url).searchParams;
+      if (env.COOKIE_SITE && host.endsWith(".workers.dev") && !sp.has("pg-webhook") && !sp.has("mailoff")) {
+        return json({ error: "이 주소는 더 이상 쓰지 않습니다.", code: "moved" }, 403, { "Cache-Control": "no-store" });
+      }
+    }
     {
       // 접속 차단 IP (ipblock.ts, 관리자 화면에서 정함). 관리자·결제 알림·메일 작업은 막지 않는다
       const q = new URL(req.url).searchParams;
@@ -310,6 +354,22 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
       if (ip && rl && (await overLimit(rl, `${auth ? "auth" : ai ? "aiq" : q.has("find") ? "find" : "api"}:${ip}`))) {
         return json({ error: "요청이 너무 많습니다. 1분 뒤에 다시 시도해 주세요.", code: "rate-limit" }, 429, { "Retry-After": "60", "Cache-Control": "no-store" });
+      }
+    }
+    {
+      // 회원 전용 조회 (2026-12 무단 수집 방어): 업체별 낙찰 이력·업체 검색 통계·낙찰 공고 찾기 색인·특허·실적·판독/판정 요청은
+      // 로그인한 회원만 쓴다. 회원마다 하루 한도가 있어, 봇이 사람처럼 꾸며도 회원 한 명 몫 이상은 가져가지 못한다
+      const q = new URL(req.url).searchParams;
+      const gated = MEMBER_ONLY.some((k) => q.has(k)) && !(q.has("awardmeta") && !q.has("awards"));
+      if (gated) {
+        const g = await memberGate(req, env);
+        if (g) return json(g.body, g.status, { "Cache-Control": "no-store" });
+      } else if (q.has("corps") || (q.has("bizno") && !q.has("perf"))) {
+        // 비회원 업체 검색·사업자번호 조회는 가입 화면에서 쓰므로 열어 두되, 로그인류와 같은 좁은 한도로 센다
+        const ip = req.headers.get("CF-Connecting-IP") ?? "";
+        if (ip && !(await memberOfReq(req, env)) && (await overLimit(env.RL_AUTH, `anon:${ip}`))) {
+          return json({ error: "요청이 너무 많습니다. 1분 뒤에 다시 시도해 주세요.", code: "rate-limit" }, 429, { "Retry-After": "60", "Cache-Control": "no-store" });
+        }
       }
     }
     {
@@ -542,12 +602,17 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       if (!/^(meta\.json|d\/20\d{2}-\d{2}\/\d{1,3}\.json\.gz|p\/[on]\/\d{4}\.bin\.gz|n\/(\d{2}|xx)\/\d{2}\.json\.gz)$/.test(p)) return json({ error: "올바른 요청이 아닙니다." }, 400);
       const obj = env.AWARDS ? await env.AWARDS.get(`idx/find/${p}`) : null;
       if (!obj) return json({ error: "자료가 없습니다.", ready: false }, 404, { "Cache-Control": "public, max-age=300" });
-      return new Response(obj.body, { headers: { "Content-Type": p === "meta.json" ? "application/json; charset=utf-8" : "application/octet-stream", "Cache-Control": `public, max-age=${p === "meta.json" ? 600 : 3600}`, ...cors } });
+      return new Response(obj.body, { headers: { "Content-Type": p === "meta.json" ? "application/json; charset=utf-8" : "application/octet-stream", "Cache-Control": `private, max-age=${p === "meta.json" ? 600 : 3600}`, ...cors } });
     }
     if (sp.has("corps")) {
       try {
         const r = await searchCorps(env.AWARDS, (sp.get("corps") ?? "").slice(0, 40));
-        return json(r, r.error ? 400 : 200, { "Cache-Control": "public, max-age=3600" });
+        if (!(await memberOfReq(req, env))) {
+          // 비회원(가입 화면)은 이름·사업자번호 후보 10곳만. 낙찰 건수·순위 같은 통계는 회원에게만 준다
+          const hits = (r.hits ?? []).slice(0, 10).map((h) => ({ bizno: h.bizno, name: h.name, formerNames: h.formerNames, region: h.region }));
+          return json({ ...r, hits, limited: true }, r.error ? 400 : 200, { "Cache-Control": "private, max-age=600" });
+        }
+        return json(r, r.error ? 400 : 200, { "Cache-Control": "private, max-age=3600" });
       } catch (e) {
         return json({ error: (e as Error).message, ready: false, hits: [] }, 400);
       }
@@ -555,7 +620,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
     if (sp.has("awards") || sp.has("awardmeta")) {
       try {
         const r = await readAwards(env.AWARDS, sp.get("awards") ?? "", sp.get("biz") ?? "");
-        return json(r, 200, { "Cache-Control": "public, max-age=3600" });
+        return json(r, 200, { "Cache-Control": sp.has("awards") ? "private, max-age=3600" : "public, max-age=3600" });
       } catch (e) {
         return json({ error: (e as Error).message, ready: false }, 400);
       }

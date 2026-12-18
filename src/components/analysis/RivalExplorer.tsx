@@ -1,5 +1,6 @@
 "use client";
 
+import { MemberOnlyNotice } from "@/components/MemberOnlyNotice";
 import Link from "next/link";
 import { AnalysisGate, AnalysisUsageIntro } from "./AnalysisGate";
 import { corpUseKey } from "@/lib/analysisUsage";
@@ -134,6 +135,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
           <Link href="/account/business" className="text-sm font-semibold text-mint-600 hover:underline">사업자정보설정</Link>
         </div>
         <AnalysisUsageIntro className="mb-4" />
+        <MemberOnlyNotice what="우리 회사 진단은" className="mb-4" />
         {err && <p className="card p-6 text-sm text-coral">{err}</p>}
         {loading && <p className="card p-6 text-sm text-ink-400">10년치 낙찰을 찾는 중…</p>}
         {data && (
@@ -148,6 +150,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
   return (
     <div className="container-x grid gap-6 py-8 lg:grid-cols-[320px_1fr]">
       <aside className="min-w-0">
+        {!other && <MemberOnlyNotice what={mode === "mine" ? "우리 회사 진단은" : "경쟁사 낙찰 조회는"} className="mb-3" />}
         {other
           ? <SrcCorpSearch id="rival-no" src={src as OtherSrc} label={`${srcLabel(src)} 경쟁사 기업명`} value={input} onChange={setInput} onPick={(cid, name) => lookSrc(cid, name)} busy={loading} />
           : <CorpSearch id="rival-no" label={mode === "mine" ? "우리 회사 사업자등록번호 또는 기업명" : "경쟁사 사업자등록번호 또는 기업명"}

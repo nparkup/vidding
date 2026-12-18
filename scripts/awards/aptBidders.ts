@@ -14,7 +14,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { listLooksOk, parseResultDetail, parseResultList, type AptBidder, type AptResultRow } from "./aptBiddersParse";
+import { listLooksOk, listRowCount, parseResultDetail, parseResultList, type AptBidder, type AptResultRow } from "./aptBiddersParse";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 
 /** 저장 한 건 (짧은 키로 줄인다) */
@@ -35,11 +35,12 @@ export interface AptBidRec {
   cl?: string; wy?: string; kd?: string; r?: string; o?: string; m?: string; hh?: number; dg?: number;
 }
 export type AptBidShard = Record<string, AptBidRec>;
-interface State { months: Record<string, { rows: number; at: string }>; oldest?: string; updated?: string }
+interface State { v?: number; months: Record<string, { rows: number; at: string }>; oldest?: string; updated?: string }
 
 const BASE = process.env.APT_BIDDERS_BASE || "https://www.k-apt.go.kr";
 const KEY = (year: string) => `apt/bidders/${year}.json.gz`;
 const STATE_KEY = "apt/bidders/state.json";
+const STATE_V = 2;
 const MAX_MS = Math.min(340, Number(process.env.MAX_MINUTES || 330)) * 60_000;
 const GAP_MS = Math.max(2000, Number(process.env.APT_BIDDERS_GAP_MS || 2000));
 const SAVE_EVERY = 10 * 60_000;
@@ -106,7 +107,9 @@ async function listRange(from: string, to: string): Promise<AptResultRow[]> {
     if (!listLooksOk(html)) throw new Error(`목록 화면이 예상과 다름 (${from}~${to} ${page}쪽)`);
     const rows = parseResultList(html);
     for (const r of rows) out.set(r.no, r);
-    if (rows.length < PAGE) break;
+    const n = listRowCount(html);
+    if (rows.length < n) console.log(`목록 ${from}~${to} ${page}쪽: 줄 ${n} 중 ${n - rows.length}줄 못 읽음`);
+    if (n < PAGE) break;
   }
   return [...out.values()];
 }
@@ -198,6 +201,9 @@ async function main() {
   if (used && used > R2_STOP_BYTES) throw new Error(`R2 버킷 ${(used / 1e9).toFixed(2)}GB — 5GB 전 승인 규칙으로 멈춤`);
   const stateBuf = await r2Get(STATE_KEY);
   const state: State = stateBuf ? JSON.parse(stateBuf.toString()) : { months: {} };
+  // v2: 첫 실행(v 없음)은 목록 첫 쪽만 읽고 민간 전자입찰 번호(kg2b_)를 빠뜨려 달 기록을 다시 채운다.
+  // 이미 받은 상세는 저장소에 있어 다시 받지 않는다.
+  if (state.v !== STATE_V) { state.months = {}; delete state.oldest; state.v = STATE_V; }
   // 보관 기간이 지난 해 파일·달 기록은 지운다 (해가 바뀐 첫 실행에서)
   for (const m of Object.keys(state.months)) if (m < FIRST_MONTH) delete state.months[m];
   if (state.oldest && state.oldest < FIRST_MONTH) state.oldest = FIRST_MONTH;

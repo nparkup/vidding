@@ -444,11 +444,18 @@ function fitChecked(pairs: AptPair[], splitAt: string): Omit<AptPriceModel, "che
   const pre = aptFit(pairs.filter((p) => p.at < splitAt));
   const hold = pairs.filter((p) => p.at >= splitAt);
   const target = (p: AptPair) => p.raw / knownScale(p);
-  const choose = (cat: string, st: AptPriceStat, preSt: AptPriceStat | undefined, h: AptPair[]) => {
+  const choose = (cat: string, st: AptPriceStat, preSt: AptPriceStat | undefined, h: AptPair[], k0?: string) => {
     // 청소·경비는 용역비 대부분이 인건비라 다음 낙찰이 그해 최저임금 인상률을 따라간다 (2026년 낙찰로 되짚어 보니
     // 경비 5% 안 56% → 78%, 청소 75%). 해마다 인상률이 달라 지난 변화율보다 낫다
     if (LABOR.has(cat)) { st.method = "최저임금"; st.mw = 1; st.center = undefined; return; }
-    if (!preSt || h.length < 20) return;
+    // 맞춰 볼 짝이 모자라면 업종에서 고른 방식을 따르고, 업종도 없으면 직전 금액 그대로
+    if (!preSt || h.length < 20) {
+      const m = (k0 ? model.byCat[cat]?.method : undefined) ?? "직전 그대로";
+      const own = st.center ?? st.median;
+      st.method = m;
+      st.center = m === "최빈" ? own : m === "가운데값" ? st.median : m === "반" ? r4((1 + own) / 2) : 1;
+      return;
+    }
     // [방식, 남겨 둔 짝에 쓸 값(앞 짝으로 만든 값), 최종 값(모든 짝으로 만든 값)]
     const cands: [NonNullable<AptPriceStat["method"]>, number, number][] = [
       ["직전 그대로", 1, 1],
@@ -469,7 +476,7 @@ function fitChecked(pairs: AptPair[], splitAt: string): Omit<AptPriceModel, "che
     st.center = best[2];
   };
   for (const [k, st] of Object.entries(model.byCat)) choose(k, st, pre.byCat[k], hold.filter((p) => p.cat === k));
-  for (const [k, st] of Object.entries(model.byCatAward)) choose(k.split("|")[0], st, pre.byCatAward[k], hold.filter((p) => `${p.cat}|${p.award}` === k));
+  for (const [k, st] of Object.entries(model.byCatAward)) choose(k.split("|")[0], st, pre.byCatAward[k], hold.filter((p) => `${p.cat}|${p.award}` === k), k);
   choose("", model.all, pre.all, hold);
   return model;
 }

@@ -25,3 +25,4 @@ console.log(`RES 전체: 예전 5% ${pc(o.check.all.within5)} n${o.check.all.n} 
 console.log(`RES 최종 모델 ${Object.entries(buildAptPriceModel(recs, "2027-01-01").byCat).map(([k, v]) => `${k}:${v.method}${v.method === "최저임금" ? `×${v.mw}` : ` ${v.center}`}`).join(", ")}`);
 // rerun
 // rerun2
+// rerun3

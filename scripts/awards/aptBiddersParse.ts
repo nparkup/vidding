@@ -79,12 +79,17 @@ function rowsOf(table: string): string[][] {
 export const listLooksOk = (html: string) => /goView\(/.test(html) || /tbl_noData|입찰 정보가 존재\s*하지 않습니다/.test(html);
 
 /** 목록 화면 HTML → 줄들 (옛 자료는 입찰번호가 짧은 숫자) */
+/** 목록 한 쪽의 줄 수 (번호 형식과 관계없이 goView가 있는 줄) */
+export const listRowCount = (html: string) =>
+  [...(html.match(/<tbody\b[^>]*>[\s\S]*?<\/tbody>/gi) ?? []).join("").matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].filter((m) => /goView\(/.test(m[1])).length;
+
 export function parseResultList(html: string): AptResultRow[] {
   const out: AptResultRow[] = [];
   const body = html.match(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/gi) ?? [];
   for (const tb of body) {
     for (const r of tb.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
-      const no = r[1].match(/goView\(\s*'(\d+)'/)?.[1];
+      // K-apt 번호(숫자)와 민간 전자입찰 번호(kg2b_116953 같은 형식) 모두
+      const no = r[1].match(/goView\(\s*'([A-Za-z0-9_-]+)'/)?.[1];
       if (!no) continue;
       const c = [...r[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => text(m[1]));
       if (c.length < 9) continue;

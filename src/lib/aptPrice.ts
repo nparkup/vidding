@@ -26,8 +26,13 @@ export interface AptPriceStat {
    * 직전 금액 그대로(1)가 가장 잘 맞는 분야는 1이 된다. 예전 자료에는 없을 수 있다.
    */
   center?: number;
-  /** 업종마다 고른 방식: 가장 많이 맞던 변화율(최빈)·변화율 가운데값·직전 금액 그대로 (예전 자료에는 없다) */
-  method?: "최빈" | "가운데값" | "직전 그대로";
+  /**
+   * 업종마다 고른 방식 (예전 자료에는 없다): 가장 많이 맞던 변화율(최빈)·변화율 가운데값·최빈과 1의 가운데(반)·
+   * 직전 금액 그대로·최저임금 인상률(직전 계약 해 → 이번 계약 해 최저임금 비율 × mw)
+   */
+  method?: "최빈" | "가운데값" | "반" | "직전 그대로" | "최저임금";
+  /** method 가 최저임금일 때 곱하는 업종 보정 (과거 짝의 실제 비율 ÷ 최저임금 비율 가운데값) */
+  mw?: number;
   /** 10%·90% 지점 (예상 구간) */
   low: number;
   high: number;
@@ -93,6 +98,8 @@ export interface AptPriceForecast {
   high: number;
   /** 직전 계약 대비 규모 배율 (1 = 같음, 2 = 1년 → 2년 등) */
   scale: number;
+  /** 적용한 변화율 (예상 = 직전 × scale × rate). 최저임금 방식이면 공고마다 다르다 */
+  rate: number;
   stat: AptPriceStat;
   /** 어느 묶음 비율을 썼는지 (예: "청소·적격심사", "청소", "전체 분야") */
   basis: string;
@@ -110,13 +117,15 @@ function pick(model: AptPriceModel, category: string, award?: string): [AptPrice
  * 직전 계약금액으로 예상 낙찰금액을 낸다. scale 은 직전 대비 이번 계약 규모 배율이다
  * (기본 1 = 기간·범위가 직전과 같음. 1년 → 2년이면 2).
  */
-export function forecastAptPrice(model: AptPriceModel, category: string, award: string | undefined, prior: Pick<AptPrior, "amount">, scale = 1): AptPriceForecast | undefined {
+export function forecastAptPrice(model: AptPriceModel, category: string, award: string | undefined, prior: Pick<AptPrior, "amount" | "closedAt">, scale = 1, closeAt?: string): AptPriceForecast | undefined {
   if (!(prior.amount > 0) || !(scale > 0)) return undefined;
   const [stat, basis] = pick(model, category, award);
   const total = prior.amount * scale;
   const cc = model.check.byCat[category];
+  const rate = rateOf(stat, prior.closedAt, closeAt);
   return {
-    mid: total * centerOf(stat),
+    mid: total * rate,
+    rate,
     low: total * stat.low,
     high: total * stat.high,
     scale,
@@ -168,7 +177,7 @@ export function ownMonths(p: Pick<AptPrior, "start" | "end" | "title">): number 
 export type MonthsFrom = "계약기간" | "공고명" | "공고 내용" | "공고문 첨부" | "입찰 간격" | "직접 입력" | "직전과 같다고 봄";
 
 /**
- * 직전 계약과 이번 공고의 계약기간. 직전은 공지의 기간 → 공고명 → 직전 입찰에서 이번 입찰까지 간격,
+ * 직전 계약과 이번 공고의 계약기간. 직전은 공지의 기간 → 공고명 → 직전 입찰에서 이번 입찰까지 간격(12·24·36개월에 딱 맞을 때),
  * 이번은 공고 내용·공고명 → 모르면 직전과 같다고 본다.
  */
 export function aptPeriods(prior: Pick<AptPrior, "start" | "end" | "title" | "closedAt"> | undefined, bid: { title: string; content?: string; closeAt: string }): {
@@ -178,7 +187,8 @@ export function aptPeriods(prior: Pick<AptPrior, "start" | "end" | "title" | "cl
   if (prior) {
     const c = contractMonths(prior.start, prior.end);
     const t = c ? undefined : aptTitleMonths(prior.title);
-    const g = c || t ? undefined : gapMonths(prior.closedAt, bid.closeAt);
+    // 간격은 12·24·36개월에 딱 맞을 때만 쓴다 (되짚어 보기에서 들쭉날쭉한 간격은 오히려 덜 맞았다)
+    const g = c || t ? undefined : strictGap(prior.closedAt, bid.closeAt);
     p = c ?? t ?? g;
     pf = c ? "계약기간" : t ? "공고명" : g ? "입찰 간격" : undefined;
   }
@@ -248,6 +258,29 @@ function bestCenter(s: number[]): number {
 
 export const centerOf = (st: AptPriceStat) => st.center ?? st.median;
 
+/**
+ * 최저임금(시급, 원). 청소·경비처럼 인건비가 대부분인 계약은 다음 낙찰금액이 최저임금 인상률을 따라간다.
+ * 해마다 7~8월에 다음 해 금액이 정해지면 한 줄 더한다 (2027년 10,700원: 2026-07 최저임금위원회 의결).
+ */
+export const MIN_WAGE: Record<number, number> = { 2016: 6030, 2017: 6470, 2018: 7530, 2019: 8350, 2020: 8590, 2021: 8720, 2022: 9160, 2023: 9620, 2024: 9860, 2025: 10030, 2026: 10320, 2027: 10700 };
+const MW_LAG = 60 * 86_400_000;
+const mwOf = (d: string) => {
+  const y = new Date(Date.parse(d.slice(0, 10)) + MW_LAG).getUTCFullYear();
+  const ys = Object.keys(MIN_WAGE).map(Number);
+  return MIN_WAGE[Math.min(Math.max(y, Math.min(...ys)), Math.max(...ys))];
+};
+/** 직전 입찰 → 이번 입찰 사이 최저임금 비율 (입찰 두 달 뒤 계약이 시작된다고 보고 그 해 최저임금을 쓴다) */
+export function minWageRatio(from?: string, to?: string): number {
+  if (!from || !to) return 1;
+  const a = mwOf(from), b = mwOf(to);
+  return a && b ? b / a : 1;
+}
+/** 묶음 방식대로 이번 공고에 적용할 변화율 */
+export function rateOf(st: AptPriceStat, from?: string, to?: string): number {
+  if (st.method === "최저임금") return r4(minWageRatio(from, to ?? new Date().toISOString()) * (st.mw ?? 1));
+  return centerOf(st);
+}
+
 function stat(ratios: number[]): AptPriceStat {
   const s = ratios.filter(sameScale).sort((a, b) => a - b);
   const n = ratios.length || 1;
@@ -289,9 +322,9 @@ export function aptTitleSim(a: string, b: string): number {
 export interface AptPairOpts {
   /** 계약기간 맞추기: none = 안 맞춤(예전), own = 공지 기간·공고명으로 둘 다 알 때만, strict = 거기에 12·24·36개월에 딱 맞는 입찰 간격, gap = 모든 입찰 간격 */
   period?: "none" | "own" | "strict" | "gap";
-  /** 직전 계약을 공고명이 이만큼 비슷한 것 중 가장 최근으로 고른다 (0 = 가장 최근 계약) */
+  /** 직전 계약을 공고명이 이만큼 비슷한 것 중 가장 최근으로 고른다 (0 = 가장 최근 계약, 기본 0.3: 되짚어 보기에서 위탁관리·소독이 조금 나아짐) */
   sim?: number;
-  /** 비슷한 게 없으면 가장 최근 계약을 쓴다 */
+  /** 비슷한 게 없으면 가장 최근 계약을 쓴다 (기본 켬) */
   fallback?: boolean;
 }
 
@@ -305,7 +338,7 @@ export function strictGap(from?: string, to?: string): number | undefined {
 
 /** 같은 단지·분야에서 시간순으로 이어진 (직전 계약 → 다음 낙찰) 짝 */
 export function aptPairs(records: AptPriceRecord[], opt: AptPairOpts = {}): AptPair[] {
-  const { period = "own", sim = 0, fallback = false } = opt;
+  const { period = "own", sim = 0.3, fallback = true } = opt;
   const byKey = new Map<string, AptPriceRecord[]>();
   const seen = new Set<string>();
   for (const r of records) {
@@ -368,7 +401,7 @@ const NO_CHECK = { cutoff: "", all: {} as AptPriceCheck, byCat: {} };
 export function errOf(model: Omit<AptPriceModel, "check">, t: AptPair) {
   const [st] = pick({ ...model, check: NO_CHECK }, t.cat, t.award);
   const k = knownScale(t);
-  return { st, k, err: Math.abs((k * centerOf(st)) / t.raw - 1), naive: Math.abs(1 / t.raw - 1) };
+  return { st, k, err: Math.abs((k * rateOf(st, t.prevAt, t.at)) / t.raw - 1), naive: Math.abs(1 / t.raw - 1) };
 }
 
 function checkOf(model: Omit<AptPriceModel, "check">, tests: AptPair[]): AptPriceCheck {
@@ -405,21 +438,37 @@ function fitChecked(pairs: AptPair[], splitAt: string): Omit<AptPriceModel, "che
   const pre = aptFit(pairs.filter((p) => p.at < splitAt));
   const hold = pairs.filter((p) => p.at >= splitAt);
   const target = (p: AptPair) => p.raw / knownScale(p);
-  const choose = (st: AptPriceStat, preSt: AptPriceStat | undefined, ratios: number[]) => {
-    if (!preSt || ratios.length < 20) return;
-    const cands: [AptPriceStat["method"], number, number][] = [
-      ["최빈", centerOf(preSt), st.center ?? st.median],
-      ["가운데값", preSt.median, st.median],
-      ["직전 그대로", 1, 1],
-    ];
-    let best = cands[0], bestScore = -1;
-    for (const c of cands) { const v = hitScore(c[1], ratios); if (v > bestScore) { best = c; bestScore = v; } }
-    st.method = best[0];
-    st.center = best[2];
+  const mwResid = (ps: AptPair[]) => {
+    const xs = ps.filter((p) => sameScale(target(p))).map((p) => target(p) / minWageRatio(p.prevAt, p.at)).sort((a, b) => a - b);
+    return xs.length ? r4(quant(xs, 0.5)) : 1;
   };
-  for (const [k, st] of Object.entries(model.byCat)) choose(st, pre.byCat[k], hold.filter((p) => p.cat === k).map(target));
-  for (const [k, st] of Object.entries(model.byCatAward)) choose(st, pre.byCatAward[k], hold.filter((p) => `${p.cat}|${p.award}` === k).map(target));
-  choose(model.all, pre.all, hold.map(target));
+  const allBefore = pairs.filter((p) => p.at < splitAt);
+  const choose = (st: AptPriceStat, preSt: AptPriceStat | undefined, h: AptPair[], preAll: AptPair[], all: AptPair[]) => {
+    if (!preSt || h.length < 20) return;
+    const preMw = mwResid(preAll), mw = mwResid(all);
+    // [방식, 남겨 둔 짝에 쓸 값(앞 짝으로 만든 값), 최종 값(모든 짝으로 만든 값)]
+    const cands: [NonNullable<AptPriceStat["method"]>, (p: AptPair) => number, number][] = [
+      ["직전 그대로", () => 1, 1],
+      ["최빈", () => centerOf(preSt), st.center ?? st.median],
+      ["가운데값", () => preSt.median, st.median],
+      ["반", () => (1 + centerOf(preSt)) / 2, r4((1 + (st.center ?? st.median)) / 2)],
+      ["최저임금", (p) => minWageRatio(p.prevAt, p.at) * preMw, mw],
+    ];
+    // 남겨 둔 짝을 실제 낙찰금액 5% 안으로 가장 많이 맞힌 방식 (같으면 앞쪽: 직전 그대로가 먼저)
+    let best = cands[0], bestScore = -1;
+    for (const c of cands) {
+      const v = h.reduce((n, p) => n + (Math.abs(c[1](p) / target(p) - 1) <= 0.05 ? 1 : 0), 0);
+      if (v > bestScore) { best = c; bestScore = v; }
+    }
+    st.method = best[0];
+    if (best[0] === "최저임금") { st.mw = best[2]; st.center = undefined; } else st.center = best[2];
+  };
+  for (const [k, st] of Object.entries(model.byCat)) choose(st, pre.byCat[k], hold.filter((p) => p.cat === k), allBefore.filter((p) => p.cat === k), pairs.filter((p) => p.cat === k));
+  for (const [k, st] of Object.entries(model.byCatAward)) {
+    const f = (p: AptPair) => `${p.cat}|${p.award}` === k;
+    choose(st, pre.byCatAward[k], hold.filter(f), allBefore.filter(f), pairs.filter(f));
+  }
+  choose(model.all, pre.all, hold, allBefore, pairs);
   return model;
 }
 

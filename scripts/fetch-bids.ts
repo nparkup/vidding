@@ -32,7 +32,7 @@ import type { AwardCount } from "../src/lib/awards/format";
 import { buildRateRows, type RateTable } from "../src/lib/rateTable";
 import { makeAiInputs } from "./aiSheets";
 import { fetchPreSpecs } from "../src/lib/nara/preSpec";
-import { attachAptFileNames, attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptInfo, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
+import { attachAptFileNames, attachAptNoticeMonths, attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptInfo, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward } from "../src/lib/kapt/client";
 import { attachRefBases, refInfoCodes } from "../src/lib/kapt/refBase";
 import { loadEntrants, toEntrants } from "./awards/aptEntrantsStore";
 import { aptAnalysis, d2bAnalysis, nuriAnalysis, type SrcAnalysisData } from "../src/lib/nara/srcAnalysis";
@@ -111,6 +111,13 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
     } catch (e) {
       console.warn("공동주택 첨부 파일명 건너뜀:", e instanceof Error ? e.message : e);
     }
+    // 이번 계약기간: 공고 내용 → 공고문 첨부 (예측 업종만, 직전 계약과 기간이 다르면 예상 금액을 맞춘다)
+    try {
+      const nm = await attachAptNoticeMonths(items, (b) => COMPARABLE.includes(b.category));
+      console.log(`공동주택 이번 계약기간: 공고 내용 ${nm.content}건·공고문 첨부 ${nm.file}건 (이번에 첨부 읽은 공고 ${nm.asked}건, 실패 ${nm.failed}건)`);
+    } catch (e) {
+      console.warn("공동주택 이번 계약기간 건너뜀:", e instanceof Error ? e.message : e);
+    }
     // 낙찰 결과로 본 예측 (아파트 예측): 같은 단지 지난 계약·비슷한 낙찰·응찰 업체 수·참가 예상 기업
     try {
       const h = await attachAptHistory(items, prev);
@@ -133,6 +140,7 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
     }
     // 입찰가격 예측: 지난해까지의 (직전 계약 → 다음 낙찰) 짝으로 비율을 만들고 올해 낙찰로 맞춰 본다
     const pricing = prev.length ? buildAptPriceModel(prev, `${new Date(Date.now() + 9 * 3600e3).getUTCFullYear()}-01-01`) : undefined;
+    if (pricing) console.log(`공동주택 입찰가격 방식: ${Object.entries(pricing.byCat).map(([k, v]) => `${k} ${v.method}${v.method === "최저임금" ? `×${v.mw}` : ` ${v.center ?? v.median}`}`).join(", ")} · 모든 짝 5% 안 ${((pricing.check.every?.within5 ?? 0) * 100).toFixed(1)}%`);
     if (pricing) console.log(`공동주택 입찰가격 예측: 짝 ${pricing.pairs.toLocaleString()}개, 검증 ${pricing.check.all.n.toLocaleString()}건 구간 적중 ${(pricing.check.all.inRange * 100).toFixed(1)}%, 3% 안 ${((pricing.check.all.within3 ?? 0) * 100).toFixed(1)}% (직전 금액 그대로 ${((pricing.check.all.naive3 ?? 0) * 100).toFixed(1)}%), 10% 안 ${(pricing.check.all.within10 * 100).toFixed(1)}% (직전 금액 그대로 ${(pricing.check.all.naive10 * 100).toFixed(1)}%), 오차 가운데값 ${(pricing.check.all.medianError * 100).toFixed(1)}%, 분야별 3% 안 ${Object.entries(pricing.check.byCat).map(([k, c]) => `${k} ${((c.within3 ?? 0) * 100).toFixed(0)}%(직전 ${((c.naive3 ?? 0) * 100).toFixed(0)}%)·10% 안 ${(c.within10 * 100).toFixed(0)}%(직전 ${(c.naive10 * 100).toFixed(0)}%)/${c.n}`).join(' ')}`);
     aptBids = { builtAt: new Date().toISOString(), items, awards, privates, pricing };
     const by = (k: string) => items.filter((b) => b.category === k).length;

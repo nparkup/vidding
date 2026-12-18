@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { aptDetailUrl, aptFileUrl, type AptBid, type AptBidsFile, type AptHistory } from "@/lib/apt";
-import { aptPeriods, centerOf, forecastAptPrice, type MonthsFrom } from "@/lib/aptPrice";
+import { aptPeriods, forecastAptPrice, type MonthsFrom } from "@/lib/aptPrice";
 import { shortDate, won, wonFull } from "@/lib/format";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { CloseDdayBadge } from "../Badges";
@@ -196,7 +196,7 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
   const pm = Math.min(60, digits(priorMonths)) || auto.prior;
   const nm = Math.min(60, digits(months)) || (auto.nowFrom === "직전과 같다고 봄" ? pm : auto.now);
   const k = pm && nm ? nm / pm : 1;
-  const f = bid && model && prior && PRICEABLE.has(bid.category) ? forecastAptPrice(model, bid.category, bid.award, prior, k) : undefined;
+  const f = bid && model && prior && PRICEABLE.has(bid.category) ? forecastAptPrice(model, bid.category, bid.award, prior, k, bid.closeAt) : undefined;
   const rec = f ? round(f.mid) : 0;
   const myAmount = amount ?? rec;
 
@@ -314,7 +314,7 @@ null
   const comp = bid.history?.competition;
   const tiles: SummaryTile[] = [
     f
-      ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `${ref ? "기준 금액" : "직전 계약"}${f.scale !== 1 ? ` (계약기간 ${pm}→${nm}개월 맞춤)` : ""} 대비 ${signed(centerOf(f.stat))}` }
+      ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `${ref ? "기준 금액" : "직전 계약"}${f.scale !== 1 ? ` (계약기간 ${pm}→${nm}개월 맞춤)` : ""} 대비 ${signed(f.rate)}` }
       : { label: "예상 낙찰금액", value: "예측하지 않음", tone: "muted", sub: PRICEABLE.has(bid.category) ? `직전 계약금액을 ${flow ? "3-1" : "2번"}에 넣으면 계산합니다.` : `${bid.category} 공고는 예측 대상이 아닙니다.` },
     f
       ? { label: "예상 구간 (과거 낙찰 10~90%)", value: <span className="text-base">{wonFull(round(f.low))} ~ {wonFull(round(f.high))}</span>, tone: "ink", sub: `${signed(f.stat.low)} ~ ${signed(f.stat.high)}` }

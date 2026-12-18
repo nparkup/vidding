@@ -185,9 +185,9 @@ const TYPICAL: Partial<Record<AptCategory, [number, number]>> = { "주택관리(
  * 계약기간 변경 팝업에서 넣을 수 있는 범위. 공고 내용에 계약기간이 있으면 그 값으로 고정하고,
  * 없으면 업종의 보통 범위(용역 6~36개월, 위탁관리 12~36개월)에 같은 단지 지난 계약기간을 더해 넓힌다.
  */
-export function aptPeriodRange(b: Pick<AptBid, "category" | "title" | "content" | "history" | "prior">, monthsOf: (s?: string, e?: string) => number | undefined): { min: number; max: number; now?: number; basis: string } {
-  const now = aptNoticeMonths(`${b.title}\n${b.content ?? ""}`);
-  if (now) return { min: now, max: now, now, basis: `공고 내용의 계약기간 ${now}개월` };
+export function aptPeriodRange(b: Pick<AptBid, "category" | "title" | "content" | "history" | "prior" | "months" | "monthsFrom">, monthsOf: (s?: string, e?: string) => number | undefined): { min: number; max: number; now?: number; basis: string } {
+  const now = b.months ?? aptNoticeMonths(`${b.title}\n${b.content ?? ""}`);
+  if (now) return { min: now, max: now, now, basis: `${b.monthsFrom === "공고문 첨부" ? "공고문 첨부" : "공고 내용"}의 계약기간 ${now}개월` };
   let [min, max] = TYPICAL[b.category] ?? [6, 36];
   const past = [b.prior && monthsOf(b.prior.start, b.prior.end), ...(b.history?.same ?? []).map((d) => monthsOf(d.start, d.end))].filter((x): x is number => !!x);
   const [t0, t1] = [min, max];

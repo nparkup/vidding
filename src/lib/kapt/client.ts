@@ -1,6 +1,6 @@
 import "server-only";
 import { aptNoticeMonths, isSideDeal, type AptBid, type AptCategory, type AptPrior } from "../apt";
-import type { AptPriceRecord } from "../aptPrice";
+import { aptTitleSim, type AptPriceRecord } from "../aptPrice";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mapLimit } from "../nara/client";
@@ -410,15 +410,18 @@ export const COMPARABLE: AptCategory[] = ["청소", "경비", "소독", "승강�
 /** 같은 단지·같은 분야의 가장 최근 낙찰·수의계약을 공고에 붙인다. 붙인 건수를 돌려준다 */
 export function attachPriors(bids: AptBid[], awards: AptAward[]): number {
   // 광고물·재활용품 수거 같은 잡수입 계약은 관리·용역 계약과 따로 본다 (isSideDeal)
-  const latest = new Map<string, AptAward>();
+  // 같은 단지·업종 계약 중 공고명이 비슷한(0.3 이상) 가장 최근 계약, 없으면 가장 최근 계약 (aptPairs 와 같은 기준)
+  const byKey = new Map<string, AptAward[]>();
   for (const a of awards) {
+    if (!a.prior.closedAt) continue;
     const k = `${a.key}|${isSideDeal(a.prior.title) ? 1 : 0}`;
-    const cur = latest.get(k);
-    if (!cur || (a.prior.closedAt ?? "") > (cur.prior.closedAt ?? "")) latest.set(k, a);
+    (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(a);
   }
+  for (const l of byKey.values()) l.sort((x, y) => (y.prior.closedAt ?? "").localeCompare(x.prior.closedAt ?? ""));
   let n = 0;
   for (const b of bids) {
-    const a = latest.get(`${b.aptCode}|${b.category}|${isSideDeal(b.title) ? 1 : 0}`);
+    const list = (byKey.get(`${b.aptCode}|${b.category}|${isSideDeal(b.title) ? 1 : 0}`) ?? []).filter((x) => x.no !== b.no);
+    const a = list.find((x) => aptTitleSim(x.prior.title, b.title) >= 0.3) ?? list[0];
     if (!a || a.no === b.no || !COMPARABLE.includes(b.category)) continue;
     b.prior = a.prior;
     n++;

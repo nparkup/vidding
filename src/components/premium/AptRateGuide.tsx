@@ -1,7 +1,7 @@
 "use client";
 
 import type { AptBid, AptPastDeal } from "@/lib/apt";
-import { centerOf, contractMonths, type AptPriceCheck, type AptPriceForecast, type MonthsFrom } from "@/lib/aptPrice";
+import { contractMonths, type AptPriceCheck, type AptPriceForecast, type MonthsFrom } from "@/lib/aptPrice";
 import { wonFull } from "@/lib/format";
 import { Block, Tile, type TileProps } from "./BidRateGuide";
 
@@ -12,7 +12,9 @@ const digits = (v: string) => Number(v.replace(/[^\d]/g, "")) || 0;
 const METHOD: Record<string, string> = {
   최빈: "과거 낙찰이 가장 많이 맞던 변화율",
   가운데값: "과거 낙찰 변화율의 가운데 값",
+  반: "가장 많이 맞던 변화율의 절반만 적용",
   "직전 그대로": "직전 금액 그대로 (이 업종은 변화율을 적용하면 오히려 덜 맞았습니다)",
+  최저임금: "직전 계약 해에서 이번 계약 해까지의 최저임금 인상률 (인건비가 대부분인 업종이라 가장 잘 맞았습니다)",
 };
 
 export interface AptPeriodView {
@@ -67,7 +69,7 @@ export function AptRateGuide({
       ? { label: `직전 계약 (이번 계약기간으로 맞춤)`, value: wonFull(round(scaled)), rate: f.scale !== 1 ? `${wonFull(prior.amount)} × ${Math.round(f.scale * 1000) / 1000}배 (${pm}개월 → ${nm}개월)` : `${priorLabel} 그대로 (기간 같음)`, note: "같은 단지 직전 계약을 이번 계약기간 기준으로 바꾼 금액입니다." }
       : { label: "직전 계약 (이번 계약기간으로 맞춤)", empty: "자료 없음", note: "같은 단지·같은 업종 직전 계약이 없습니다. 아래 1에 직전 계약금액을 넣으면 계산합니다." },
     f
-      ? { label: "예상 낙찰금액", value: wonFull(rec), rate: `직전 계약(기간 맞춤) 대비 ${signed(centerOf(f.stat))}`, note: `${f.basis} 낙찰 ${f.stat.n.toLocaleString("ko-KR")}건의 변화율로 낸 값입니다.` }
+      ? { label: "예상 낙찰금액", value: wonFull(rec), rate: `직전 계약(기간 맞춤) 대비 ${signed(f.rate)}`, note: `${f.basis} 낙찰 ${f.stat.n.toLocaleString("ko-KR")}건의 변화율로 낸 값입니다.` }
       : { label: "예상 낙찰금액", empty: "계산 전", note: "직전 계약금액이 있어야 계산합니다." },
     f
       ? { label: "과거 낙찰 구간 (10~90%)", value: `${wonFull(lo)} ~ ${wonFull(hi)}`, rate: `${signed(f.stat.low)} ~ ${signed(f.stat.high)}`, note: "비슷한 계약의 다음 낙찰이 대부분 들어온 범위입니다." }
@@ -81,7 +83,7 @@ export function AptRateGuide({
   const status = !f || !amount ? undefined
     : amount < lo ? { tone: "text-coral", text: `과거 낙찰 구간보다 ${wonFull(lo - amount)} 낮습니다. 적격심사라면 가격 외 점수와 과업 수행 가능 여부를 함께 확인하세요.` }
     : amount > hi ? { tone: "text-coral", text: `과거 낙찰 구간보다 ${wonFull(amount - hi)} 높아 낙찰 가능성이 크게 떨어집니다.` }
-    : { tone: "text-mint-700", text: `과거 낙찰 구간 안입니다. 예상 낙찰금액보다 ${amount >= rec ? `${wonFull(amount - rec)} 높습니다` : `${wonFull(rec - amount)} 낮습니다`}.` };
+    : { tone: "text-mint-700", text: `과거 낙찰 구간 안입니다. ${amount === rec ? "예상 낙찰금액과 같습니다" : `예상 낙찰금액보다 ${amount > rec ? `${wonFull(amount - rec)} 높습니다` : `${wonFull(rec - amount)} 낮습니다`}`}.` };
 
   const flow = (bid.history?.same ?? []).filter((d) => d.amount > 0).slice(0, 5);
 
@@ -121,13 +123,13 @@ export function AptRateGuide({
             <>
               <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Stat k="계약기간 보정" v={f.scale !== 1 ? `× ${Math.round(f.scale * 1000) / 1000}` : "보정 없음"} sub={pm && nm ? `${pm}개월 → ${nm}개월` : "기간 모름"} />
-                <Stat k="적용 변화율" v={signed(centerOf(st))} sub={st.method ?? "최빈"} />
+                <Stat k="적용 변화율" v={signed(f.rate)} sub={st.method === "최저임금" ? `최저임금 인상률 × ${st.mw ?? 1}` : st.method ?? "최빈"} />
                 <Stat k="변화율 가운데 값" v={signed(st.median)} sub={`${f.basis} ${st.n.toLocaleString("ko-KR")}건`} />
                 <Stat k="10~90% 구간" v={`${signed(st.low)} ~ ${signed(st.high)}`} sub={`기간·범위가 바뀐 짝 ${pct(1 - st.same)} 제외`} />
               </dl>
               <p className="mt-3 rounded-xl bg-white px-3 py-2 text-sm [overflow-wrap:anywhere]">
                 예상 낙찰금액 <b className="tabular-nums">{wonFull(rec)}</b>
-                <span className="text-xs text-ink-500"> = 직전 계약 {wonFull(prior!.amount)}{f.scale !== 1 ? ` × 계약기간 ${Math.round(f.scale * 1000) / 1000}배` : ""} × (1 {centerOf(st) >= 1 ? "+" : "−"} {Math.abs((centerOf(st) - 1) * 100).toFixed(1)}%) · {METHOD[st.method ?? "최빈"]}</span>
+                <span className="text-xs text-ink-500"> = 직전 계약 {wonFull(prior!.amount)}{f.scale !== 1 ? ` × 계약기간 ${Math.round(f.scale * 1000) / 1000}배` : ""} × (1 {f.rate >= 1 ? "+" : "−"} {Math.abs((f.rate - 1) * 100).toFixed(1)}%) · {METHOD[st.method ?? "최빈"]}</span>
               </p>
             </>
           ) : (
@@ -159,7 +161,7 @@ export function AptRateGuide({
               <p className="text-sm font-bold">추천 투찰금액</p>
               <b className="min-w-0 text-right text-2xl font-extrabold tabular-nums [overflow-wrap:anywhere]">{f ? wonFull(rec) : "계산 전"}</b>
             </div>
-            <p className="mt-1 text-sm text-ink-700">{f ? `직전 계약${f.scale !== 1 ? "을 이번 계약기간으로 맞춘 금액" : ""}에 ${f.basis} 낙찰의 ${st?.method === "직전 그대로" ? "결과대로 직전 금액을 그대로" : `변화율 ${signed(centerOf(f.stat))}을`} 적용한 예상 낙찰금액입니다.` : "직전 계약금액을 넣으면 추천 금액이 나옵니다."}</p>
+            <p className="mt-1 text-sm text-ink-700">{f ? `직전 계약${f.scale !== 1 ? "을 이번 계약기간으로 맞춘 금액" : ""}에 ${f.basis} 낙찰의 ${st?.method === "직전 그대로" ? "결과대로 직전 금액을 그대로" : `변화율 ${signed(f.rate)}을`} 적용한 예상 낙찰금액입니다.` : "직전 계약금액을 넣으면 추천 금액이 나옵니다."}</p>
             {f && (
               <div className="mt-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">

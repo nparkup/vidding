@@ -2,7 +2,7 @@
 
 import { useShowMore } from "@/components/ShowMore";
 import type { AptBid, AptHistory, AptPastDeal } from "@/lib/apt";
-import { centerOf, type AptPriceForecast } from "@/lib/aptPrice";
+import type { AptPriceForecast } from "@/lib/aptPrice";
 import { contractMonths } from "@/lib/aptPrice";
 import { useMemo, type ReactNode } from "react";
 import { StepTitle } from "./StepNo";
@@ -77,7 +77,7 @@ export function AptForecastCard({ bid, f, bare }: { bid: AptBid; f?: AptPriceFor
         {f && (
           <div className="flex items-baseline justify-between gap-2">
             <dt className="shrink-0 text-ink-500">직전 대비 낙찰금액 변화</dt>
-            <dd className="text-right"><b className="tabular-nums">{won(round(f.mid))}</b> <span className="text-xs font-semibold tabular-nums text-ink-500">({signed(centerOf(f.stat))})</span> <span className="block text-xs text-ink-300">{f.basis} 낙찰 {f.stat.n.toLocaleString()}건 기준{f.scale !== 1 ? ` · 직전 대비 ${Math.round(f.scale * 100) / 100}배 규모` : ""}</span></dd>
+            <dd className="text-right"><b className="tabular-nums">{won(round(f.mid))}</b> <span className="text-xs font-semibold tabular-nums text-ink-500">({signed(f.rate)})</span> <span className="block text-xs text-ink-300">{f.basis} 낙찰 {f.stat.n.toLocaleString()}건 기준{f.scale !== 1 ? ` · 직전 대비 ${Math.round(f.scale * 100) / 100}배 규모` : ""}</span></dd>
           </div>
         )}
         {f && (
@@ -391,7 +391,7 @@ export function AptRivalCard({ bid, f, step }: { bid: AptBid; f?: AptPriceForeca
             </div>
             <p className="text-xs text-ink-500">
               {incumbent && f
-                ? `직전 계약금액 ${wonFull(prior!.amount)}에 ${f.basis} 계약의 직전 대비 변화(${signed(centerOf(f.stat))})를 적용 · 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))}`
+                ? `직전 계약금액 ${wonFull(prior!.amount)}에 ${f.basis} 계약의 직전 대비 변화(${signed(f.rate)})를 적용 · 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))}`
                 : f ? `예상 낙찰금액 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))} 참고` : "같은 단지 직전 계약 자료가 없습니다."}
             </p>
             {likelyText(b) && <p className="text-xs text-ink-500">{likelyText(b)}</p>}

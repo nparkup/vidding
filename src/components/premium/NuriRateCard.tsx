@@ -1,5 +1,7 @@
 import { useShowMore } from "@/components/ShowMore";
 import { StepTitle } from "./StepNo";
+import { SamePastList } from "./SamePastList";
+import type { SamePast } from "@/lib/srcSame";
 import { wonFull } from "@/lib/format";
 import type { NuriResult, NuriRateStat } from "@/lib/nuri";
 
@@ -10,8 +12,10 @@ const ymd = (iso: string) => iso.slice(0, 10);
  * 민간 예측의 '지난 개찰 결과': 같은 업무·낙찰방법 민간 공고의 개찰 1순위 투찰률 분포와 같은 기관의 지난 개찰.
  * 누리장터는 최종 낙찰 API가 비어 있어 개찰 1순위를 보여 준다. 투찰률 기준(기준금액·예정가격)은 공고마다 다를 수 있다.
  */
-export function NuriRateCard({ stat, award, biz, from, baseAmount, amountLabel, past, step }: { step?: number | string;
+export function NuriRateCard({ stat, award, biz, from, baseAmount, amountLabel, past, same = [], step }: { step?: number | string;
   stat?: NuriRateStat; award?: string; biz?: string; from?: string; baseAmount: number; amountLabel: string; past: NuriResult[];
+  /** 같은 사업 지난 개찰 (최근 순, 첫 줄이 직전 개찰) */
+  same?: SamePast[];
 }) {
   const more = useShowMore(past);
   const amt = (r: number) => (baseAmount > 0 ? Math.floor((baseAmount * r) / 100) : 0);
@@ -39,6 +43,7 @@ export function NuriRateCard({ stat, award, biz, from, baseAmount, amountLabel, 
         <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">같은 업무·낙찰방법의 지난 개찰 결과가 5건이 안 돼 투찰률을 보여 주지 않습니다.</p>
       )}
       <p className="mt-3 text-xs leading-relaxed text-ink-500">누리장터는 최종 낙찰 자료를 공개하지 않아 개찰 1순위를 씁니다. 누리장터가 투찰률을 공개하지 않아, 투찰률은 1순위 투찰금액을 그 공고의 기준금액(공개하지 않았으면 배정예산)으로 나눈 값입니다.</p>
+      <SamePastList same={same} />
       {past.length > 0 && (
         <div className="mt-5 border-t border-ink-100 pt-4">
           <p className="text-sm font-bold">같은 기관의 지난 개찰 {past.length}건</p>

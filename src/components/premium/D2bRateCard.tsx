@@ -1,5 +1,7 @@
 import { useShowMore } from "@/components/ShowMore";
 import { StepTitle } from "./StepNo";
+import { SamePastList } from "./SamePastList";
+import type { SamePast } from "@/lib/srcSame";
 import { wonFull } from "@/lib/format";
 import type { D2bResult } from "@/lib/d2b";
 import type { D2bRateStat } from "@/lib/d2bPredict";
@@ -11,8 +13,10 @@ const ymd = (iso: string) => iso.slice(0, 10);
  * 국방전자조달 예측의 '지난 개찰 결과': 같은 기관(또는 같은 구분) 공고의 개찰 1순위 투찰률 분포와 같은 기관의 지난 개찰 1~5위.
  * 투찰률은 방위사업청 입찰결과의 업체별 투찰률(기초예비가격 기준) 그대로다.
  */
-export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }: { step?: number | string;
+export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, same = [], step }: { step?: number | string;
   stat?: D2bRateStat; kind: string; agency: string; from?: string; baseAmount: number; past: D2bResult[];
+  /** 같은 사업 지난 개찰 (최근 순, 첫 줄이 직전 개찰) */
+  same?: SamePast[];
 }) {
   const more = useShowMore(past);
   const amt = (r: number) => (baseAmount > 0 ? Math.floor((baseAmount * r) / 100) : 0);
@@ -39,6 +43,7 @@ export function D2bRateCard({ stat, kind, agency, from, baseAmount, past, step }
       ) : (
         <p className="mt-4 rounded-xl bg-paper p-3 text-sm text-ink-500">같은 구분의 지난 개찰 결과(순위 포함)가 5건이 안 돼 투찰률을 보여 주지 않습니다. 순위 자료는 매일 채워집니다.</p>
       )}
+      <SamePastList same={same} />
       {past.length > 0 && (
         <div className="mt-5 border-t border-ink-100 pt-4">
           <p className="text-sm font-bold">같은 기관의 지난 개찰 {past.length}건</p>

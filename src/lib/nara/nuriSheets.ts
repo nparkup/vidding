@@ -1,6 +1,6 @@
 import "server-only";
 import type { Bid, BidAttachment } from "../types";
-import { extractSheet, templateSheet, type EvalSheet } from "../evalscore";
+import { extractSheet, resolveGroups, templateSheet, type EvalSheet } from "../evalscore";
 import type { NuriBid, NuriDocs, NuriSheet } from "../nuri";
 import { readNoticeCriteria } from "../noticeCriteria";
 import { download, dropRepeatedEntries, rankFiles, textOf } from "./attachText";
@@ -93,8 +93,8 @@ const pseudoBid = (b: NuriBid) => ({
 
 /** 표 항목 줄로 잘못 읽은 문장 조각 ("…평가 결과는", "<별지 제4호 서식>", "「 … 」 제") */
 const JUNK_LABEL = /(는|은|을|를|이며|경우|의하여|따라)$|^[<〈「\[]|^\s*[-–]\s/;
-/** 항목 앞 번호·글머리("① ", "가 . ", "1. ")는 떼어 낸다 */
-const stripNo = (l: string) => l.replace(/^\s*(?:[①-⑳]|[가-하]\s*[.)]|\d{1,2}\s*[.)])\s*/, "").trim();
+/** 항목 앞 번호·글머리("① ", "가 . ", "1. ")와 칸을 감싼 꺾쇠("> 기업신용등급 평가 <")는 떼어 낸다 */
+const stripNo = (l: string) => l.replace(/^\s*[>〉]\s*|\s*[<〈]\s*$/g, "").replace(/^\s*(?:[①-⑳]|[가-하]\s*[.)]|\d{1,2}\s*[.)])\s*/, "").trim();
 
 /**
  * 민간 공고 표를 화면에 쓸 모양으로 고른다: 번호를 떼고, 문장 조각 줄을 뺀 뒤 nuriUsable 을 통과하면 그 표.
@@ -103,7 +103,17 @@ const stripNo = (l: string) => l.replace(/^\s*(?:[①-⑳]|[가-하]\s*[.)]|\d{1
 export function nuriSheetOf(s: EvalSheet): EvalSheet | undefined {
   const items = s.items.map((i) => ({ ...i, label: stripNo(i.label) })).filter((i) => !(i.max > 0 && JUNK_LABEL.test(i.label)));
   const t = { ...s, items };
-  return nuriUsable(t) ? t : undefined;
+  if (nuriUsable(t)) return t;
+  // 문서 전체에서 읽은 표는 묶음 머리글(회사 평가 30)과 세부·구간 줄(지역업체 10)이 함께 잡혀 합계가 넘친다:
+  // 나라장터 배점표 머리글 읽기와 같은 규칙(resolveGroups)으로 합계 100점 짜임을 찾아 본다. 가격 배점을 나머지로 채운 표는 하지 않는다
+  if (s.priceFilled) return undefined;
+  const sum = items.reduce((a, i) => a + (i.max > 0 ? i.max : 0), 0);
+  if (Math.abs(sum - 100) <= 0.5) return undefined;
+  const r = resolveGroups(items.filter((i) => i.max > 0), 100);
+  // 가격 항목이 없는 짜임은 머리글·세부 줄을 잘못 맞춘 경우가 많아 쓰지 않는다 (2026-12-18 진행 중 395건 대조)
+  if (!r?.some((i) => i.kind === "price")) return undefined;
+  const g = { ...t, items: r };
+  return nuriUsable(g) ? g : undefined;
 }
 
 function toNuriSheet(s: EvalSheet, file: string): NuriSheet | undefined {
@@ -124,8 +134,8 @@ export function nuriUsable(s: EvalSheet): boolean {
   if (items.length < 2 || Math.abs(total - 100) > 0.5) return false;
   // 가격 배점을 100점에서 나머지로 채운 표는 원문 합계가 아니다
   if (s.priceFilled) return false;
-  // 공고문 문장(사업명 : …, 접수기간 : …)이나 긴 조건 문장을 항목으로 읽은 표
-  if (items.some((i) => /[:：〈<\[]|^[-–]|(는|은|을|를|이며|경우)$/.test(i.label) || i.label.length > 45 || /^(점\s*수|항\s*목|평\s*가|기\s*준|배\s*점|상\s*태)$/.test(i.label.trim()) || /^(그\s*외(\s|$)|(특급|고급|중급|초급)(\s*(이하|이상))?$)|「/.test(i.label.trim()))) return false;
+  // 공고문 문장(사업명 : …, 접수기간 : …)이나 긴 조건 문장을 항목으로 읽은 표. 항목 이름 가운데의 [2025년도 기준]·[보존제외] 같은 덧붙임은 표 칸 그대로라 둔다(2026-12-18)
+  if (items.some((i) => /[:：〈<]|^\[|^[-–]|(는|은|을|를|이며|경우)$/.test(i.label) || i.label.length > 45 || /^(점\s*수|항\s*목|평\s*가|기\s*준|배\s*점|상\s*태)$/.test(i.label.trim()) || /^(그\s*외(\s|$)|(특급|고급|중급|초급)(\s*(이하|이상))?$)|「/.test(i.label.trim()))) return false;
   if (s.items.filter((i) => i.kind === "price").length > 1) return false;
   if (s.items.some((i) => /^(합\s*계|소\s*계|총\s*계|계)(\s|\d|$)/.test(i.label.trim()))) return false;
   return !s.items.some((i) => /[=＝]|^평점|^[o□■①-⑳]\s/.test(i.label));

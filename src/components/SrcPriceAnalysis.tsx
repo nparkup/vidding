@@ -67,7 +67,7 @@ export interface SrcPriceProps {
 const pct = (n: number, d = 3) => `${(Math.round(n * 10 ** d) / 10 ** d).toFixed(d)}%`;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 /** 흐린 화면용 예시 표본: 실제 값이 아니다. 시드가 같으면 늘 같은 모양 */
-function fakeSamples(seedText: string, center: number, spread: number): RateSample[] {
+export function fakeSamples(seedText: string, center: number, spread: number): RateSample[] {
   let seed = 0;
   for (const c of seedText) seed = (seed * 31 + c.charCodeAt(0)) % 233280;
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
@@ -379,7 +379,7 @@ function Field({ label, suffix, children }: { label: string; suffix: string; chi
 
 const W = 360, H = 170, PL = 44, PR = 8, PT = 8, PB = 22;
 
-function Trend({ st, samples, metric }: { st: Stats; samples: RateSample[]; metric: string }) {
+export function Trend({ st, samples, metric }: { st: Stats; samples: RateSample[]; metric: string }) {
   const [lo, hi] = st.range;
   const xs = samples.filter((s) => s[1] >= lo && s[1] <= hi).slice().reverse();
   const x = (i: number) => PL + (xs.length <= 1 ? 0 : (i / (xs.length - 1)) * (W - PL - PR));
@@ -407,7 +407,7 @@ function Trend({ st, samples, metric }: { st: Stats; samples: RateSample[]; metr
   );
 }
 
-function Dist({ st }: { st: Stats }) {
+export function Dist({ st }: { st: Stats }) {
   const max = Math.max(1, ...st.bins);
   const n = st.bins.length;
   const bw = (W - PL - PR) / n;

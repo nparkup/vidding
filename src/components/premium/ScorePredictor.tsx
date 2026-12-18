@@ -52,7 +52,7 @@ import { TrialIntro, TrialLocked, TrialNote } from "./TrialGate";
 import { PredictSummary, StepBar, type SummaryTile, type Tone } from "./PredictSummary";
 import { PatentBox } from "./PatentBox";
 import { isPatentItem, type PatentLookup } from "@/lib/patents";
-import { nuriAmountLabel, nuriPastOf, nuriRateOf, useNuriPredict } from "@/lib/nuriPredict";
+import { nuriAmountLabel, nuriPastOf, nuriRateOf, nuriRateTier, useNuriPredict } from "@/lib/nuriPredict";
 import { d2bAssessOf, d2bNear, d2bPastOf, d2bRateOf, useD2bPredict } from "@/lib/d2bPredict";
 import type { D2bBid } from "@/lib/d2b";
 import { D2bRateCard } from "./D2bRateCard";
@@ -534,6 +534,11 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   // 민간 공고: 원래 공고(배정예산·기준금액 구분)와 같은 업무·낙찰방법의 지난 개찰 1순위 투찰률
   const nuriRaw = NURI && bid ? savedCommon?.nuriRaw ?? nuri.data?.raw[bid.id] : undefined;
   const nuriRate = NURI ? nuriRateOf(nuri.data?.rates ?? [], nuriRaw) : undefined;
+  // 3-3 투찰률 분석: 공고 상세 '투찰률 분석 · 투찰금액'과 같은 표본 묶음
+  const nuriFirst = useMemo(() => {
+    const t = NURI && nuriRaw ? nuriRateTier(nuri.data?.results ?? [], nuriRaw) : undefined;
+    return t && nuriRaw ? { label: t.label, seed: nuriRaw.no, samples: t.rows.map((r) => [r.openedAt.slice(0, 10), r.ranks[0].rate!] as [string, number]) } : undefined;
+  }, [NURI, nuriRaw, nuri.data]);
   const d2bRaw = D2B && bid ? savedCommon?.d2bRaw ?? d2b.data?.raw[bid.id] : undefined;
   const d2bRate = D2B ? d2bRateOf(d2b.data?.results ?? [], d2bRaw) : undefined;
   // 같은 사업 지난 개찰 (기관 5년 개찰 기록에서 찾음, lib/srcSame.ts). 첫 줄이 이 공고의 직전 개찰
@@ -1660,6 +1665,7 @@ null
           postedAt={bid.postedAt}
           assess={assessIn}
           priv={NURI ? "누리장터" : undefined}
+          firstRates={nuriFirst}
           onPre={setPreSet}
           rec={rec}
           base={bid?.baseAmount ?? 0}

@@ -11,6 +11,7 @@ import type { BidQual } from "./eligibility";
 import { agencyKey, type NuriBid, type NuriBidsFile, type NuriDocs, type NuriRateStat, type NuriResult } from "./nuri";
 import { REGIONS, type Bid, type BidAttachment, type BizType, type Region, type ServiceCategory } from "./types";
 import { loadSiteJson } from "./useSiteJson";
+import { similarTitled } from "./textSim";
 
 export interface NuriPredictDocs {
   files: BidAttachment[];
@@ -109,6 +110,32 @@ export function nuriPastOf(results: NuriResult[], b?: NuriBid): NuriResult[] {
   if (!b) return [];
   const key = agencyKey(b.agency);
   return results.filter((r) => agencyKey(r.agency) === key && !(r.no === b.no && r.ord === b.ord)).sort((x, y) => y.openedAt.localeCompare(x.openedAt));
+}
+
+/**
+ * 투찰률 분석 표본 묶음: 이 공고와 가까운 지난 개찰의 1순위 투찰률 (공고 상세 '투찰률 분석'과 입찰점수 예측 3-3 공용).
+ * 공고명이 비슷한 같은 기관 → 누리장터 비슷한 공고명 → 같은 기관 같은 업무 → 같은 기관 → 같은 업무·낙찰방법 → 같은 업무 → 전체.
+ * 5건 이상(비슷한 공고명은 2건 이상)인 첫 묶음, 없으면 자료가 있는 가장 가까운 묶음. 행은 최근 개찰 순
+ */
+export function nuriRateTier(results: NuriResult[], b?: NuriBid): { rows: NuriResult[]; label: string } | undefined {
+  if (!b) return undefined;
+  const key = agencyKey(b.agency);
+  const rated = results
+    .filter((r) => !(r.no === b.no && r.ord === b.ord) && r.state === "개찰완료" && r.ranks[0]?.rate && r.ranks[0].rate > 50 && r.ranks[0].rate < 120)
+    .sort((x, y) => y.openedAt.localeCompare(x.openedAt));
+  const mine = rated.filter((r) => agencyKey(r.agency) === key);
+  const sameBiz = rated.filter((r) => r.biz === b.biz);
+  const tiers: { rows: NuriResult[]; label: string; min?: number }[] = [
+    { rows: similarTitled(b.title, mine.filter((r) => r.biz === b.biz), (r) => r.title), label: `같은 기관(${b.agency}) 비슷한 공고명`, min: 2 },
+    { rows: similarTitled(b.title, sameBiz, (r) => r.title), label: `누리장터 비슷한 공고명(${b.biz})`, min: 2 },
+    { rows: mine.filter((r) => r.biz === b.biz), label: `같은 기관(${b.agency}) ${b.biz}` },
+    { rows: mine, label: `같은 기관(${b.agency})` },
+    { rows: rated.filter((r) => r.biz === b.biz && r.award === b.award), label: `누리장터 같은 업무·낙찰방법(${b.biz} · ${nuriAwardLabel(b.award) ?? "낙찰방법"})` },
+    { rows: sameBiz, label: `누리장터 같은 업무(${b.biz})` },
+    { rows: rated, label: "누리장터 전체 평균" },
+  ];
+  const t = tiers.find((x) => x.rows.length >= (x.min ?? 5)) ?? tiers.find((x) => x.rows.length > 0);
+  return t && { rows: t.rows.slice().sort((x, y) => y.openedAt.localeCompare(x.openedAt)), label: t.label };
 }
 
 let cache: Promise<NuriPredictData> | null = null;

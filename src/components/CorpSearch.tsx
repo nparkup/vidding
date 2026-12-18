@@ -80,7 +80,7 @@ export function CorpSearch({ id, label, value, onChange, onBizno, busy, button =
                   </span>
                   <span className="mt-0.5 block text-xs text-ink-500">
                     {[
-                      h.wins ? `낙찰 ${h.wins.toLocaleString()}건` : "낙찰 없음",
+                      typeof h.wins !== "number" ? "" : h.wins ? `낙찰 ${h.wins.toLocaleString()}건` : "낙찰 없음",
                       h.tops > h.wins ? `개찰 5위 안 ${h.tops.toLocaleString()}건` : "",
                       h.last ? `최근 ${h.last.slice(0, 7).replace("-", ".")}` : "",
                       h.biz,

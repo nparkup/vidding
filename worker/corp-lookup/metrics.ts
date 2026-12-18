@@ -77,6 +77,23 @@ export class Metrics {
       const rows = this.sql.exec(`SELECT ts, action, detail, ip FROM audit ORDER BY ts DESC LIMIT 300`).toArray();
       return out({ rows });
     }
+    if (req.method === "POST" && url.pathname === "/take") {
+      // 회원별 하루 조회 한도 (index.ts memberGate). Durable Object 하나가 차례로 처리하므로 동시에 몰려도 정확히 센다
+      const b = (await req.json()) as { key?: string; limit?: number };
+      const key = String(b.key ?? "").slice(0, 80);
+      const limit = Math.max(1, Number(b.limit) || 1);
+      if (!key) return out({ ok: true, n: 0 });
+      const day = kstDay();
+      const cur = Number(this.sql.exec(`SELECT n FROM hits WHERE day = ? AND kind = 'quota' AND key = ?`, day, key).toArray()[0]?.n ?? 0);
+      if (cur >= limit) {
+        // 한도에 처음 걸린 때만 따로 센다 (관리자 화면에서 '한도 초과 회원'으로 본다)
+        if (cur === limit) this.sql.exec(`INSERT INTO hits (day, kind, key, n) VALUES (?, 'quota_over', ?, 1) ON CONFLICT (day, kind, key) DO UPDATE SET n = n + 1`, day, key);
+        this.sql.exec(`UPDATE hits SET n = n + 1 WHERE day = ? AND kind = 'quota' AND key = ?`, day, key);
+        return out({ ok: false, n: cur });
+      }
+      this.sql.exec(`INSERT INTO hits (day, kind, key, n) VALUES (?, 'quota', ?, 1) ON CONFLICT (day, kind, key) DO UPDATE SET n = n + 1`, day, key);
+      return out({ ok: true, n: cur + 1 });
+    }
     if (url.pathname === "/seen") {
       return out({ rows: this.sql.exec(`SELECT bizno, last, n FROM seen`).toArray() });
     }

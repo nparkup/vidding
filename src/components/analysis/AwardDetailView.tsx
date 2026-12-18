@@ -1,5 +1,6 @@
 "use client";
 
+import { MemberOnlyNotice } from "@/components/MemberOnlyNotice";
 import Link from "next/link";
 import { AnalysisGate } from "./AnalysisGate";
 import { bidUseKey } from "@/lib/analysisUsage";
@@ -70,6 +71,7 @@ function FindDetail({ no }: { no: string }) {
   if (r === null) {
     return (
       <div className="container-x py-10">
+        <MemberOnlyNotice what="공고번호로 낙찰 정보 찾기는" className="mb-4" />
         <p className="card p-6 text-sm text-ink-500">이 공고의 낙찰 정보를 찾지 못했습니다. 낙찰 공고 찾기에서 다시 골라 주세요.</p>
         <Link href={back.href} className="btn-ghost mt-4">{back.label}</Link>
       </div>

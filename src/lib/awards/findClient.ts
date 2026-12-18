@@ -17,7 +17,8 @@ const cache = new Map<string, Promise<unknown>>();
 async function getBytes(path: string): Promise<Uint8Array | null> {
   const r = await fetch(`${API}?find=${encodeURIComponent(path)}`);
   if (r.status === 404) return null;
-  if (r.status === 429) throw new Error("요청이 많아 잠시 쉬고 있습니다. 1분 뒤에 다시 찾아 주세요.");
+  if (r.status === 401) throw new Error("낙찰 공고 찾기는 로그인한 회원만 이용할 수 있습니다.");
+  if (r.status === 429) throw new Error((await r.json().catch(() => ({})) as { code?: string }).code === "member-daily" ? "오늘 조회 한도를 모두 썼습니다. 내일 다시 이용해 주세요." : "요청이 많아 잠시 쉬고 있습니다. 1분 뒤에 다시 찾아 주세요.");
   if (!r.ok) throw new Error("검색 자료를 받지 못했습니다.");
   const raw = r.body;
   if (!raw) return null;

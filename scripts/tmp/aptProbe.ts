@@ -23,3 +23,4 @@ for (const cat of P) {
 console.log(`RES 전체: 예전 5% ${pc(o.check.all.within5)} n${o.check.all.n} → 새 5% ${pc(n.check.all.within5)} n${n.check.all.n}, 모든 짝 5% ${pc(n.check.every?.within5 ?? 0)} n${n.check.every?.n} (직전그대로 ${pc(n.check.every?.naive5 ?? 0)})`);
 // 최종(올해 포함) 모델의 방식
 console.log(`RES 최종 모델 ${Object.entries(buildAptPriceModel(recs, "2027-01-01").byCat).map(([k, v]) => `${k}:${v.method}${v.method === "최저임금" ? `×${v.mw}` : ` ${v.center}`}`).join(", ")}`);
+// rerun

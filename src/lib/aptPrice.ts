@@ -123,11 +123,12 @@ export function forecastAptPrice(model: AptPriceModel, category: string, award: 
   const total = prior.amount * scale;
   const cc = model.check.byCat[category];
   const rate = rateOf(stat, prior.closedAt, closeAt);
+  const sh = bandShift(stat, rate);
   return {
     mid: total * rate,
     rate,
-    low: total * stat.low,
-    high: total * stat.high,
+    low: total * stat.low * sh,
+    high: total * stat.high * sh,
     scale,
     stat,
     basis,
@@ -277,6 +278,8 @@ export function minWageRatio(from?: string, to?: string): number {
   const a = mwOf(from), b = mwOf(to);
   return a && b ? b / a : 1;
 }
+/** 최저임금 방식은 구간(10~90%)도 그해 인상률만큼 옮긴다 */
+export const bandShift = (st: AptPriceStat, rate: number) => (st.method === "최저임금" && st.median > 0 ? rate / st.median : 1);
 /** 묶음 방식대로 이번 공고에 적용할 변화율 */
 export function rateOf(st: AptPriceStat, from?: string, to?: string): number {
   if (st.method === "최저임금") return r4(minWageRatio(from, to ?? new Date().toISOString()) * (st.mw ?? 1));
@@ -412,7 +415,8 @@ function checkOf(model: Omit<AptPriceModel, "check">, tests: AptPair[]): AptPric
   for (const t of tests) {
     const { st, k, err, naive } = errOf(model, t);
     errs.push(err);
-    if (t.raw >= k * st.low && t.raw <= k * st.high) inRange++;
+    const sh = bandShift(st, rateOf(st, t.prevAt, t.at));
+    if (t.raw >= k * st.low * sh && t.raw <= k * st.high * sh) inRange++;
     if (err <= 0.03) w3++;
     if (naive <= 0.03) n3++;
     if (err <= 0.05) w5++;
@@ -453,9 +457,12 @@ function fitChecked(pairs: AptPair[], splitAt: string): Omit<AptPriceModel, "che
       ["반", (1 + centerOf(preSt)) / 2, r4((1 + (st.center ?? st.median)) / 2)],
     ];
     // 남겨 둔 짝을 실제 낙찰금액 5% 안으로 가장 많이 맞힌 방식 (같으면 앞쪽: 직전 그대로가 먼저)
-    let best = cands[0], bestScore = -1;
-    for (const c of cands) {
-      const v = h.reduce((n, p) => n + (Math.abs(c[1] / target(p) - 1) <= 0.05 ? 1 : 0), 0);
+    // 다른 방식은 직전 그대로보다 5%p 넘게 더 맞힐 때만 쓴다 (작은 업종은 한 해 잘 맞던 값이 다음 해에 덜 맞았다: 소독·정화조·전기안전)
+    const score = (c: number) => h.reduce((n, p) => n + (Math.abs(c / target(p) - 1) <= 0.05 ? 1 : 0), 0);
+    const base = score(1);
+    let best = cands[0], bestScore = base + 0.05 * h.length;
+    for (const c of cands.slice(1)) {
+      const v = score(c[1]);
       if (v > bestScore) { best = c; bestScore = v; }
     }
     st.method = best[0];

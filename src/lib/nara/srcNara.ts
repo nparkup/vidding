@@ -15,6 +15,7 @@ import type { RecentAwardRow, RecentAwardsFile, RecentFailRow, RecentTop } from 
 import type { Contract } from "../contracts";
 import { corpId, saShard, SA_SHARDS, type SaAgencyPack, type SaContract, type SaCorpRow, type SaFile, type SaFindRow, type SaRow, type Src } from "../srcAnalysis";
 import type { SrcAnalysisData } from "./srcAnalysis";
+import { lastWinWhere, WinIndex, type LastWin } from "../kapt/lastWin";
 
 /** 공동주택 분야 → 나라장터 업종 (src/lib/aptBid.ts 와 같은 대응) */
 const APT_CAT: Record<string, ServiceCategory> = {
@@ -56,6 +57,9 @@ export function srcRows(d: SrcAnalysisData | null, src: Src): SaRow[] {
   return (src === "d2b" ? d?.d2b : src === "nuri" ? d?.nuri : undefined)?.rows ?? [];
 }
 
+/** 공동주택 낙찰 줄로 업체별 같은 업종 최근 낙찰 색인 */
+const aptWins = (rows: SaRow[]) => new WinIndex(rows.filter((r) => !r.fail && r.w && r.a).map((r) => ({ name: r.w!, apt: r.agId, aptName: r.ag, cat: r.cat, title: r.t, date: r.d, amount: r.a!, no: r.no })));
+
 /* ---------- 최근 낙찰 결과 (/awards) ---------- */
 
 export function recentFile(src: Src, rows: SaRow[], days = 31): RecentAwardsFile | null {
@@ -65,13 +69,18 @@ export function recentFile(src: Src, rows: SaRow[], days = 31): RecentAwardsFile
   const xs = rows.filter((r) => r.d >= from);
   const out: RecentAwardRow[] = [];
   const fails: RecentFailRow[] = [];
+  // 공동주택 응찰 업체: 금액 칸에 그 업체의 같은 업종 최근 낙찰금액, 비고 칸에 "단지 · 날짜" (K-apt는 떨어진 업체 입찰가격이 없다)
+  const wins = src === "apt" ? aptWins(rows) : undefined;
   for (const r of xs) {
     const [no, ord] = splitNo(r.no);
     const biz = naraBiz(src, r);
     if (r.fail) { fails.push([no, ord, biz, r.t, r.ag, r.d, r.n ?? 0, failReason(r.fail, r.n ?? 0), r.fail, ""]); continue; }
     const top: RecentTop[] = r.rk?.length
       ? r.rk.map((x) => [x[0], x[1], x[3] ?? 0, x[4] ?? 0] as RecentTop)
-      : (r.en ?? []).filter((n) => n !== r.w).map((n) => [0, n, 0, 0] as RecentTop);
+      : (r.en ?? []).filter((n) => n !== r.w).map((n) => {
+        const w = wins?.last(n, r.agId, r.cat, r.t);
+        return (w ? [0, n, w[1], 0, `${lastWinWhere(w)} · ${w[0]}`] : [0, n, 0, 0]) as RecentTop;
+      });
     out.push([no, ord, biz, r.t, r.ag, r.d, r.n ?? r.en?.length ?? 0, r.w ?? "", r.w ? corpId(r.w) : "", r.a ?? 0, r.rate ?? 0, 0, 0, r.m ?? "", 0, top, "", "", [], [], 0]);
   }
   return { from, to, builtAt: new Date().toISOString(), rows: out, ...(src === "apt" ? {} : { fails, opened: xs.length }) };
@@ -133,17 +142,25 @@ export function agencyFiles(src: Src, rows: SaRow[]): SrcAgencyFiles {
     const v = by.get(id) ?? by.set(id, { name: r.ag, rg: r.rg, rows: [] }).get(id)!;
     v.rows.push(r);
   }
+  // 공동주택: 응찰 업체마다 같은 업종 공고를 가장 최근에 낙찰받은 금액 (같은 단지 먼저, 없으면 다른 단지)
+  const wins = src === "apt" ? aptWins(rows) : undefined;
   const shards: Record<string, SaAgencyPack>[] = Array.from({ length: SA_SHARDS }, () => ({}));
   const index: SrcAgencyFiles["index"] = [];
   for (const [id, v] of by) {
     const won = v.rows.filter((r) => !r.fail);
     const en: Record<string, string[]> = {};
-    if (src === "apt") for (const r of won) if (r.en?.length) en[r.no] = r.en;
+    const lw: Record<string, (LastWin | 0)[]> = {};
+    if (src === "apt") for (const r of won) if (r.en?.length) {
+      en[r.no] = r.en;
+      const l = r.en.map((n) => (n === r.w ? 0 : wins!.last(n, r.agId, r.cat, r.t) ?? 0));
+      if (l.some(Boolean)) lw[r.no] = l;
+    }
     shards[saShard(id)][id] = {
       name: v.name,
       ...(v.rg ? { rg: v.rg } : {}),
       rows: won.map((r) => toAgencyRow(src, r)),
       ...(Object.keys(en).length ? { en } : {}),
+      ...(Object.keys(lw).length ? { lw } : {}),
       ...(() => { const f = failStat(src, v.rows, today); return f ? { fail: f } : {}; })(),
     };
     index.push([v.name, id, won.length, ...(v.rg ? [v.rg] : [])] as [string, string, number, string?]);

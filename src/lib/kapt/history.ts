@@ -1,6 +1,7 @@
 import "server-only";
 import { isSideDeal, type AptBid, type AptHistory, type AptPastDeal } from "../apt";
 import { COMPARABLE, fetchAptEntrants, type AptAward, type AptEntrants } from "./client";
+import { WinIndex, type WinRec } from "./lastWin";
 
 /**
  * 아파트 예측의 '낙찰 결과로 본 예측'. 나라장터 예측(ForecastCard)과 같은 자리에 같은 단지의 지난 계약,
@@ -22,7 +23,8 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-export async function attachAptHistory(bids: AptBid[], awards: AptAward[]): Promise<{ attached: number; asked: number; cached: number; failed: number; error?: string }> {
+/** stored: 응찰 업체 채우기 작업이 R2에 모아 둔 응찰 업체 (업체별 최근 낙찰금액을 찾는 데 쓴다) */
+export async function attachAptHistory(bids: AptBid[], awards: AptAward[], stored?: Map<string, AptEntrants>): Promise<{ attached: number; asked: number; cached: number; failed: number; error?: string }> {
   const byKey = new Map<string, AptAward[]>();
   const byArea = new Map<string, AptAward[]>();
   for (const a of awards) {
@@ -54,6 +56,16 @@ export async function attachAptHistory(bids: AptBid[], awards: AptAward[]): Prom
   }
   // 마감 임박 공고의 같은 단지·보이는 비슷한 낙찰부터 묻는다
   const { map, asked, cached, failed, error } = await fetchAptEntrants([...urgent, ...later]);
+  if (stored) for (const [no, v] of stored) if (!map.has(no)) map.set(no, v);
+
+  // 업체별 같은 업종 최근 낙찰 (응찰 업체마다 금액 표시, K-apt는 떨어진 업체 투찰금액이 없다)
+  const wins = new WinIndex((function* (): Generator<WinRec> {
+    for (const a of awards) {
+      const name = a.prior.via === "수의계약" ? a.prior.company : map.get(a.no)?.winner;
+      const [apt, cat] = a.key.split("|");
+      if (name && a.prior.closedAt) yield { name, apt, aptName: a.apt, cat, title: a.prior.title, date: a.prior.closedAt, amount: a.prior.amount, no: a.no, via: a.prior.via };
+    }
+  })());
 
   // 업종별 응찰 업체 수 분포 (경쟁 강도 기준)
   const countsByCat = new Map<string, number[]>();
@@ -118,6 +130,9 @@ export async function attachAptHistory(bids: AptBid[], awards: AptAward[]): Prom
       .sort((x, y) => y.sameWins * 6 + y.sameBids * 3 + y.wins * 2 + y.bids - (x.sameWins * 6 + x.sameBids * 3 + x.wins * 2 + x.bids))
       .slice(0, 6);
     if (likely.length) h.likely = likely;
+    const names = new Set([...(h.same[0]?.entrants ?? []), ...(h.same[0]?.winner ? [h.same[0].winner] : []), ...likely.map((v) => v.name)]);
+    const w = wins.many(names, b.aptCode, b.category, b.title);
+    if (w) h.wins = w;
     b.history = h;
     attached++;
   }

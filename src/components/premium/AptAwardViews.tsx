@@ -10,6 +10,7 @@ import { ColumnChart } from "@/components/charts/ColumnChart";
 import { NetworkGraph, type NetEdge, type NetNode } from "@/components/charts/NetworkGraph";
 import { CHART } from "@/components/charts/useWidth";
 import { won, wonAxis, wonFull } from "@/lib/format";
+import { lastWinWhere, type LastWin } from "@/lib/kapt/lastWin";
 
 /**
  * 아파트 예측의 낙찰 결과 화면. 나라장터 예측의 ForecastCard·AwardAnalysisSection 과 같은 순서·모양으로 둔다.
@@ -140,7 +141,18 @@ function Fact({ label, value, note, wide }: { label: string; value: React.ReactN
   );
 }
 
-function Entrants({ d }: { d: AptPastDeal }) {
+/** 응찰 업체 옆: 그 업체가 같은 업종 공고를 가장 최근에 낙찰받은 금액 (K-apt는 떨어진 업체의 입찰가격을 공개하지 않는다) */
+export function LastWinTag({ w }: { w?: LastWin }) {
+  if (!w) return <span className="ml-auto shrink-0 text-xs text-ink-300">최근 3년 같은 업종 낙찰 없음</span>;
+  return (
+    <span className="ml-auto min-w-0 text-right">
+      <span className="block text-xs text-ink-500">최근 낙찰 <b className="tabular-nums text-ink">{won(w[1])}</b></span>
+      <span className="block text-[11px] text-ink-300 [overflow-wrap:anywhere]">{lastWinWhere(w)} · {w[0]}{w[3] ? " · 수의계약" : ""}</span>
+    </span>
+  );
+}
+
+function Entrants({ d, wins }: { d: AptPastDeal; wins?: Record<string, LastWin> }) {
   if (!d.entrants?.length) return <p className="text-xs text-ink-300">{d.via === "수의계약" ? "수의계약은 응찰 업체가 없습니다." : "응찰 업체는 다음 갱신 때 채워집니다."}</p>;
   const list = [...d.entrants].sort((a, b) => Number(b === d.winner) - Number(a === d.winner));
   return (
@@ -155,12 +167,12 @@ function Entrants({ d }: { d: AptPastDeal }) {
                 <span className="rounded bg-white px-1.5 text-xs font-semibold text-mint-700">낙찰</span>
               </span>
             ) : (
-              <span className="ml-auto shrink-0 text-xs text-ink-300">입찰가격 비공개</span>
+              <LastWinTag w={wins?.[n]} />
             )}
           </li>
         ))}
       </ul>
-      <p className="mt-1.5 text-xs text-ink-300">K-apt 입찰결과는 낙찰 업체의 낙찰금액만 공개하고, 다른 응찰 업체의 입찰가격과 순위는 공개하지 않습니다.</p>
+      <p className="mt-1.5 text-xs text-ink-300">K-apt 입찰결과는 낙찰 업체의 낙찰금액만 공개하고, 다른 응찰 업체의 입찰가격과 순위는 공개하지 않습니다.<br />그래서 다른 응찰 업체 옆에는 그 업체가 같은 업종 공고를 가장 최근에 낙찰받은 금액을 적었습니다. 같은 단지 낙찰이 먼저이고, 없으면 다른 단지 낙찰입니다.</p>
     </>
   );
 }
@@ -173,14 +185,14 @@ export function AptAwardSection({ bid, step, top }: { bid: AptBid; step?: string
       <StepTitle n={step}>낙찰 결과 분석</StepTitle>
       {top && <div className="mt-4">{top}</div>}
       <p className="mt-1 text-sm text-ink-500">
-        K-apt 입찰결과·수의계약 공지 최근 3개 연도에서 같은 단지·같은 업종의 지난 계약과, 같은 지역·업종에서 금액이 직전 계약의 0.5~2배인 최근 낙찰을 찾았습니다.<br />응찰 업체는 입찰결과의 응찰업체 목록에서 업체명만 가져옵니다.<br />K-apt는 낙찰 업체의 낙찰금액만 공개하고 다른 응찰 업체의 입찰가격과 순위는 공개하지 않아, 낙찰 업체 옆에만 금액을 표시합니다.
+        K-apt 입찰결과·수의계약 공지 최근 3개 연도에서 같은 단지·같은 업종의 지난 계약과, 같은 지역·업종에서 금액이 직전 계약의 0.5~2배인 최근 낙찰을 찾았습니다.<br />응찰 업체는 입찰결과의 응찰업체 목록에서 업체명만 가져옵니다.<br />K-apt는 낙찰 업체의 낙찰금액만 공개하고 다른 응찰 업체의 입찰가격과 순위는 공개하지 않아, 다른 응찰 업체 옆에는 그 업체가 같은 업종 공고를 가장 최근에 낙찰받은 금액을 표시합니다.
       </p>
       {!h ? (
         <p className="mt-4 rounded-xl bg-paper px-4 py-3 text-sm text-ink-500">이 공고는 비교할 지난 낙찰이 없습니다.<br />같은 단지·같은 지역의 같은 업종 낙찰이 최근 3개 연도에 없거나 사이트가 다시 만들어질 때 채워집니다.</p>
       ) : (
         <div className="mt-4 grid min-w-0 grid-cols-1 gap-4">
           {/* 응찰 업체 목록 길이가 공고마다 달라 두 칸으로 나누면 빈 자리가 생긴다. 위아래로 쌓는다 */}
-          <SameCard same={h.same} />
+          <SameCard same={h.same} wins={h.wins} />
           {h.same.length >= 2 && <TrendCard same={h.same} />}
           <div className="min-w-0">
             <SimilarCard similar={h.similar} region={bid.region} category={bid.category} />
@@ -194,7 +206,7 @@ export function AptAwardSection({ bid, step, top }: { bid: AptBid; step?: string
   );
 }
 
-function SameCard({ same }: { same: AptPastDeal[] }) {
+function SameCard({ same, wins }: { same: AptPastDeal[]; wins?: Record<string, LastWin> }) {
   const d = same[0];
   if (!d) {
     return (
@@ -213,7 +225,7 @@ function SameCard({ same }: { same: AptPastDeal[] }) {
         <Fact label="계약 기간" value={d.start && d.end ? `${contractMonths(d.start, d.end) ?? "-"}개월` : "-"} note={d.start && d.end ? `${d.start} ~ ${d.end}` : "공지에 기간 없음"} />
       </div>
       <p className="mb-2 mt-4 text-xs font-semibold text-ink-500">응찰 업체</p>
-      <Entrants d={d} />
+      <Entrants d={d} wins={wins} />
     </Box>
   );
 }
@@ -395,7 +407,9 @@ export function AptRivalCard({ bid, f, step }: { bid: AptBid; f?: AptPriceForeca
                 : f ? `예상 낙찰금액 구간 ${wonFull(round(f.low))} ~ ${wonFull(round(f.high))} 참고` : "같은 단지 직전 계약 자료가 없습니다."}
             </p>
             {likelyText(b) && <p className="text-xs text-ink-500">{likelyText(b)}</p>}
-            {past.length > 0 && <p className="text-xs text-ink-300">이 업체의 낙찰 기록: {past.map((d) => `${d.date} ${d.apt ?? "같은 단지"} ${wonFull(d.amount)}`).join(" / ")}</p>}
+            {h.wins?.[b.name]
+              ? <p className="text-xs text-ink-700">같은 업종 최근 낙찰: <b className="tabular-nums">{wonFull(h.wins[b.name][1])}</b> <span className="text-ink-500">({lastWinWhere(h.wins[b.name])} · {h.wins[b.name][0]}{h.wins[b.name][3] ? " · 수의계약" : ""})</span></p>
+              : past.length > 0 && <p className="text-xs text-ink-300">이 업체의 낙찰 기록: {past.map((d) => `${d.date} ${d.apt ?? "같은 단지"} ${wonFull(d.amount)}`).join(" / ")}</p>}
           </li>
         ))}
       </ul>

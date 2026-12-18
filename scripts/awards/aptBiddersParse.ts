@@ -106,7 +106,10 @@ const DAY = 86_400_000;
 
 /** 상세 화면 HTML → 응찰 업체·계약기간 등 */
 export function parseResultDetail(html: string): AptResultDetail {
-  const s = html.replace(/<script\b[\s\S]*?<\/script>/gi, "").replace(/<style\b[\s\S]*?<\/style>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
+  // 본문 부분만 (머리·바닥의 스크립트를 피한다): '내용 start' 표시부터 첨부 파일 칸 앞까지. 표시가 없으면 전체
+  const a = html.indexOf("내용 start");
+  const b = html.indexOf("fileContainer", Math.max(0, a));
+  const s = html.slice(Math.max(0, a), b > a ? b : undefined);
   const tables = s.match(/<table\b[\s\S]*?<\/table>/gi) ?? [];
   const d: AptResultDetail = { bidders: [] };
 

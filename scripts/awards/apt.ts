@@ -12,10 +12,12 @@
  */
 // 공공데이터포털 호출 수 (관리자 화면 API 사용량)
 import { flushApiCounts } from "../apiCounter";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import { gunzipSync, gzipSync } from "zlib";
-import { r2BucketBytes, r2Get, r2Put } from "./r2";
+import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
+import { loadEntrants, saveEntrants } from "./aptEntrantsStore";
+import { RETAIN_YEARS, keepFromYear } from "../../src/lib/retention";
 
 const BASE = "https://apis.data.go.kr/1613000";
 const NOTICE = "/ApHusBidPblAncInfoOfferServiceV3";
@@ -23,9 +25,11 @@ const RESULT = "/ApHusBidResultNoticeInfoOfferServiceV3";
 const ROWS = 999;
 const WORK = process.env.AWARDS_WORK_DIR || ".cache/awards";
 const APPROVED = Number(process.env.R2_APPROVED_BYTES || 5e9);
-const FROM_YEAR = Number(process.env.APT_FROM_YEAR || 2010);
+/** 보관 시작 연도 (src/lib/retention.ts, 2026-12-18 사용자 요청): 올해 - 10년의 1월 1일부터. 해가 바뀌면 한 해씩 앞으로 간다 */
+const KEEP_YEAR = keepFromYear(RETAIN_YEARS);
+const FROM_YEAR = Math.max(KEEP_YEAR, Number(process.env.APT_FROM_YEAR || 2010));
 /** 공고 API는 2013-10 공고부터 있다 (2026-11-21 실행: 2010~2013-09 는 0건, 2010-06~08 은 게이트웨이가 계속 HTTP 에러) */
-const NOTICE_FROM_YEAR = Number(process.env.APT_NOTICE_FROM_YEAR || 2013);
+const NOTICE_FROM_YEAR = Math.max(KEEP_YEAR, Number(process.env.APT_NOTICE_FROM_YEAR || 2013));
 const MAX_MS = Math.min(300, Number(process.env.MAX_MINUTES || 100)) * 60_000;
 const started = Date.now();
 const STATE = "apt/state.json";
@@ -124,6 +128,32 @@ async function readFile(key: string): Promise<unknown[][]> {
   return b ? (JSON.parse(gunzipSync(b).toString("utf8")) as unknown[][]) : [];
 }
 
+/**
+ * 보관 기간(올해 - 10년의 1월 1일) 밖 공고 달·낙찰 해 파일을 R2와 작업 캐시에서 지운다. 지운 해 낙찰의 응찰 업체(apt/entrants.json.gz)도 함께 뺀다.
+ * 해가 바뀐 뒤 첫 실행에서 한 해치를 지우고, 그 밖엔 지울 것이 없다.
+ */
+async function pruneOld(state: State): Promise<void> {
+  const oldMonths = Object.keys(state.months).filter((mo) => Number(mo.slice(0, 4)) < KEEP_YEAR);
+  const oldYears = Object.keys(state.years).filter((yr) => Number(yr) < KEEP_YEAR);
+  if (!oldMonths.length && !oldYears.length) return;
+  let bytes = 0;
+  const drop = async (key: string) => { await r2Delete(key); rmSync(local(key), { force: true }); };
+  const gone = new Set<string>();
+  for (const yr of oldYears) {
+    if (state.years[yr].rows) for (const r of await readFile(`apt/award/${yr}.json.gz`)) gone.add(r[0] as string);
+  }
+  for (const mo of oldMonths) { await drop(`apt/notice/${mo}.json.gz`); bytes += state.months[mo].bytes; delete state.months[mo]; }
+  for (const yr of oldYears) { await drop(`apt/award/${yr}.json.gz`); bytes += state.years[yr].bytes; delete state.years[yr]; }
+  await r2Put(STATE, Buffer.from(JSON.stringify(state)), "application/json");
+  let ent = 0;
+  if (gone.size) {
+    const store = await loadEntrants();
+    for (const no of gone) if (store[no]) { delete store[no]; ent++; }
+    if (ent) await saveEntrants(store);
+  }
+  console.log(`보관 기간(${KEEP_YEAR}-01-01 이후, ${RETAIN_YEARS}년) 밖 아파트 공고 ${oldMonths.length}달·낙찰 ${oldYears.length}해 파일 지움 (${(bytes / 1e6).toFixed(1)}MB), 응찰 업체 ${ent.toLocaleString()}건 뺌`);
+}
+
 async function main() {
   // 낙찰 수집은 2시간마다 돌지만 아파트 누적(지난 공고·낙찰 쌓기)은 하루 한 번이면 된다. 직전 갱신이 20시간 안이면 건너뛴다
   if (process.env.AWARDS_FULL !== "1") {
@@ -142,6 +172,8 @@ async function main() {
   const own = () => Object.values(state.months).concat(Object.values(state.years)).reduce((a, e) => a + e.bytes, 0);
   const stopAt = APPROVED * 0.9;
   console.log(`R2 사용량 ${(measured / 1e9).toFixed(2)}GB (Cloudflare 집계), 승인 용량 ${(APPROVED / 1e9).toFixed(2)}GB, 아파트 자료 ${(own() / 1e6).toFixed(1)}MB`);
+
+  await pruneOld(state);
 
   const months: string[] = [];
   for (let yy = NOTICE_FROM_YEAR; yy <= y; yy++) for (let mm = 1; mm <= (yy === y ? m : 12); mm++) months.push(`${yy}-${p2(mm)}`);

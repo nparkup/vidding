@@ -7,6 +7,7 @@ import { gunzipSync, gzipSync } from "zlib";
 import { keepNuriResults, rateStats } from "../../src/lib/nara/nuri";
 import type { NuriBidsFile, NuriResult } from "../../src/lib/nuri";
 import { r2Get, r2Put } from "./r2";
+import { isKept } from "../../src/lib/retention";
 
 const KEY = "nuri/results.json.gz";
 const canUse = () => !!process.env.R2_LOCAL_DIR || (!!process.env.CLOUDFLARE_API_TOKEN && !!process.env.CLOUDFLARE_ACCOUNT_ID);
@@ -29,7 +30,8 @@ export async function accumulateNuriResults(file: NuriBidsFile, fresh: NuriResul
     const keep = !p || r.ranks.length >= p.ranks.length ? r : p;
     m.set(k, { ...keep, biz: keep.biz ?? p?.biz ?? r.biz, award: keep.award ?? p?.award ?? r.award, base: keep.base ?? p?.base ?? r.base });
   }
-  const all = [...m.values()].sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+  // 보관 기간(src/lib/retention.ts: 올해 - 10년의 1월 1일 이후) 밖 개찰은 뺀다
+  const all = [...m.values()].filter((r) => isKept(r.openedAt)).sort((a, b) => b.openedAt.localeCompare(a.openedAt));
   await r2Put(KEY, gzipSync(Buffer.from(JSON.stringify(all))), "application/gzip");
   file.rates = rateStats(all);
   file.results = keepNuriResults(all, file.items);

@@ -4,21 +4,23 @@
  * 사이트와 같은 함수로 예측한 값을 실제 결과와 비교한다. 고르지 않고 기간 안 결과 전체를 센다.
  *
  * - 국방전자조달: 1순위 투찰률 = d2bRateOf(공고명·금액·기관이 가까운 지난 개찰 20건, 90일 반감 가중) 가운데 값,
- *   참가 예상 기업 = 같은 기관·비슷한 공고 개찰 1~5위(rankCandidates). 지난 개찰은 화면 파일처럼 기관·구분마다 최근 40건만 쓴다
+ *   참가 예상 기업 = 같은 사업 개찰(기관 전체 기록, lib/sameProject.ts)이 있으면 그것, 없으면 같은 기관 최근 개찰 + 비슷한 공고 개찰 1~5위(rankCandidates).
+ *   투찰률·같은 기관 최근 개찰은 화면 파일처럼 기관·구분마다 최근 40건만 쓴다. 같은 사업 잇기 전 방식도 likely.prev 로 함께 센다
  * - 누리장터: 1순위 투찰률 = 같은 업무·낙찰방법 개찰 1순위 투찰률 가운데 값(rateStats), 참가 예상 기업은 국방과 같은 방식
  * - 공동주택: 예상 낙찰금액 = 같은 단지·분야 직전 계약 × 계약기간 배율 × 분야 기준 비율(forecastAptPrice).
  *   비교용으로 '직전 금액 그대로'도 함께 센다. 떨어진 업체 금액이 없어 투찰률은 없다.
  *
  * 계산: 빌드 때 scripts/fetch-bids.ts → data/src-scorecard.json → /accuracy 화면.
  */
-import { d2bNear, d2bPastOf, d2bRateOf } from "./d2bPredict";
+import { d2bBaseOf, d2bNear, d2bPastOf, d2bRateOf } from "./d2bPredict";
+import { sameProjectOf } from "./sameProject";
 import { nuriPastOf } from "./nuriPredict";
 import { rankCandidates } from "./rivalPredict";
 import { similarTitled } from "./textSim";
 import { normCorpName } from "./awards/corps";
 import { buildAptPriceModel, contractMonths, forecastAptPrice } from "./aptPrice";
 import { isSideDeal } from "./apt";
-import type { D2bBid, D2bResult } from "./d2b";
+import { d2bAgencyKey, type D2bBid, type D2bResult } from "./d2b";
 import type { NuriBid, NuriRateStat, NuriResult } from "./nuri";
 import type { AptPriceRecord } from "./aptPrice";
 
@@ -47,7 +49,7 @@ export interface SrcKindRow {
   /** 예상 참가 업체 수가 실제의 ±30% 안 (국방·누리장터), 상대 오차 가운데 값 */
   bidders?: { n: number; in: number; med: number };
   /** 참가 예상 기업(최대 12곳)에 실제 1순위 업체가 있었던 건수 (국방·누리장터) */
-  likely?: { n: number; in: number };
+  likely?: { n: number; in: number; /** 같은 사업 잇기 전 방식(같은 기관 최근 개찰)으로 셌을 때 (2026-12-18 비교용) */ prev?: number };
 }
 
 export interface SrcWeekRow { from: string; n: number; in3: number; med: number }
@@ -110,8 +112,8 @@ const kstDay = (iso: string) => { const t = Date.parse(iso); return Number.isFin
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const median = (v: number[]) => { if (!v.length) return 0; const s = [...v].sort((a, b) => a - b); const i = (s.length - 1) / 2; return r2((s[Math.floor(i)] + s[Math.ceil(i)]) / 2); };
 
-interface Acc { n: number; pred: number; amt: number[]; rate: number[]; band: number; bandN: number; naive: number[]; bid: number[]; bidIn: number; likely: number; likelyN: number; sameN: number; same3: number }
-const newAcc = (): Acc => ({ n: 0, pred: 0, amt: [], rate: [], band: 0, bandN: 0, naive: [], bid: [], bidIn: 0, likely: 0, likelyN: 0, sameN: 0, same3: 0 });
+interface Acc { n: number; pred: number; amt: number[]; rate: number[]; band: number; bandN: number; naive: number[]; bid: number[]; bidIn: number; likely: number; likelyPrev: number; likelyN: number; sameN: number; same3: number }
+const newAcc = (): Acc => ({ n: 0, pred: 0, amt: [], rate: [], band: 0, bandN: 0, naive: [], bid: [], bidIn: 0, likely: 0, likelyPrev: 0, likelyN: 0, sameN: 0, same3: 0 });
 
 class Tally {
   accs = new Map<string, Acc>();
@@ -133,7 +135,7 @@ class Tally {
       }
       if (opts.people) {
         row.bidders = { n: x.bid.length, in: x.bidIn, med: median(x.bid) };
-        row.likely = { n: x.likelyN, in: x.likely };
+        row.likely = { n: x.likelyN, in: x.likely, prev: x.likelyPrev };
       }
       return row;
     });
@@ -175,6 +177,15 @@ export function d2bScorecard(results: D2bResult[], window: { from: string; to: s
   const sorted = [...results].sort((a, b) => b.openedAt.localeCompare(a.openedAt));
   const capped = (rows: D2bResult[]) => { const c = new Map<string, number>(); return rows.filter((r) => { const k = `${r.agency}|${r.kind}`; const v = (c.get(k) ?? 0) + 1; c.set(k, v); return v <= D2B_PER_AGENCY; }); };
   const poolOf = poolsByWeek(sorted, window, capped);
+  // 같은 사업 찾기는 화면처럼 기관 전체 기록(/src-analysis 기관 파일)에서 한다: 주마다 자른 지난 개찰을 기관별로
+  const fullOf = poolsByWeek(sorted, window);
+  const byAgency = new Map<string, Map<string, D2bResult[]>>();
+  const agencyRowsOf = (day: string) => {
+    const w = mondayOf(day);
+    let m = byAgency.get(w);
+    if (!m) { m = new Map(); for (const x of fullOf(day)) { const k = d2bAgencyKey(x.agency); (m.get(k) ?? m.set(k, []).get(k)!).push(x); } byAgency.set(w, m); }
+    return m;
+  };
   const t = new Tally();
   for (const r of sorted) {
     const day = kstDay(r.openedAt);
@@ -202,8 +213,15 @@ export function d2bScorecard(results: D2bResult[], window: { from: string; to: s
       }
       t.covered.push({ title: r.title, agency: r.agency, date: day, kind: r.kind, pred: Math.round(base * st.p50 / 100), actual: top.amount!, predRate: st.p50, rate: top.rate });
     }
-    const cands = rankCandidates(d2bPastOf(pool, b).slice(0, 30), d2bNear(pool, b), { same: "", near: "" });
-    if (cands.length) { const hit = cands.some((c) => sameCorp(c.name, top.name)); for (const a of accs) { a.likelyN++; if (hit) a.likely++; } }
+    // 참가 예상 기업: 사이트(ScorePredictor)와 같게 기관 전체 기록에서 같은 사업 개찰이 있으면 그것, 없으면 같은 기관 최근 개찰
+    const near = d2bNear(pool, b);
+    const prevCands = rankCandidates(d2bPastOf(pool, b).slice(0, 30), near, { same: "", near: "" });
+    const same = sameProjectOf({ title: r.title, base }, agencyRowsOf(day).get(d2bAgencyKey(r.agency)) ?? [], { no: (x) => x.no, title: (x) => x.title, opened: (x) => x.openedAt, base: d2bBaseOf }).filter((x) => x.no !== r.no);
+    const cands = same.length ? rankCandidates(same.slice(0, 30), near, { same: "", near: "" }) : prevCands;
+    if (cands.length) {
+      const hit = cands.some((c) => sameCorp(c.name, top.name)), hitPrev = prevCands.some((c) => sameCorp(c.name, top.name));
+      for (const a of accs) { a.likelyN++; if (hit) a.likely++; if (hitPrev) a.likelyPrev++; }
+    }
   }
   return t.done("d2b", ["물품", "용역", "시설공사"], { rate: true, naive: false, people: true });
 }
@@ -243,8 +261,17 @@ export function nuriScorecard(results: NuriResult[], window: { from: string; to:
     }
     const b = { no: r.no, ord: r.ord, agency: r.agency } as NuriBid;
     const others = pool.filter((x) => !(x.no === r.no && x.ord === r.ord));
-    const cands = rankCandidates(nuriPastOf(pool, b).slice(0, 30), similarTitled(r.title, others, (x) => x.title, 20), { same: "", near: "" });
-    if (cands.length) { const hit = cands.some((c) => sameCorp(c.name, top.name)); for (const a of accs) { a.likelyN++; if (hit) a.likely++; } }
+    const agency = nuriPastOf(pool, b);
+    const near = similarTitled(r.title, others, (x) => x.title, 20);
+    const prevCands = rankCandidates(agency.slice(0, 30), near, { same: "", near: "" });
+    // 사이트와 같게 같은 사업 개찰을 같은 기관 개찰 앞에
+    const same = sameProjectOf({ title: r.title, base: top.amount! / (top.rate! / 100) }, agency, { no: (x) => x.no, title: (x) => x.title, opened: (x) => x.openedAt, base: (x) => x.base });
+    const sameNos = new Set(same.map((x) => x.no));
+    const cands = same.length ? rankCandidates([...same, ...agency.filter((x) => !sameNos.has(x.no))].slice(0, 30), near, { same: "", near: "" }) : prevCands;
+    if (cands.length) {
+      const hit = cands.some((c) => sameCorp(c.name, top.name)), hitPrev = prevCands.some((c) => sameCorp(c.name, top.name));
+      for (const a of accs) { a.likelyN++; if (hit) a.likely++; if (hitPrev) a.likelyPrev++; }
+    }
   }
   return t.done("nuri", [], { rate: true, naive: false, people: true });
 }
@@ -315,6 +342,6 @@ export function srcScoreLog(name: string, s?: SrcScore): string {
     + (a.band ? `, 범위 안 ${p(a.band.in, a.band.n)}` : "")
     + (a.naive ? `, 직전 금액 그대로 ±3% ${p(a.naive.in3, a.naive.n)}·±10% ${p(a.naive.in10, a.naive.n)}` : "")
     + (a.same ? `, 직전과 규모 비슷한 ${a.same.n}건 ±3% ${p(a.same.in3, a.same.n)}` : "")
-    + (a.likely ? `, 1순위 업체가 참가 예상 기업에 ${p(a.likely.in, a.likely.n)}` : "")
+    + (a.likely ? `, 1순위 업체가 참가 예상 기업에 ${p(a.likely.in, a.likely.n)}${a.likely.prev !== undefined ? ` (같은 사업 잇기 전 ${p(a.likely.prev, a.likely.n)})` : ""}` : "")
     + ` | ${s!.kinds.filter((k) => k.key !== "전체").map((k) => `${k.key} ${k.amount.n}건 ±3% ${p(k.amount.in[1], k.amount.n)}`).join(", ")}`;
 }

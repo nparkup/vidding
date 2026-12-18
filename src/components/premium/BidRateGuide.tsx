@@ -6,6 +6,8 @@ import { AssessExplain, DistChart, fakeAssess, PriceAnalysisLocked, TrendChart }
 import { ASSESS_FEW, aValueOf, assessStats, type AssessData, type AssessStats } from "@/lib/awards/assess";
 import { wonFull } from "@/lib/format";
 import type { NoticeInfo } from "@/lib/noticeInfo";
+import { Dist, fakeSamples, Trend } from "@/components/SrcPriceAnalysis";
+import { MIN_N, quant, rateStats, type RateSample } from "@/lib/rateStats";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const pct = (n: number) => `${r3(n)}%`;
@@ -68,7 +70,7 @@ export function recommendRate(x: { nego: boolean; floor?: number; suggest?: numb
  * 투찰률은 예정가격 대비. 금액 = A값 + (예상 예정가격 − A값) × 투찰률, 예상 예정가격 = 기초금액 × 사정율
  */
 export function BidRateGuide({
-  kind, method, base, baseLabel, info, postedAt, assess, priv, pre, onPre, floor, window, suggest, rec, bidRate, onBidRate, rivalRate, rivalHint, firstMean, winRate, chanceAt,
+  kind, method, base, baseLabel, info, postedAt, assess, priv, firstRates, pre, onPre, floor, window, suggest, rec, bidRate, onBidRate, rivalRate, rivalHint, firstMean, winRate, chanceAt,
 }: {
   kind: RateKind;
   /** 낙찰 방식 이름 (평가표 기준) */
@@ -81,6 +83,8 @@ export function BidRateGuide({
   assess?: AssessInput;
   /** 누리장터: 공공데이터에 예정가격·복수예비가격이 없어 사정율을 계산할 수 없다 */
   priv?: string;
+  /** 누리장터: 사정율 대신 가까운 지난 개찰의 1순위 투찰률 (공고 상세 '투찰률 분석'과 같은 표본) */
+  firstRates?: FirstRateInput;
   /** 지금 쓰는 사정율 (예정가격 ÷ 기초금액, %) */
   pre?: PreRatio;
   onPre?: (p: PreRatio) => void;
@@ -199,16 +203,19 @@ export function BidRateGuide({
       </Block>
 
       {/* 2 사정율과 예상 예정가격 */}
-      <Block n={2} title="사정율과 예상 예정가격">
+      <Block n={2} title={priv && firstRates ? "투찰률 분석과 예상 예정가격" : "사정율과 예상 예정가격"}>
         <div className="rounded-2xl bg-ink-50 p-4">
           {nego
             ? <p className="text-sm text-ink-500">협상에 의한 계약은 가격 점수가 다른 업체 금액과의 비율로 정해져, 사정율로 투찰금액을 정하지 않습니다. 예상 예정가격만 참고로 계산합니다.</p>
             : priv
-              ? <p className="text-sm text-ink-500">{priv} 공공데이터에는 예정가격과 복수예비가격이 없어 사정율(예정가격 ÷ {baseLabel})을 계산할 수 없습니다. 예상 예정가격은 {baseLabel} 그대로 씁니다.</p>
+              ? <>
+                  <p className="text-sm text-ink-500">{priv} 공공데이터에는 예정가격과 복수예비가격이 없어 사정율(예정가격 ÷ {baseLabel})을 계산할 수 없습니다. 예상 예정가격은 {baseLabel} 그대로 쓰고, 대신 지난 개찰 1순위 투찰률({baseLabel} 대비)이 어디에 몰렸는지 봅니다.</p>
+                  {firstRates && <FirstRateArea input={firstRates} baseLabel={baseLabel} money={(r) => (b > 0 ? wonFull(amtAt(b, r)) : "")} bidRate={bidRate} onBidRate={onBidRate} />}
+                </>
               : assess && <AssessArea assess={assess} info={info} postedAt={postedAt} pre={pre} onPre={onPre} money={(r, p) => (b > 0 ? wonFull(amtAt((b * p) / 100, r)) : "")} recRate={rec.rate} />}
           <p className="mt-3 rounded-xl bg-white px-3 py-2 text-sm [overflow-wrap:anywhere]">
             예상 예정가격{b > 0 ? <> <b className="tabular-nums">{wonFull(Math.round(plan))}</b></> : " 계산할 수 없음"}
-            <span className="text-xs text-ink-500">{b > 0 ? ` = ${baseLabel} ${wonFull(b)} × ${preRatio.toFixed(3)}% (${pre?.basis ?? "과거 사정율 자료가 없어 기초금액 그대로"})` : ` (${baseLabel}이 공고에 없어 금액 대신 투찰률로 보여 드립니다)`}{aVal > 0 ? ` · A값 ${wonFull(aVal)}은 그대로 더함` : ""}</span>
+            <span className="text-xs text-ink-500">{b > 0 ? ` = ${baseLabel} ${wonFull(b)} × ${preRatio.toFixed(3)}% (${pre?.basis ?? (priv ? `예정가격 자료가 없어 ${baseLabel} 그대로` : "과거 사정율 자료가 없어 기초금액 그대로")})` : ` (${baseLabel}이 공고에 없어 금액 대신 투찰률로 보여 드립니다)`}{aVal > 0 ? ` · A값 ${wonFull(aVal)}은 그대로 더함` : ""}</span>
           </p>
         </div>
       </Block>
@@ -374,6 +381,104 @@ function AssessArea({ assess, info, postedAt, pre, onPre, money, recRate }: {
         {!locked && <span className="chip">{assess.agency} {data?.scope === "agency" ? "전체 업무" : assess.biz} {st.n}건</span>}
       </div>
       <AssessExplain className="mt-3 bg-white" />
+      {locked ? <PriceAnalysisLocked loading={acc.status === "loading"}>{body}</PriceAnalysisLocked> : body}
+    </>
+  );
+}
+
+export type FirstRateInput = { samples: RateSample[]; label: string; seed: string };
+
+/**
+ * 누리장터 지난 개찰 1순위 투찰률: 통계 4칸, 흐름·분포 그래프, 많이 몰린 구간(누르면 내 투찰금액이 그 투찰률로).
+ * 공고 상세 '투찰률 분석 · 투찰금액'과 같은 표본(lib/nuriPredict nuriRateTier). 로그인 전에는 예시 표본으로 흐리게
+ */
+function FirstRateArea({ input, baseLabel, money, bidRate, onBidRate }: {
+  input: FirstRateInput; baseLabel: string; money: (rate: number) => string; bidRate: number; onBidRate: (v: number) => void;
+}) {
+  const acc = useAccount();
+  const locked = acc.status !== "in";
+  const samples = useMemo(() => (locked && input.samples.length ? fakeSamples(input.seed, 90, 2) : input.samples), [locked, input.samples, input.seed]);
+  const st = useMemo(() => rateStats(samples), [samples]);
+  const explain = (
+    <details className="mt-3 rounded-xl bg-white px-4 py-3 text-sm text-ink-600">
+      <summary className="cursor-pointer font-semibold text-ink">투찰률이란?</summary>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink-500">
+        <li>투찰률 = 1순위 투찰금액 ÷ 공고 금액({baseLabel}).</li>
+        <li>누리장터 공고는 발주자가 정한 기준으로 낙찰자를 정해 조달청 낙찰하한율·복수예비가격이 없습니다. 그래서 사정율 대신 지난 개찰의 1순위 투찰률로 봅니다.</li>
+        <li>누리장터가 투찰률을 공개하지 않은 건은 1순위 투찰금액을 그 공고의 금액으로 나눠 계산했습니다.</li>
+      </ul>
+    </details>
+  );
+  if (!input.samples.length) return <>{explain}<p className="mt-3 text-sm text-ink-500">가까운 누리장터 지난 개찰에 1순위 투찰률이 공개된 결과가 없어 그래프를 그리지 않습니다.</p></>;
+
+  let body: React.ReactNode;
+  if (!st) {
+    // 1~4건: 그래프 대신 그 건들의 최저·가운데·최고
+    const v = samples.map((x) => x[1]).sort((a, c) => a - c);
+    body = (
+      <>
+        <p className="mt-3 rounded-xl bg-white px-3 py-2 text-xs text-ink-500">표본이 {v.length}건뿐이라 그래프 대신 최저·가운데·최고 값만 보여 드립니다. 참고로만 보세요.</p>
+        <dl className="mt-2 grid grid-cols-3 gap-2">
+          <Stat k="최저" v={pct3(v[0])} />
+          <Stat k="가운데 값" v={pct3(quant(v, 0.5))} />
+          <Stat k="최고" v={pct3(v[v.length - 1])} />
+        </dl>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Stat k="1순위 투찰률 가운데 값" v={pct3(st.q[2])} />
+          <Stat k="최근 10건 평균" v={pct3(st.recent)} />
+          <Stat k="표본" v={`${st.n.toLocaleString("ko-KR")}건`} />
+          <Stat k="가운데 절반" v={`${r3(st.q[1]).toFixed(2)} ~ ${r3(st.q[3]).toFixed(2)}%`} />
+        </dl>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <figure className="min-w-0 rounded-xl bg-white p-3">
+            <figcaption className="text-xs font-semibold">1순위 투찰률 흐름 <span className="font-normal text-ink-400">개찰일 순</span></figcaption>
+            <Trend st={st} samples={samples} metric="1순위 투찰률" />
+          </figure>
+          <figure className="min-w-0 rounded-xl bg-white p-3">
+            <figcaption className="text-xs font-semibold">구간별 분포 <span className="font-normal text-ink-400">진한 막대가 많이 몰린 구간</span></figcaption>
+            <Dist st={st} />
+          </figure>
+        </div>
+        {st.windows.length > 0 && (
+          <div className="mt-4">
+            <p className="text-sm font-bold">1순위 투찰률이 많이 몰린 구간 <span className="text-xs font-normal text-ink-500">누르면 아래 내 투찰금액이 그 투찰률로 바뀝니다</span></p>
+            <ol className="mt-2 overflow-hidden rounded-xl bg-white">
+              {st.windows.map((w, i) => {
+                const mid = winMid(w);
+                const on = Math.abs(bidRate - mid) < 0.005;
+                const m = money(mid);
+                return (
+                  <li key={w.lo} className={i ? "border-t border-ink-100" : ""}>
+                    <button type="button" disabled={locked} onClick={() => onBidRate(mid)}
+                      className={`flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-left text-sm ${on ? "bg-mint-50" : "hover:bg-ink-50/60"}`}>
+                      <span className="min-w-0">
+                        <b className="tabular-nums">{i + 1}. {pct3(w.lo)} ~ {pct3(w.hi)}</b>
+                        <span className="ml-2 text-xs tabular-nums text-ink-500">표본 {w.n}건 · {Math.round(w.share * 100)}%</span>
+                      </span>
+                      <span className={`shrink-0 text-xs font-semibold tabular-nums ${on ? "text-mint-700" : "text-ink-500"}`}>{on ? "지금 금액" : m ? `${m} (투찰률 ${pct(mid)})` : "이 투찰률로"}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="mt-1 text-xs leading-relaxed text-ink-400">지난 개찰의 1순위 금액이 몰린 구간이라 참고로 보세요. 낙찰은 평가 점수·자격 심사로도 정해집니다.</p>
+          </div>
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-sm text-ink-500">{input.label} 지난 개찰의 1순위 투찰률입니다.</p>
+        {!locked && <span className="chip">{input.label} {input.samples.length}건</span>}
+      </div>
+      {explain}
       {locked ? <PriceAnalysisLocked loading={acc.status === "loading"}>{body}</PriceAnalysisLocked> : body}
     </>
   );

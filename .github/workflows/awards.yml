@@ -111,7 +111,7 @@ jobs:
       # 이 공고들의 참가 예상 기업을 로그에 찍는다 (LIKELY_CASE 줄, 사용자 확인 사례)
       LIKELY_CASES: R26BK01872791,R26BK01839142,R26BK01838632
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 20

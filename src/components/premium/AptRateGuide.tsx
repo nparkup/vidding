@@ -3,7 +3,7 @@
 import type { AptBid, AptPastDeal } from "@/lib/apt";
 import { contractMonths, type AptPriceCheck, type AptPriceForecast, type MonthsFrom } from "@/lib/aptPrice";
 import { wonFull } from "@/lib/format";
-import { Block, Tile, type TileProps } from "./BidRateGuide";
+import { Block, colsOf, hasTileValue, shownTiles, TileBlock, type TileProps } from "./BidRateGuide";
 
 const signed = (r: number) => `${r >= 1 ? "+" : ""}${((r - 1) * 100).toFixed(1)}%`;
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
@@ -62,8 +62,8 @@ export function AptRateGuide({
   const st = f?.stat;
   const fromText = (m?: number, from?: MonthsFrom) => (m ? `${m}개월${from ? ` · ${from === "입찰 간격" ? "직전 입찰에서 이번 입찰까지 간격으로 추정" : from === "직전과 같다고 봄" ? "공고에 기간이 없어 직전과 같다고 봄" : `${from}에서 읽음`}` : ""}` : "모름");
 
-  // 3 낙찰 기준 금액 세 칸
-  const tiles: TileProps[] = [
+  // 3 낙찰 기준 금액 칸 (없는 값은 뺀다)
+  const tiles: TileProps[] = shownTiles([
     prior && f
       ? { label: `직전 계약 (이번 계약기간으로 맞춤)`, value: wonFull(round(scaled)), rate: f.scale !== 1 ? `${wonFull(prior.amount)} × ${Math.round(f.scale * 1000) / 1000}배 (${pm}개월 → ${nm}개월)` : `${priorLabel} 그대로 (기간 같음)`, note: "같은 단지 직전 계약을 이번 계약기간 기준으로 바꾼 금액입니다." }
       : { label: "직전 계약 (이번 계약기간으로 맞춤)", empty: "자료 없음", note: "같은 단지·같은 업종 직전 계약이 없습니다. 아래 1에 직전 계약금액을 넣으면 계산합니다." },
@@ -73,7 +73,13 @@ export function AptRateGuide({
     f
       ? { label: "과거 낙찰 구간 (10~90%)", value: `${wonFull(lo)} ~ ${wonFull(hi)}`, rate: `${signed(f.band[0])} ~ ${signed(f.band[1])}`, note: "비슷한 계약의 다음 낙찰이 대부분 들어온 범위입니다." }
       : { label: "과거 낙찰 구간 (10~90%)", empty: "자료 없음", note: "직전 계약금액이 있어야 계산합니다." },
-  ];
+  ]);
+  const bidN = hasTileValue(tiles) ? 4 : 3;
+  // 1 가격 기준: 없는 값은 칸째 뺀다 (계약기간은 입력 칸과 짝이라 남긴다)
+  const facts: { k: string; v: string; sub?: string }[] = [];
+  if (bid.award) facts.push({ k: "낙찰 방법", v: bid.award });
+  if (prior) facts.push({ k: priorLabel, v: wonFull(prior.amount), sub: priorSub || undefined });
+  facts.push({ k: "계약기간 (직전 → 이번)", v: `${pm ? `${pm}개월` : "모름"} → ${nm ? `${nm}개월` : "모름"}` });
 
   // 조절바: 구간이 모두 보이게, 1,000원 단위
   const min = f ? round(Math.min(lo, amount || lo) * 0.9) : 0;
@@ -90,10 +96,8 @@ export function AptRateGuide({
     <div className="mt-4 space-y-6">
       {/* 1 이 공고의 가격 기준 */}
       <Block n={1} title="이 공고의 가격 기준">
-        <dl className="grid gap-px overflow-hidden rounded-xl bg-ink-100 sm:grid-cols-3">
-          <div className="min-w-0 bg-ink-50 p-3"><dt className="text-xs font-semibold text-ink-500">낙찰 방법</dt><dd className={`mt-0.5 font-bold ${bid.award ? "" : "text-ink-500"}`}>{bid.award ?? "공고에 없음"}</dd></div>
-          <div className="min-w-0 bg-ink-50 p-3"><dt className="text-xs font-semibold text-ink-500">{priorLabel}</dt><dd className={`mt-0.5 font-bold tabular-nums ${prior ? "" : "text-ink-500"}`}>{prior ? wonFull(prior.amount) : "자료 없음"}</dd>{priorSub && <p className="text-xs text-ink-500 [overflow-wrap:anywhere]">{priorSub}</p>}</div>
-          <div className="min-w-0 bg-ink-50 p-3"><dt className="text-xs font-semibold text-ink-500">계약기간 (직전 → 이번)</dt><dd className="mt-0.5 font-bold tabular-nums">{pm ? `${pm}개월` : "모름"} → {nm ? `${nm}개월` : "모름"}</dd></div>
+        <dl className={`grid gap-px overflow-hidden rounded-xl bg-ink-100 ${colsOf(facts.length)}`}>
+          {facts.map((x) => <div key={x.k} className="min-w-0 bg-ink-50 p-3"><dt className="text-xs font-semibold text-ink-500">{x.k}</dt><dd className="mt-0.5 font-bold tabular-nums">{x.v}</dd>{x.sub && <p className="text-xs text-ink-500 [overflow-wrap:anywhere]">{x.sub}</p>}</div>)}
         </dl>
         <div className="mt-3 grid grid-cols-1 gap-x-3 gap-y-3 sm:grid-cols-3">
           <label className="min-w-0">
@@ -146,14 +150,10 @@ export function AptRateGuide({
       </Block>
 
       {/* 3 낙찰 기준 금액 */}
-      <Block n={3} title="낙찰 기준 금액">
-        <dl className="grid gap-3 rounded-2xl bg-ink-50 p-4 sm:grid-cols-3">
-          {tiles.map((t) => <Tile key={t.label} {...t} />)}
-        </dl>
-      </Block>
+      <TileBlock n={3} tiles={tiles} />
 
       {/* 4 투찰금액 */}
-      <Block n={4} title="투찰금액">
+      <Block n={bidN} title="투찰금액">
         <div className="rounded-2xl border border-mint/40 bg-mint-50 p-4">
           <div className="rounded-xl bg-white p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

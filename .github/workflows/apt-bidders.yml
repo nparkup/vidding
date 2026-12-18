@@ -1,0 +1,47 @@
+name: 공동주택 응찰 금액 모으기
+
+# K-apt 공개 화면 '사업자 선정(경쟁입찰) 결과 공개'에서 응찰 업체별 금액·평가점수·낙찰 여부와 계약기간을 모아
+# R2 apt/bidders/{마감 연도}.json.gz 에 쌓는다 (scripts/awards/aptBidders.ts). 대표자·전화·주소는 받지 않는다.
+# K-apt 요청은 하나씩, 2초에 1건 (사용자 결정 2026-12-18: 천천히 전체를 채우고, 매일 전날분을 받는다).
+# 매일 한국 시각 03:30 예약 실행이 최근 30일 마감분(전날 올라온 결과 포함)을 받고, 남은 시간엔 지난달부터 거꾸로 전체를 채운다.
+# 전체가 다 차기 전에는 실행 끝에 다음 실행을 바로 건다(시간 한도로 끝난 경우만). 막히면(연속 실패·목록 오류) 잇지 않고 다음 예약 실행을 기다린다.
+on:
+  schedule:
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+    inputs:
+      max_minutes:
+        description: "이번 실행 시간 (분, 최대 340)"
+        default: "330"
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: apt-bidders
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      MAX_MINUTES: ${{ inputs.max_minutes || '330' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: 응찰 금액 모으기
+        id: collect
+        run: npx tsx scripts/awards/aptBidders.ts
+      - name: 다음 실행 잇기
+        if: steps.collect.outputs.stop == 'time' && fromJSON(steps.collect.outputs.left || '0') > 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run apt-bidders.yml --ref "${{ github.ref_name }}"

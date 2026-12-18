@@ -100,6 +100,8 @@ export interface AptPriceForecast {
   scale: number;
   /** 적용한 변화율 (예상 = 직전 × scale × rate). 최저임금 방식이면 공고마다 다르다 */
   rate: number;
+  /** 예상 구간 변화율 (10%·90%, 최저임금 방식은 그해 인상률만큼 옮긴 값) */
+  band: [number, number];
   stat: AptPriceStat;
   /** 어느 묶음 비율을 썼는지 (예: "청소·적격심사", "청소", "전체 분야") */
   basis: string;
@@ -127,6 +129,7 @@ export function forecastAptPrice(model: AptPriceModel, category: string, award: 
   return {
     mid: total * rate,
     rate,
+    band: [r4(stat.low * sh), r4(stat.high * sh)],
     low: total * stat.low * sh,
     high: total * stat.high * sh,
     scale,

@@ -83,7 +83,7 @@ export function AptForecastCard({ bid, f, bare }: { bid: AptBid; f?: AptPriceFor
         {f && (
           <div className="flex items-baseline justify-between gap-2">
             <dt className="shrink-0 text-ink-500">예상 낙찰금액 구간</dt>
-            <dd className="text-right"><b className="tabular-nums">{wonFull(round(f.low))}</b><span className="text-ink-300"> ~ </span><b className="tabular-nums">{wonFull(round(f.high))}</b> <span className="block text-xs text-ink-300">과거 낙찰 10~90% ({signed(f.stat.low)} ~ {signed(f.stat.high)})</span></dd>
+            <dd className="text-right"><b className="tabular-nums">{wonFull(round(f.low))}</b><span className="text-ink-300"> ~ </span><b className="tabular-nums">{wonFull(round(f.high))}</b> <span className="block text-xs text-ink-300">과거 낙찰 10~90% ({signed(f.band[0])} ~ {signed(f.band[1])})</span></dd>
           </div>
         )}
         {recent.length > 0 && (

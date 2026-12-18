@@ -32,7 +32,7 @@ export interface AptPeriodView {
  */
 export function AptRateGuide({
   bid, f, prior, priorLabel, priorSub, period, priorMonths, setPriorMonths, nowMonths, setNowMonths, manualAmount, setManualAmount,
-  amount, onAmount, check, checkAll, cutoff, checkBasis,
+  amount, onAmount, check, cutoff, checkBasis,
 }: {
   bid: AptBid;
   f?: AptPriceForecast;
@@ -51,7 +51,6 @@ export function AptRateGuide({
   amount: number;
   onAmount: (v: number) => void;
   check?: AptPriceCheck;
-  checkAll?: AptPriceCheck;
   cutoff?: string;
   checkBasis?: string;
 }) {
@@ -69,10 +68,10 @@ export function AptRateGuide({
       ? { label: `직전 계약 (이번 계약기간으로 맞춤)`, value: wonFull(round(scaled)), rate: f.scale !== 1 ? `${wonFull(prior.amount)} × ${Math.round(f.scale * 1000) / 1000}배 (${pm}개월 → ${nm}개월)` : `${priorLabel} 그대로 (기간 같음)`, note: "같은 단지 직전 계약을 이번 계약기간 기준으로 바꾼 금액입니다." }
       : { label: "직전 계약 (이번 계약기간으로 맞춤)", empty: "자료 없음", note: "같은 단지·같은 업종 직전 계약이 없습니다. 아래 1에 직전 계약금액을 넣으면 계산합니다." },
     f
-      ? { label: "예상 낙찰금액", value: wonFull(rec), rate: `직전 계약(기간 맞춤) 대비 ${signed(f.rate)}`, note: `${f.basis} 낙찰 ${f.stat.n.toLocaleString("ko-KR")}건의 변화율로 낸 값입니다.` }
+      ? { label: "예상 낙찰금액", value: wonFull(rec), rate: `직전 계약(기간 맞춤) 대비 ${signed(f.rate)}`, note: st?.method === "최저임금" ? `${f.basis}는 용역비 대부분이 인건비라 최저임금 인상률을 적용합니다.` : `${f.basis} 낙찰 ${f.stat.n.toLocaleString("ko-KR")}건의 변화율로 낸 값입니다.` }
       : { label: "예상 낙찰금액", empty: "계산 전", note: "직전 계약금액이 있어야 계산합니다." },
     f
-      ? { label: "과거 낙찰 구간 (10~90%)", value: `${wonFull(lo)} ~ ${wonFull(hi)}`, rate: `${signed(f.stat.low)} ~ ${signed(f.stat.high)}`, note: "비슷한 계약의 다음 낙찰이 대부분 들어온 범위입니다." }
+      ? { label: "과거 낙찰 구간 (10~90%)", value: `${wonFull(lo)} ~ ${wonFull(hi)}`, rate: `${signed(f.band[0])} ~ ${signed(f.band[1])}`, note: "비슷한 계약의 다음 낙찰이 대부분 들어온 범위입니다." }
       : { label: "과거 낙찰 구간 (10~90%)", empty: "자료 없음", note: "직전 계약금액이 있어야 계산합니다." },
   ];
 
@@ -123,9 +122,9 @@ export function AptRateGuide({
             <>
               <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Stat k="계약기간 보정" v={f.scale !== 1 ? `× ${Math.round(f.scale * 1000) / 1000}` : "보정 없음"} sub={pm && nm ? `${pm}개월 → ${nm}개월` : "기간 모름"} />
-                <Stat k="적용 변화율" v={signed(f.rate)} sub={st.method === "최저임금" ? `최저임금 인상률 × ${st.mw ?? 1}` : st.method ?? "최빈"} />
+                <Stat k="적용 변화율" v={signed(f.rate)} sub={st.method === "최저임금" ? `직전 계약 해 → 이번 계약 해 최저임금 인상률${st.mw && st.mw !== 1 ? ` × ${st.mw}` : ""}` : st.method === "직전 그대로" ? "직전 금액 그대로" : st.method === "반" ? "변화율 절반" : st.method ?? "최빈"} />
                 <Stat k="변화율 가운데 값" v={signed(st.median)} sub={`${f.basis} ${st.n.toLocaleString("ko-KR")}건`} />
-                <Stat k="10~90% 구간" v={`${signed(st.low)} ~ ${signed(st.high)}`} sub={`기간·범위가 바뀐 짝 ${pct(1 - st.same)} 제외`} />
+                <Stat k="10~90% 구간" v={`${signed(f.band[0])} ~ ${signed(f.band[1])}`} sub={`기간·범위가 바뀐 짝 ${pct(1 - st.same)} 제외`} />
               </dl>
               <p className="mt-3 rounded-xl bg-white px-3 py-2 text-sm [overflow-wrap:anywhere]">
                 예상 낙찰금액 <b className="tabular-nums">{wonFull(rec)}</b>
@@ -161,7 +160,7 @@ export function AptRateGuide({
               <p className="text-sm font-bold">추천 투찰금액</p>
               <b className="min-w-0 text-right text-2xl font-extrabold tabular-nums [overflow-wrap:anywhere]">{f ? wonFull(rec) : "계산 전"}</b>
             </div>
-            <p className="mt-1 text-sm text-ink-700">{f ? `직전 계약${f.scale !== 1 ? "을 이번 계약기간으로 맞춘 금액" : ""}에 ${f.basis} 낙찰의 ${st?.method === "직전 그대로" ? "결과대로 직전 금액을 그대로" : `변화율 ${signed(f.rate)}을`} 적용한 예상 낙찰금액입니다.` : "직전 계약금액을 넣으면 추천 금액이 나옵니다."}</p>
+            <p className="mt-1 text-sm text-ink-700">{f ? `직전 계약${f.scale !== 1 ? "을 이번 계약기간으로 맞춘 금액" : ""}에 ${st?.method === "직전 그대로" ? `${f.basis} 낙찰 결과대로 직전 금액을 그대로` : st?.method === "최저임금" ? `이번 계약 해 최저임금 인상률 ${signed(f.rate)}를` : `${f.basis} 낙찰의 변화율 ${signed(f.rate)}을`} 적용한 예상 낙찰금액입니다.` : "직전 계약금액을 넣으면 추천 금액이 나옵니다."}</p>
             {f && (
               <div className="mt-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -190,7 +189,7 @@ export function AptRateGuide({
           </div>
           <p className="mt-3 text-xs leading-relaxed text-ink-500">조절바를 움직이면 금액이 바로 바뀝니다. 맨 위 초기화를 누르면 추천 금액과 자료의 계약기간으로 돌아갑니다.</p>
         </div>
-        {check && check.n > 0 && cutoff && <CheckTable c={check} all={checkAll} cutoff={cutoff} cat={checkBasis ?? "전체 분야"} />}
+        {check && check.n > 0 && cutoff && <CheckTable c={check} cutoff={cutoff} cat={checkBasis ?? "전체 분야"} />}
       </Block>
     </div>
   );
@@ -217,7 +216,7 @@ function FlowRow({ d }: { d: AptPastDeal }) {
 }
 
 /** 예측 정확도: 지난해까지 자료로 만든 같은 계산을 올해 실제 낙찰에 맞춰 본 결과 */
-function CheckTable({ c, all, cutoff, cat }: { c: AptPriceCheck; all?: AptPriceCheck; cutoff: string; cat: string }) {
+function CheckTable({ c, cutoff, cat }: { c: AptPriceCheck; cutoff: string; cat: string }) {
   const y = cutoff.slice(0, 4);
   const rows: [string, string, string][] = [
     ...(c.within3 != null && c.naive3 != null ? [["예상 금액과 3% 안", pct(c.within3), pct(c.naive3)] as [string, string, string]] : []),
@@ -228,7 +227,7 @@ function CheckTable({ c, all, cutoff, cat }: { c: AptPriceCheck; all?: AptPriceC
   return (
     <div className="mt-4 rounded-2xl border border-ink-100 p-4">
       <p className="text-sm font-bold">이 계산의 정확도</p>
-      <p className="mt-1 text-xs leading-relaxed text-ink-500">{y}년 이전 자료로 만든 같은 계산을 {y}년 {cat} 낙찰 중 계약 규모(기간·범위)가 직전과 비슷했던 {c.n.toLocaleString("ko-KR")}건에 맞춰 본 결과입니다.{all && all.n > c.n ? ` 과업 범위가 바뀐 계약까지 모두 넣은 ${all.n.toLocaleString("ko-KR")}건 기준으로는 5% 안 ${pct(all.within5)}입니다.` : ""}</p>
+      <p className="mt-1 text-xs leading-relaxed text-ink-500">{y}년 이전 자료로 만든 같은 계산을 {y}년 {cat} 낙찰 중 계약 규모(기간·범위)가 직전과 비슷했던 {c.n.toLocaleString("ko-KR")}건에 맞춰 본 결과입니다. 과업 범위가 크게 바뀐 계약(금액이 직전의 0.75배 미만·1.33배 초과)은 이 표에서 빠집니다.</p>
       <div className="mt-3 overflow-hidden rounded-xl border border-ink-100 text-sm">
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 bg-ink-50 px-4 py-2 text-xs font-semibold text-ink-500">
           <span>실제 낙찰금액</span><span className="w-16 text-right">이 계산</span><span className="w-20 text-right">직전 금액 그대로</span>

@@ -317,7 +317,7 @@ null
       ? { label: "예상 낙찰금액", value: wonFull(round(f.mid)), tone: "mint", sub: `${ref ? "기준 금액" : "직전 계약"}${f.scale !== 1 ? ` (계약기간 ${pm}→${nm}개월 맞춤)` : ""} 대비 ${signed(f.rate)}` }
       : { label: "예상 낙찰금액", value: "예측하지 않음", tone: "muted", sub: PRICEABLE.has(bid.category) ? `직전 계약금액을 ${flow ? "3-1" : "2번"}에 넣으면 계산합니다.` : `${bid.category} 공고는 예측 대상이 아닙니다.` },
     f
-      ? { label: "예상 구간 (과거 낙찰 10~90%)", value: <span className="text-base">{wonFull(round(f.low))} ~ {wonFull(round(f.high))}</span>, tone: "ink", sub: `${signed(f.stat.low)} ~ ${signed(f.stat.high)}` }
+      ? { label: "예상 구간 (과거 낙찰 10~90%)", value: <span className="text-base">{wonFull(round(f.low))} ~ {wonFull(round(f.high))}</span>, tone: "ink", sub: `${signed(f.band[0])} ~ ${signed(f.band[1])}` }
       : { label: "예상 구간", value: "-", tone: "muted" },
     prior
       ? { label: manual ? "직접 넣은 직전 계약" : ref ? "기준 금액 (비슷한 단지)" : `직전 ${bid.prior?.via === "수의계약" ? "수의계약" : "낙찰"}`, value: wonFull(prior.amount), tone: "ink", sub: ref ? `${ref.basis} ${ref.n}곳` : manual ? `${flow ? "3-1" : "2번"}에 넣은 금액` : [bid.prior?.closedAt, bid.prior?.company ?? (bid.prior?.via === "낙찰" ? bid.history?.same?.find((d) => d.amount === bid.prior?.amount)?.winner : undefined), pm ? `${pm}개월 계약` : ""].filter(Boolean).join(" · ") || undefined }
@@ -458,7 +458,6 @@ null
             amount={myAmount}
             onAmount={setAmount}
             check={f?.check}
-            checkAll={model.check.every}
             cutoff={model.check.cutoff}
             checkBasis={f?.checkBasis}
           />

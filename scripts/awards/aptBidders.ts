@@ -4,7 +4,7 @@
  *
  * - 사이트 부담을 줄이려고 K-apt 요청은 하나씩, 시작 간격 2초 이상 (APT_BIDDERS_GAP_MS).
  * - 매 실행: 최근 30일 마감분을 다시 훑어 새 결과·상태가 바뀐 결과를 받고(전날 올라온 것 포함),
- *   남은 시간에는 지난달부터 거꾸로 한 달씩 전체 결과를 채운다. 다 채운 달은 state.json 에 적어 다시 훑지 않는다.
+ *   남은 시간에는 지난달부터 거꾸로 한 달씩 보관 기간(최근 10년, 해마다 1월 1일 기준) 안의 전체 결과를 채운다. 다 채운 달은 state.json 에 적어 다시 훑지 않는다.
  * - 취소·수정취소는 응찰 업체가 없어 목록 줄만 남기고 상세는 묻지 않는다.
  * - 대표자·전화·회사주소·담당자는 읽지도 저장하지도 않는다.
  * - 저장: R2 apt/bidders/{마감 연도}.json.gz ({ [입찰번호]: AptBidRec }), apt/bidders/state.json. 몇 분마다 저장해 멈춰도 이어 간다.
@@ -15,7 +15,7 @@
 import { appendFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { listLooksOk, parseResultDetail, parseResultList, type AptBidder, type AptResultRow } from "./aptBiddersParse";
-import { r2BucketBytes, r2Get, r2Put } from "./r2";
+import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 
 /** 저장 한 건 (짧은 키로 줄인다) */
 export interface AptBidRec {
@@ -45,8 +45,13 @@ const GAP_MS = Math.max(2000, Number(process.env.APT_BIDDERS_GAP_MS || 2000));
 const SAVE_EVERY = 10 * 60_000;
 const RECENT_DAYS = 30;
 const PAGE = 500;
-/** K-apt 결과 공개는 2010년 자료부터 있다(2026-12-18 확인: 2010-03 있음, 2008·2000년 없음). 빈 달이 12번 이어지면 끝 */
-const FIRST_MONTH = "2009-01";
+/**
+ * 보관 기간: 네 출처 공통 규칙(사용자 2026-12-18, src/lib/retention.ts 와 같음) — 해마다 1월 1일 기준 최근 10년.
+ * 2026년엔 2016-01 부터, 2027년엔 2017-01 부터. K-apt 결과 공개 자체는 2010년 자료부터 있다(2026-12-18 확인).
+ */
+const RETAIN_YEARS = 10;
+const KEEP_YEAR = new Date(Date.now() + 9 * 3600_000).getUTCFullYear() - RETAIN_YEARS;
+const FIRST_MONTH = `${KEEP_YEAR}-01`;
 const R2_STOP_BYTES = 4.8e9;
 const NO_DETAIL = /^(취소|수정취소)$/;
 
@@ -144,6 +149,7 @@ async function handle(rows: AptResultRow[], state: State, lastSave: { t: number 
     if (stop) return false;
     if (timeLeft() < 60_000) { stop = "시간 한도"; return false; }
     const y = yearOf(r);
+    if (y < String(KEEP_YEAR)) continue;
     const s = await shard(y);
     const old = s[r.no];
     const need = !NO_DETAIL.test(r.state) && (!old?.f || old.s !== r.state);
@@ -192,6 +198,10 @@ async function main() {
   if (used && used > R2_STOP_BYTES) throw new Error(`R2 버킷 ${(used / 1e9).toFixed(2)}GB — 5GB 전 승인 규칙으로 멈춤`);
   const stateBuf = await r2Get(STATE_KEY);
   const state: State = stateBuf ? JSON.parse(stateBuf.toString()) : { months: {} };
+  // 보관 기간이 지난 해 파일·달 기록은 지운다 (해가 바뀐 첫 실행에서)
+  for (const m of Object.keys(state.months)) if (m < FIRST_MONTH) delete state.months[m];
+  if (state.oldest && state.oldest < FIRST_MONTH) state.oldest = FIRST_MONTH;
+  for (let y = KEEP_YEAR - 1; y >= KEEP_YEAR - 3; y--) await r2Delete(KEY(String(y)));
   const lastSave = { t: Date.now() };
 
   // 1. 최근 30일 마감분 (전날 올라온 결과·바뀐 상태)

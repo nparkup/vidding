@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { existsSync, readFileSync } from "fs";
-import { join } from "path";
+import { dirname, join } from "path";
 import { PageHero } from "@/components/PageHero";
 import { won } from "@/lib/format";
 import type { KindRow, Scorecard } from "@/lib/scorecard";
+import type { SrcKindRow, SrcScore, SrcScorecard } from "@/lib/srcScorecard";
 
 export const metadata: Metadata = {
   title: "예측 성적표",
@@ -17,6 +18,14 @@ function load(): Scorecard | undefined {
   const f = join(process.cwd(), "public", "scorecard.json");
   if (!existsSync(f)) return undefined;
   try { return JSON.parse(readFileSync(f, "utf8")) as Scorecard; } catch { return undefined; }
+}
+
+/** 빌드가 만든 출처별 성적표 data/src-scorecard.json (scripts/fetch-bids.ts, src/lib/srcScorecard.ts). 없으면 그 구역을 싣지 않는다 */
+function loadSrc(): SrcScorecard | undefined {
+  const dir = process.env.BIDS_FILE ? dirname(process.env.BIDS_FILE) : join(process.cwd(), "data");
+  const f = join(dir, "src-scorecard.json");
+  if (!existsSync(f)) return undefined;
+  try { return JSON.parse(readFileSync(f, "utf8")) as SrcScorecard; } catch { return undefined; }
 }
 
 const dot = (d: string) => d.replace(/-/g, ".");
@@ -38,6 +47,7 @@ const GRADE_STYLE: Record<Grade, string> = {
 
 export default function AccuracyPage() {
   const sc = load();
+  const src = loadSrc();
   if (!sc) {
     return (
       <>
@@ -152,6 +162,9 @@ export default function AccuracyPage() {
           </div>
         </section>
 
+        {/* 국방전자조달·누리장터·공동주택 */}
+        {src && (src.d2b || src.nuri || src.apt) && <SrcSection sc={src} />}
+
         {/* 개찰 전에 남긴 예측 */}
         {sc.live && sc.live.amount.n >= MIN_ROW && (
           <section className="mt-16 sm:mt-20">
@@ -236,7 +249,7 @@ export default function AccuracyPage() {
             <li><b className="text-ink">1. 대상</b> 개찰일 {dot(sc.window.from)}~{dot(sc.window.to)}에 낙찰된 나라장터 용역·공사·물품 공고 전체입니다. 1곳 수의계약과 낙찰률이 공개되지 않은 공고만 뺐습니다.</li>
             <li><b className="text-ink">2. 예측</b> 사이트의 입찰점수 예측·공고 상세와 같은 계산을 쓰되, 개찰 {sc.cutoffDays}일 전까지 쌓인 낙찰 자료만 썼습니다. 실제 결과가 예측에 섞이지 않게 했습니다.</li>
             <li><b className="text-ink">3. 비교</b> 공고에 미리 나오는 값(기초금액·하한율·참가 지역·업종 제한)만 쓰고, 예정가격·낙찰자·참가 수는 예측이 끝난 뒤 맞춰 봤습니다.</li>
-            <li><b className="text-ink">4. 빠진 것</b> 공동주택(K-apt)·누리장터 공고는 아직 없습니다. 회사 실적·신용등급처럼 이용자가 넣는 값이 맞는지는 이 성적표로 확인할 수 없습니다.</li>
+            <li><b className="text-ink">4. 다른 출처</b> 국방전자조달·누리장터·공동주택은 아래 출처별 성적표에 따로 실었습니다. 그 주 월요일보다 {src?.cutoffDays ?? 14}일 앞선 자료만 써서 같은 방식으로 맞춰 봤습니다. 회사 실적·신용등급처럼 이용자가 넣는 값이 맞는지는 이 성적표로 확인할 수 없습니다.</li>
           </ol>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link href="/premium" className="btn-mint">나라장터 입찰 예측 해 보기</Link>
@@ -312,5 +325,82 @@ function Bar({ label, x, n }: { label: string; x: number; n: number }) {
         <span className={`absolute inset-y-0 left-0 rounded-full ${p >= 80 ? "bg-mint" : p >= 50 ? "bg-mint-400" : "bg-coral"}`} style={{ width: `${p}%` }} />
       </span>
     </li>
+  );
+}
+
+const SRC_INFO: Record<"d2b" | "nuri" | "apt", { name: string; what: string; how: string; weak: string; href: string }> = {
+  d2b: {
+    name: "국방전자조달", what: "개찰",
+    how: "1순위 투찰률을 공고명·금액·기관이 가까운 지난 개찰 20건(최근일수록 무겁게)의 가운데 값으로 예측하고, 예상 1순위 금액은 그 투찰률로 냅니다.",
+    weak: "공고에 기초금액·예정가격이 없는 경우가 많아 나라장터처럼 사정율과 낙찰하한율로 나눠 계산하지 못합니다.",
+    href: "/premium/d2b",
+  },
+  nuri: {
+    name: "누리장터", what: "개찰",
+    how: "1순위 투찰률을 같은 업무·낙찰방법 지난 개찰의 가운데 값으로 예측합니다. 투찰률은 1순위 금액 ÷ 공고 기준금액(없으면 배정예산)입니다.",
+    weak: "개찰 결과가 쌓인 기간이 짧고, 같은 기관·같은 사업을 잇는 기준이 아직 없어 공고별 차이를 덜 반영합니다.",
+    href: "/premium/nuri",
+  },
+  apt: {
+    name: "공동주택", what: "낙찰",
+    how: "같은 단지·같은 분야의 직전 계약금액에 계약기간 차이와 분야별 기준 비율을 곱해 예상 낙찰금액을 냅니다. 직전 금액을 그대로 쓴 경우와 함께 비교합니다.",
+    weak: "떨어진 업체의 입찰금액이 공개되지 않아 투찰률·경쟁 업체 금액은 맞춰 볼 수 없습니다. 같은 단지 직전 계약이 없는 공고는 비슷한 단지 금액으로 예측하는데, 이 경우는 아직 성적표에 넣지 않았습니다. 일의 범위(단지 수·계약기간)가 직전과 달라진 공고에서 크게 빗나갑니다.",
+    href: "/premium/apt",
+  },
+};
+
+function SrcSection({ sc }: { sc: SrcScorecard }) {
+  const list = (["d2b", "nuri", "apt"] as const).map((k) => [k, sc[k]] as const).filter((x): x is readonly ["d2b" | "nuri" | "apt", SrcScore] => !!x[1]?.kinds.find((r) => r.key === "전체")?.amount.n);
+  if (!list.length) return null;
+  return (
+    <section className="mt-16 sm:mt-20">
+      <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">출처별 성적표</h2>
+      <p className="mt-2 text-sm leading-relaxed text-ink-500">
+        국방전자조달·누리장터·공동주택도 {dot(sc.window.from)}~{dot(sc.window.to)}에 결과가 나온 공고 전체를, 그 주 월요일보다 {sc.cutoffDays}일 앞선 자료만으로 다시 예측해 맞춰 봤습니다. 출처마다 공개되는 값이 달라 비교하는 항목이 다릅니다.
+      </p>
+      <div className="mt-6 grid gap-4 lg:grid-cols-3">
+        {list.map(([k, s]) => <SrcCard key={k} k={k} s={s} />)}
+      </div>
+    </section>
+  );
+}
+
+function SrcCard({ k, s }: { k: "d2b" | "nuri" | "apt"; s: SrcScore }) {
+  const info = SRC_INFO[k];
+  const all = s.kinds.find((r) => r.key === "전체")!;
+  const amt3 = per100(all.amount.in[1], all.amount.n);
+  const kinds = s.kinds.filter((r: SrcKindRow) => r.key !== "전체" && r.amount.n >= MIN_ROW);
+  const what = k === "apt" ? "낙찰금액" : "1순위 금액";
+  return (
+    <article className="card flex min-w-0 flex-col p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="min-w-0 text-lg font-bold leading-snug">{info.name}</h3>
+        <GradeBadge grade={gradeOf(amt3)} />
+      </div>
+      <p className="mt-1 text-xs text-ink-400">{info.what} {num(all.n)}건 중 예측을 낸 {num(all.pred)}건{all.pred < all.n && (k === "apt" ? " (나머지는 같은 단지 직전 계약이 없음)" : " (나머지는 비슷한 지난 개찰이 모자람)")}</p>
+      <p className="mt-3"><span className="text-4xl font-extrabold tabular-nums tracking-tight text-mint-600">{amt3}</span><span className="ml-1 text-sm text-ink-400">건 / 100건</span></p>
+      <p className="text-sm font-semibold text-ink-700">예상 {what}이 실제와 3% 안</p>
+      <p className="mt-3 text-sm leading-relaxed text-ink-500">실제와 차이는 보통 <b>{all.amount.med.toFixed(2)}%</b>입니다. {info.how}</p>
+      <ul className="mt-5 space-y-3 border-t border-ink-100 pt-4">
+        <Bar label={`예상 ${what} 10% 안`} x={all.amount.in[3]} n={all.amount.n} />
+        {all.naive && all.naive.n > 0 && <Bar label="비교: 직전 금액 그대로 3% 안" x={all.naive.in3} n={all.naive.n} />}
+        {all.naive && all.naive.n > 0 && <Bar label="비교: 직전 금액 그대로 10% 안" x={all.naive.in10} n={all.naive.n} />}
+        {all.same && all.same.n >= MIN_ROW && <Bar label="일의 범위가 직전과 비슷했던 공고만 3% 안" x={all.same.in3} n={all.same.n} />}
+        {all.rate && all.rate.n > 0 && <Bar label="1순위 투찰률 1%p 안" x={all.rate.in[1]} n={all.rate.n} />}
+        {all.band && all.band.n > 0 && <Bar label={k === "apt" ? "예상 구간 안에 실제 낙찰금액" : "예상 범위(가운데 절반) 안에 실제 투찰률"} x={all.band.in} n={all.band.n} />}
+        {all.bidders && all.bidders.n > 0 && <Bar label="참가 업체 수 30% 안" x={all.bidders.in} n={all.bidders.n} />}
+        {all.likely && all.likely.n > 0 && <Bar label="1순위 업체가 참가 예상 기업 안에" x={all.likely.in} n={all.likely.n} />}
+      </ul>
+      {kinds.length > 0 && (
+        <>
+          <p className="mt-5 border-t border-ink-100 pt-4 text-xs font-semibold text-ink-500">구분별 예상 {what} 3% 안</p>
+          <ul className="mt-3 space-y-3">
+            {kinds.map((r) => <Bar key={r.key} label={label(r.key)} x={r.amount.in[1]} n={r.amount.n} />)}
+          </ul>
+        </>
+      )}
+      <p className="mt-5 text-xs leading-relaxed text-ink-400">{info.weak}</p>
+      <Link href={info.href} className="mt-4 text-sm font-semibold text-mint-700 hover:underline">{info.name} 입찰 예측 해 보기</Link>
+    </article>
   );
 }

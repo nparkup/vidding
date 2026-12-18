@@ -44,7 +44,7 @@ export const agencyKeyOf = (src: Src, r: Pick<SaRow, "ag" | "agId">) => (src ===
 export function toAgencyRow(src: Src, r: SaRow): AgencyRow {
   const top: RankCell[] = (r.rk ?? []).map((x) => [x[1], x[4] ?? 0, x[3]] as RankCell);
   const wr = r.rk?.find((x) => x[1] === r.w)?.[0] ?? (r.w ? 1 : 0);
-  return [r.no, r.t, r.d, naraBiz(src, r), r.a ?? 0, r.rate ?? 0, r.n ?? r.en?.length ?? 0, methodCode(r.m), 0, 0, 0, 0, r.w ?? "", wr, top,
+  return [r.no, r.t, r.d, naraBiz(src, r), r.a ?? 0, r.rate ?? 0, r.n ?? r.en?.length ?? 0, methodCode(r.m), 0, r.b ?? 0, r.p ?? 0, 0, r.w ?? "", wr, top,
     CATEGORIES.indexOf(naraCat(src, r)), "", "", [], 0, 0];
 }
 

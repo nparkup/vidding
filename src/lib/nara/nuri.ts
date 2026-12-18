@@ -92,6 +92,12 @@ const pick = (keys: string[]) => (it: Item): Item => Object.fromEntries(keys.fil
 
 /* ---------- 공고 ---------- */
 
+/**
+ * 기준금액. 공개여부(refAmtOpenYn)가 '아니오'여도 값이 들어 있으면 쓴다: 누리장터 공개 화면도 그 숫자를 보여 준다
+ * (2026-12-18 확인 R26BK01894667. 2025-12 첫 주 공고 288건 중 공개 9건, 비공개인데 값 있는 2건)
+ */
+const refAmtOf = (it: Item) => (it.refAmtUseYn === "N" ? undefined : num(it.refAmt));
+
 const NOTICE_KEYS = ["bidNtceNo", "bidNtceOrd", "bidNtceClsfc", "nticeDt", "rgstDt", "refNo", "ntceNm", "ntceDivNm", "ntceInsttNm", "bidMethdNm", "cntrctMthdNm", "sucsfbidMthdNm", "rbidDivNm", "bidQlfctNm",
   "bidBeginDt", "bidClseDt", "opengDt", "opengPlce", "sptDscrptDt", "sptDscrptPlce", "vatInclsnYnNm", "refAmtUseYn", "refAmtOpenYn", "refAmt", "asignBdgtAmt", "rgnLmtDivNm",
   "servcDtlList", "cnstwkDtlList", "prdctDtlList", "aptHsmpNm", "aptHshldNum", "aptCmplNum", "aptTotar", "aptHeatMethdNm",
@@ -121,7 +127,7 @@ function toBid(it: Item, biz: NuriBiz, qual: BidQual | undefined, regions: strin
     beginAt: iso(it.bidBeginDt), closeAt, openAt: iso(it.opengDt), openPlace: clean(it.opengPlce),
     method: clean(it.bidMethdNm), contract: clean(it.cntrctMthdNm), award: clean(it.sucsfbidMthdNm), rebid: clean(it.rbidDivNm), qualification: clean(it.bidQlfctNm),
     regionLimit: clean(it.rgnLmtDivNm), regions, licenseGroups: groups,
-    budget: num(it.asignBdgtAmt), refAmount: it.refAmtOpenYn === "Y" ? num(it.refAmt) : undefined,
+    budget: num(it.asignBdgtAmt), refAmount: refAmtOf(it),
     vat: clean(it.vatInclsnYnNm)?.replace(/\(.*$/, ""),
     briefingAt: iso(it.sptDscrptDt), briefingPlace: clean(it.sptDscrptPlce),
     detail: firstDetail(it.servcDtlList ?? it.cnstwkDtlList ?? it.prdctDtlList),
@@ -136,7 +142,7 @@ function toBid(it: Item, biz: NuriBiz, qual: BidQual | undefined, regions: strin
 function nuriSnap(it: Item): ChangeSnapshot {
   return {
     title: clean(it.ntceNm) ?? "",
-    amount: (it.refAmtOpenYn === "Y" ? num(it.refAmt) : undefined) ?? num(it.asignBdgtAmt),
+    amount: refAmtOf(it) ?? num(it.asignBdgtAmt),
     closeAt: iso(it.bidClseDt), openAt: iso(it.opengDt),
     award: clean(it.sucsfbidMthdNm), contract: clean(it.cntrctMthdNm),
     briefingAt: iso(it.sptDscrptDt) ?? null,
@@ -212,7 +218,7 @@ async function ranksOf(r: Item, stats: { calls: number; failed: number; budget: 
     .map((x) => ({ rank: Number(x.opengRank) || 0, name: clean(x.prcbdrNm) ?? "", amount: num(x.bidprcAmt), rate: num(x.bidprcrt), note: clean(x.rmrk) }))
     .filter((x) => x.rank > 0 && x.name)
     .sort((a, b) => a.rank - b.rank)
-    .slice(0, 5);
+    .slice(0, 80);
 }
 
 /* ---------- 계약 ---------- */
@@ -302,7 +308,7 @@ export async function fetchNuriBids(laws?: IndustryLawTable): Promise<{ file: Nu
   const resRows = await byWeeks(RES, "getPrvtOpengResultListInfo", HISTORY_WEEKS, pick(RESULT_KEYS), st);
   // 공고의 기준금액(공개한 경우) 또는 배정예산: 누리장터 개찰 순위에 투찰률 값이 비어 있어(2026-11-25 실측 0건) 이 금액 대비로 투찰률을 낸다
   const noticeOf = new Map<string, { biz: NuriBiz; award?: string; base?: number }>();
-  for (const r of rows) if (r.it.bidNtceNo) noticeOf.set(r.it.bidNtceNo, { biz: r.biz, award: clean(r.it.sucsfbidMthdNm), base: (r.it.refAmtOpenYn === "Y" ? num(r.it.refAmt) : undefined) ?? num(r.it.asignBdgtAmt) });
+  for (const r of rows) if (r.it.bidNtceNo) noticeOf.set(r.it.bidNtceNo, { biz: r.biz, award: clean(r.it.sucsfbidMthdNm), base: refAmtOf(r.it) ?? num(r.it.asignBdgtAmt) });
   const byRound = new Map<string, Item>();
   for (const r of resRows) { const k = `${r.bidNtceNo}-${r.bidNtceOrd}-${r.rbidNo}`; const p = byRound.get(k); if (!p || (p.opengDt ?? "") < (r.opengDt ?? "")) byRound.set(k, r); }
   const rk = { ...st, budget: RANK_BUDGET };
@@ -325,7 +331,8 @@ export async function fetchNuriBids(laws?: IndustryLawTable): Promise<{ file: Nu
   const contracts = [...conBy.values()].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 
   // 진행 중 공고의 기관과 관계없는 결과·계약까지 다 보내면 파일이 커지므로, 진행 중 공고 기관 것과 최근 4주 것만 남긴다
-  const keepResults = keepNuriResults(results, items, now);
+  // 화면 파일엔 순위 상위 5위만 (전원은 캐시와 입찰 분석에)
+  const keepResults = keepNuriResults(results, items, now).map((r) => (r.ranks.length > 5 ? { ...r, ranks: r.ranks.slice(0, 5) } : r));
   const agencies = new Set(items.map((b) => agencyKey(b.agency)));
   const recent = new Date(now - 28 * 864e5).toISOString().slice(0, 10);
   const keepContracts = contracts.filter((c) => agencies.has(agencyKey(c.agency)) || (c.date ?? "") >= recent);

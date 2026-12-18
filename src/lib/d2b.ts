@@ -77,7 +77,15 @@ export interface D2bResult {
   result?: string;
   /** 참가 업체 수 (순위를 받은 공고만) */
   bidders?: number;
+  /** 개찰 순위. 화면 파일(d2b-bids-data.json)엔 상위 5위, 수집 캐시·입찰 분석엔 전원 */
   ranks: { rank: number; name: string; bizno?: string; amount?: number; rate?: number; note?: string }[];
+  /** 판단번호 (국내) · 공사번호 (시설): 지난 공고와 잇는 키 */
+  dcsNo?: string;
+  workNo?: string;
+  /** 기초예비가격 (같은 공고의 공고 목록 값) */
+  base?: number;
+  /** 예정가격 = 복수예비가격 중 추첨된 것의 평균 (개찰 결과 복수예비가격 목록) */
+  planned?: number;
 }
 
 export interface D2bContract {

@@ -23,7 +23,7 @@ const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 
 const daysAgo = (n: number) => new Date(Date.now() + 9 * 3600e3 - n * 864e5).toISOString().slice(0, 10);
 /** 개찰 순위는 상위 TOP위까지 금액과 함께(rk), 그 아래 참가 업체는 이름만(en, 최대 EN_MAX곳): 경쟁사 참가 횟수에 쓴다 */
 const TOP = 5;
-const EN_MAX = 60;
+const EN_MAX = 25;
 /** 계약현황은 나라장터처럼 최근 기간만 */
 const CONTRACT_DAYS = 31;
 

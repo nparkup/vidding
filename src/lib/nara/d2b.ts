@@ -254,8 +254,8 @@ function detailOf(x: Item): Detail {
 type RankRow = D2bResult["ranks"][number];
 /** v 2: 참가업체 전원(RANK_KEEP까지)과 예정가격(복수예비가격 추첨분 평균). v 없음: 예전 상위 5위만 */
 interface RankCache { v?: 2; n: number; ranks: RankRow[]; planned?: number }
-/** 캐시에 남기는 참가업체 수 (사실상 전원) */
-const RANK_KEEP = 80;
+/** 캐시에 남기는 참가업체 수. 시설공사는 한 공고에 수천 곳이 참가하기도 해(2026-12-18 실측 3,289곳) 30위까지만, 6위부터는 비고를 버린다 */
+const RANK_KEEP = 30;
 /** 화면 파일(d2b-bids-data.json)에 남기는 순위 수 */
 const RANK_SHOW = 5;
 
@@ -283,7 +283,7 @@ async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Prom
     const chosen = bs.items.filter((b) => b.choiYsno === "Y").map((b) => num(b.prdfPrce ?? b.planPrce)).filter((v): v is number => !!v);
     if (chosen.length) planned = Math.round(chosen.reduce((a, b) => a + b, 0) / chosen.length);
   } catch { /* 예정가격은 없어도 순위는 남긴다 */ }
-  return { v: 2, n: res.total || rows.length, ranks: ranked.slice(0, RANK_KEEP), planned };
+  return { v: 2, n: res.total || rows.length, ranks: ranked.slice(0, RANK_KEEP).map((m, i) => (i < RANK_SHOW ? m : { ...m, note: undefined })), planned };
 }
 
 /**
@@ -484,7 +484,8 @@ export function d2bAssess(pastD: Item[], pastF: Item[], conD: Item[], conF: Item
   let matched = 0, out = 0, direct = 0;
   // 개찰 결과에 기초예비가격·예정가격이 다 있으면 그대로 (계약과 잇는 것보다 정확)
   for (const r of results) {
-    if (!r.base || !r.planned || !/낙찰/.test(r.result ?? "") || /협상/.test(`${r.contract ?? ""}${r.award ?? ""}`)) continue;
+    // 결과 원문은 '낙찰'·'순위확정' 등. 유찰·취소만 뺀다
+    if (!r.base || !r.planned || /유찰|취소/.test(r.result ?? "") || /협상/.test(`${r.contract ?? ""}${r.award ?? ""}`)) continue;
     const side = r.dcsNo ? "국내" : "시설";
     const k = r.dcsNo ? `${r.dcsNo}|${d2bAgencyKey(r.agency)}` : r.workNo;
     if (!k || seen.has(`${side}|${k}`)) continue;

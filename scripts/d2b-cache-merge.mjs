@@ -10,7 +10,8 @@ const read = (f) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch 
 mkdirSync(join(to, "m"), { recursive: true });
 const a = read(join(to, "ranks.json")), b = read(join(from, "ranks.json"));
 const before = Object.keys(a).length;
-for (const [k, v] of Object.entries(b)) if (!a[k]) a[k] = v;
+// 참가업체 전원·예정가격까지 받은 새 형식(v 2)이 예전 상위 5위 기록보다 앞선다
+for (const [k, v] of Object.entries(b)) if (!a[k] || ((v?.v ?? 1) > (a[k]?.v ?? 1))) a[k] = v;
 writeFileSync(join(to, "ranks.json"), JSON.stringify(a));
 let copied = 0;
 if (existsSync(join(from, "m"))) for (const f of readdirSync(join(from, "m"))) if (!existsSync(join(to, "m", f))) { copyFileSync(join(from, "m", f), join(to, "m", f)); copied++; }

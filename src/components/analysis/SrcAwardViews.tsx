@@ -258,14 +258,14 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
 }
 
 function SrcAwardBody({ src, r, agency, agencyId, en, lw, origin }: { src: OtherSrc; r: AgencyRow; agency: string; agencyId: string; en?: string[]; lw?: (LastWin | 0)[]; origin: string }) {
-  const [no, title, date, biz, amount, rate, bidders, method, , , , , winner, wr, top] = r;
+  const [no, title, date, biz, amount, rate, bidders, method, , base, plnprc, , winner, wr, top] = r;
   const label = srcLabel(src);
   const isApt = src === "apt";
   const cells: [string, string, string?][] = [
     ["낙찰금액", amount > 100 ? won(amount) : "-", rate ? `1순위 투찰률 ${pct(rate)}` : undefined],
     ["참가업체", bidders ? `${bidders.toLocaleString()}곳` : "-", isApt && !bidders ? "응찰 업체 조회 전" : undefined],
-    ["기초금액", "비공개", `${label} 개찰 결과에 없음`],
-    ["예정가격", "비공개", "사정율 계산 불가"],
+    base > 0 && plnprc > 0 ? ["기초예비가격", won(base), "같은 공고의 공고 목록 값"] : ["기초금액", "비공개", `${label} 개찰 결과에 없음`],
+    base > 0 && plnprc > 0 ? ["예정가격", won(plnprc), `사정율 ${pct((plnprc / base) * 100)} (추첨된 복수예비가격 평균)`] : ["예정가격", "비공개", "사정율 계산 불가"],
     ["낙찰하한 금액", "비공개", "낙찰하한율 미공개"],
     ["계약방법", METHOD_NAME[method] ?? "기타"],
   ];

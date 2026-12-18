@@ -21,6 +21,9 @@ export interface SrcAnalysisData {
 const day = (iso?: string) => (iso ?? "").slice(0, 10);
 const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() + 9 * 3600e3 - n * 864e5).toISOString().slice(0, 10);
+/** 개찰 순위는 상위 TOP위까지 금액과 함께(rk), 그 아래 참가 업체는 이름만(en, 최대 EN_MAX곳): 경쟁사 참가 횟수에 쓴다 */
+const TOP = 5;
+const EN_MAX = 60;
 /** 계약현황은 나라장터처럼 최근 기간만 */
 const CONTRACT_DAYS = 31;
 
@@ -44,7 +47,10 @@ export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from
       w: fail ? undefined : top?.name,
       wb: fail ? undefined : top?.bizno,
       fail,
-      rk: r.ranks.length ? r.ranks.map((x): SaRank => [x.rank, x.name, x.bizno, x.amount, x.rate]) : undefined,
+      rk: r.ranks.length ? r.ranks.slice(0, TOP).map((x): SaRank => [x.rank, x.name, x.bizno, x.amount, x.rate]) : undefined,
+      en: r.ranks.length > TOP ? r.ranks.slice(TOP, TOP + EN_MAX).map((x) => x.name) : undefined,
+      b: r.base && r.planned ? r.base : undefined,
+      p: r.base && r.planned ? r.planned : undefined,
     };
   }).sort((a, b) => b.d.localeCompare(a.d));
   const since = daysAgo(CONTRACT_DAYS);
@@ -77,7 +83,8 @@ export function nuriAnalysis(results: NuriResult[], contracts: NuriContract[]): 
       n: r.bidders || undefined,
       w: fail ? undefined : top?.name,
       fail,
-      rk: r.ranks.length ? r.ranks.map((x): SaRank => [x.rank, x.name, undefined, x.amount, x.rate]) : undefined,
+      rk: r.ranks.length ? r.ranks.slice(0, TOP).map((x): SaRank => [x.rank, x.name, undefined, x.amount, x.rate]) : undefined,
+      en: r.ranks.length > TOP ? r.ranks.slice(TOP, TOP + EN_MAX).map((x) => x.name) : undefined,
     });
   }
   const since = daysAgo(CONTRACT_DAYS);

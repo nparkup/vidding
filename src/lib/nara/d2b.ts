@@ -208,6 +208,8 @@ function mapResult(x: Item, side: "국내" | "시설"): D2bResult | null {
     id: [kind, no, ord ?? "", clean(x.dcsNo) ?? clean(x.cntrwkNo) ?? "", clean(x.iemNo) ?? ""].join("-").replace(/-+$/, ""),
     kind, no, ord, title,
     agency: clean(x.ornt) ?? "방위사업청",
+    dcsNo: side === "국내" ? clean(x.dcsNo) : undefined,
+    workNo: side === "시설" ? clean(x.cntrwkNo) : undefined,
     openedAt,
     contract: clean(x.cntrctMth),
     award: clean(x.sucbidrDecsnMth),
@@ -250,9 +252,14 @@ function detailOf(x: Item): Detail {
 }
 
 type RankRow = D2bResult["ranks"][number];
-interface RankCache { n: number; ranks: RankRow[] }
+/** v 2: 참가업체 전원(RANK_KEEP까지)과 예정가격(복수예비가격 추첨분 평균). v 없음: 예전 상위 5위만 */
+interface RankCache { v?: 2; n: number; ranks: RankRow[]; planned?: number }
+/** 캐시에 남기는 참가업체 수 (사실상 전원) */
+const RANK_KEEP = 80;
+/** 화면 파일(d2b-bids-data.json)에 남기는 순위 수 */
+const RANK_SHOW = 5;
 
-/** 공고 한 건의 참가업체 → 상위 5위 (대표자 이름은 버린다) */
+/** 공고 한 건의 참가업체 전원(대표자 이름은 버린다)과 예정가격 */
 async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Promise<RankCache> {
   const params = side === "국내"
     ? { dcsNo: raw.dcsNo, demandYear: raw.demandYear, iemNo: raw.iemNo, opengDate: (raw.opengDate || raw.opengDt || "").replace(/[^\d]/g, "").slice(0, 8), orntCode: raw.orntCode }
@@ -269,7 +276,14 @@ async function ranksOf(r: D2bResult, raw: Item, side: "국내" | "시설"): Prom
   const ranked = [...rows]
     .sort((a, b) => order(a) - order(b) || (a.amount ?? Infinity) - (b.amount ?? Infinity))
     .map((m, i) => ({ ...m, rank: i + 1 }));
-  return { n: res.total || rows.length, ranks: ranked.slice(0, 5) };
+  // 복수예비가격 15개 중 추첨된(choiYsno Y) 것의 평균 = 예정가격. 국내 prdfPrce, 시설 planPrce
+  let planned: number | undefined;
+  try {
+    const bs = await call(side === "국내" ? "BidResultInfoService/getDmstcCmpetBidResultBsicList" : "BidResultInfoService/getFcltyCmpetBidResultBsicList", { ...params, pageNo: 1, numOfRows: 50 });
+    const chosen = bs.items.filter((b) => b.choiYsno === "Y").map((b) => num(b.prdfPrce ?? b.planPrce)).filter((v): v is number => !!v);
+    if (chosen.length) planned = Math.round(chosen.reduce((a, b) => a + b, 0) / chosen.length);
+  } catch { /* 예정가격은 없어도 순위는 남긴다 */ }
+  return { v: 2, n: res.total || rows.length, ranks: ranked.slice(0, RANK_KEEP), planned };
 }
 
 /**
@@ -298,11 +312,13 @@ export async function d2bResults(
       if (!r || seen.has(r.id)) continue;
       seen.add(r.id);
       const hit = rankMemo[r.id];
-      if (hit) { r.ranks = hit.ranks; r.bidders = hit.n; } else if (!/유찰|취소/.test(r.result ?? "")) todo.push([r, x, side]);
+      if (hit) { r.ranks = hit.ranks; r.bidders = hit.n; r.planned = hit.planned; }
+      // 예전 상위 5위 기록은 쓰면서 전원·예정가격으로 다시 묻는다 (새 개찰보다 뒤에)
+      if ((!hit || hit.v !== 2) && !/유찰|취소/.test(r.result ?? "")) todo.push([r, x, side]);
       results.push(r);
     }
   }
-  todo.sort((a, b) => b[0].openedAt.localeCompare(a[0].openedAt));
+  todo.sort((a, b) => Number(!!rankMemo[a[0].id]) - Number(!!rankMemo[b[0].id]) || b[0].openedAt.localeCompare(a[0].openedAt));
   let rankDone = 0, rankFail = 0;
   const until = seconds > 0 ? Date.now() + seconds * 1000 : Infinity;
   const save = () => writeJson(rankFile, Object.fromEntries(Object.entries(rankMemo).filter(([k]) => seen.has(k))));
@@ -313,6 +329,7 @@ export async function d2bResults(
       rankMemo[r.id] = got;
       r.ranks = got.ranks;
       r.bidders = got.n;
+      r.planned = got.planned;
       rankDone++;
       if (rankDone % 2000 === 0) save();
     } catch { rankFail++; }
@@ -393,13 +410,20 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   writeJson(detFile, Object.fromEntries(Object.entries(detMemo).filter(([k]) => liveIds.has(k))));
   writeJson(itemCache, Object.fromEntries(Object.entries(itemMemo).filter(([k]) => liveKeys.has(k))));
 
-  // 2. 개찰 결과 (최근 5년, 달별 캐시) + 공고별 참가업체 상위 5위 (한 번 받으면 바뀌지 않아 캐시)
+  // 2. 개찰 결과 (최근 5년, 달별 캐시) + 공고별 참가업체 전원·예정가격 (한 번 받으면 바뀌지 않아 캐시)
   const { results, rankDone, rankFail, left } = await d2bResults(RANK_BUDGET, 0, safe);
   results.sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+  // 지난 공고 목록(개찰일 기준 5년, 달별 캐시)의 기초예비가격을 같은 공고 결과에 붙인다 (사정율 = 예정가격 ÷ 기초예비가격)
+  const pastD = await safe("국내 지난 공고", () => monthly("n-d", "BidPblancInfoService/getDmstcCmpetBidPblancList", "opengDateBegin", "opengDateEnd", HISTORY_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
+  const pastF = await safe("시설 지난 공고", () => monthly("n-f", "BidPblancInfoService/getFcltyCmpetBidPblancList", "opengDateBegin", "opengDateEnd", HISTORY_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
+  const baseOf = new Map<string, number>();
+  for (const x of [...pastD, ...dom]) { const v = num(x.bsicExpt); if (v && x.pblancNo && x.dcsNo) baseOf.set(`국내|${x.pblancNo}|${x.pblancOdr ?? ""}|${x.dcsNo}`, v); }
+  for (const x of [...pastF, ...fac]) { const v = num(x.baseAmnt); if (v && x.pblancNo && x.cntrwkNo) baseOf.set(`시설|${x.pblancNo}|${x.pblancOdr ?? ""}|${x.cntrwkNo}`, v); }
+  for (const r of results) r.base = baseOf.get(r.dcsNo ? `국내|${r.no}|${r.ord ?? ""}|${r.dcsNo}` : `시설|${r.no}|${r.ord ?? ""}|${r.workNo}`);
   // 화면이 내려받는 파일이라 발주기관별 최근 PER_AGENCY 건만 남긴다
   const capBy = <T,>(rows: T[], key: (r: T) => string, n: number) => { const c = new Map<string, number>(); return rows.filter((r) => { const k = key(r); const v = (c.get(k) ?? 0) + 1; c.set(k, v); return v <= n; }); };
   const resultsAll = results.length;
-  const resultsOut = capBy(results, (r) => `${r.agency}|${r.kind}`, PER_AGENCY);
+  const resultsOut = capBy(results, (r) => `${r.agency}|${r.kind}`, PER_AGENCY).map((r) => (r.ranks.length > RANK_SHOW ? { ...r, ranks: r.ranks.slice(0, RANK_SHOW) } : r));
 
   // 3. 계약 (사정율 표본용으로 4년, 화면 계약 목록은 최근 1년. 달별 캐시)
   const conD = await safe("국내 계약", () => monthly("con-d", "CntrctInfoService/getDmstcCntrctInfoList", "cntrctDateBegin", "cntrctDateEnd", ASSESS_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
@@ -412,10 +436,9 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const contractsAll = contracts.length;
   const contractsOut = capBy(contracts, (c) => c.agency, PER_AGENCY);
 
-  // 4. 사정율 표본: 지난 공고(개찰일 기준 4년, 달별 캐시)의 기초예비가격과 그 공고로 맺은 계약의 예정가격
-  const pastD = await safe("국내 지난 공고", () => monthly("n-d", "BidPblancInfoService/getDmstcCmpetBidPblancList", "opengDateBegin", "opengDateEnd", ASSESS_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
-  const pastF = await safe("시설 지난 공고", () => monthly("n-f", "BidPblancInfoService/getFcltyCmpetBidPblancList", "opengDateBegin", "opengDateEnd", ASSESS_MONTHS, ASSESS_NEW_MONTHS), [] as Item[]);
-  const sa = d2bAssess(pastD, pastF, conD, conF, new Set(items.map((b) => d2bAgencyKey(b.agency))));
+  // 4. 사정율 표본: 개찰 결과의 예정가격(복수예비가격 추첨분 평균) ÷ 기초예비가격, 없으면 지난 공고 기초예비가격과 그 공고로 맺은 계약의 예정가격
+  const asFrom = months(ASSESS_MONTHS).at(-1)!.from;
+  const sa = d2bAssess(pastD, pastF, conD, conF, new Set(items.map((b) => d2bAgencyKey(b.agency))), results.filter((r) => r.openedAt.replace(/-/g, "").slice(0, 8) >= asFrom));
 
   const from = months(HISTORY_MONTHS).at(-1)!.from;
   const file: D2bBidsFile = { builtAt: new Date().toISOString(), items, results: resultsOut, contracts: contractsOut, from: `${from.slice(0, 4)}-${from.slice(4, 6)}-${from.slice(6, 8)}`, dupG2b, assess: sa.assess, assessAll: sa.all };
@@ -435,7 +458,7 @@ const quant = (s: number[], p: number) => { const i = (s.length - 1) * p, lo = M
  * 계약일 전에 개찰한 가장 늦은 공고. 수의계약·취소 공고·복수예비가격 미적용 공고는 뺀다. 90~110%를 벗어나면(단가·오기) 버린다.
  * keep: 진행 중 공고의 발주기관 (파일 크기 때문에 이 기관만 남긴다)
  */
-export function d2bAssess(pastD: Item[], pastF: Item[], conD: Item[], conF: Item[], keep: Set<string>): {
+export function d2bAssess(pastD: Item[], pastF: Item[], conD: Item[], conF: Item[], keep: Set<string>, results: D2bResult[] = []): {
   assess: Record<string, D2bAssessRow[]>; all: NonNullable<D2bBidsFile["assessAll"]>; log: string;
 } {
   type N = { base: number; open: string; agency: string };
@@ -458,7 +481,21 @@ export function d2bAssess(pastD: Item[], pastF: Item[], conD: Item[], conF: Item
   const by: Record<string, D2bAssessRow[]> = {};
   const pool: Record<"국내" | "시설", number[]> = { 국내: [], 시설: [] };
   const seen = new Set<string>();
-  let matched = 0, out = 0;
+  let matched = 0, out = 0, direct = 0;
+  // 개찰 결과에 기초예비가격·예정가격이 다 있으면 그대로 (계약과 잇는 것보다 정확)
+  for (const r of results) {
+    if (!r.base || !r.planned || !/낙찰/.test(r.result ?? "") || /협상/.test(`${r.contract ?? ""}${r.award ?? ""}`)) continue;
+    const side = r.dcsNo ? "국내" : "시설";
+    const k = r.dcsNo ? `${r.dcsNo}|${d2bAgencyKey(r.agency)}` : r.workNo;
+    if (!k || seen.has(`${side}|${k}`)) continue;
+    seen.add(`${side}|${k}`);
+    const ratio = (r.planned / r.base) * 100;
+    if (!(ratio > 90 && ratio < 110)) { out++; continue; }
+    direct++;
+    pool[side].push(ratio);
+    const ag = d2bAgencyKey(r.agency);
+    if (keep.has(ag)) (by[ag] ??= []).push([r.openedAt.slice(0, 10), r3(ratio), side === "국내" ? 0 : 1]);
+  }
   for (const [rows, side, idx, key] of [[conD, "국내", nd, dKey], [conF, "시설", nf, fKey]] as const) {
     for (const x of rows) {
       const planned = num(x.cntrctPlanaAmnt);
@@ -485,5 +522,5 @@ export function d2bAssess(pastD: Item[], pastF: Item[], conD: Item[], conF: Item
     const s = pool[side].sort((a, b) => a - b);
     if (s.length >= 5) all[side] = { q: [r3(quant(s, 0.25)), r3(quant(s, 0.5)), r3(quant(s, 0.75))], n: s.length };
   }
-  return { assess, all, log: `사정율 표본 ${(pool.국내.length + pool.시설.length).toLocaleString()}건(지난 공고 ${(pastD.length + pastF.length).toLocaleString()}·계약과 이은 ${matched.toLocaleString()}, 범위 밖 ${out}, 파일 ${Object.keys(assess).length}개 기관 ${kept.toLocaleString()}건)` };
+  return { assess, all, log: `사정율 표본 ${(pool.국내.length + pool.시설.length).toLocaleString()}건(개찰 결과 예정가격 ${direct.toLocaleString()}, 지난 공고 ${(pastD.length + pastF.length).toLocaleString()}·계약과 이은 ${matched.toLocaleString()}, 범위 밖 ${out}, 파일 ${Object.keys(assess).length}개 기관 ${kept.toLocaleString()}건)` };
 }

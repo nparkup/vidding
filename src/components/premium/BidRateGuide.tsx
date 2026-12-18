@@ -165,8 +165,8 @@ export function BidRateGuide({
   })();
   const recChance = chanceAt?.(rec.rate);
 
-  // 낙찰 기준 금액 세 칸 (늘 같은 순서)
-  const tiles: TileProps[] = [
+  // 낙찰 기준 금액 칸 (늘 같은 순서, 없는 값은 shownTiles 가 뺀다)
+  const tiles: TileProps[] = shownTiles(([
     hasFloor
       ? { label: "낙찰하한선 (이 금액 이상 투찰)", value: money(floor!), rate: `낙찰하한율 ${pct(floor!)}`, coral: true,
           note: planLo > 0 && planHi > 0
@@ -179,7 +179,7 @@ export function BidRateGuide({
         : { label: "가격 기준 (평가 기준 통과 금액)", empty: "점수 계산 전", note: "입찰 기업 점수를 계산하면 평가 기준을 통과하는 금액이 여기에 나옵니다." }
       : nego
         ? { label: "가격 기준 (가격 만점 금액)", value: money(rivalRate), rate: `투찰률 ${pct(rivalRate)}`, note: `예상 최저 경쟁 금액입니다. 가격 점수 = 가격 배점 × 가장 낮은 투찰금액 ÷ 내 투찰금액.${rivalHint ? ` ${rivalHint}` : ""}` }
-        : { label: "가격 기준 (최저가 순위)", value: hasFloor ? "하한선 이상 최저가" : "최저가", note: hasFloor ? `평가점수 없이 낙찰하한선(${money(floor!)}) 이상에서 가장 낮은 금액부터 낙찰 대상입니다.` : "평가점수 없이 가장 낮은 금액을 쓴 업체부터 낙찰 대상입니다." },
+        : undefined,
     !nego && suggest
       ? { label: "과거 낙찰자 투찰 구간 (가운데 절반)", value: `${money(suggest.low)} ~ ${money(suggest.high)}`, rate: `투찰률 ${pct(suggest.low)} ~ ${pct(suggest.high)}, 가운데 ${pct(suggest.value)}`, note: suggest.basis }
       : nego && (firstMean || winRate)
@@ -189,16 +189,23 @@ export function BidRateGuide({
             ? { label: "과거 개찰 1위 투찰금액", value: money(firstMean.value), rate: `투찰률 ${pct(firstMean.value)}`, note: `비슷한 공고 ${firstMean.n.toLocaleString()}건 개찰 1위 평균` }
             : { label: "과거 낙찰률", value: money(winRate!.value), rate: `투찰률 ${pct(winRate!.value)}`, note: winRate!.basis }
         : { label: "과거 낙찰자 투찰 구간", empty: "자료 없음", note: "같은 사업·비슷한 공고의 낙찰 기록이 모자라 비워 둡니다." },
-  ];
+  ] as (TileProps | undefined)[]).filter((t): t is TileProps => !!t));
+  // 최저가 경쟁: 가격 기준은 칸 대신 투찰금액 영역 맨 위에 한 줄로 (사용자 요청 2026-12-18)
+  const lowest = kind === "other"
+    ? `평가점수 없이 ${hasFloor ? `낙찰하한선(${money(floor!)}) 이상에서 ` : ""}가장 낮은 금액을 쓴 업체부터 낙찰 대상입니다.`
+    : undefined;
+  const bidN = hasTileValue(tiles) ? 4 : 3;
+  // 1 가격 기준: 공고에 없는 값은 칸째 뺀다
+  const facts: [string, string, boolean][] = [["낙찰 방식", method, false]];
+  if (b > 0) facts.push([`${baseLabel} (부가세 포함)`, wonFull(b), true]);
+  if (hasFloor) facts.push(["낙찰하한율", pct(floor!), true]);
 
   return (
     <div className="mt-4 space-y-6">
       {/* 1 이 공고의 가격 기준 */}
       <Block n={1} title="이 공고의 가격 기준">
-        <dl className="grid gap-px overflow-hidden rounded-xl bg-ink-100 sm:grid-cols-3">
-          <div className="min-w-0 bg-ink-50 p-3"><dt className="text-xs font-semibold text-ink-500">낙찰 방식</dt><dd className="mt-0.5 font-bold">{method}</dd></div>
-          <div className="min-w-0 bg-ink-50 p-3"><dt className="text-xs font-semibold text-ink-500">{baseLabel} (부가세 포함)</dt><dd className={`mt-0.5 font-bold tabular-nums ${b > 0 ? "" : "text-ink-500"}`}>{b > 0 ? wonFull(b) : "공고에 없음"}</dd></div>
-          <div className="min-w-0 bg-ink-50 p-3"><dt className="text-xs font-semibold text-ink-500">낙찰하한율</dt><dd className={`mt-0.5 font-bold tabular-nums ${hasFloor ? "" : "text-ink-500"}`}>{hasFloor ? pct(floor!) : "없음"}</dd></div>
+        <dl className={`grid gap-px overflow-hidden rounded-xl bg-ink-100 ${colsOf(facts.length)}`}>
+          {facts.map(([k, v, num]) => <div key={k} className="min-w-0 bg-ink-50 p-3"><dt className="text-xs font-semibold text-ink-500">{k}</dt><dd className={`mt-0.5 font-bold ${num ? "tabular-nums" : ""}`}>{v}</dd></div>)}
         </dl>
       </Block>
 
@@ -220,16 +227,13 @@ export function BidRateGuide({
         </div>
       </Block>
 
-      {/* 3 낙찰 기준 금액 */}
-      <Block n={3} title="낙찰 기준 금액">
-        <dl className="grid gap-3 rounded-2xl bg-ink-50 p-4 sm:grid-cols-3">
-          {tiles.map((t) => <Tile key={t.label} {...t} />)}
-        </dl>
-      </Block>
+      {/* 3 낙찰 기준 금액 (값이 없으면 숨기고 투찰금액이 3번) */}
+      <TileBlock n={3} tiles={tiles} />
 
       {/* 4 투찰금액: 추천 금액 하나 + 조절바 */}
-      <Block n={4} title="투찰금액">
+      <Block n={bidN} title="투찰금액">
         <div className="rounded-2xl border border-mint/40 bg-mint-50 p-4">
+          {lowest && <p className="mb-3 text-sm text-ink-700 [overflow-wrap:anywhere]"><b className="mr-1.5 rounded-md bg-ink px-2 py-0.5 text-xs font-bold text-white">최저가 경쟁 입찰</b>{lowest}</p>}
           <div className="rounded-xl bg-white p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <p className="text-sm font-bold">추천 투찰금액</p>
@@ -267,7 +271,28 @@ export function Block({ n, title, children }: { n: number; title: string; childr
   );
 }
 
-export type TileProps = { label: string; value?: string; rate?: string; note: string; coral?: boolean; empty?: string };
+/** empty: 값이 없을 때 회색 글자. '없음'·'자료 없음'처럼 없는 칸은 숨기고, '점수 계산 전'처럼 곧 채워질 칸만 남긴다.
+ * plain: 금액이 아닌 설명 값('최저가')이라 이 칸만 남으면 영역을 숨긴다 */
+export type TileProps = { label: string; value?: string; rate?: string; note: string; coral?: boolean; empty?: string; plain?: boolean };
+
+/** 보여 줄 칸: 없는 값('…없음')은 뺀다 (사용자 요청 2026-12-18) */
+export const shownTiles = (tiles: TileProps[]) => tiles.filter((t) => !(t.empty && /없음$/.test(t.empty)));
+/** 금액이 있는 칸이 하나라도 있어야 '낙찰 기준 금액' 영역을 보여 준다. 없으면 영역을 숨기고 다음 번호를 당긴다 */
+export const hasTileValue = (tiles: TileProps[]) => tiles.some((t) => t.value && !t.plain);
+/** 칸 수에 맞춘 넓은 화면 열 수 */
+export const colsOf = (n: number) => (n >= 3 ? "sm:grid-cols-3" : n === 2 ? "sm:grid-cols-2" : "");
+
+/** 낙찰 기준 금액 영역 (칸이 모두 비면 그리지 않음) */
+export function TileBlock({ n, tiles }: { n: number; tiles: TileProps[] }) {
+  if (!hasTileValue(tiles)) return null;
+  return (
+    <Block n={n} title="낙찰 기준 금액">
+      <dl className={`grid gap-3 rounded-2xl bg-ink-50 p-4 ${colsOf(tiles.length)}`}>
+        {tiles.map((t) => <Tile key={t.label} {...t} />)}
+      </dl>
+    </Block>
+  );
+}
 
 /** 낙찰 기준 금액 한 칸: 추천 투찰금액과 같은 흰 카드. 값이 없으면 회색 글자로 이유와 함께 */
 export function Tile({ label, value, rate, note, coral, empty }: TileProps) {

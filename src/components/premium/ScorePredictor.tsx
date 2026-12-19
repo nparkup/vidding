@@ -748,10 +748,6 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   // 투찰률 기본값 = 3-3 추천 투찰금액 하나 (적격·최저가: 과거 낙찰자 가운데 값 또는 하한율 + 0.25%p, 협상: 예상 최저 경쟁 투찰률)
   const negoNow = isNegoMethod(active?.method);
   const rivalStart = rivalDefault ? Math.min(100, Math.max(50, Math.round(rivalDefault * 100) / 100)) : DEFAULT_COMPANY.rivalRate;
-  const rec = recommendRate({ nego: negoNow, floor: negoNow ? undefined : floorRate ?? bid?.lowerLimitRate, suggest: negoNow ? undefined : fc.suggestRate?.value, rival: rivalStart });
-  useEffect(() => {
-    setCo((c) => ({ ...c, bidRate: rec.rate }));
-  }, [rec.rate]);
   // 예상 예정가격의 사정율: 3-3에서 '낙찰이 많이 몰린 구간'을 누르면 바꾼다. 공고가 바뀌면 처음 값으로
   const [preSet, setPreSet] = useState<PreRatio | null>(null);
   useEffect(() => { setPreSet(null); }, [bid?.id]);
@@ -895,6 +891,14 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     sheetCheck === "checking" || aiRead === "reading" ? "배점표 해석" : "",
     patentLoading ? "특허" : "",
   ].filter(Boolean);
+  // 적격심사: 과거 낙찰자 가운데 값이 이 회사의 통과 구간 아래면(기술용역 종합평점 95점처럼 가격점수를 더 받아야 하는 공고) 통과 구간 맨 아래로 올린다.
+  // 그대로 두면 추천 금액에서 늘 미달이라 낙찰 가능성이 0%로 나왔다 (2026-12-19). 통과 구간은 투찰률과 상관없이 정해져 되돌지 않는다.
+  // 저장한 결과를 다시 볼 때와 늦게 오는 확인이 끝나기 전에는 쓰지 않는다 (저장 당시 투찰률이 바뀌지 않게)
+  const recWindow = !negoNow && !savedPred && !settling && scoreStage === "score" ? baseResult?.rateWindow : undefined;
+  const rec = recommendRate({ nego: negoNow, floor: negoNow ? undefined : floorRate ?? bid?.lowerLimitRate, suggest: negoNow ? undefined : fc.suggestRate?.value, rival: rivalStart, window: recWindow });
+  useEffect(() => {
+    setCo((c) => ({ ...c, bidRate: rec.rate }));
+  }, [rec.rate]);
   const predShown = !!bid && !!active && !!result && !!docs && scoreStage === "score" && !analysisLoading && aiRead !== "reading" && sheetCheck !== "checking" && !settling && savedReady && predSaveOn();
   const saver = usePredSaver(predShown);
   useEffect(() => {

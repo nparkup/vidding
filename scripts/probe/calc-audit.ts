@@ -17,11 +17,14 @@ const SITE = (process.env.SITE_URL ?? "").replace(/\/$/, "");
 const N_NARA = Number(process.env.N_NARA ?? 1500);
 const out: Record<string, unknown> = { site: SITE, at: new Date().toISOString() };
 
+const status: Record<string, number> = {};
 async function j<T>(p: string): Promise<T | null> {
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     try {
       const r = await fetch(`${SITE}/${p}`);
+      const k = `${p.split("/")[0]}:${r.status}`; status[k] = (status[k] ?? 0) + 1;
       if (r.status === 404) return null;
+      if (r.status === 429) { await new Promise((s) => setTimeout(s, 3000 * (i + 1))); continue; }
       if (!r.ok) throw new Error(String(r.status));
       return (await r.json()) as T;
     } catch { await new Promise((s) => setTimeout(s, 500 * (i + 1))); }
@@ -83,7 +86,7 @@ function runPredict(t: Tally, src: string, bid: Bid, docs: Docs | null, analysis
   if (!rivalDefault && isNego(active.method)) t.hit(`${src}: 협상인데 예상 최저 경쟁 투찰률 없음(기본 86%)`, ex);
   const nego = isNego(active.method);
   const rate = recommendRate({ nego, floor: nego ? undefined : floor ?? bid.lowerLimitRate, suggest: nego ? undefined : fc.suggestRate?.value, rival: rivalRate });
-  if (!nego && floor === undefined && bid.lowerLimitRate === undefined) t.hit(`${src}: 적격·최저가인데 하한율 없음`, `${ex} ${active.method}`);
+  if (active.method === "적격심사" && floor === undefined && bid.lowerLimitRate === undefined) t.hit(`${src}: 적격인데 하한율 없음`, ex);
   if (active.method !== bid.contractMethod) t.hit(`${src}: 평가표 방식≠공고 방식 (${bid.contractMethod}→${active.method})`, ex);
   if (!bid.baseAmount) t.hit(`${src}: 기초금액 0(금액 표시 안 됨)`, ex);
   for (const [name, co] of [["기본값", { ...DEFAULT_COMPANY, bidRate: rate, rivalRate }], ["좋은 회사", { ...good(bid), bidRate: rate, rivalRate }]] as const) {
@@ -97,7 +100,11 @@ function runPredict(t: Tally, src: string, bid: Bid, docs: Docs | null, analysis
       if (res.pending > 0) t.hit(`${src}: 확인 필요 점수 있음`, `${ex} ${res.pending}점`);
       if (active.method === "적격심사" && !res.rateWindow) t.hit(`${src}: 적격인데 통과 투찰 구간 없음`, `${ex} 하한율 ${floor} 점수 ${res.total}`);
       if (res.rateWindow && res.rateWindow.low > res.rateWindow.high) t.hit(`${src}: 통과 구간 거꾸로`, `${ex} ${JSON.stringify(res.rateWindow)}`);
-      if (res.rateWindow && rate < res.rateWindow.low - 1e-9) t.hit(`${src}: 추천 투찰률이 통과 구간 아래`, `${ex} 추천 ${rate} 구간 ${res.rateWindow.low}~${res.rateWindow.high}`);
+      if (res.rateWindow && rate < res.rateWindow.low - 1e-9) {
+        t.hit(`${src}: 추천 투찰률이 통과 구간 아래`, `${ex} 추천 ${rate} 구간 ${res.rateWindow.low}~${res.rateWindow.high}`);
+        const fixed = predict(active, bid, { ...co, bidRate: res.rateWindow.low });
+        if (!fixed.passed) t.hit(`${src}: 고친 뒤에도(통과 구간 아래 끝) 미달`, `${ex} ${fixed.total}`);
+      }
       if (!analysis) continue;
       const price = res.items.find((i) => i.kind === "price");
       const ch = winChance({ method: bid.contractMethod, fc, similar: analysis.similar?.stat, history: analysis.history, bidRate: rate, floor: floor ?? bid.lowerLimitRate, passed: res.passed, proposal: co.proposal, priceRatio: price ? price.ratio : undefined, levelNeed: levelNeedOf(res) });
@@ -130,7 +137,7 @@ async function nara(t: Tally) {
   const stats = await j<AwardStats>("award-stats.json");
   const sample = live.sort(() => Math.random() - 0.5).slice(0, N_NARA);
   let withA = 0, withD = 0;
-  await pool(sample, 24, async (bid) => {
+  await pool(sample, 6, async (bid) => {
     const [a, d] = await Promise.all([j<AwardAnalysis>(`award-analysis/${encodeURIComponent(bid.id)}.json`), j<Docs | unknown[]>(`attachments/${encodeURIComponent(bid.id)}.json`)]);
     if (a) withA++; else t.hit("nara: 낙찰 분석 파일 없음", `${bid.id} ${bid.bizType} ${bid.contractMethod}`);
     if (d) withD++;
@@ -152,6 +159,7 @@ async function nuri(t: Tally) {
     const bid = nuriListBid(b);
     const x = d[bid.id];
     const docs: Docs = { files: [], sheet: x.sheet, notice: x.notice, qual: nuriQual(b) as any };
+    if (!x.sheet) t.hit(x.ai ? "nuri: 평가표 없음, 즉석 판독 대상" : "nuri: 평가표 없음, 즉석 판독도 없음", `${bid.id} ${b.award}`);
     const rate = nuriRateOf(f.rates, b);
     if (!rate) t.hit("nuri: 지난 개찰 투찰률 자료 없음", `${bid.id} ${b.biz} ${b.award}`);
     if (/최저/.test(b.award ?? "")) t.hit("nuri: 최저가 공고를 적격심사로 계산", `${bid.id} ${b.award}`);
@@ -195,7 +203,7 @@ async function apt(t: Tally) {
     if (b.months) { p.now = b.months; p.nowFrom = b.monthsFrom; }
     const pm = p.prior, nm = p.nowFrom === "직전과 같다고 봄" ? pm : p.now;
     const k = pm && nm ? nm / pm : 1;
-    if (k > 3 || k < 0.33) t.hit("apt: 계약기간 보정 배수 과함", `${ex} ${pm}→${nm} (${p.priorFrom}/${p.nowFrom})`);
+    if (k > 3 || k < 0.33) t.hit("apt: 계약기간 보정 배수 과함", `${ex} ${pm}→${nm} (${p.priorFrom}/${p.nowFrom}) 직전 ${prior.amount} ${b.prior?.start}~${b.prior?.end} ${b.prior?.title?.slice(0, 30)} | 이번 ${b.monthsFrom}`);
     const fc = f.pricing ? forecastAptPrice(f.pricing, b.category, b.award, prior, k, b.closeAt) : undefined;
     if (!fc) { t.hit("apt: 예측 함수가 값 없음", ex); continue; }
     if (nanPaths(fc).length) t.hit("apt: 예측 NaN", `${ex} ${nanPaths(fc)}`);
@@ -218,6 +226,7 @@ async function main() {
   const ch = (out as any)._chance ?? {};
   delete (out as any)._chance;
   out.chanceHist = Object.fromEntries(Object.entries(ch).map(([k, v]) => [k, { n: (v as number[]).length, top: hist(v as number[]) }]));
+  out.status = status;
   out.counts = Object.fromEntries(Object.entries(t.c).sort());
   out.examples = t.ex;
   writeFileSync("calc-audit.json", JSON.stringify(out, null, 1));

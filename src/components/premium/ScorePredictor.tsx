@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { CloseDdayBadge } from "@/components/Badges";
 import { readDocument, UnsupportedDocError } from "@/lib/docText";
 import {
-  CREDIT_GRADES, DEFAULT_COMPANY, applyScoreOverrides, findCreditGrade, kindOf, predict, templateSheet, yearsSince,
+  CREDIT_GRADES, DEFAULT_COMPANY, applyScoreOverrides, findCreditGrade, kindOf, levelNeedOf, predict, templateSheet, yearsSince,
   type CompanyInput, type CreditGrade, type EvalItem, type EvalSheet, type ScoreBand, type ItemKind, type Level,
 } from "@/lib/evalscore";
 import { adoptable, bidSheet, coarseSheet, TECH_GRADES } from "@/lib/criteria";
@@ -790,6 +790,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     return winChance({
       method: bid.contractMethod, fc, similar: analysis.similar?.stat, history: analysis.history, bidRate: co.bidRate,
       floor: active?.lowerLimit ?? bid.lowerLimitRate, passed: result.passed, proposal: co.proposal, priceRatio: price ? price.ratio : undefined,
+      levelNeed: levelNeedOf(result),
     });
   }, [bid, analysis, result, fc, co.bidRate, co.proposal, active]);
   // 참가자격 판정: 사업자번호를 조회하고 공고 자료가 오면 판정한다. 불가면 예상 점수 대신 사유를 보여 준다
@@ -833,6 +834,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     const c = winChance({
       method: bid.contractMethod, fc, similar: analysis.similar?.stat, history: analysis.history, bidRate: rate,
       floor: active?.lowerLimit ?? bid.lowerLimitRate, passed, proposal: co.proposal, priceRatio: isNegoMethod(active?.method) ? Math.min(1, co.rivalRate / rate) : undefined,
+      levelNeed: w ? undefined : levelNeedOf(result),
     });
     return c && { low: c.low, high: c.high, level: c.level };
   }, [bid, analysis, result, fc, co.proposal, co.rivalRate, active, scoreStage]);

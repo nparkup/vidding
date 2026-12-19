@@ -1099,6 +1099,18 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
   return out;
 }
 
+/**
+ * 평가위원 평가에서 배점의 평균 need 이상을 받을 가능성 (추정). 등급표가 보통 100·90·80·70%라
+ * 보통 수준 제안서는 80~90%, 준비가 잘 된 제안서는 90% 이상을 받는다고 보고, 준비 수준 상·하는 4%p 옮긴다.
+ */
+function levelReach(need: number, proposal: "상" | "중" | "하"): number {
+  const x = need - (proposal === "상" ? 0.04 : proposal === "하" ? -0.04 : 0);
+  const pts: [number, number][] = [[0.8, 0.85], [0.85, 0.7], [0.9, 0.45], [0.95, 0.2], [1, 0.05]];
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
+  return 0.03;
+}
+
 export interface WinChance {
   /** 낙찰 가능성 범위 (%), 낮게·높게 */
   low: number;
@@ -1126,6 +1138,8 @@ export function winChance(input: {
   proposal?: "상" | "중" | "하";
   /** 협상: 가격점수 / 가격 배점 (0~1) */
   priceRatio?: number;
+  /** 협상 통과선 미달일 때 평가위원 평가 항목에서 받아야 하는 평균 비율 (evalscore levelNeedOf) */
+  levelNeed?: number;
 }): WinChance | undefined {
   const { fc } = input;
   if (!fc.bidders) return undefined;
@@ -1133,7 +1147,21 @@ export function winChance(input: {
   const [nLo, , nHi] = fc.bidders.q.map((n) => Math.max(1, n));
   const basis: string[] = [`예상 참가 ${fc.bidders.q[0] === fc.bidders.q[2] ? `${fc.bidders.q[1]}곳` : `${fc.bidders.q[0]}~${fc.bidders.q[2]}곳`} (${fc.bidders.basis})`];
   if (input.passed === false) {
-    const p = winChance({ ...input, passed: undefined });
+    const p = winChance({ ...input, passed: undefined, levelNeed: undefined });
+    // 협상: 정성 점수는 제안서·발표를 본 평가위원이 매겨 미리 알 수 없다. 받아야 하는 평균 비율이 만점 안쪽이면
+    // 0%로 끊지 않고, 그 비율 이상을 받을 가능성만큼 줄여서 낸다
+    const need = input.levelNeed;
+    if (p && p.high > 0 && need !== undefined && need <= 1) {
+      const reach = levelReach(need, input.proposal ?? "중");
+      const pct = (x: number) => (x < 1 ? Math.round(x * 100) / 100 : Math.round(x * 10) / 10);
+      const low = pct(p.low * reach), high = Math.max(low, pct(p.high * reach));
+      const mid = (low + high) / 2;
+      return {
+        low, high, level: mid >= 30 ? "높음" : mid >= 10 ? "보통" : "낮음",
+        basis: [...basis, `제안 준비 '${input.proposal ?? "중"}' 기준 예상 점수는 기술점수 통과선(배점의 85%) 아래입니다. 평가위원 평가 항목에서 배점의 평균 ${Math.round(need * 1000) / 10}% 이상을 받으면 통과해 ${p.low === p.high ? `${p.low}%` : `${p.low}~${p.high}%`}이고, 그만큼 받을 가능성(약 ${Math.round(reach * 100)}%)을 곱했습니다`],
+        ifPassed: { low: p.low, high: p.high },
+      };
+    }
     return { low: 0, high: 0, level: "낮음", basis: [...basis, `예상 점수가 통과 기준에 못 미쳐 낙찰 대상이 아닙니다${p && p.high > 0 ? `. 통과 기준을 채우면 ${p.low === p.high ? `${p.low}%` : `${p.low}~${p.high}%`}입니다` : ""}`], ifPassed: p && { low: p.low, high: p.high } };
   }
   if (input.floor && input.bidRate < input.floor) return { low: 0, high: 0, level: "낮음", basis: [...basis, `투찰률이 낙찰하한율 ${input.floor}%보다 낮아 낙찰 대상이 아닙니다`] };

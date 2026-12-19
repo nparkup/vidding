@@ -1,0 +1,18 @@
+{
+ "site": "http://127.0.0.1:9",
+ "at": "2026-12-19T13:14:48.811Z",
+ "nara": {
+  "total": 0,
+  "live": 0,
+  "sample": 0,
+  "withAnalysis": 0,
+  "withDocs": 0
+ },
+ "chanceHist": {},
+ "counts": {
+  "apt: 자료 파일 없음": 1,
+  "d2b: 자료 파일 없음": 1,
+  "nuri: 자료 파일 없음": 1
+ },
+ "examples": {}
+}

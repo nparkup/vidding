@@ -25,12 +25,11 @@ jobs:
         run: |
           mkdir site && tar xf art/artifact.tar -C site
           find site -name "*$ID*" -printf "%p %s\n" | head -40
-          for f in attachments ai-input award-analysis; do echo "=== $f"; cat "site/$f/$ID-"*.json 2>/dev/null | head -c 60000; cat "site/$f/$ID.json" 2>/dev/null | head -c 60000; echo; done
+          for f in award-analysis; do echo "=== $f"; cat "site/$f/$ID-"*.json 2>/dev/null | head -c 60000; cat "site/$f/$ID.json" 2>/dev/null | head -c 60000; echo; done
           echo "=== bid row"; grep -rl "$ID" site --include=*.json | head -10
-      - name: r2 ai sheets
+      - name: r2 ai sheet
         run: |
           base="https://api.cloudflare.com/client/v4/accounts/$CF_ACC/r2/buckets/bidmate-awards/objects"
-          cur=""; : > keys.txt
-          while :; do r=$(curl -s -H "Authorization: Bearer $CF_TOKEN" "$base?prefix=ai-sheets/&per_page=1000&cursor=$cur"); echo "$r" | jq -r '.result[].key' | grep "$ID" >> keys.txt || true; cur=$(echo "$r" | jq -r '.result_info.cursor // empty'); t=$(echo "$r" | jq -r '.result_info.is_truncated // false'); [ "$t" = true ] && [ -n "$cur" ] || break; done
-          cat keys.txt
-          while read k; do echo "=== $k"; curl -s -H "Authorization: Bearer $CF_TOKEN" "$base/$(jq -rn --arg k "$k" '$k|@uri')" | head -c 30000; echo; done < keys.txt
+          for k in "ai-sheets/v12/$ID-000-27005d4d761a6871.json" "ai-sheets/v12/$ID-27005d4d761a6871.json"; do echo "=== $k"; curl -s -H "Authorization: Bearer $CF_TOKEN" "$base/$(jq -rn --arg k "$k" '$k|@uri')" | head -c 40000; echo; done
+          r=$(curl -s -H "Authorization: Bearer $CF_TOKEN" "$base?prefix=ai-sheets/v12/$ID")
+          echo "$r" | head -c 3000

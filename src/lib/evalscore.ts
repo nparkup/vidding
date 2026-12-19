@@ -833,6 +833,8 @@ export interface PredictedItem extends EvalItem {
   unknown?: boolean;
   /** 특허 항목으로 계산했으면 그 건수 (신뢰도 가감점 합산에서 뺀다) */
   patentCount?: number;
+  /** 평가위원이 매기는 항목이라 제안 준비 수준(상·중·하)으로 점수를 가정했다 */
+  byLevel?: boolean;
 }
 
 export interface Prediction {
@@ -1095,7 +1097,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
     if ((it.kind === "qualitative" || it.kind === "other") && sheet.scale?.length) {
       const lv = scaleLevel(sheet.scale, c.proposal, sheet.pass?.kind === "techRatio");
       const s = it.max * lv.ratio;
-      return { ...it, score: round1(s), ratio: lv.ratio, reason: `공고 등급 '${lv.label}(${Math.round(lv.ratio * 100)}%)' 적용, 제안 준비 '${c.proposal}' 기준 예상`, lost: round1(it.max - s) };
+      return { ...it, score: round1(s), ratio: lv.ratio, reason: `공고 등급 '${lv.label}(${Math.round(lv.ratio * 100)}%)' 적용, 제안 준비 '${c.proposal}' 기준 예상`, lost: round1(it.max - s), byLevel: true };
     }
     switch (it.kind) {
       case "performance": {
@@ -1171,7 +1173,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
         break;
     }
     const score = round1(it.max * ratio);
-    return { ...it, score, ratio, reason, lost: round1(it.max - score) };
+    return { ...it, score, ratio, reason, lost: round1(it.max - score), ...(it.kind === "qualitative" || it.kind === "other" ? { byLevel: true } : {}) };
   });
 
   // 신뢰도 가감점: 평가표에 항목이 여럿이면(가점·감점 따로) 첫 항목에 합산한다
@@ -1252,6 +1254,20 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
 }
 
 /** 개업일(YYYY-MM-DD…)로 업력(년) 계산 */
+/**
+ * 협상(기술점수 비율 통과선)에서 예상 점수가 통과선 아래일 때, 평가위원이 매기는 항목(제안 준비 수준으로 가정한 항목)에서
+ * 배점의 평균 몇 %를 받아야 통과하는지. 정량 점수는 그대로 둔다. 1보다 크면 만점을 받아도 통과하지 못한다.
+ */
+export function levelNeedOf(p: Pick<Prediction, "sheet" | "items" | "techScore" | "techMax" | "passed">): number | undefined {
+  if (p.passed !== false || p.sheet.pass?.kind !== "techRatio") return undefined;
+  const need = round1(p.techMax * p.sheet.pass.ratio);
+  const lv = p.items.filter((i) => i.kind !== "price" && i.byLevel && !i.unknown && i.max > 0);
+  const lvMax = lv.reduce((s, i) => s + i.max, 0);
+  if (!lvMax) return undefined;
+  const fixed = p.techScore - lv.reduce((s, i) => s + i.score, 0);
+  return Math.round(((need - fixed) / lvMax) * 1000) / 1000;
+}
+
 export function yearsSince(iso: string, now = new Date()): number {
   const d = new Date(iso.slice(0, 10));
   if (isNaN(d.getTime())) return 0;
@@ -1287,6 +1303,7 @@ export function applyScoreOverrides(
       score = round2(max > 0 ? Math.min(max, Math.max(0, v)) : v);
       reason = "직접 입력한 점수";
       unknown = false;
+      return { ...i, max, score, unknown, reason, ratio: max > 0 ? score / max : i.ratio, lost: max > 0 ? round2(max - score) : 0, byLevel: false };
     } else if (i.kind === "price" && i.max > 0) {
       score = round2((i.score / i.max) * max);
     } else {

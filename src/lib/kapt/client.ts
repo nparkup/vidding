@@ -408,6 +408,9 @@ export async function askAptEntrants(no: string): Promise<AptEntrants> {
 /** 직전 계약을 비교하는 분야 (공사·기타는 단지마다 일이 달라 비교하지 않는다) */
 export const COMPARABLE: AptCategory[] = ["청소", "경비", "소독", "승강기유지", "전기안전관리", "정화조·저수조", "주택관리(위탁)"];
 
+/** 같은 일을 다르게 부르는 낱말을 맞춘다 (미화용역 = 청소용역 등): 직전 계약이 다른 일인지 볼 때만 쓴다 */
+const sameJob = (t: string) => t.replace(/미화/g, "청소").replace(/보안/g, "경비").replace(/방역/g, "소독").replace(/엘리베이터/g, "승강기");
+
 /** 같은 단지·같은 분야의 가장 최근 낙찰·수의계약을 공고에 붙인다. 붙인 건수를 돌려준다 */
 export function attachPriors(bids: AptBid[], awards: AptAward[]): number {
   // 광고물·재활용품 수거 같은 잡수입 계약은 관리·용역 계약과 따로 본다 (isSideDeal)
@@ -422,7 +425,9 @@ export function attachPriors(bids: AptBid[], awards: AptAward[]): number {
   let n = 0;
   for (const b of bids) {
     const list = (byKey.get(`${b.aptCode}|${b.category}|${isSideDeal(b.title) ? 1 : 0}`) ?? []).filter((x) => x.no !== b.no);
-    const a = list.find((x) => aptTitleSim(x.prior.title, b.title) >= 0.3) ?? list[0];
+    // 비슷한 공고명이 없으면 가장 최근 계약을 쓰되, 공고명이 하나도 겹치지 않는 계약(주택관리 공고에 '외부회계감사'·'지붕 공사' 같은 수의계약)은
+    // 다른 일이라 쓰지 않는다. 같은 계약을 고친 '계약변경 합의서'는 쓴다. 그런 공고는 비슷한 단지 기준 금액(refBase)으로 간다 (2026-12-19)
+    const a = list.find((x) => aptTitleSim(x.prior.title, b.title) >= 0.3) ?? list.find((x) => aptTitleSim(sameJob(x.prior.title), sameJob(b.title)) > 0 || /변경/.test(x.prior.title));
     if (!a || a.no === b.no || !COMPARABLE.includes(b.category)) continue;
     b.prior = a.prior;
     n++;

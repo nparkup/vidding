@@ -1213,8 +1213,10 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
   let passed: boolean | undefined;
   let passLabel: string | undefined;
   let gap: number | undefined;
+  // 통과 구간(passWindow)과 같은 허용 폭: 소수점 처리 차이로 0.01점 안쪽은 같은 점수로 본다.
+  // (허용 폭이 달라 통과 구간 맨 아래 투찰률에서 94.99점이 '미달'로 나오고 낙찰 가능성이 0%가 됐다, 2026-12-19)
   const judge = (score: number, need: number) => {
-    const lo = score >= need - 1e-6, hi = score + pending >= need - 1e-6;
+    const lo = score >= need - 0.01, hi = score + pending >= need - 0.01;
     passed = lo === hi ? lo : undefined;
     gap = pending ? undefined : round2(score - need);
   };
@@ -1230,6 +1232,12 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
   // 적격심사: 비가격 점수를 고정하고, 통과 가능한 투찰률 범위를 찾는다
   const priceItem = sheet.items.find((i) => i.kind === "price");
   const rateWindow = pending ? undefined : passWindow(sheet, bid, total - (items.find((i) => i.id === priceItem?.id)?.score ?? 0));
+  // 통과 구간은 낙찰하한율 끝자리 처리까지 반영해 하한율을 통과로 본다: 구간 안 투찰률이면 통과로 맞춘다
+  // (하한율에서 84.98점처럼 0.02점 모자라 '미달·낙찰 가능성 0%'로 나오던 것, 2026-12-19)
+  if (rateWindow && passed === false && c.bidRate >= rateWindow.low - 1e-9 && c.bidRate <= rateWindow.high + 1e-9) {
+    passed = true;
+    if (gap !== undefined) gap = Math.max(0, gap);
+  }
 
   const tips: string[] = [];
   for (const u of items.filter((i) => i.unknown)) tips.push(`${u.label}(${u.max}점)은 기초금액이 없는 공고라 계산하지 못했습니다. 공고서의 실적 평가 기준을 확인하면 점수를 정할 수 있습니다.`);
@@ -1324,8 +1332,10 @@ export function applyScoreOverrides(
   let passed: boolean | undefined = p.passed;
   let gap: number | undefined = p.gap;
   let passLabel = p.passLabel;
+  // 통과 구간(passWindow)과 같은 허용 폭: 소수점 처리 차이로 0.01점 안쪽은 같은 점수로 본다.
+  // (허용 폭이 달라 통과 구간 맨 아래 투찰률에서 94.99점이 '미달'로 나오고 낙찰 가능성이 0%가 됐다, 2026-12-19)
   const judge = (score: number, need: number) => {
-    const lo = score >= need - 1e-6, hi = score + pending >= need - 1e-6;
+    const lo = score >= need - 0.01, hi = score + pending >= need - 0.01;
     passed = lo === hi ? lo : undefined;
     gap = pending ? undefined : round2(score - need);
   };

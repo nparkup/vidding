@@ -370,7 +370,8 @@ export async function fetchAptPrivateContracts(aptCodes: string[], now = new Dat
  * 업체명과 낙찰 여부만 남기고 버린다. 끝난 입찰이라 바뀌지 않으므로 오래 캐시한다.
  * maxCalls·budgetMs 를 넘으면 남은 건은 다음 빌드로 미룬다 (앞쪽일수록 먼저 묻는다).
  */
-export interface AptEntrants { n: number; winner?: string; names: string[] }
+/** bids·st·en: K-apt 공개 화면에서 모은 응찰금액·계약기간 (scripts/awards/aptBiddersStore.ts) */
+export interface AptEntrants { n: number; winner?: string; names: string[]; bids?: import("../apt").AptBidLine[]; st?: string; en?: string }
 export async function fetchAptEntrants(nos: string[], maxCalls = 2500, budgetMs = 6 * 60_000): Promise<{ map: Map<string, AptEntrants>; asked: number; cached: number; failed: number; error?: string }> {
   const map = new Map<string, AptEntrants>();
   const todo: string[] = [];

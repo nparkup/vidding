@@ -107,6 +107,12 @@ export interface AptBid {
 const SIDE = /(광고|전단|재활용|헌옷|의류|폐지|수거|알뜰|게시판|현수막|중고|고철)/;
 export const isSideDeal = (title: string) => SIDE.test(title);
 
+/**
+ * K-apt 공개 화면(입찰 결과 상세)에서 모은 응찰 업체 한 곳: [업체명, 응찰금액(가려졌으면 0), 평가점수(없으면 0), 낙찰 1/0, 낙찰무효 1/0].
+ * 수집: scripts/awards/aptBidders.ts (R2 apt/bidders/{연도}.json.gz). 사업자번호·대표자·전화는 화면 자료에 싣지 않는다.
+ */
+export type AptBidLine = [name: string, amount: number, score: number, win: 0 | 1, invalid: 0 | 1];
+
 /** 지난 낙찰·수의계약 한 건 (업체는 이름만, 담당자 이름·전화는 받지 않는다) */
 export interface AptPastDeal {
   no: string;
@@ -123,6 +129,8 @@ export interface AptPastDeal {
   bidders?: number;
   /** 응찰 업체 이름 (같은 단지 낙찰만). K-apt는 투찰금액·순위를 공개하지 않아 이름만 있다 */
   entrants?: string[];
+  /** 응찰 업체별 응찰금액 (K-apt 공개 화면에서 모은 것, 같은 단지 낙찰만) */
+  bids?: AptBidLine[];
   start?: string;
   end?: string;
 }

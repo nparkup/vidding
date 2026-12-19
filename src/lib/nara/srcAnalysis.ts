@@ -115,8 +115,9 @@ export function aptAnalysis(awards: AptAward[], entrants: Map<string, AptEntrant
       n: e && e.n > 0 ? e.n : undefined,
       w: e?.winner,
       en: e && e.names.length ? e.names : undefined,
-      s: a.prior.start,
-      e: a.prior.end,
+      bd: e?.bids?.length ? e.bids : undefined,
+      s: a.prior.start ?? e?.st,
+      e: a.prior.end ?? e?.en,
     });
   }
   rows.sort((a, b) => b.d.localeCompare(a.d));
@@ -138,7 +139,7 @@ export function aptAnalysis(awards: AptAward[], entrants: Map<string, AptEntrant
       const k = corpKey(name);
       const c = corps.get(k) ?? { name, wins: 0, bids: 0, amount: 0, cats: new Map(), ag: new Map(), rg: new Map(), recent: [] as SaRow[] };
       c.bids++;
-      if (name === r.w) { c.wins++; c.amount += r.a ?? 0; if (c.recent.length < 8) c.recent.push({ ...r, en: undefined }); }
+      if (name === r.w) { c.wins++; c.amount += r.a ?? 0; if (c.recent.length < 8) c.recent.push({ ...r, en: undefined, bd: undefined }); }
       c.cats.set(r.cat, (c.cats.get(r.cat) ?? 0) + 1);
       const a = c.ag.get(r.agId) ?? [r.ag, 0];
       a[1]++;
@@ -168,7 +169,7 @@ export function aptAnalysis(awards: AptAward[], entrants: Map<string, AptEntrant
     agencies: [...ag].map(([id, v]) => [id, v[0], v[1], v[2], v[3]] as [string, string, string, number, number]).sort((a, b) => b[3] - a[3]),
     all: statsOf(rows),
     cats,
-    recent: rows.slice(0, 400).map((r) => ({ ...r, en: undefined })),
+    recent: rows.slice(0, 400).map((r) => ({ ...r, en: undefined, bd: undefined })),
     corps: corpList,
     withEntrants: rows.filter((r) => r.en?.length).length,
   };

@@ -1,5 +1,6 @@
 "use client";
 
+import { AptBidList } from "./AptBidList";
 import Link from "next/link";
 import { AnalysisUsageIntro } from "./AnalysisGate";
 import { useEffect, useMemo, useState } from "react";
@@ -274,7 +275,7 @@ function FailList({ src, rows, reasons, limit, more, opened, total, from, to }: 
 
 function AwardCard({ r, src }: { r: RecentAwardRow; src: Src }) {
   const other = isOther(src);
-  const [no, ord, biz, title, agency, date, bidders, winner, bizno, amount, rate, base, plnprc, method, lwlt, top, wrg, basis, prices, drawn, notes] = r;
+  const [no, ord, biz, title, agency, date, bidders, winner, bizno, amount, rate, base, plnprc, method, lwlt, top, wrg, basis, prices, drawn, notes, bd] = r;
   const ranked = top.filter((x) => x[0] > 0);
   const unranked = top.filter((x) => x[0] === 0);
   const scored = top.some((x) => (x[7] ?? 0) > 0 || (x[8] ?? 0) > 0);
@@ -315,7 +316,13 @@ function AwardCard({ r, src }: { r: RecentAwardRow; src: Src }) {
             {ranked.map((x) => <TopLine key={`${x[0]}-${x[1]}`} x={x} scored={scored} />)}
           </ol>
         )}
-        {unranked.length > 0 && src === "apt" && (
+        {src === "apt" && !!bd?.length && (
+          <div className="mt-1.5 border-t border-ink-100 pt-1.5 text-ink-500">
+            <p className="text-xs">응찰 업체 {bd.length.toLocaleString()}곳 응찰금액</p>
+            <div className="mt-1"><AptBidList bids={bd} method={method} size="sm" /></div>
+          </div>
+        )}
+        {unranked.length > 0 && src === "apt" && !bd?.length && (
           <div className="mt-1.5 border-t border-ink-100 pt-1.5 text-xs text-ink-500">
             <p>함께 응찰한 업체 {unranked.length.toLocaleString()}곳 <span className="text-ink-400">(입찰가격 비공개, 금액은 그 업체의 같은 업종 최근 낙찰)</span></p>
             <ul className="mt-1 space-y-0.5">

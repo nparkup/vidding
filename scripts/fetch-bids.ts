@@ -35,6 +35,7 @@ import { fetchPreSpecs } from "../src/lib/nara/preSpec";
 import { attachAptFileNames, attachAptNoticeMonths, attachPriors, COMPARABLE, fetchAptAwards, fetchAptEntrants, fetchAptInfo, fetchAptNoticesAll, fetchAptPrivateContracts, type AptAward, type AptEntrants } from "../src/lib/kapt/client";
 import { attachRefBases, refInfoCodes } from "../src/lib/kapt/refBase";
 import { loadEntrants, toEntrants } from "./awards/aptEntrantsStore";
+import { loadAptBids } from "./awards/aptBiddersStore";
 import { aptAnalysis, d2bAnalysis, nuriAnalysis, type SrcAnalysisData } from "../src/lib/nara/srcAnalysis";
 import { aptChanges } from "../src/lib/kapt/changes";
 import type { AptBidsFile } from "../src/lib/apt";
@@ -124,6 +125,13 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
     // 응찰 업체 채우기 작업(.github/workflows/apt-entrants.yml)이 R2에 모아 둔 것 (업체별 최근 낙찰금액·입찰 분석에 쓴다)
     const stored = new Map<string, AptEntrants>();
     try { for (const [no, v] of Object.entries(await loadEntrants())) stored.set(no, toEntrants(v)); } catch (e) { console.warn("공동주택 응찰 업체 저장소 읽기 실패:", e instanceof Error ? e.message : e); }
+    // K-apt 공개 화면에서 모은 응찰금액·평가점수·계약기간 (.github/workflows/apt-bidders.yml). 응찰 업체 전원이 있어 API 이름 목록보다 먼저 쓴다
+    try {
+      const y = new Date(Date.now() + 9 * 3600e3).getUTCFullYear();
+      const sb = await loadAptBids([y - 3, y - 2, y - 1, y]);
+      for (const [no, v] of sb.map) stored.set(no, v);
+      console.log(`공동주택 응찰 금액(공개 화면): ${sb.read.join("·") || "없음"}년 ${sb.total.toLocaleString()}건 중 응찰 업체 있는 ${sb.map.size.toLocaleString()}건`);
+    } catch (e) { console.warn("공동주택 응찰 금액 저장소 읽기 실패:", e instanceof Error ? e.message : e); }
     try {
       const h = await attachAptHistory(items, prev, stored);
       console.log(`공동주택 낙찰 결과로 본 예측: 공고 ${h.attached.toLocaleString()}건, 응찰업체 조회 ${h.asked.toLocaleString()}건·캐시 ${h.cached.toLocaleString()}건${h.failed ? `·실패 ${h.failed}건 (${h.error})` : ""}`);
@@ -136,7 +144,7 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
       const en = await fetchAptEntrants(won.map((a) => a.no), 600, 90_000);
       // 응찰 업체 채우기 작업(.github/workflows/apt-entrants.yml)이 R2에 모아 둔 것을 더한다
       let fromR2 = 0;
-      for (const [no, v] of stored) if (!en.map.has(no)) { en.map.set(no, v); fromR2++; }
+      for (const [no, v] of stored) if (!en.map.has(no) || v.bids) { en.map.set(no, v); fromR2++; }
       if (fromR2) console.log(`공동주택 응찰 업체 저장소에서 ${fromR2.toLocaleString()}건 더함`);
       aptAn = aptAnalysis(won, en.map);
       console.log(`입찰 분석(공동주택): 낙찰 ${aptAn.summary.total.toLocaleString()}건, 단지 ${aptAn.summary.agencies.length.toLocaleString()}곳, 응찰 업체 있는 낙찰 ${aptAn.summary.withEntrants.toLocaleString()}건 (이번 조회 ${en.asked}건·실패 ${en.failed}건), 업체 ${aptAn.summary.corps.length.toLocaleString()}곳`);

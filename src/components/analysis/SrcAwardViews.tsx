@@ -3,9 +3,11 @@
 /**
  * 공동주택·국방전자조달·누리장터의 낙찰 공고 찾기와 낙찰 상세. 나라장터 화면(AwardFinder·AwardDetailView)과 같은 구성으로,
  * 자료는 빌드가 만든 출처 파일(/src-analysis/{src}-find{연도}.json, -ag{n}.json)에서 브라우저가 찾는다.
- * 나라장터와 달리 공개되지 않는 값(기초금액·예정가격·낙찰하한율·복수예비가격, 공동주택은 투찰금액·순위도)은 그 까닭을 적는다.
+ * 나라장터와 달리 공개되지 않는 값(기초금액·예정가격·낙찰하한율·복수예비가격)은 그 까닭을 적는다.
  */
 import { lastWinWhere, type LastWin } from "@/lib/kapt/lastWin";
+import type { AptBidLine } from "@/lib/apt";
+import { APT_BID_NOTE, AptBidList } from "./AptBidList";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -178,7 +180,7 @@ export function SrcAwardFinder({ src }: { src: OtherSrc }) {
       )}
       <p className="mt-6 text-xs leading-relaxed text-ink-400">
         {label} {src === "apt" ? "입찰결과" : "개찰 결과"}를 매일 모아 만듭니다. {src === "apt" ? "낙찰일" : "개찰일"} 기준 최근 순입니다.
-        {src === "apt" ? " 공고를 누르면 응찰 업체와 낙찰금액을 볼 수 있습니다. 업체별 입찰가격·순위는 공개되지 않습니다." : " 공고를 누르면 개찰 상위 5위 업체와 투찰금액을 볼 수 있습니다."}
+        {src === "apt" ? " 공고를 누르면 응찰 업체와 업체별 응찰금액을 볼 수 있습니다. 응찰금액은 K-apt 입찰 결과 화면에서 차례로 모으고 있어 아직 일부 공고에만 있습니다." : " 공고를 누르면 개찰 상위 5위 업체와 투찰금액을 볼 수 있습니다."}
       </p>
     </div>
   );
@@ -193,7 +195,7 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
   const no = (sp.get("no") ?? "").replace(/[^0-9A-Za-z-]/g, "");
   const fromFind = sp.get("from") === "find";
   const label = srcLabel(src);
-  const [d, setD] = useState<{ name: string; row?: AgencyRow; en?: string[]; lw?: (LastWin | 0)[]; fail?: [string, string, string, number] } | null | undefined>();
+  const [d, setD] = useState<{ name: string; row?: AgencyRow; en?: string[]; lw?: (LastWin | 0)[]; bd?: AptBidLine[]; fail?: [string, string, string, number] } | null | undefined>();
   const [back, setBack] = useState({ href: fromFind ? `/awards/find?src=${src}` : `/analysis/agency?src=${src}&id=${agency}`, label: fromFind ? "낙찰 공고 찾기로" : "발주처 분석으로" });
   useEffect(() => {
     try {
@@ -218,7 +220,7 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
         if (!alive) return;
         if (x) fail = [x[1], x[4], x[11], x[9]];
       }
-      setD(row || fail ? { name: p.name, row, en: p.en?.[no], lw: p.lw?.[no], fail } : null);
+      setD(row || fail ? { name: p.name, row, en: p.en?.[no], lw: p.lw?.[no], bd: p.bd?.[no], fail } : null);
     })().catch(() => alive && setD(null));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -240,7 +242,7 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
         <div className="flex flex-wrap gap-2">
           <Link href={back.href} className="btn-ghost btn-sm">{back.label}</Link>
         </div>
-        {d.row ? <SrcAwardBody src={src} r={d.row} agency={d.name} agencyId={agency} en={d.en} lw={d.lw} origin={origin} /> : d.fail && (
+        {d.row ? <SrcAwardBody src={src} r={d.row} agency={d.name} agencyId={agency} en={d.en} lw={d.lw} bd={d.bd} origin={origin} /> : d.fail && (
           <section className="card p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="chip border-coral/30 bg-coral-100/60 text-coral">유찰 · {d.fail[2]}</span>
@@ -257,7 +259,7 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
   );
 }
 
-function SrcAwardBody({ src, r, agency, agencyId, en, lw, origin }: { src: OtherSrc; r: AgencyRow; agency: string; agencyId: string; en?: string[]; lw?: (LastWin | 0)[]; origin: string }) {
+function SrcAwardBody({ src, r, agency, agencyId, en, lw, bd, origin }: { src: OtherSrc; r: AgencyRow; agency: string; agencyId: string; en?: string[]; lw?: (LastWin | 0)[]; bd?: AptBidLine[]; origin: string }) {
   const [no, title, date, biz, amount, rate, bidders, method, , base, plnprc, , winner, wr, top] = r;
   const label = srcLabel(src);
   const isApt = src === "apt";
@@ -304,7 +306,12 @@ function SrcAwardBody({ src, r, agency, agencyId, en, lw, origin }: { src: Other
       <section className="card p-5 sm:p-6">
         <h2 className="font-bold">{isApt ? "응찰 업체" : "참가 업체 개찰 순위"} {(isApt ? (en?.length ?? 0) : top.length) > 0 && <span className="text-sm font-normal text-ink-400">{(isApt ? en!.length : top.length).toLocaleString()}곳</span>}</h2>
         {isApt ? (
-          en?.length ? (
+          bd?.length ? (
+            <>
+              <div className="mt-3"><AptBidList bids={bd} method={METHOD_NAME[method]} /></div>
+              <p className="mt-2 text-xs text-ink-400">{APT_BID_NOTE}</p>
+            </>
+          ) : en?.length ? (
             <>
               <ol className="mt-3 divide-y divide-ink-100 text-sm">
                 {winner && <li className="flex min-w-0 flex-wrap gap-x-3 py-2"><span className="w-10 shrink-0 text-mint-700">낙찰</span><span className="min-w-0 flex-1 font-semibold">{winner}</span><span className="tabular-nums">{amount > 100 ? won(amount) : ""}</span></li>}

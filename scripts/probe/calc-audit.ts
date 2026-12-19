@@ -12,6 +12,8 @@ import { nuriListBid, nuriRateOf, nuriQual } from "@/lib/nuriPredict";
 import { d2bToBid, d2bRateOf, d2bAssessOf, d2bQual } from "@/lib/d2bPredict";
 import { forecastAptPrice, aptPeriods } from "@/lib/aptPrice";
 import type { Bid } from "@/lib/types";
+import { recommendRate as recReal } from "@/components/premium/BidRateGuide";
+import { aptTitleSim } from "@/lib/aptPrice";
 
 const SITE = (process.env.SITE_URL ?? "").replace(/\/$/, "");
 const N_NARA = Number(process.env.N_NARA ?? 1500);
@@ -89,7 +91,9 @@ function runPredict(t: Tally, src: string, bid: Bid, docs: Docs | null, analysis
   if (active.method === "적격심사" && floor === undefined && bid.lowerLimitRate === undefined) t.hit(`${src}: 적격인데 하한율 없음`, ex);
   if (active.method !== bid.contractMethod) t.hit(`${src}: 평가표 방식≠공고 방식 (${bid.contractMethod}→${active.method})`, ex);
   if (!bid.baseAmount) t.hit(`${src}: 기초금액 0(금액 표시 안 됨)`, ex);
-  for (const [name, co] of [["기본값", { ...DEFAULT_COMPANY, bidRate: rate, rivalRate }], ["좋은 회사", { ...good(bid), bidRate: rate, rivalRate }]] as const) {
+  const goodWin = !nego ? predict(active, bid, { ...good(bid), bidRate: rate, rivalRate }).rateWindow : undefined;
+  const rate2 = recReal({ nego, floor: nego ? undefined : floor ?? bid.lowerLimitRate, suggest: nego ? undefined : fc.suggestRate?.value, rival: rivalRate, window: goodWin }).rate;
+  for (const [name, co] of [["기본값", { ...DEFAULT_COMPANY, bidRate: rate, rivalRate }], ["좋은 회사", { ...good(bid), bidRate: rate2, rivalRate }]] as const) {
     let res;
     try { res = predict(active, bid, co); } catch (e) { t.hit(`${src}: predict 오류`, `${ex} ${(e as Error).message}`); continue; }
     const np = nanPaths({ total: res.total, max: res.max, tech: res.techScore, w: res.rateWindow, items: res.items.map((i) => i.score) });
@@ -100,14 +104,12 @@ function runPredict(t: Tally, src: string, bid: Bid, docs: Docs | null, analysis
       if (res.pending > 0) t.hit(`${src}: 확인 필요 점수 있음`, `${ex} ${res.pending}점`);
       if (active.method === "적격심사" && !res.rateWindow) t.hit(`${src}: 적격인데 통과 투찰 구간 없음`, `${ex} 하한율 ${floor} 점수 ${res.total}`);
       if (res.rateWindow && res.rateWindow.low > res.rateWindow.high) t.hit(`${src}: 통과 구간 거꾸로`, `${ex} ${JSON.stringify(res.rateWindow)}`);
-      if (res.rateWindow && rate < res.rateWindow.low - 1e-9) {
-        t.hit(`${src}: 추천 투찰률이 통과 구간 아래`, `${ex} 추천 ${rate} 구간 ${res.rateWindow.low}~${res.rateWindow.high}`);
-        const fixed = predict(active, bid, { ...co, bidRate: res.rateWindow.low });
-        if (!fixed.passed) t.hit(`${src}: 고친 뒤에도(통과 구간 아래 끝) 미달`, `${ex} ${fixed.total}`);
-      }
+      if (rate2 !== rate) t.hit(`${src}: 추천 투찰률을 통과 구간으로 옮김`, `${ex} ${rate} → ${rate2}`);
+      if (res.rateWindow && (rate2 < res.rateWindow.low - 1e-9 || rate2 > res.rateWindow.high + 1e-9)) t.hit(`${src}: 추천 투찰률이 통과 구간 밖`, `${ex} 추천 ${rate2} 구간 ${res.rateWindow.low}~${res.rateWindow.high}`);
+      if (res.rateWindow && res.passed === false) t.hit(`${src}: 통과 구간 안인데 미달`, `${ex} ${res.total}`);
       if (!analysis) continue;
       const price = res.items.find((i) => i.kind === "price");
-      const ch = winChance({ method: bid.contractMethod, fc, similar: analysis.similar?.stat, history: analysis.history, bidRate: rate, floor: floor ?? bid.lowerLimitRate, passed: res.passed, proposal: co.proposal, priceRatio: price ? price.ratio : undefined, levelNeed: levelNeedOf(res) });
+      const ch = winChance({ method: bid.contractMethod, fc, similar: analysis.similar?.stat, history: analysis.history, bidRate: rate2, floor: floor ?? bid.lowerLimitRate, passed: res.passed, proposal: co.proposal, priceRatio: price ? price.ratio : undefined, levelNeed: levelNeedOf(res) });
       if (!ch) t.hit(`${src}: 낙찰 가능성 없음(예상 참가 수 없음)`, ex);
       else {
         if (nanPaths(ch).length) t.hit(`${src}: 낙찰 가능성 NaN`, ex);
@@ -137,7 +139,7 @@ async function nara(t: Tally) {
   const stats = await j<AwardStats>("award-stats.json");
   const sample = live.sort(() => Math.random() - 0.5).slice(0, N_NARA);
   let withA = 0, withD = 0;
-  await pool(sample, 6, async (bid) => {
+  await pool(sample, 3, async (bid) => {
     const [a, d] = await Promise.all([j<AwardAnalysis>(`award-analysis/${encodeURIComponent(bid.id)}.json`), j<Docs | unknown[]>(`attachments/${encodeURIComponent(bid.id)}.json`)]);
     if (a) withA++; else t.hit("nara: 낙찰 분석 파일 없음", `${bid.id} ${bid.bizType} ${bid.contractMethod}`);
     if (d) withD++;
@@ -195,6 +197,7 @@ async function apt(t: Tally) {
   const rates: number[] = [];
   for (const b of open) {
     const ex = `${b.no} ${b.category} ${b.title.slice(0, 30)}`;
+    if (b.prior && aptTitleSim(b.prior.title, b.title) === 0) t.hit("apt: 직전 계약 공고명이 전혀 다른 일(고친 뒤 비슷한 단지 기준으로)", `${ex} ← ${b.prior.title} ${b.prior.amount}`);
     const ref = !b.prior ? b.ref : undefined;
     const prior = b.prior ?? (ref ? { amount: ref.amount } : undefined);
     if (!prior) { t.hit("apt: 직전 계약·기준 금액 없음 → 예상 낙찰금액 계산 안 됨", ex); continue; }

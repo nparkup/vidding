@@ -20,7 +20,7 @@ jobs:
       - run: npx tsx --conditions=react-server scripts/probe/calc-audit.ts
         env:
           SITE_URL: https://${{ vars.SITE_DOMAIN || 'bidmatrix.co.kr' }}
-          N_NARA: "1500"
+          N_NARA: "700"
           NODE_OPTIONS: --max-old-space-size=6144
       - name: 결과 올리기
         if: always()

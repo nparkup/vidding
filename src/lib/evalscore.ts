@@ -1213,8 +1213,10 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
   let passed: boolean | undefined;
   let passLabel: string | undefined;
   let gap: number | undefined;
+  // 통과 구간(passWindow)과 같은 허용 폭: 소수점 처리 차이로 0.01점 안쪽은 같은 점수로 본다.
+  // (허용 폭이 달라 통과 구간 맨 아래 투찰률에서 94.99점이 '미달'로 나오고 낙찰 가능성이 0%가 됐다, 2026-12-19)
   const judge = (score: number, need: number) => {
-    const lo = score >= need - 1e-6, hi = score + pending >= need - 1e-6;
+    const lo = score >= need - 0.01, hi = score + pending >= need - 0.01;
     passed = lo === hi ? lo : undefined;
     gap = pending ? undefined : round2(score - need);
   };
@@ -1324,8 +1326,10 @@ export function applyScoreOverrides(
   let passed: boolean | undefined = p.passed;
   let gap: number | undefined = p.gap;
   let passLabel = p.passLabel;
+  // 통과 구간(passWindow)과 같은 허용 폭: 소수점 처리 차이로 0.01점 안쪽은 같은 점수로 본다.
+  // (허용 폭이 달라 통과 구간 맨 아래 투찰률에서 94.99점이 '미달'로 나오고 낙찰 가능성이 0%가 됐다, 2026-12-19)
   const judge = (score: number, need: number) => {
-    const lo = score >= need - 1e-6, hi = score + pending >= need - 1e-6;
+    const lo = score >= need - 0.01, hi = score + pending >= need - 0.01;
     passed = lo === hi ? lo : undefined;
     gap = pending ? undefined : round2(score - need);
   };

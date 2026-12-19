@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -447,6 +447,8 @@ export interface PredictFlow {
   pickSlot?: HTMLElement | null;
   /** 1단계에서 입력한 업체 값 */
   store?: CompanyStore;
+  /** 2단계(평가 기준·참가자격) 확인이 끝나기 전에는 true: 흐름이 3단계 카드를 숨긴다 (위에서 아래로 단계별로 보여 주기) */
+  onHold?: (hold: boolean) => void;
 }
 
 export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "nuri" | "d2b"; flow?: PredictFlow } = {}) {
@@ -1021,6 +1023,42 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     return rivalRaw.filter((c) => ok.has(c.name)).map((c) => (est[c.name] ? { ...c, judged: est[c.name] } : c));
   }, [PRIV, rivalRaw, rivalOk, rivalKey]);
 
+  // 참가 예상 기업의 예상 점수·투찰금액: 우리 회사 점수를 계산한 뒤(참가 가능)에만, 업체 조회 서버가 있을 때
+  // 우리 회사가 참가 불가이거나 아직 조회 전이어도 참가 예상 기업의 예상 점수·투찰금액은 보여 준다 (우리 회사 줄만 점수 단계에서)
+  const showRivals = !!CORP_API && rivalList.length > 0 && !likelyPending;
+  // 참가 예상 기업 확인을 기다리는 중이면 같은 자리에 '분석 중입니다' 카드를 둔다
+  const rivalsWaiting = !!CORP_API && !showRivals && (likelyPending || (PRIV && !!rivalKey && rivalOk?.k !== rivalKey));
+
+  // 위에서 아래로 단계별로 보여 주기 (사용자 요청 2026-12-19, 네 출처 공통):
+  // 자료는 모두 함께 받되, 화면은 위 영역의 확인이 끝나야 다음 영역을 연다. 지금 확인 중인 영역에는 로딩바를 두고 그 아래는 숨긴다.
+  // 순서: 0 평가 기준과 평가표 → 1 입찰 기업 참가자격 → 2 한눈에 보기 → 3 낙찰 결과 분석 → 4 참가 예상 기업 → 5 투찰금액 정하기 → 6 예상 평가점수
+  const awardReady = D2B ? !!d2b.data || d2b.error : NURI ? !!nuri.data || nuri.error : !analysisLoading;
+  const sheetReady = !!docs && aiRead !== "reading" && sheetCheck !== "checking";
+  const corpReady = !corp || (!!eligibility && !(perfBizno && autoPerf.pending));
+  const rivalCardKey = showRivals && bid ? `${bid.id}|${rivalList.map((c) => c.name).join("|")}` : "";
+  const [rivalBusy, setRivalBusy] = useState<{ k: string; n: number } | null>(null);
+  const onRivalBusy = useCallback((n: number) => setRivalBusy((p) => (p && p.k === rivalCardKey && p.n === n ? p : { k: rivalCardKey, n })), [rivalCardKey]);
+  const rivalsReady = !rivalsWaiting && (!rivalCardKey || (rivalBusy?.k === rivalCardKey && rivalBusy.n === 0));
+  const stageReady = [sheetReady, corpReady, awardReady && !settling, awardReady, rivalsReady, true, true];
+  let stageNow = 0;
+  while (stageNow < stageReady.length - 1 && stageReady[stageNow]) stageNow++;
+  const stageKey = bid?.id ?? "";
+  // 한 번 연 영역은 같은 공고에서 다시 닫지 않는다 (값을 고쳐 다시 확인하는 동안 화면이 깜빡이지 않게)
+  const [stageSeen, setStageSeen] = useState<{ k: string; n: number }>({ k: "", n: 0 });
+  const stage = Math.max(stageNow, stageSeen.k === stageKey ? stageSeen.n : 0);
+  useEffect(() => {
+    if (stageKey && stageNow > (stageSeen.k === stageKey ? stageSeen.n : 0)) setStageSeen({ k: stageKey, n: stageNow });
+  }, [stageKey, stageNow, stageSeen]);
+  /** i번 영역을 보여 줄지 */
+  const shows = (i: number) => stage >= i;
+  /** i번 영역이 지금 확인 중인지 (로딩바를 보여 줄 자리) */
+  const busyAt = (i: number) => stage === i && !stageReady[i];
+  // 3단계 카드는 2단계(평가 기준·참가자격) 확인이 끝난 뒤에 연다. 대상이 아닌 공고·체험 소진 안내는 바로 보여 준다
+  const flowHold = !!flow && !error && !(bid && profile && closedBid) && !(trialLocked && pickedBid && trial) && (!bid || !active || !result || stage < 2);
+  const onHold = flow?.onHold;
+  useLayoutEffect(() => { onHold?.(flowHold); }, [onHold, flowHold]);
+  useEffect(() => () => onHold?.(false), [onHold]);
+
   const { matches, matchTotal } = useMemo(() => {
     if (!bids || !query.trim()) return { matches: [], matchTotal: 0 };
     const q = query.trim().toLowerCase();
@@ -1131,7 +1169,7 @@ null
   );
 
   if (error) return <p className="card p-6 text-sm text-coral">공고 목록을 불러오지 못했습니다.<br />잠시 후 다시 시도해 주세요.</p>;
-  if (!bids) return <p className="card p-6 text-sm text-ink-300">공고 목록을 불러오는 중…</p>;
+  if (!bids) return flow?.pickSlot ? createPortal(<div className="mt-5 border-t border-ink-100 pt-5"><LoadingBar label="공고 자료를 불러오는 중" /></div>, flow.pickSlot) : <p className="card p-6 text-sm text-ink-300">공고 목록을 불러오는 중…</p>;
 
   // 정해진 업체만 참가하는 공고: 평가표·점수 대신 까닭과 낙찰 방식을 보여 준다
   if (bid && profile && closedBid) {
@@ -1179,7 +1217,11 @@ null
 
   // 3단계 흐름: 고른 공고 자료가 오기 전
   if (flow && (!bid || !active || !result)) {
-    return <p className="card p-6 text-sm text-ink-300">{!savedReady ? "저장한 예측 결과를 확인하는 중…" : findBidById(bids, flow.bidId) || savedCommon ? "고른 공고의 평가 기준을 불러오는 중…" : "고른 공고를 찾지 못했습니다. 다른 입찰 공고를 선택해 주세요."}</p>;
+    const found = !savedReady || !!findBidById(bids, flow.bidId) || !!savedCommon;
+    const msg = !savedReady ? "저장한 예측 결과를 확인하는 중" : found ? "고른 공고의 평가 기준을 불러오는 중" : "고른 공고를 찾지 못했습니다. 다른 입찰 공고를 선택해 주세요.";
+    // 3단계 카드는 숨겨 두고, 2단계 카드 안(고른 공고 아래)에서 진행 상황을 보여 준다
+    if (flow.pickSlot) return createPortal(<div className="mt-5 border-t border-ink-100 pt-5">{found ? <LoadingBar label={msg} /> : <p className="text-sm text-ink-500">{msg}</p>}</div>, flow.pickSlot);
+    return <p className="card p-6 text-sm text-ink-300">{found ? `${msg}…` : msg}</p>;
   }
 
   // 공고를 고르기 전: 검색과 바로 고를 수 있는 공고 몇 건, 결과 자리에는 무엇이 나오는지만 둔다
@@ -1262,11 +1304,6 @@ null
   let stepK = 0;
   const nextStep = () => (flow ? `3-${++stepK}` : 3 + ++stepK);
   const awardN = nextStep();
-  // 참가 예상 기업의 예상 점수·투찰금액: 우리 회사 점수를 계산한 뒤(참가 가능)에만, 업체 조회 서버가 있을 때
-  // 우리 회사가 참가 불가이거나 아직 조회 전이어도 참가 예상 기업의 예상 점수·투찰금액은 보여 준다 (우리 회사 줄만 점수 단계에서)
-  const showRivals = !!CORP_API && rivalList.length > 0 && !likelyPending;
-  // 참가 예상 기업 확인을 기다리는 중이면 같은 자리에 '분석 중입니다' 카드를 둔다
-  const rivalsWaiting = !!CORP_API && !showRivals && (likelyPending || (PRIV && !!rivalKey && rivalOk?.k !== rivalKey));
   // 업체 조회 서버가 없으면 참가 예상 기업 목록만
   const likelyOnly = !PRIV && !CORP_API && !!(fc.likely?.length || fc.likelyParts || fc.likelyLots?.length);
   const rivalsN = showRivals || rivalsWaiting || likelyOnly ? nextStep() : undefined;
@@ -1406,12 +1443,12 @@ null
           {(!docs || docs.sheet || docs.files.length > 0) && (
           <div className="mt-3">
             {!docs ? (
-              <p className="text-sm text-ink-300">첨부파일 확인 중…</p>
+              <LoadingBar label="공고 첨부파일을 확인하는 중" />
             ) : (
               <>
                 {aiRead === "reading" ? (
                   <div className="rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">
-                    <p>공고 첨부의 배점표를 읽고 있습니다.<br />처음 읽는 공고는 첨부를 모두 받아 읽느라 10초~1분 걸립니다.<br />그동안은 기준표로 계산합니다.</p>
+                    <p>공고 첨부의 배점표를 읽고 있습니다.<br />처음 읽는 공고는 첨부를 모두 받아 읽느라 10초~1분 걸립니다.<br />다 읽으면 평가표와 아래 분석이 차례로 나옵니다.</p>
                     <LoadingBar label="배점표 판독 중" />
                   </div>
                 ) : (docs.sheet || docs.files.length > 0) && (
@@ -1425,7 +1462,12 @@ null
                         : `이 공고의 첨부에서 평가 배점표를 ${aiRead === "fail" ? "읽지 못했습니다(판독 일시 오류)" : "찾지 못했습니다"}. 공고의 낙찰방법·금액에 맞는 기준표(${template?.criteria?.name ?? bid.contractMethod})로 계산합니다.`}
                   </p>
                 )}
-                {sheetCheck === "checking" && docs.sheet && <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">배점표의 등급별 점수와 구간을 원문 표와 한 번 더 맞춰 보고 있습니다. 바로잡을 항목이 있으면 점수가 바뀝니다.</p>}
+                {sheetCheck === "checking" && docs.sheet && (
+                  <div className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm text-ink-500">
+                    <p>배점표의 등급별 점수와 구간을 원문 표와 한 번 더 맞춰 보고 있습니다.</p>
+                    <LoadingBar label="평가표 확인 중" />
+                  </div>
+                )}
                 {docs.files.length > 0 && (
                   <details className="group mt-3">
                   <summary className="cursor-pointer select-none text-sm font-semibold text-ink-500 hover:text-ink">첨부파일 {docs.files.length}개 <span className="group-open:hidden">펼치기</span><span className="hidden group-open:inline">접기</span></summary>
@@ -1445,6 +1487,7 @@ null
             )}
           </div>
           )}
+        {(stageReady[0] || shows(1)) && (
         <div className="mt-4 rounded-2xl border border-ink-100 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-lg font-bold">{active.title}</h3>
@@ -1460,13 +1503,16 @@ null
         <SheetDetail sheet={active} />
         <SheetNotes notes={active.notes} />
         </div>
+        )}
       </div>
-      <div id="corp" className="min-w-0 scroll-mt-24">
+      {/* 유사 실적 조회는 함께 시작하도록 미리 그려 두고, 평가표 확인이 끝나면 보여 준다 */}
+      <div id="corp" className="min-w-0 scroll-mt-24" hidden={!shows(1)}>
         <h3 className="text-lg font-bold">입찰 기업 참가자격</h3>
         <p className="mt-1 text-sm text-ink-500">1단계에서 조회한 {corp?.corpName ?? "기업"}으로 이 공고의 참가자격을 확인하고, 업력·종업원 수·유사 실적을 1단계 입찰 기업 정보에 채웠습니다.</p>
         {corp && <EligibilityPanel result={eligibility} />}
         {perfBizno && <PerfLookup api={PERF_API} bid={bid} bizno={perfBizno} since={corp?.nara?.registeredAt} sheetPeriod={sheetPeriod} rules={perfRules} checkApi={STATIC && CORP_API ? CORP_API : undefined} onChange={onPerf} />}
       </div>
+      {shows(2) && (
       <div className="min-w-0">
           <TrialNote state={trial} />
           <SavedNote
@@ -1478,6 +1524,7 @@ null
           />
           {searchBox}
       </div>
+      )}
     </div>
   ) : null;
 
@@ -1490,6 +1537,12 @@ null
       { label: "결과 확인", state: corpDone ? "now" : "todo", href: "#score" },
     ]} />}
     {flowPick && (flow?.pickSlot ? createPortal(flowPick, flow.pickSlot) : <section className="card p-6">{flowPick}</section>)}
+    {busyAt(2) ? (
+      <section className="card min-w-0 p-6">
+        <h3 className="text-lg font-bold">한눈에 보기</h3>
+        <LoadingBar label={`${[!awardReady ? (PRIV ? "지난 개찰 결과" : "낙찰 결과") : "", ...settlingWhat].filter(Boolean).join("·") || "분석 자료"}를 확인하는 중입니다. 끝나면 한눈에 보기와 아래 분석이 차례로 나옵니다.`} />
+      </section>
+    ) : shows(2) && (
     <PredictSummary
       title="한눈에 보기"
       tiles={tiles}
@@ -1501,6 +1554,7 @@ null
         ...(rivalsN ? [{ href: "#rivals", label: "참가 예상 기업" }] : []),
       ]}
     />
+    )}
     {/* 한 영역에 한 구성씩 세로로: 낙찰 결과 분석 → 참가 예상 기업 → 투찰금액 정하기 → 예상 평가점수 */}
       {/* 1. 공고: 3단계 흐름에서는 2단계 '입찰 공고 선택' 카드 안(pickSlot)에 그린다 */}
       {!flow && (
@@ -1620,19 +1674,22 @@ null
     )}
 
     {/* 평가 기준 아래: 직전 낙찰·과거 같은 사업·비슷한 공고의 낙찰 결과 */}
-    {D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard step={awardN} stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} same={samePast ?? []} /></div>
+    {!shows(3) ? null : D2B ? <div id="award" className="scroll-mt-24"><D2bRateCard step={awardN} stat={d2bRate} kind={d2bRaw?.kind ?? ""} agency={bid.agency} from={d2b.data?.from} baseAmount={bid.baseAmount} past={d2bPastOf(d2b.data?.results ?? [], d2bRaw)} same={samePast ?? []} /></div>
     : NURI ? <div id="award" className="scroll-mt-24"><NuriRateCard step={awardN} stat={nuriRate} award={nuriRaw?.award} biz={nuriRaw?.biz} from={nuri.data?.from} baseAmount={bid.baseAmount} amountLabel={amountLabel} past={nuriPastOf(nuri.data?.results ?? [], nuriRaw)} same={samePast ?? []} /></div>
     : <div id="award" className="scroll-mt-24"><AwardAnalysisSection step={awardN} analysis={analysis} loading={analysisLoading} fc={fcView} bidRate={co.bidRate} floor={active.lowerLimit ?? bid.lowerLimitRate} isNego={isNego} baseAmount={bid.baseAmount} showFacts={showForecast} chance={scoreStage === "score" ? chance : undefined} kind={{ bizType: bid.bizType, contractMethod: bid.contractMethod }} /></div>}
     {/* 참가 예상 기업이 입찰한다면: 업체별 예상 평가점수·투찰금액 (우리 회사와 같은 평가표) */}
-    {rivalsWaiting && (
+    {shows(4) && rivalsWaiting && (
       <section id="rivals" className="card min-w-0 scroll-mt-24 p-6">
         <StepTitle n={rivalsN}>참가 예상 기업의 예상 점수·투찰금액</StepTitle>
         <LoadingBar label="분석 중입니다. 참가 예상 기업마다 지난 개찰·낙찰 기록으로 예상 투찰금액과 점수를 계산하고 있습니다(30초 안팎)." />
       </section>
     )}
-    {likelyOnly && <LikelyListSection fc={fc} step={rivalsN} />}
+    {shows(4) && likelyOnly && <LikelyListSection fc={fc} step={rivalsN} />}
+    {/* 업체 조회는 미리 시작해 두고, 낙찰 결과 분석이 나온 뒤에 보여 준다 */}
     {showRivals && (
+      <div hidden={!shows(4)}>
       <RivalPredictCard
+        onBusy={onRivalBusy}
         step={rivalsN}
         api={CORP_API}
         candidates={rivalList}
@@ -1652,8 +1709,10 @@ null
           ? `${D2B ? "국방전자조달" : "누리장터"} 같은 기관과 공고명이 비슷한 공고의 지난 개찰에서 1~5위에 든 업체입니다. 참가 등록 업체 전체가 아닙니다.`
           : likelyBasis(fc).join(" ") || "같은 사업과 비슷한 공고의 낙찰·개찰 기록으로 고른 업체입니다."}
       />
+      </div>
     )}
       {/* 4. 투찰금액: 낙찰 기준 금액을 먼저 보여 주고, 조절바로 내 투찰금액을 고른다 */}
+      {shows(5) && (
       <section id="rate" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Step n={rateN} title="투찰금액 정하기" />
@@ -1692,8 +1751,10 @@ null
             : `같은 수요기관의 과거 유사 공고가 없고 같은 조건 낙찰 표본도 ${MIN_SAMPLES}건 미만이라 기본값 ${DEFAULT_COMPANY.rivalRate}%를 씁니다.`}
         />
       </section>
+      )}
 
     {/* 예상 평가점수: 사업자번호 조회 전에는 평가 기준만, 조회 후 참가 가능하면 예상 점수(항목별 직접 입력), 불가면 사유 */}
+    {shows(6) && (
     <section id="score" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Step n={scoreN} title="예상 평가점수" />
@@ -1796,6 +1857,7 @@ null
         </>)}
       </div>
     </section>
+    )}
     </div>
   );
 }

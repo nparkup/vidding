@@ -13,6 +13,7 @@ import { CloseDay } from "../CloseDay";
 import { AptAwardSection, AptForecastCard, AptRivalCard } from "./AptAwardViews";
 import { AptRateGuide } from "./AptRateGuide";
 import { ResetButton, StepTitle } from "./StepNo";
+import { LoadingBar } from "./LoadingBar";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
 import { readMember } from "@/lib/member";
@@ -255,6 +256,16 @@ null
   // 3단계 흐름: 고른 공고를 불러오는 중이거나 목록에서 빠진 경우
   if (flow && !bid) {
     return <p className="card p-6 text-sm text-ink-300">{!savedReady || (trialKey && !trial) ? "고른 공고를 불러오는 중…" : "고른 공고를 찾지 못했습니다. 마감됐거나 목록에서 빠졌을 수 있습니다. 다른 입찰 공고를 선택해 주세요."}</p>;
+  }
+  // 위에서 아래로 단계별로 보여 주기 (2026-12-19): 같은 단지 낙찰 기록이 오기 전에는 한눈에 보기·낙찰 결과 분석을 그리지 않는다
+  // (기록 없이 먼저 그렸다가 아래 참가 예상 기업·낙찰 결과가 뒤늦게 끼어드는 일이 없게)
+  if (flow && bid && history === null && !savedCommon?.bid) {
+    return (
+      <section className="card min-w-0 p-6">
+        <p className="text-lg font-bold">한눈에 보기</p>
+        <LoadingBar label="같은 단지·비슷한 단지의 낙찰 기록을 불러오는 중입니다. 끝나면 한눈에 보기와 아래 분석이 차례로 나옵니다." />
+      </section>
+    );
   }
 
   // 공고를 고르기 전: 검색만 보이고, 결과 자리에는 안내만 둔다

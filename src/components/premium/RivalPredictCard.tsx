@@ -56,7 +56,7 @@ export interface RivalMine { name: string; /** 우리 회사 사업자번호: �
  * 참가 예상 기업별 예상 평가점수·투찰금액.
  * 참가 예상 기업 목록(출처마다 만드는 방법이 다르다)을 받아 업체마다 공개 자료를 조회하고, 우리 회사와 같은 평가표로 계산한다.
  */
-export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor, priceBase, priceLabel, fallback, mine, listBasis, step }: {
+export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor, priceBase, priceLabel, fallback, mine, listBasis, step, onBusy }: {
   api: string;
   candidates: RivalCandidate[];
   sheet: EvalSheet;
@@ -72,6 +72,8 @@ export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor,
   /** 참가 예상 기업을 어떻게 골랐는지 한 줄 */
   listBasis: string;
   step?: number | string;
+  /** 아직 조회 중인 업체 수를 알린다 (0이면 다 받음). 예측 화면이 이 영역이 끝난 뒤 다음 영역을 연다 */
+  onBusy?: (n: number) => void;
 }) {
   const [limit, setLimit] = useState(FIRST);
   const listKey = candidates.map((c) => c.name).join("|");
@@ -88,6 +90,7 @@ export function RivalPredictCard({ api, candidates, sheet, bid, perfFrom, floor,
     return () => { alive = false; };
   }, [api, shown]);
   const loading = shown.filter((c) => !data[c.name]).length;
+  useEffect(() => { onBusy?.(loading); }, [onBusy, loading]);
 
   const rows = useMemo<RivalBidEstimate[]>(() => {
     const ctx = { sheet, bid, perfFrom, floor, priceBase, fallback };

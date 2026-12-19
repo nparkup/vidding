@@ -78,6 +78,8 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
   /** 3단계 계산기의 '입찰 기업 정보' 입력 칸을 1단계 카드 안에 그릴 자리 */
   const [inputsSlot, setInputsSlot] = useState<HTMLDivElement | null>(null);
   const [pickSlot, setPickSlot] = useState<HTMLDivElement | null>(null);
+  // 3단계 계산이 2단계(평가 기준·참가자격) 확인을 마칠 때까지 3단계 카드를 숨긴다 (위에서 아래로 단계별로 보여 주기, 2026-12-19)
+  const [hold, setHold] = useState(false);
   /** 점수 계산에 쓰는 업체 값: 공고를 고르기 전 1단계에서 입력하고, 공고를 바꿔도 남는다 */
   const store = useCompanyStore();
   const top = useRef<HTMLDivElement>(null);
@@ -311,13 +313,20 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
       )}
 
       {/* 3. 입찰 점수 예측 */}
+      {step === 3 && corp && bidId && hold && (
+        <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">
+          <StepTitle n={3} title={src.step3?.title ?? "입찰 점수 예측"} muted />
+          <p className="mt-2 text-sm">2단계 평가 기준과 참가자격 확인이 끝나면 이어서 보여 줍니다.</p>
+        </section>
+      )}
       {step === 3 && corp && bidId ? (
         // 한눈에 보기부터 낙찰 결과 분석까지 3단계 카드 안에 둔다 (사용자 요청 2026-12-08)
-        <section className="card min-w-0 p-6" aria-labelledby="flow-score">
+        // 숨겨 둔 동안에도 계산은 돌린다 (2단계 카드 안 평가 기준·참가자격도 이 계산이 그린다)
+        <section className="card min-w-0 p-6" aria-labelledby="flow-score" hidden={hold}>
           <StepTitle id="flow-score" n={3} title={src.step3?.title ?? "입찰 점수 예측"} />
           <p className="mt-2 text-sm text-ink-500">{src.step3 ? src.step3.note(corp.corpName ?? "조회한 기업") : <>선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</>}</p>
           <div className="mt-5 min-w-0">
-            {src.renderStep3 ? src.renderStep3({ corp, bidId, onRepick: repick, inputsSlot, pickSlot, store }) : <ScorePredictor source={K === "nuri" || K === "d2b" ? K : "nara"} flow={{ corp, bidId, onRepick: repick, inputsSlot, pickSlot, store }} />}
+            {src.renderStep3 ? src.renderStep3({ corp, bidId, onRepick: repick, inputsSlot, pickSlot, store }) : <ScorePredictor source={K === "nuri" || K === "d2b" ? K : "nara"} flow={{ corp, bidId, onRepick: repick, inputsSlot, pickSlot, store, onHold: setHold }} />}
           </div>
         </section>
       ) : (

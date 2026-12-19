@@ -878,6 +878,12 @@ function performanceRatio(past: number, amount: number): number {
 const yearsRatio = (y: number) => (y >= 10 ? 1 : y >= 7 ? 0.9 : y >= 5 ? 0.8 : y >= 3 ? 0.6 : 0.4);
 const staffRatio = (n: number, amount: number) => clamp(n / Math.max(2, Math.ceil(amount / 1_000_000_000) + 2), 0.2);
 const LEVEL_RATIO: Record<Level, number> = { 상: 0.9, 중: 0.8, 하: 0.68 };
+/**
+ * 협상에 의한 계약(기술점수가 배점의 85% 이상이어야 협상적격자): 보통 수준 제안서도 통과선 위에서 평가받는다.
+ * 일반 비율(중 80%)을 쓰면 정성 비중이 큰 기술평가에서 '중'은 정량 만점이어도 85%에 못 미쳐 늘 미달(낙찰 가능성 0%)로 나왔다.
+ * 상=95%, 중=88%(통과선 바로 위), 하=80%(통과선 아래)로 둔다.
+ */
+const NEGO_LEVEL_RATIO: Record<Level, number> = { 상: 0.95, 중: 0.88, 하: 0.8 };
 
 /**
  * 적격심사 가격 평점. 기준표 산식이 있으면 그것(배점 − k × |기준 − 투찰률|, 상한 투찰률, 최저점)을 쓰고,
@@ -1002,8 +1008,9 @@ function bandValue(it: EvalItem, c: CompanyInput, amt: number): number | undefin
 }
 
 /** 제안 준비 수준을 공고의 정성 등급에 대응시킨다: 5단계 이상이면 상=2등급, 중=3등급, 하=4등급 */
-function scaleLevel(scale: ScaleLevel[], lv: Level): ScaleLevel {
-  const off = scale.length >= 5 ? 1 : 0;
+function scaleLevel(scale: ScaleLevel[], lv: Level, nego = false): ScaleLevel {
+  // 협상: 85% 통과선이 있어 5단계 표(수·우·미·양·가)는 상=1등급, 중=2등급, 하=3등급으로 본다 (중=3등급 80%면 늘 미달)
+  const off = scale.length >= 5 && !nego ? 1 : 0;
   const idx = { 상: 0, 중: 1, 하: 2 }[lv] + off;
   return scale[Math.min(idx, scale.length - 1)];
 }
@@ -1086,7 +1093,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
       return { ...it, score: round2(s), ratio: s / it.max, reason: `${what} → ${where} ${band ? `'${band.cond}' ${round2(band.points)}점${merged ? " (표에서 같은 배점 칸으로 묶인 등급)" : ""}` : "최저 구간 미만"}`, lost: round2(it.max - s) };
     }
     if ((it.kind === "qualitative" || it.kind === "other") && sheet.scale?.length) {
-      const lv = scaleLevel(sheet.scale, c.proposal);
+      const lv = scaleLevel(sheet.scale, c.proposal, sheet.pass?.kind === "techRatio");
       const s = it.max * lv.ratio;
       return { ...it, score: round1(s), ratio: lv.ratio, reason: `공고 등급 '${lv.label}(${Math.round(lv.ratio * 100)}%)' 적용, 제안 준비 '${c.proposal}' 기준 예상`, lost: round1(it.max - s) };
     }
@@ -1157,7 +1164,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
       }
       case "qualitative":
       case "other":
-        ratio = LEVEL_RATIO[c.proposal];
+        ratio = (sheet.pass?.kind === "techRatio" ? NEGO_LEVEL_RATIO : LEVEL_RATIO)[c.proposal];
         reason = it.kind === "other" && /(정량|계량)/.test(it.label) && !/비계량/.test(it.label)
           ? `공고에 정량평가 세부 배점이 없어 준비 수준 '${c.proposal}' 기준으로 예상`
           : `제안 준비 수준 '${c.proposal}' 기준 예상`;

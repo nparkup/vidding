@@ -2,7 +2,7 @@
  * 공동주택(K-apt) 경쟁입찰 결과의 응찰 업체별 금액·평가점수·낙찰 여부와 계약기간을 K-apt 공개 화면에서 모은다.
  * 공식 API(입찰결과공지 getBidEntrpsInfoSearchV3)에는 응찰 금액이 없고 계약기간도 대부분 비어 있어서다 (사용자 결정 2026-12-18).
  *
- * - 사이트 부담을 줄이려고 K-apt 요청은 하나씩, 시작 간격 2초 이상 (APT_BIDDERS_GAP_MS).
+ * - 사이트 부담을 줄이려고 K-apt 요청은 하나씩, 시작 간격 1.5초 이상 (APT_BIDDERS_GAP_MS).
  * - 매 실행: 최근 30일 마감분을 다시 훑어 새 결과·상태가 바뀐 결과를 받고(전날 올라온 것 포함),
  *   남은 시간에는 지난달부터 거꾸로 한 달씩 보관 기간(최근 10년, 해마다 1월 1일 기준) 안의 전체 결과를 채운다. 다 채운 달은 state.json 에 적어 다시 훑지 않는다.
  * - 취소·수정취소는 응찰 업체가 없어 목록 줄만 남기고 상세는 묻지 않는다.
@@ -42,7 +42,7 @@ const KEY = (year: string) => `apt/bidders/${year}.json.gz`;
 const STATE_KEY = "apt/bidders/state.json";
 const STATE_V = 2;
 const MAX_MS = Math.min(340, Number(process.env.MAX_MINUTES || 330)) * 60_000;
-const GAP_MS = Math.max(2000, Number(process.env.APT_BIDDERS_GAP_MS || 2000));
+const GAP_MS = Math.max(1500, Number(process.env.APT_BIDDERS_GAP_MS || 1500));
 const SAVE_EVERY = 10 * 60_000;
 const RECENT_DAYS = 30;
 const PAGE = 500;

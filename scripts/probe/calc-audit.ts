@@ -12,7 +12,7 @@ import { nuriListBid, nuriRateOf, nuriQual } from "@/lib/nuriPredict";
 import { d2bToBid, d2bRateOf, d2bAssessOf, d2bQual } from "@/lib/d2bPredict";
 import { forecastAptPrice, aptPeriods } from "@/lib/aptPrice";
 import type { Bid } from "@/lib/types";
-import { recommendRate as recReal } from "@/components/premium/BidRateGuide";
+import { recommendRate as recReal } from "@/lib/recommendRate";
 import { aptTitleSim } from "@/lib/aptPrice";
 
 const SITE = (process.env.SITE_URL ?? "").replace(/\/$/, "");

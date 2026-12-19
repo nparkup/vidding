@@ -1,0 +1,36 @@
+# 임시: R26BK01872791 공고의 공개 자료(사이트 산출물·배점표 판독 캐시)를 로그로 확인한다 (PR 전 삭제)
+name: bid-probe
+on:
+  push:
+    branches: [claude/project-thread-97o74h]
+    paths: [.github/workflows/pred-probe.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      ID: R26BK01872791
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          run-id: 50450068170
+          github-token: ${{ github.token }}
+          path: art
+      - name: site files
+        run: |
+          mkdir site && tar xf art/artifact.tar -C site
+          find site -name "*$ID*" -printf "%p %s\n" | head -40
+          for f in attachments ai-input award-analysis; do echo "=== $f"; cat "site/$f/$ID-"*.json 2>/dev/null | head -c 60000; cat "site/$f/$ID.json" 2>/dev/null | head -c 60000; echo; done
+          echo "=== bid row"; grep -rl "$ID" site --include=*.json | head -10
+      - name: r2 ai sheets
+        run: |
+          base="https://api.cloudflare.com/client/v4/accounts/$CF_ACC/r2/buckets/bidmate-awards/objects"
+          cur=""; : > keys.txt
+          while :; do r=$(curl -s -H "Authorization: Bearer $CF_TOKEN" "$base?prefix=ai-sheets/&per_page=1000&cursor=$cur"); echo "$r" | jq -r '.result[].key' | grep "$ID" >> keys.txt || true; cur=$(echo "$r" | jq -r '.result_info.cursor // empty'); t=$(echo "$r" | jq -r '.result_info.is_truncated // false'); [ "$t" = true ] && [ -n "$cur" ] || break; done
+          cat keys.txt
+          while read k; do echo "=== $k"; curl -s -H "Authorization: Bearer $CF_TOKEN" "$base/$(jq -rn --arg k "$k" '$k|@uri')" | head -c 30000; echo; done < keys.txt

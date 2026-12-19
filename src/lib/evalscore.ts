@@ -1232,6 +1232,12 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
   // 적격심사: 비가격 점수를 고정하고, 통과 가능한 투찰률 범위를 찾는다
   const priceItem = sheet.items.find((i) => i.kind === "price");
   const rateWindow = pending ? undefined : passWindow(sheet, bid, total - (items.find((i) => i.id === priceItem?.id)?.score ?? 0));
+  // 통과 구간은 낙찰하한율 끝자리 처리까지 반영해 하한율을 통과로 본다: 구간 안 투찰률이면 통과로 맞춘다
+  // (하한율에서 84.98점처럼 0.02점 모자라 '미달·낙찰 가능성 0%'로 나오던 것, 2026-12-19)
+  if (rateWindow && passed === false && c.bidRate >= rateWindow.low - 1e-9 && c.bidRate <= rateWindow.high + 1e-9) {
+    passed = true;
+    if (gap !== undefined) gap = Math.max(0, gap);
+  }
 
   const tips: string[] = [];
   for (const u of items.filter((i) => i.unknown)) tips.push(`${u.label}(${u.max}점)은 기초금액이 없는 공고라 계산하지 못했습니다. 공고서의 실적 평가 기준을 확인하면 점수를 정할 수 있습니다.`);

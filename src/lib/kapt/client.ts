@@ -426,8 +426,8 @@ export function attachPriors(bids: AptBid[], awards: AptAward[]): number {
   for (const b of bids) {
     const list = (byKey.get(`${b.aptCode}|${b.category}|${isSideDeal(b.title) ? 1 : 0}`) ?? []).filter((x) => x.no !== b.no);
     // 비슷한 공고명이 없으면 가장 최근 계약을 쓰되, 공고명이 하나도 겹치지 않는 계약(주택관리 공고에 '외부회계감사'·'지붕 공사' 같은 수의계약)은
-    // 다른 일이라 쓰지 않는다. 그런 공고는 비슷한 단지 기준 금액(refBase)으로 간다 (2026-12-19)
-    const a = list.find((x) => aptTitleSim(x.prior.title, b.title) >= 0.3) ?? list.find((x) => aptTitleSim(sameJob(x.prior.title), sameJob(b.title)) > 0);
+    // 다른 일이라 쓰지 않는다. 같은 계약을 고친 '계약변경 합의서'는 쓴다. 그런 공고는 비슷한 단지 기준 금액(refBase)으로 간다 (2026-12-19)
+    const a = list.find((x) => aptTitleSim(x.prior.title, b.title) >= 0.3) ?? list.find((x) => aptTitleSim(sameJob(x.prior.title), sameJob(b.title)) > 0 || /변경/.test(x.prior.title));
     if (!a || a.no === b.no || !COMPARABLE.includes(b.category)) continue;
     b.prior = a.prior;
     n++;

@@ -51,6 +51,8 @@ export interface SaRow {
   rk?: SaRank[];
   /** 응찰 업체 이름 (공동주택, 조회한 공고만). 국방전자조달·누리장터는 6위 아래 참가 업체 이름 */
   en?: string[];
+  /** 응찰 업체별 응찰금액 (공동주택, K-apt 공개 화면에서 모은 공고만) */
+  bd?: import("./apt").AptBidLine[];
   /** 기초예비가격·예정가격 (국방전자조달, 개찰 결과 복수예비가격을 받은 공고만) */
   b?: number;
   p?: number;
@@ -327,6 +329,8 @@ export interface SaAgencyPack {
   en?: Record<string, string[]>;
   /** 공고번호 → 응찰 업체(en 순서)별 같은 업종 가장 최근 낙찰, 없거나 이 공고 낙찰 업체면 0 (공동주택) */
   lw?: Record<string, (import("./kapt/lastWin").LastWin | 0)[]>;
+  /** 공고번호 → 응찰 업체별 응찰금액 (공동주택, K-apt 공개 화면에서 모은 공고만) */
+  bd?: Record<string, import("./apt").AptBidLine[]>;
   fail?: import("./awards/fail").FailStat;
 }
 

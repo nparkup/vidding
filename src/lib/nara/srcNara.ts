@@ -11,6 +11,7 @@ import { agencyId } from "../awards/agency";
 import { failReason, FAIL_KEEP, FAIL_YEARS, type FailRow, type FailStat } from "../awards/fail";
 import { industryId, industryIndexRow, industryPeriods, industrySummary, type IndustryIndexRow, type IndustryPeriodFile, type IndustrySummary } from "../awards/industry";
 import type { AwardWin } from "../awards/read";
+import type { AptBidLine } from "../apt";
 import type { RecentAwardRow, RecentAwardsFile, RecentFailRow, RecentTop } from "../recentAwards";
 import type { Contract } from "../contracts";
 import { corpId, saShard, SA_SHARDS, type SaAgencyPack, type SaContract, type SaCorpRow, type SaFile, type SaFindRow, type SaRow, type Src } from "../srcAnalysis";
@@ -81,7 +82,10 @@ export function recentFile(src: Src, rows: SaRow[], days = 31): RecentAwardsFile
         const w = wins?.last(n, r.agId, r.cat, r.t);
         return (w ? [0, n, w[1], 0, `${lastWinWhere(w)} · ${w[0]}`] : [0, n, 0, 0]) as RecentTop;
       });
-    out.push([no, ord, biz, r.t, r.ag, r.d, r.n ?? r.en?.length ?? 0, r.w ?? "", r.w ? corpId(r.w) : "", r.a ?? 0, r.rate ?? 0, 0, 0, r.m ?? "", 0, top, "", "", [], [], 0]);
+    const row: RecentAwardRow = [no, ord, biz, r.t, r.ag, r.d, r.n ?? r.en?.length ?? 0, r.w ?? "", r.w ? corpId(r.w) : "", r.a ?? 0, r.rate ?? 0, 0, 0, r.m ?? "", 0, top, "", "", [], [], 0];
+    // 공동주택: K-apt 공개 화면에서 모은 응찰 업체별 응찰금액
+    if (r.bd?.length) row.push(r.bd);
+    out.push(row);
   }
   return { from, to, builtAt: new Date().toISOString(), rows: out, ...(src === "apt" ? {} : { fails, opened: xs.length }) };
 }
@@ -150,8 +154,10 @@ export function agencyFiles(src: Src, rows: SaRow[]): SrcAgencyFiles {
     const won = v.rows.filter((r) => !r.fail);
     const en: Record<string, string[]> = {};
     const lw: Record<string, (LastWin | 0)[]> = {};
+    const bd: Record<string, AptBidLine[]> = {};
     if (src === "apt") for (const r of won) if (r.en?.length) {
       en[r.no] = r.en;
+      if (r.bd?.length) bd[r.no] = r.bd;
       const l = r.en.map((n) => (n === r.w ? 0 : wins!.last(n, r.agId, r.cat, r.t) ?? 0));
       if (l.some(Boolean)) lw[r.no] = l;
     }
@@ -161,6 +167,7 @@ export function agencyFiles(src: Src, rows: SaRow[]): SrcAgencyFiles {
       rows: won.map((r) => toAgencyRow(src, r)),
       ...(Object.keys(en).length ? { en } : {}),
       ...(Object.keys(lw).length ? { lw } : {}),
+      ...(Object.keys(bd).length ? { bd } : {}),
       ...(() => { const f = failStat(src, v.rows, today); return f ? { fail: f } : {}; })(),
     };
     index.push([v.name, id, won.length, ...(v.rg ? [v.rg] : [])] as [string, string, number, string?]);

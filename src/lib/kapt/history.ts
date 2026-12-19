@@ -56,7 +56,8 @@ export async function attachAptHistory(bids: AptBid[], awards: AptAward[], store
   }
   // 마감 임박 공고의 같은 단지·보이는 비슷한 낙찰부터 묻는다
   const { map, asked, cached, failed, error } = await fetchAptEntrants([...urgent, ...later]);
-  if (stored) for (const [no, v] of stored) if (!map.has(no)) map.set(no, v);
+  // 공개 화면에서 모은 응찰금액(bids)이 있으면 API 이름 목록보다 먼저 쓴다
+  if (stored) for (const [no, v] of stored) if (!map.has(no) || v.bids) map.set(no, v);
 
   // 업체별 같은 업종 최근 낙찰 (응찰 업체마다 금액 표시, K-apt는 떨어진 업체 투찰금액이 없다)
   const wins = new WinIndex((function* (): Generator<WinRec> {
@@ -89,8 +90,9 @@ export async function attachAptHistory(bids: AptBid[], awards: AptAward[], store
     winner: a.prior.via === "수의계약" ? a.prior.company : e?.winner,
     bidders: e && e.n > 0 ? e.n : undefined,
     entrants: !withApt && e && e.n > 0 ? e.names : undefined,
-    start: a.prior.start,
-    end: a.prior.end,
+    bids: !withApt && e?.bids?.length ? e.bids : undefined,
+    start: a.prior.start ?? e?.st,
+    end: a.prior.end ?? e?.en,
   });
 
   let attached = 0;

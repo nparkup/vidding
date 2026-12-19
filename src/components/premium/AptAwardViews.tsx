@@ -1,5 +1,6 @@
 "use client";
 
+import { APT_BID_NOTE, AptBidList } from "@/components/analysis/AptBidList";
 import { useShowMore } from "@/components/ShowMore";
 import type { AptBid, AptHistory, AptPastDeal } from "@/lib/apt";
 import type { AptPriceForecast } from "@/lib/aptPrice";
@@ -153,6 +154,12 @@ export function LastWinTag({ w }: { w?: LastWin }) {
 }
 
 function Entrants({ d, wins }: { d: AptPastDeal; wins?: Record<string, LastWin> }) {
+  if (d.bids?.length) return (
+    <>
+      <AptBidList bids={d.bids} />
+      <p className="mt-1.5 text-xs text-ink-300">{APT_BID_NOTE}</p>
+    </>
+  );
   if (!d.entrants?.length) return <p className="text-xs text-ink-300">{d.via === "수의계약" ? "수의계약은 응찰 업체가 없습니다." : "응찰 업체는 다음 갱신 때 채워집니다."}</p>;
   const list = [...d.entrants].sort((a, b) => Number(b === d.winner) - Number(a === d.winner));
   return (

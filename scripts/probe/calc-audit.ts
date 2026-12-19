@@ -197,7 +197,8 @@ async function apt(t: Tally) {
   const rates: number[] = [];
   for (const b of open) {
     const ex = `${b.no} ${b.category} ${b.title.slice(0, 30)}`;
-    if (b.prior && aptTitleSim(b.prior.title, b.title) === 0) t.hit("apt: 직전 계약 공고명이 전혀 다른 일(고친 뒤 비슷한 단지 기준으로)", `${ex} ← ${b.prior.title} ${b.prior.amount}`);
+    const sj = (x: string) => x.replace(/미화/g, "청소").replace(/보안/g, "경비").replace(/방역/g, "소독").replace(/엘리베이터/g, "승강기");
+    if (b.prior && aptTitleSim(sj(b.prior.title), sj(b.title)) === 0) t.hit("apt: 직전 계약 공고명이 전혀 다른 일(고친 뒤 비슷한 단지 기준으로)", `${ex} ← ${b.prior.title} ${b.prior.amount}`);
     const ref = !b.prior ? b.ref : undefined;
     const prior = b.prior ?? (ref ? { amount: ref.amount } : undefined);
     if (!prior) { t.hit("apt: 직전 계약·기준 금액 없음 → 예상 낙찰금액 계산 안 됨", ex); continue; }

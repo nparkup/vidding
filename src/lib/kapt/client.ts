@@ -145,6 +145,49 @@ const meaningful = (v: unknown) => {
   return t && t.length > 1 && !/^(없음|-|null)$/i.test(t) ? t : undefined;
 };
 
+/** 공고 내용 최대 글자 수. 줄 끝에서 자른다 */
+const CONTENT_MAX = 2500;
+const CONTACT = /(\d{2,4}\s*[-.)]\s*\d{3,4}\s*[-.]\s*\d{4})|([\w.+-]+@[\w-]+\.[\w.-]+)/;
+const CONTACT_ALL = new RegExp(CONTACT.source, "g");
+
+/**
+ * K-apt 공고 내용(bidContent)은 줄바꿈(\r\n)이 들어 있는 원문 그대로다. 줄은 살리고 읽기 편하게 다듬는다.
+ * 줄 앞뒤·줄 안 겹친 공백 정리, 빈 줄은 한 줄까지만, 줄바꿈이 전혀 없는 공고는 항목 번호 앞에서 줄을 나눈다.
+ * 전화번호·메일이 든 줄(관리사무소 문의처 등)은 뺀다 (공고 상세에 담당자 연락처를 보이지 않는다).
+ * 사용자 요청 2026-12-20: 공동주택 공고 내용 줄바꿈
+ */
+export function noticeText(v: unknown): string | undefined {
+  let t = s(v).replace(/\r\n?/g, "\n").replace(/[\t\u00a0\u3000]/g, " ");
+  if (!t) return undefined;
+  if (!t.includes("\n") && t.length > 120) {
+    t = t
+      .replace(/\s+(?=\d{1,2}\.\s*[가-힣])/g, "\n\n")
+      .replace(/\s+(?=[가-하]\.\s)/g, "\n")
+      .replace(/\s+(?=\d{1,2}\)\s)/g, "\n")
+      .replace(/\s+(?=[①-⑳※▶])/g, "\n");
+  }
+  const out: string[] = [];
+  for (const raw of t.split("\n")) {
+    let l = raw.replace(/ {2,}/g, " ").trim();
+    if (CONTACT.test(l)) {
+      l = l.replace(CONTACT_ALL, "").replace(/\(\s*\)/g, "").replace(/ {2,}/g, " ").trim();
+      // 연락처를 빼고 '문의 : 관리사무소' 같은 말만 남으면 줄째 뺀다
+      if (l.replace(/[\s:：,/()☎~-]|전화|번호|연락처|문의처?|팩스|FAX|TEL|이메일|메일|관리사무소|담당자?/gi, "").length < 6) continue;
+    }
+    if (!l) { if (out.length && out[out.length - 1] !== "") out.push(""); continue; }
+    out.push(l);
+  }
+  while (out.length && out[out.length - 1] === "") out.pop();
+  const text = out.join("\n");
+  return meaningful(text) ? text : undefined;
+}
+
+function cutAtLine(t: string, max: number): string {
+  if (t.length <= max) return t;
+  const at = t.lastIndexOf("\n", max);
+  return `${t.slice(0, at > max * 0.6 ? at : max).trimEnd()}\n…`;
+}
+
 export function toAptBid(it: Item): AptBid | null {
   const no = s(it.bidNum);
   const rawTitle = s(it.bidTitle);
@@ -153,14 +196,14 @@ export function toAptBid(it: Item): AptBid | null {
   const c1 = s(it.codeClassifyType1), c2 = s(it.codeClassifyType2), c3 = s(it.codeClassifyType3);
   const prefix = rawTitle.match(PREFIX)?.[1];
   const region = AREA[s(it.bidArea)] ?? (prefix && Object.values(AREA).includes(prefix) ? prefix : "");
-  const content = meaningful(it.bidContent);
+  const content = noticeText(it.bidContent);
   return {
     no,
     aptCode: s(it.aptCode),
     apt: s(it.bidKaptname),
     region,
     title: rawTitle.replace(PREFIX, "") || rawTitle,
-    content: content && !/^https?:\/\//.test(content) && !(content.length < 50 && /(참조|참고|바랍니다|확인)/.test(content)) ? content.slice(0, 1000) : undefined,
+    content: content && !/^https?:\/\//.test(content) && !(content.length < 50 && /(참조|참고|바랍니다|확인)/.test(content)) ? cutAtLine(content, CONTENT_MAX) : undefined,
     // 민간 전자입찰(KG2B·아파트장터 등) 공고는 내용 칸에 그 시스템의 공고 주소만 들어 있다
     link: /^https?:\/\/\S+$/.test(content ?? "") ? content : undefined,
     category: aptCategory(c1, c2, c3),

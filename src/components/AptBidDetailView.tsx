@@ -9,6 +9,7 @@ import { favOfApt } from "@/lib/favorites";
 import { aptPeriods, contractMonths, forecastAptPrice, type AptPriceModel } from "@/lib/aptPrice";
 import { dateTime, won, wonFull } from "@/lib/format";
 import { SrcPriceAnalysis } from "@/components/SrcPriceAnalysis";
+import { AptNoticeText } from "@/components/AptNoticeText";
 
 /** 직전 계약과 비교해 예측하는 분야 (AptBidsExplorer·AptPricePredictor 와 같은 기준) */
 const COMPARABLE = new Set<string>(["청소", "경비", "소독", "승강기유지", "전기안전관리", "정화조·저수조", "주택관리(위탁)"]);
@@ -170,7 +171,7 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
             {b.content && (
               <section className="card p-5">
                 <h2 className="text-lg font-bold">공고 내용</h2>
-                <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-ink-700 [overflow-wrap:anywhere]">{b.content}</p>
+                <AptNoticeText text={b.content} className="mt-4" />
               </section>
             )}
           </>

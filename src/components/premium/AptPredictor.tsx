@@ -1,5 +1,6 @@
 "use client";
 
+import { AptNoticeText } from "@/components/AptNoticeText";
 import { createPortal } from "react-dom";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -527,7 +528,7 @@ function NoticePanel({ bid }: { bid: AptBid }) {
       {bid.content && (
         <div className="mt-4 rounded-2xl bg-paper p-4">
           <p className="text-sm font-semibold">공고 내용</p>
-          <p className="mt-1 max-h-72 overflow-y-auto whitespace-pre-line text-sm leading-relaxed text-ink-700 [overflow-wrap:anywhere]">{bid.content}</p>
+          <AptNoticeText text={bid.content} className="mt-1 max-h-72 overflow-y-auto pr-1" />
         </div>
       )}
       <p className="mt-4 text-xs leading-relaxed text-ink-500">계약기간·과업 범위·참가자격은 공고 원문과 첨부파일에서 확인하세요.</p>

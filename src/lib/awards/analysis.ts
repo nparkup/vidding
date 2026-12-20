@@ -1101,16 +1101,13 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
 }
 
 /**
- * 평가위원 평가에서 배점의 평균 need 이상을 받을 가능성 (추정). 등급표가 보통 100·90·80·70%라
- * 보통 수준 제안서는 80~90%, 준비가 잘 된 제안서는 90% 이상을 받는다고 보고, 준비 수준 상·하는 4%p 옮긴다.
+ * 평가위원 평가에서 배점의 평균 need 이상을 받을 가능성 (추정). 준비 수준(%)을 기대 비율로 보고,
+ * 위원 평가 편차(약 ±5%p)를 두어 기대 비율이 need 와 같으면 50%, 5%p 높으면 약 84%, 5%p 낮으면 약 16%로 본다.
  */
 function levelReach(need: number, proposal: number): number {
-  // 80%(예전 중) 기준, 20%p 마다 4%p 옮긴다 (100%=예전 상, 60%=예전 하)
-  const x = need - ((proposal - 80) / 20) * 0.04;
-  const pts: [number, number][] = [[0.8, 0.85], [0.85, 0.7], [0.9, 0.45], [0.95, 0.2], [1, 0.05]];
-  if (x <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
-  return 0.03;
+  const z = (proposal / 100 - need) / 0.05;
+  const p = 1 / (1 + Math.exp(-1.7 * z));
+  return Math.min(0.97, Math.max(0.03, p));
 }
 
 export interface WinChance {
@@ -1170,9 +1167,9 @@ export function winChance(input: {
   if (input.floor && input.bidRate < input.floor) return { low: 0, high: 0, level: "낮음", basis: [...basis, `투찰률이 낙찰하한율 ${input.floor}%보다 낮아 낙찰 대상이 아닙니다`] };
   let lo = 1 / nHi, hi = 1 / nLo;
   if (m === "N") {
-    // 80%(예전 중)=1배, 100%(상)=1.6배, 60%(하)=0.4배, 그 아래는 0.1배까지
+    // 준비 수준이 통과선(85%) 바로 위 88%면 1배, 100%면 약 1.7배, 낮을수록 줄어 0.1배까지 (통과선 아래는 위에서 미달로 처리)
     const pp = input.proposal ?? 80;
-    const f = pp >= 80 ? 1 + ((pp - 80) / 20) * 0.6 : Math.max(0.1, 1 - ((80 - pp) / 20) * 0.6);
+    const f = Math.min(1.7, Math.max(0.1, (pp / 100 - 0.7) / 0.18));
     const p = input.priceRatio ?? 1;
     lo *= f * (0.6 + 0.4 * p); hi *= f * (0.6 + 0.4 * p);
     basis.push(`제안 준비 수준 ${proposalLabel(input.proposal)}과 가격점수 ${Math.round(p * 100)}%를 반영했습니다. 기술평가(정성) 결과에 따라 달라집니다`);

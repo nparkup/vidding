@@ -5,13 +5,16 @@
  * 공개 자료로 알 수 없는 값(신용평가등급·기술인력·제안 수준 등)은 표준 값으로 두고 화면에 그렇게 적는다.
  * 투찰금액은 그 업체가 과거에 쓴 투찰률(같은 사업 → 같은 낙찰방법 낙찰 이력 → 같은 종류 공고 낙찰자)로 낸다.
  */
-import { DEFAULT_COMPANY, predict, proposalLabel, proposalPct, yearsSince, type CompanyInput, type EvalSheet, type ItemKind } from "./evalscore";
+import { DEFAULT_COMPANY, predict, proposalLabel, yearsSince, type CompanyInput, type EvalSheet, type ItemKind } from "./evalscore";
 import type { CorpLookup } from "./corpLookup";
 import { judgeSimilarity, type NtceClass } from "./perfLookup";
 import { methodCode, type AwardAnalysis, type Forecast, type LikelyBidder } from "./awards/analysis";
 import { normCorpName, type CorpHit } from "./awards/corps";
 import type { AwardWin } from "./awards/read";
 import type { Bid } from "./types";
+
+/** 경쟁사 제안 수준 판단(상·중·하) → 예상 준비 수준(%): 비슷한 공고를 낙찰받아 온 업체는 통과선(85%) 위로 본다 */
+const RIVAL_LEVEL_PCT = { 상: 95, 중: 88, 하: 80 } as const;
 
 /** 예측할 업체 한 곳 */
 export interface RivalCandidate {
@@ -171,7 +174,7 @@ export function estimateRivalBid(c: RivalCandidate, d: RivalData, ctx: {
     if (!kinds.has(k)) continue;
     // 소기업 만점 규칙이 있는 신용 항목은 금융위원회 자료의 중소기업 구분을 쓴다
     if (k === "credit" && co.smallFirm && sheet.items.some((i) => i.smallFirmFull)) { out.facts.push("중소기업 (금융위원회 기업기본정보)"); continue; }
-    if (k === "qualitative" && c.judged?.level) { co.proposal = proposalPct(c.judged.level); out.facts.push(`제안 수준 ${proposalLabel(c.judged.level)} (비슷한 공고 낙찰 기록 기준)`); continue; }
+    if (k === "qualitative" && c.judged?.level) { co.proposal = RIVAL_LEVEL_PCT[c.judged.level]; out.facts.push(`제안 수준 ${proposalLabel(co.proposal)} (비슷한 공고 낙찰 기록 기준)`); continue; }
     out.assumed.push(ASSUMED[k]!(co));
   }
   if (out.rate) co.bidRate = out.rate;

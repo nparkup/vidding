@@ -2527,7 +2527,7 @@ function SheetDetail({ sheet }: { sheet: EvalSheet }) {
         <TableBox title="정성평가 방식">
           {sheet.scale && <KvRow k="등급"><span className="tabular-nums">{sheet.scale.map((l) => `${l.label} ${Math.round(l.ratio * 100)}%`).join(" · ")}</span></KvRow>}
           {sheet.panelRule && <KvRow k="위원 점수">{sheet.panelRule}</KvRow>}
-          <KvRow k="계산">제안서 준비 수준(%)을 이 등급에 대응시켜(90% 이상 상, 70~80% 중, 50~60% 하) 계산합니다. 위원별 실제 판단은 알 수 없어 예상치입니다.</KvRow>
+          <KvRow k="계산">제안서 준비 수준(%) 이하인 등급 가운데 가장 높은 등급을 적용해 계산합니다. 위원별 실제 판단은 알 수 없어 예상치입니다.</KvRow>
         </TableBox>
       )}
       {sheet.recognition && (

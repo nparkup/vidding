@@ -773,22 +773,17 @@ export const PROPOSAL_STEPS: { pct: number; text: string }[] = [
   { pct: 100, text: "제출·발표 준비 완료" },
 ];
 export const DEFAULT_PROPOSAL = 80;
-/** 예전 상·중·하 값도 받아 % 로 바꾼다 (상 100, 중 80, 하 60) */
+/** 예전 상·중·하 값도 받아 % 로 바꾼다 (상 100, 중 80, 하 60). 화면 선택은 10 단위, 계산 값(경쟁사 추정 등)은 그대로 */
 export function proposalPct(p: number | Level | undefined): number {
   if (p === undefined) return DEFAULT_PROPOSAL;
   if (typeof p === "string") return p === "상" ? 100 : p === "하" ? 60 : 80;
-  return Math.min(100, Math.max(0, Math.round(p / 10) * 10));
+  return Math.min(100, Math.max(0, p));
 }
-/** 화면 표기: "80%(최종본 다듬기)" */
+/** 화면 표기: "80%(최종본 다듬기)", 10 단위가 아니면 "88%" */
 export function proposalLabel(p: number | Level | undefined): string {
   const v = proposalPct(p);
-  return `${v}%(${PROPOSAL_STEPS.find((x) => x.pct === v)?.text ?? ""})`;
-}
-/** 꺾은선 보간: pts 는 [%, 값] 오름차순 */
-function interp(pts: [number, number][], x: number): number {
-  if (x <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
-  return pts[pts.length - 1][1];
+  const t = PROPOSAL_STEPS.find((x) => x.pct === v)?.text;
+  return t ? `${v}%(${t})` : `${Math.round(v)}%`;
 }
 
 export interface CompanyInput {
@@ -912,14 +907,11 @@ function performanceRatio(past: number, amount: number): number {
 
 const yearsRatio = (y: number) => (y >= 10 ? 1 : y >= 7 ? 0.9 : y >= 5 ? 0.8 : y >= 3 ? 0.6 : 0.4);
 const staffRatio = (n: number, amount: number) => clamp(n / Math.max(2, Math.ceil(amount / 1_000_000_000) + 2), 0.2);
-/** 준비 수준(%) → 정성 항목 예상 비율. 예전 하(60%)=0.68, 중(80%)=0.8, 상(100%)=0.9 를 지나는 꺾은선 */
-const levelRatio = (p: number) => interp([[0, 0.4], [60, 0.68], [80, 0.8], [100, 0.9]], proposalPct(p));
 /**
- * 협상에 의한 계약(기술점수가 배점의 85% 이상이어야 협상적격자): 보통 수준 제안서도 통과선 위에서 평가받는다.
- * 일반 비율(중 80%)을 쓰면 정성 비중이 큰 기술평가에서 '중'은 정량 만점이어도 85%에 못 미쳐 늘 미달(낙찰 가능성 0%)로 나왔다.
- * 상=95%, 중=88%(통과선 바로 위), 하=80%(통과선 아래)로 둔다.
+ * 준비 수준(%) → 정성(평가위원) 항목 예상 비율: 준비 수준을 그대로 배점 대비 비율로 쓴다 (80% → 배점의 80%).
+ * 사용자 요청(2026-12-20): 예전 '중'과 같은 값이 아니라 실제 % 수준에 맞게. 협상계약도 같은 비율이라 85% 통과선 아래면 미달로 나온다.
  */
-const negoLevelRatio = (p: number) => interp([[0, 0.6], [60, 0.8], [80, 0.88], [100, 0.95]], proposalPct(p));
+const levelRatio = (p: number) => proposalPct(p) / 100;
 
 /**
  * 적격심사 가격 평점. 기준표 산식이 있으면 그것(배점 − k × |기준 − 투찰률|, 상한 투찰률, 최저점)을 쓰고,
@@ -1044,15 +1036,13 @@ function bandValue(it: EvalItem, c: CompanyInput, amt: number): number | undefin
 }
 
 /**
- * 제안 준비 수준을 공고의 정성 등급에 대응시킨다: 90% 이상=상, 70~80%=중, 50~60%=하, 30~40%·20% 이하는 한·두 등급 더 아래.
- * 5단계 이상이면 상=2등급, 중=3등급, 하=4등급
+ * 제안 준비 수준(%)을 공고의 정성 등급표에 대응시킨다: 등급 비율이 준비 수준 이하인 등급 가운데 가장 높은 등급
+ * (예: 100·90·80·70·60% 표에서 80% → 80% 등급). 준비 수준이 가장 낮은 등급보다 낮으면 가장 낮은 등급
  */
-function scaleLevel(scale: ScaleLevel[], pct: number, nego = false): ScaleLevel {
-  const p = proposalPct(pct);
-  // 협상: 85% 통과선이 있어 5단계 표(수·우·미·양·가)는 상=1등급, 중=2등급, 하=3등급으로 본다 (중=3등급 80%면 늘 미달)
-  const off = scale.length >= 5 && !nego ? 1 : 0;
-  const idx = (p >= 90 ? 0 : p >= 70 ? 1 : p >= 50 ? 2 : p >= 30 ? 3 : 4) + off;
-  return scale[Math.min(idx, scale.length - 1)];
+function scaleLevel(scale: ScaleLevel[], pct: number): ScaleLevel {
+  const r = proposalPct(pct) / 100;
+  const ok = scale.filter((l) => l.ratio <= r + 1e-9).sort((x, y) => y.ratio - x.ratio)[0];
+  return ok ?? [...scale].sort((x, y) => x.ratio - y.ratio)[0];
 }
 
 /** 적격심사: 가격 외 점수(nonPrice)를 고정하고 통과 가능한 투찰률 범위를 찾는다. 통과 기준·가격 항목이 없으면 undefined */
@@ -1133,7 +1123,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
       return { ...it, score: round2(s), ratio: s / it.max, reason: `${what} → ${where} ${band ? `'${band.cond}' ${round2(band.points)}점${merged ? " (표에서 같은 배점 칸으로 묶인 등급)" : ""}` : "최저 구간 미만"}`, lost: round2(it.max - s) };
     }
     if ((it.kind === "qualitative" || it.kind === "other") && sheet.scale?.length) {
-      const lv = scaleLevel(sheet.scale, c.proposal, sheet.pass?.kind === "techRatio");
+      const lv = scaleLevel(sheet.scale, c.proposal);
       const s = it.max * lv.ratio;
       return { ...it, score: round1(s), ratio: lv.ratio, reason: `공고 등급 '${lv.label}(${Math.round(lv.ratio * 100)}%)' 적용, 제안 준비 ${proposalLabel(c.proposal)} 기준 예상`, lost: round1(it.max - s), byLevel: true };
     }
@@ -1204,7 +1194,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
       }
       case "qualitative":
       case "other":
-        ratio = sheet.pass?.kind === "techRatio" ? negoLevelRatio(c.proposal) : levelRatio(c.proposal);
+        ratio = levelRatio(c.proposal);
         reason = it.kind === "other" && /(정량|계량)/.test(it.label) && !/비계량/.test(it.label)
           ? `공고에 정량평가 세부 배점이 없어 준비 수준 ${proposalLabel(c.proposal)} 기준으로 예상`
           : `제안 준비 수준 ${proposalLabel(c.proposal)} 기준 예상`;

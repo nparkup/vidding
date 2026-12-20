@@ -1,0 +1,33 @@
+name: kapt-probe
+on:
+  push:
+    branches: [claude/project-thread-wct7uc]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        env:
+          KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: |
+          node -e '
+          (async()=>{
+            const end=new Date(), st=new Date(Date.now()-10*864e5);
+            const f=d=>d.toISOString().slice(0,10).replace(/-/g,"");
+            const out=[];
+            for(let p=1;p<=3;p++){
+              const u="https://apis.data.go.kr/1613000/ApHusBidPblAncInfoOfferServiceV3/getPblAncDeSearchV3?serviceKey="+encodeURIComponent(process.env.KEY)+"&_type=json&numOfRows=200&pageNo="+p+"&startDate="+f(st)+"&endDate="+f(end);
+              const j=await (await fetch(u)).json();
+              let it=j?.response?.body?.items?.item ?? j?.response?.body?.items ?? [];
+              if(!Array.isArray(it)) it=it.item?[].concat(it.item):[it];
+              out.push(...it);
+            }
+            const c=out.map(x=>String(x.bidContent??"")).filter(t=>t.length>80);
+            console.log("total",out.length,"withContent",c.length);
+            const nl=c.filter(t=>/[\r\n]/.test(t)).length, br=c.filter(t=>/<br|&lt;br|<p|&nbsp;/i.test(t)).length;
+            console.log("hasNewline",nl,"hasHtml",br);
+            const mask=t=>t.replace(/\d{2,4}[-.)\s]\d{3,4}[-.\s]\d{4}/g,"[TEL]").replace(/[\w.+-]+@[\w.-]+/g,"[MAIL]");
+            c.sort((a,b)=>b.length-a.length);
+            const pick=[...c.slice(0,6),...c.filter((_,i)=>i%Math.max(1,Math.floor(c.length/14))===0).slice(0,14)];
+            for(const t of pick){ console.log("-----"); console.log(JSON.stringify(mask(t).slice(0,1500))); }
+          })();'

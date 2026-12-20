@@ -7,8 +7,8 @@ import { useSearchParams } from "next/navigation";
 import { CloseDdayBadge } from "@/components/Badges";
 import { readDocument, UnsupportedDocError } from "@/lib/docText";
 import {
-  CREDIT_GRADES, DEFAULT_COMPANY, applyScoreOverrides, findCreditGrade, kindOf, levelNeedOf, predict, templateSheet, yearsSince,
-  type CompanyInput, type CreditGrade, type EvalItem, type EvalSheet, type ScoreBand, type ItemKind, type Level,
+  CREDIT_GRADES, DEFAULT_COMPANY, PROPOSAL_STEPS, proposalPct, applyScoreOverrides, findCreditGrade, kindOf, levelNeedOf, predict, templateSheet, yearsSince,
+  type CompanyInput, type CreditGrade, type EvalItem, type EvalSheet, type ScoreBand, type ItemKind,
 } from "@/lib/evalscore";
 import { adoptable, bidSheet, coarseSheet, TECH_GRADES } from "@/lib/criteria";
 import type { NoticeCriteria } from "@/lib/noticeCriteria";
@@ -1963,15 +1963,20 @@ export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLa
   );
 }
 
-/** 제안서 준비 수준 */
+/** 제안서 준비 수준: 0~100% 10 단위, 단계마다 간단한 설명 (기본 80%) */
 export function ProposalLevel({ store, hideLabel }: { store: CompanyStore; hideLabel?: boolean }) {
   const { co, setCo } = store;
+  const cur = proposalPct(co.proposal);
   return (
     <div>
       {!hideLabel && <span className="label">제안서 준비 수준</span>}
-      <div className="flex gap-2">
-        {(["상", "중", "하"] as Level[]).map((l) => (
-          <button key={l} type="button" onClick={() => setCo((c) => ({ ...c, proposal: l }))} className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${co.proposal === l ? "border-ink bg-ink text-white" : "border-ink-100 bg-white text-ink-500"}`}>{l}</button>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        {PROPOSAL_STEPS.map((s) => (
+          <button key={s.pct} type="button" onClick={() => setCo((c) => ({ ...c, proposal: s.pct }))} aria-pressed={cur === s.pct}
+            className={`flex min-w-0 items-baseline gap-2 rounded-xl border px-3 py-2 text-left text-sm ${cur === s.pct ? "border-ink bg-ink text-white" : "border-ink-100 bg-white text-ink-500 hover:border-ink-300"}`}>
+            <span className="w-10 shrink-0 font-bold tabular-nums">{s.pct}%</span>
+            <span className="min-w-0">{s.text}</span>
+          </button>
         ))}
       </div>
     </div>
@@ -2522,7 +2527,7 @@ function SheetDetail({ sheet }: { sheet: EvalSheet }) {
         <TableBox title="정성평가 방식">
           {sheet.scale && <KvRow k="등급"><span className="tabular-nums">{sheet.scale.map((l) => `${l.label} ${Math.round(l.ratio * 100)}%`).join(" · ")}</span></KvRow>}
           {sheet.panelRule && <KvRow k="위원 점수">{sheet.panelRule}</KvRow>}
-          <KvRow k="계산">제안 준비 수준 상·중·하를 이 등급에 대응시켜 계산합니다. 위원별 실제 판단은 알 수 없어 예상치입니다.</KvRow>
+          <KvRow k="계산">제안서 준비 수준(%)을 이 등급에 대응시켜(90% 이상 상, 70~80% 중, 50~60% 하) 계산합니다. 위원별 실제 판단은 알 수 없어 예상치입니다.</KvRow>
         </TableBox>
       )}
       {sheet.recognition && (

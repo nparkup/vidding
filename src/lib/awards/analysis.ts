@@ -15,6 +15,7 @@ import type { AwardBiz } from "./format";
 import { ASSESS_FEW, assessSamples, usesAssess, type AssessData } from "./assess";
 import type { NeighborLikely } from "./neighbors";
 import { normCorpName } from "./corps";
+import { proposalLabel } from "../evalscore";
 
 /* ---------- 색인 형식 ---------- */
 
@@ -1103,8 +1104,9 @@ export function forecast(a: AwardAnalysis | null | undefined, bid: { contractMet
  * 평가위원 평가에서 배점의 평균 need 이상을 받을 가능성 (추정). 등급표가 보통 100·90·80·70%라
  * 보통 수준 제안서는 80~90%, 준비가 잘 된 제안서는 90% 이상을 받는다고 보고, 준비 수준 상·하는 4%p 옮긴다.
  */
-function levelReach(need: number, proposal: "상" | "중" | "하"): number {
-  const x = need - (proposal === "상" ? 0.04 : proposal === "하" ? -0.04 : 0);
+function levelReach(need: number, proposal: number): number {
+  // 80%(예전 중) 기준, 20%p 마다 4%p 옮긴다 (100%=예전 상, 60%=예전 하)
+  const x = need - ((proposal - 80) / 20) * 0.04;
   const pts: [number, number][] = [[0.8, 0.85], [0.85, 0.7], [0.9, 0.45], [0.95, 0.2], [1, 0.05]];
   if (x <= pts[0][0]) return pts[0][1];
   for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
@@ -1135,7 +1137,8 @@ export function winChance(input: {
   bidRate: number;
   floor?: number;
   passed?: boolean;
-  proposal?: "상" | "중" | "하";
+  /** 제안서 준비 수준(%) 0~100 */
+  proposal?: number;
   /** 협상: 가격점수 / 가격 배점 (0~1) */
   priceRatio?: number;
   /** 협상 통과선 미달일 때 평가위원 평가 항목에서 받아야 하는 평균 비율 (evalscore levelNeedOf) */
@@ -1152,13 +1155,13 @@ export function winChance(input: {
     // 0%로 끊지 않고, 그 비율 이상을 받을 가능성만큼 줄여서 낸다
     const need = input.levelNeed;
     if (p && p.high > 0 && need !== undefined && need <= 1) {
-      const reach = levelReach(need, input.proposal ?? "중");
+      const reach = levelReach(need, input.proposal ?? 80);
       const pct = (x: number) => (x < 1 ? Math.round(x * 100) / 100 : Math.round(x * 10) / 10);
       const low = pct(p.low * reach), high = Math.max(low, pct(p.high * reach));
       const mid = (low + high) / 2;
       return {
         low, high, level: mid >= 30 ? "높음" : mid >= 10 ? "보통" : "낮음",
-        basis: [...basis, `제안 준비 '${input.proposal ?? "중"}' 기준 예상 점수는 기술점수 통과선(배점의 85%) 아래입니다. 평가위원 평가 항목에서 배점의 평균 ${Math.round(need * 1000) / 10}% 이상을 받으면 통과해 ${p.low === p.high ? `${p.low}%` : `${p.low}~${p.high}%`}이고, 그만큼 받을 가능성(약 ${Math.round(reach * 100)}%)을 곱했습니다`],
+        basis: [...basis, `제안 준비 ${proposalLabel(input.proposal)} 기준 예상 점수는 기술점수 통과선(배점의 85%) 아래입니다. 평가위원 평가 항목에서 배점의 평균 ${Math.round(need * 1000) / 10}% 이상을 받으면 통과해 ${p.low === p.high ? `${p.low}%` : `${p.low}~${p.high}%`}이고, 그만큼 받을 가능성(약 ${Math.round(reach * 100)}%)을 곱했습니다`],
         ifPassed: { low: p.low, high: p.high },
       };
     }
@@ -1167,10 +1170,12 @@ export function winChance(input: {
   if (input.floor && input.bidRate < input.floor) return { low: 0, high: 0, level: "낮음", basis: [...basis, `투찰률이 낙찰하한율 ${input.floor}%보다 낮아 낙찰 대상이 아닙니다`] };
   let lo = 1 / nHi, hi = 1 / nLo;
   if (m === "N") {
-    const f = input.proposal === "상" ? 1.6 : input.proposal === "하" ? 0.4 : 1;
+    // 80%(예전 중)=1배, 100%(상)=1.6배, 60%(하)=0.4배, 그 아래는 0.1배까지
+    const pp = input.proposal ?? 80;
+    const f = pp >= 80 ? 1 + ((pp - 80) / 20) * 0.6 : Math.max(0.1, 1 - ((80 - pp) / 20) * 0.6);
     const p = input.priceRatio ?? 1;
     lo *= f * (0.6 + 0.4 * p); hi *= f * (0.6 + 0.4 * p);
-    basis.push(`제안 준비 수준 '${input.proposal ?? "중"}'과 가격점수 ${Math.round(p * 100)}%를 반영했습니다. 기술평가(정성) 결과에 따라 달라집니다`);
+    basis.push(`제안 준비 수준 ${proposalLabel(input.proposal)}과 가격점수 ${Math.round(p * 100)}%를 반영했습니다. 기술평가(정성) 결과에 따라 달라집니다`);
   } else {
     // 과거 낙찰률 중 내 투찰률 이상인 비율: 내 투찰률이 낙찰자들보다 높으면 그만큼 순서에서 밀린다
     const hist = input.history.filter((x) => x.bidders !== 1);

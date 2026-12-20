@@ -758,6 +758,39 @@ export function extractSheet(text: string, fallback?: EvalSheet): EvalSheet | un
 
 export type Level = "상" | "중" | "하";
 
+/** 제안서 준비 수준(%) 0~100, 10 단위. 단계마다 간단한 설명 (사용자 요청 2026-12-20, 기본 80%) */
+export const PROPOSAL_STEPS: { pct: number; text: string }[] = [
+  { pct: 0, text: "제안서 작업 시작 전" },
+  { pct: 10, text: "공고·평가 기준 검토" },
+  { pct: 20, text: "목차·전략 구상" },
+  { pct: 30, text: "초안 작성 시작" },
+  { pct: 40, text: "초안 절반 작성" },
+  { pct: 50, text: "초안 완성" },
+  { pct: 60, text: "내부 검토·보완" },
+  { pct: 70, text: "증빙 자료 준비" },
+  { pct: 80, text: "최종본 다듬기" },
+  { pct: 90, text: "최종 검토 완료" },
+  { pct: 100, text: "제출·발표 준비 완료" },
+];
+export const DEFAULT_PROPOSAL = 80;
+/** 예전 상·중·하 값도 받아 % 로 바꾼다 (상 100, 중 80, 하 60) */
+export function proposalPct(p: number | Level | undefined): number {
+  if (p === undefined) return DEFAULT_PROPOSAL;
+  if (typeof p === "string") return p === "상" ? 100 : p === "하" ? 60 : 80;
+  return Math.min(100, Math.max(0, Math.round(p / 10) * 10));
+}
+/** 화면 표기: "80%(최종본 다듬기)" */
+export function proposalLabel(p: number | Level | undefined): string {
+  const v = proposalPct(p);
+  return `${v}%(${PROPOSAL_STEPS.find((x) => x.pct === v)?.text ?? ""})`;
+}
+/** 꺾은선 보간: pts 는 [%, 값] 오름차순 */
+function interp(pts: [number, number][], x: number): number {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
+  return pts[pts.length - 1][1];
+}
+
 export interface CompanyInput {
   corpName?: string;
   bizno?: string;
@@ -798,8 +831,8 @@ export interface CompanyInput {
   patentExtra?: number;
   /** 특허 '최근 N년' 기준일 (공고일 YYYY-MM-DD). 없으면 오늘 */
   patentAsOf?: string;
-  /** 제안서·정성평가 준비 수준 */
-  proposal: Level;
+  /** 제안서·정성평가 준비 수준(%) 0~100, 10 단위 (예전 상=100·중=80·하=60) */
+  proposal: number;
   /** 투찰률: 입찰가격 ÷ 예정가격 (%) */
   bidRate: number;
   /** 협상계약에서 예상하는 최저 경쟁 투찰률 (%) */
@@ -818,7 +851,7 @@ export const DEFAULT_COMPANY: CompanyInput = {
   currentBase: 130,
   pastPerformance: 0,
   trustItems: [],
-  proposal: "중",
+  proposal: DEFAULT_PROPOSAL,
   bidRate: 88,
   rivalRate: 86,
 };
@@ -833,7 +866,7 @@ export interface PredictedItem extends EvalItem {
   unknown?: boolean;
   /** 특허 항목으로 계산했으면 그 건수 (신뢰도 가감점 합산에서 뺀다) */
   patentCount?: number;
-  /** 평가위원이 매기는 항목이라 제안 준비 수준(상·중·하)으로 점수를 가정했다 */
+  /** 평가위원이 매기는 항목이라 제안 준비 수준(%)으로 점수를 가정했다 */
   byLevel?: boolean;
 }
 
@@ -879,13 +912,14 @@ function performanceRatio(past: number, amount: number): number {
 
 const yearsRatio = (y: number) => (y >= 10 ? 1 : y >= 7 ? 0.9 : y >= 5 ? 0.8 : y >= 3 ? 0.6 : 0.4);
 const staffRatio = (n: number, amount: number) => clamp(n / Math.max(2, Math.ceil(amount / 1_000_000_000) + 2), 0.2);
-const LEVEL_RATIO: Record<Level, number> = { 상: 0.9, 중: 0.8, 하: 0.68 };
+/** 준비 수준(%) → 정성 항목 예상 비율. 예전 하(60%)=0.68, 중(80%)=0.8, 상(100%)=0.9 를 지나는 꺾은선 */
+const levelRatio = (p: number) => interp([[0, 0.4], [60, 0.68], [80, 0.8], [100, 0.9]], proposalPct(p));
 /**
  * 협상에 의한 계약(기술점수가 배점의 85% 이상이어야 협상적격자): 보통 수준 제안서도 통과선 위에서 평가받는다.
  * 일반 비율(중 80%)을 쓰면 정성 비중이 큰 기술평가에서 '중'은 정량 만점이어도 85%에 못 미쳐 늘 미달(낙찰 가능성 0%)로 나왔다.
  * 상=95%, 중=88%(통과선 바로 위), 하=80%(통과선 아래)로 둔다.
  */
-const NEGO_LEVEL_RATIO: Record<Level, number> = { 상: 0.95, 중: 0.88, 하: 0.8 };
+const negoLevelRatio = (p: number) => interp([[0, 0.6], [60, 0.8], [80, 0.88], [100, 0.95]], proposalPct(p));
 
 /**
  * 적격심사 가격 평점. 기준표 산식이 있으면 그것(배점 − k × |기준 − 투찰률|, 상한 투찰률, 최저점)을 쓰고,
@@ -1009,11 +1043,15 @@ function bandValue(it: EvalItem, c: CompanyInput, amt: number): number | undefin
   return undefined;
 }
 
-/** 제안 준비 수준을 공고의 정성 등급에 대응시킨다: 5단계 이상이면 상=2등급, 중=3등급, 하=4등급 */
-function scaleLevel(scale: ScaleLevel[], lv: Level, nego = false): ScaleLevel {
+/**
+ * 제안 준비 수준을 공고의 정성 등급에 대응시킨다: 90% 이상=상, 70~80%=중, 50~60%=하, 30~40%·20% 이하는 한·두 등급 더 아래.
+ * 5단계 이상이면 상=2등급, 중=3등급, 하=4등급
+ */
+function scaleLevel(scale: ScaleLevel[], pct: number, nego = false): ScaleLevel {
+  const p = proposalPct(pct);
   // 협상: 85% 통과선이 있어 5단계 표(수·우·미·양·가)는 상=1등급, 중=2등급, 하=3등급으로 본다 (중=3등급 80%면 늘 미달)
   const off = scale.length >= 5 && !nego ? 1 : 0;
-  const idx = { 상: 0, 중: 1, 하: 2 }[lv] + off;
+  const idx = (p >= 90 ? 0 : p >= 70 ? 1 : p >= 50 ? 2 : p >= 30 ? 3 : 4) + off;
   return scale[Math.min(idx, scale.length - 1)];
 }
 
@@ -1097,7 +1135,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
     if ((it.kind === "qualitative" || it.kind === "other") && sheet.scale?.length) {
       const lv = scaleLevel(sheet.scale, c.proposal, sheet.pass?.kind === "techRatio");
       const s = it.max * lv.ratio;
-      return { ...it, score: round1(s), ratio: lv.ratio, reason: `공고 등급 '${lv.label}(${Math.round(lv.ratio * 100)}%)' 적용, 제안 준비 '${c.proposal}' 기준 예상`, lost: round1(it.max - s), byLevel: true };
+      return { ...it, score: round1(s), ratio: lv.ratio, reason: `공고 등급 '${lv.label}(${Math.round(lv.ratio * 100)}%)' 적용, 제안 준비 ${proposalLabel(c.proposal)} 기준 예상`, lost: round1(it.max - s), byLevel: true };
     }
     switch (it.kind) {
       case "performance": {
@@ -1166,10 +1204,10 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
       }
       case "qualitative":
       case "other":
-        ratio = (sheet.pass?.kind === "techRatio" ? NEGO_LEVEL_RATIO : LEVEL_RATIO)[c.proposal];
+        ratio = sheet.pass?.kind === "techRatio" ? negoLevelRatio(c.proposal) : levelRatio(c.proposal);
         reason = it.kind === "other" && /(정량|계량)/.test(it.label) && !/비계량/.test(it.label)
-          ? `공고에 정량평가 세부 배점이 없어 준비 수준 '${c.proposal}' 기준으로 예상`
-          : `제안 준비 수준 '${c.proposal}' 기준 예상`;
+          ? `공고에 정량평가 세부 배점이 없어 준비 수준 ${proposalLabel(c.proposal)} 기준으로 예상`
+          : `제안 준비 수준 ${proposalLabel(c.proposal)} 기준 예상`;
         break;
     }
     const score = round1(it.max * ratio);

@@ -67,7 +67,7 @@ export function StepBar({ steps }: { steps: { label: string; state: StepState; h
   );
 }
 
-export function PredictSummary({ title, tiles, links, note }: { title: string; tiles: SummaryTile[]; links?: { href: string; label: string }[]; note?: React.ReactNode }) {
+export function PredictSummary({ title, tiles, links, note, children }: { title: string; tiles: SummaryTile[]; links?: { href: string; label: string }[]; note?: React.ReactNode; /** 타일 아래 같은 카드 안에 넣는 내용 (예: 점수를 올릴 수 있는 곳) */ children?: React.ReactNode }) {
   return (
     <section className="card min-w-0 p-5 sm:p-6" aria-label={title}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -88,6 +88,7 @@ export function PredictSummary({ title, tiles, links, note }: { title: string; t
         ))}
       </dl>
       {note && <p className="mt-3 text-xs leading-relaxed text-ink-500">{note}</p>}
+      {children}
     </section>
   );
 }

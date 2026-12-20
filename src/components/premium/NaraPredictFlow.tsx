@@ -25,7 +25,7 @@ import { findBidById } from "@/lib/findBid";
 import { loadPrediction } from "@/lib/predSave";
 import { LoadingBar } from "./LoadingBar";
 import { PredictChargeLine } from "./TrialGate";
-import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, CorpPanel, fetchCorp, ProposalLevel, ScorePredictor, useCompanyStore, type PredictFlow } from "./ScorePredictor";
+import { applyBizProfile, CompanyBasics, CORP_LOOKUP_ON, CorpPanel, fetchCorp, ScorePredictor, useCompanyStore, type PredictFlow } from "./ScorePredictor";
 
 const fmtBizno = (no: string) => no.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
 
@@ -264,7 +264,6 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
                   <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
                     {savedBiz && memberNo === corp.bizno && <p className="text-xs text-mint-700 sm:col-span-3">마이페이지 사업자정보설정에 저장한 값을 불러왔습니다. <Link href="/account/business" className="font-semibold underline">사업자정보설정</Link>에서 바꿀 수 있습니다.</p>}
                     <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm />
-                    <ProposalLevel store={store} />
                     <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">입찰 공고를 고르면 그 공고의 평가 기준에 따라 필요한 항목(재무비율·기술등급·특허·신뢰도 가감점 등)이 더해지고, 위에 넣은 값은 그대로 이어서 씁니다.</p>
                   </div>
                 )}

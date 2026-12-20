@@ -1318,7 +1318,10 @@ null
   const likelyOnly = !PRIV && !CORP_API && !!(fc.likely?.length || fc.likelyParts || fc.likelyLots?.length);
   const rivalsN = showRivals || rivalsWaiting || likelyOnly ? nextStep() : undefined;
   const rateN = nextStep();
+  // 제안서 준비 수준: 1단계 입찰 기업 정보에서 빼서 3단계 안 별도 영역으로 (사용자 요청 2026-12-20)
+  const proposalN = nextStep();
   const scoreN = nextStep();
+  const proposalItems = result ? result.items.filter((i) => /준비 수준|제안 준비/.test(i.reason ?? "")) : [];
   // 투찰금액 초기화: 공고를 처음 열었을 때 정한 내 투찰률·예상 최저 경쟁 투찰률
   const bidRate0 = rec.rate;
   const rival0 = rivalStart;
@@ -1429,7 +1432,6 @@ null
                 asOf={bid?.postedAt}
               />
             )}
-            <ProposalLevel store={store} />
             {jointOk && <div className="min-w-0 sm:col-span-3"><JointMembers members={members} onChange={setMembers} ourPerf={coEff.pastPerformance} showFinance={needs.finance} /></div>}
             {/* 신뢰도 가감점은 접기 없이 항상 펼쳐 보인다 (사용자 요청 2026-12-10, 네 출처 공통). 테두리 프레임도 없음 */}
             <div className="min-w-0 sm:col-span-3">
@@ -1775,6 +1777,21 @@ null
       </section>
       )}
 
+    {shows(6) && (
+    <section id="proposal" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
+      <Step n={proposalN} title="제안서 준비 수준" />
+      <p className="mt-2 text-sm leading-relaxed text-ink-500">
+        제안서·발표를 위원이 보고 매기는 정성평가 점수를 이 수준으로 예상합니다. 바꾸면 아래 예상 평가점수와 맨 위 한눈에 보기에 바로 반영됩니다.
+      </p>
+      <div className="mt-4"><ProposalLevel store={store} hideLabel /></div>
+      <p className="mt-3 text-xs leading-relaxed text-ink-500">
+        {proposalItems.length
+          ? `이 공고에서 반영되는 항목: ${proposalItems.map((i) => `${i.label}(${i.max}점)`).join(", ")}`
+          : "이 공고의 평가표에는 제안 수준으로 예상하는 항목이 없어, 지금은 점수가 바뀌지 않습니다."}
+      </p>
+    </section>
+    )}
+
     {/* 예상 평가점수: 사업자번호 조회 전에는 평가 기준만, 조회 후 참가 가능하면 예상 점수(항목별 직접 입력), 불가면 사유 */}
     {shows(6) && (
     <section id="score" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
@@ -1947,11 +1964,11 @@ export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLa
 }
 
 /** 제안서 준비 수준 */
-export function ProposalLevel({ store }: { store: CompanyStore }) {
+export function ProposalLevel({ store, hideLabel }: { store: CompanyStore; hideLabel?: boolean }) {
   const { co, setCo } = store;
   return (
     <div>
-      <span className="label">제안서 준비 수준</span>
+      {!hideLabel && <span className="label">제안서 준비 수준</span>}
       <div className="flex gap-2">
         {(["상", "중", "하"] as Level[]).map((l) => (
           <button key={l} type="button" onClick={() => setCo((c) => ({ ...c, proposal: l }))} className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${co.proposal === l ? "border-ink bg-ink text-white" : "border-ink-100 bg-white text-ink-500"}`}>{l}</button>

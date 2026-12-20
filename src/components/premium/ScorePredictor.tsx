@@ -1041,7 +1041,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
 
   // 위에서 아래로 단계별로 보여 주기 (사용자 요청 2026-12-19, 네 출처 공통):
   // 자료는 모두 함께 받되, 화면은 위 영역의 확인이 끝나야 다음 영역을 연다. 지금 확인 중인 영역에는 로딩바를 두고 그 아래는 숨긴다.
-  // 순서: 0 평가 기준과 평가표 → 1 입찰 기업 참가자격 → 2 한눈에 보기 → 3 낙찰 결과 분석 → 4 참가 예상 기업 → 5 투찰금액 정하기 → 6 예상 평가점수
+  // 순서: 0 평가 기준과 평가표 → 1 입찰 기업 참가자격 → 2 한눈에 보기 → 3 낙찰 결과 분석 → 4 참가 예상 기업 → 5 이 공고의 예상 투찰금액 분석 → 6 예상 평가점수
   const awardReady = D2B ? !!d2b.data || d2b.error : NURI ? !!nuri.data || nuri.error : !analysisLoading;
   const sheetReady = !!docs && aiRead !== "reading" && sheetCheck !== "checking";
   const corpReady = !corp || (!!eligibility && !(perfBizno && autoPerf.pending));
@@ -1308,7 +1308,7 @@ null
   }
 
   const isNego = active.method === "협상에 의한 계약" || active.method === "종합심사";
-  // 3단계 소단계 번호: 낙찰 결과 분석 → 참가 예상 기업의 예상 점수·투찰금액 → 투찰금액 정하기 → 예상 평가점수 (없는 구성은 건너뛴다)
+  // 3단계 소단계 번호: 낙찰 결과 분석 → 참가 예상 기업의 예상 점수·투찰금액 → 이 공고의 예상 투찰금액 분석 → 예상 평가점수 (없는 구성은 건너뛴다)
   // 경쟁 강도·과거 낙찰금액·예상 최저 경쟁 투찰금액 같은 요약은 낙찰 결과 분석 맨 위에 둔다
   const showForecast = !PRIV && (scoreStage === "criteria" || scoreStage === "score") && !!(fc.competition || fc.winRate);
   let stepK = 0;
@@ -1563,9 +1563,21 @@ null
         { href: "#award", label: PRIV ? "지난 개찰 결과" : "낙찰 결과 분석" },
         ...(rivalsN ? [{ href: "#rivals", label: "참가 예상 기업" }] : []),
       ]}
-    />
+    >
+      {/* 점수를 올릴 수 있는 곳: 예상 평가점수 타일 바로 아래, 같은 카드 안에서 보여 준다 (사용자 요청) */}
+      {result && result.tips.length > 0 && (
+        <div className="mt-4 border-t border-ink-100 pt-4">
+          <h3 className="text-sm font-bold">점수를 올릴 수 있는 곳</h3>
+          <ol className="mt-2 grid gap-y-1.5 text-sm leading-relaxed text-ink-500">
+            {result.tips.map((t, n) => (
+              <li key={t} className="flex min-w-0 gap-2"><span className="font-bold text-mint-600 tabular-nums">{n + 1}</span><span className="min-w-0 [overflow-wrap:anywhere]">{t}</span></li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </PredictSummary>
     )}
-    {/* 한 영역에 한 구성씩 세로로: 낙찰 결과 분석 → 참가 예상 기업 → 투찰금액 정하기 → 예상 평가점수 */}
+    {/* 한 영역에 한 구성씩 세로로: 낙찰 결과 분석 → 참가 예상 기업 → 이 공고의 예상 투찰금액 분석 → 예상 평가점수 */}
       {/* 1. 공고: 3단계 흐름에서는 2단계 '입찰 공고 선택' 카드 안(pickSlot)에 그린다 */}
       {!flow && (
       <section className="card p-6">
@@ -1725,7 +1737,7 @@ null
       {shows(5) && (
       <section id="rate" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Step n={rateN} title="투찰금액 정하기" />
+          <Step n={rateN} title="이 공고의 예상 투찰금액 분석" />
           <ResetButton onClick={() => { setCo((c) => ({ ...c, bidRate: bidRate0, rivalRate: rival0 })); setPreSet(null); }} disabled={co.bidRate === bidRate0 && co.rivalRate === rival0 && !preSet} />
         </div>
         <BidRateGuide
@@ -1845,16 +1857,6 @@ null
           </div>
 
           {active.method === "적격심사" && <PerfCapCard sheet={active} bid={bid} co={jointOk && members.length ? { ...coEff, pastPerformance: coEff.pastPerformance + members.reduce((a, m) => a + m.perf, 0) } : coEff} />}
-          {result.tips.length > 0 && (
-            <div className="mt-4 rounded-2xl border border-ink-100 p-5">
-              <h3 className="font-bold">점수를 올릴 수 있는 곳</h3>
-              <ol className="mt-3 space-y-2 text-sm leading-relaxed">
-                {result.tips.map((t, n) => (
-                  <li key={t} className="flex gap-2"><span className="font-bold text-mint-600 tabular-nums">{n + 1}</span>{t}</li>
-                ))}
-              </ol>
-            </div>
-          )}
           <p className="mt-4 text-xs leading-relaxed text-ink-300">
             {active.source === "extracted" && active.items.some((i) => i.bands || i.recognition || i.criteria) || active.scale
               ? "점수 구간·서류 인정 범위·정성 등급은 공고 첨부에서 읽은 기준을 적용했습니다. 정성평가는 위원이 제안서와 발표를 보고 매기므로, 제안 준비 수준으로 고른 등급은 예상치입니다. 실제로 인정되는 서류는 제출 전 공고 원문으로 확인하세요."

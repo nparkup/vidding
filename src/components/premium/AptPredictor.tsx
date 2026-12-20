@@ -383,7 +383,7 @@ null
       {!flow && <StepBar steps={[
         { label: "공고 선택", state: "done" },
         { label: "직전 계약·계약기간 확인", state: f ? "done" : "now", href: "#rate" },
-        { label: "투찰금액 정하기", state: f ? "now" : "todo", href: "#rate" },
+        { label: "이 공고의 예상 투찰금액 분석", state: f ? "now" : "todo", href: "#rate" },
       ]} />}
       {flowPick && (flow?.pickSlot ? createPortal(flowPick, flow.pickSlot) : <section className="card p-6">{flowPick}</section>)}
       <PredictSummary
@@ -446,10 +446,10 @@ null
       {/* 3-2 참가 예상 기업 */}
       <AptRivalCard bid={bid} f={f} step={n(2)} />
 
-      {/* 3-3 투찰금액 정하기: 나라장터 입찰 예측과 같은 네 영역 (가격 기준 → 변화율·계약기간 보정 → 낙찰 기준 금액 → 투찰금액) */}
+      {/* 3-3 이 공고의 예상 투찰금액 분석: 나라장터 입찰 예측과 같은 네 영역 (가격 기준 → 변화율·계약기간 보정 → 낙찰 기준 금액 → 투찰금액) */}
       <section id="rate" className="card min-w-0 scroll-mt-24 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <StepTitle n={bid.history?.likely?.length ? n(3) : n(2)}>투찰금액 정하기</StepTitle>
+          <StepTitle n={bid.history?.likely?.length ? n(3) : n(2)}>이 공고의 예상 투찰금액 분석</StepTitle>
           {PRICEABLE.has(bid.category) && <ResetButton onClick={resetRate} disabled={!manualAmount && !priorMonths && !months && amount === null} />}
         </div>
         {PRICEABLE.has(bid.category) ? (

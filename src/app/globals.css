@@ -81,3 +81,21 @@
   .score-range { height: 32px; }
   .score-range::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -8px; }
 }
+
+/*
+ * 모바일 겹친 틀 여백 (사용자 요청 2026-12-20, 사이트 전체):
+ * 틀 안에 틀이 겹치면 640px 아래에서 좌우 여백이 쌓여 내용 폭이 좁아진다.
+ * 둥근 테두리 틀(.card, rounded-2xl·3xl border)은 좌우 16px, 틀 안의 틀·상자는 12px, 틀 안의 넓은 여백 묶음은 16px.
+ * 유틸리티 이름을 선택자에 그대로 쓰면 Tailwind가 @apply 순환 오류를 내므로 [class~="..."]로 쓴다.
+ */
+@media (max-width: 639px) {
+  /* 틀: 좌우 16px */
+  :is(.card, [class~="rounded-2xl"][class~="border"], [class~="rounded-3xl"][class~="border"]):is([class~="p-5"], [class~="p-6"], [class~="p-7"], [class~="p-8"], [class~="px-5"], [class~="px-6"], [class~="px-8"]) { padding-left: 1rem; padding-right: 1rem; }
+  /* 틀 안의 넓은 여백 묶음: 좌우 16px */
+  :is(.card, [class~="rounded-2xl"][class~="border"], [class~="rounded-3xl"][class~="border"]) :is([class~="p-6"], [class~="p-7"], [class~="p-8"], [class~="px-6"], [class~="px-7"], [class~="px-8"]) { padding-left: 1rem; padding-right: 1rem; }
+  /* 틀 안의 틀·상자: 좌우 12px */
+  :is(.card, [class~="rounded-2xl"][class~="border"], [class~="rounded-3xl"][class~="border"]) :is(.card, [class~="rounded-xl"][class~="border"], [class~="rounded-2xl"][class~="border"], [class~="rounded-3xl"][class~="border"]):is([class~="p-4"], [class~="p-5"], [class~="p-6"], [class~="px-4"], [class~="px-5"], [class~="px-6"]) { padding-left: 0.75rem; padding-right: 0.75rem; }
+  /* 입찰 예측 단계 카드: 테두리·좌우 여백 없이 위쪽 선만, 안쪽 카드는 좌우 16px */
+  .predict-flow .flow-step[class][class] { padding: 1.25rem 0 0.25rem; border-width: 1px 0 0; border-radius: 0; box-shadow: none; background: transparent; }
+  .predict-flow .flow-step .card[class][class][class]:is([class~="p-4"], [class~="p-5"], [class~="p-6"], [class~="px-4"], [class~="px-5"], [class~="px-6"]) { padding-left: 1rem; padding-right: 1rem; }
+}

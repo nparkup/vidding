@@ -204,9 +204,9 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
   const repick = () => { setBidId(null); toTop(); };
 
   return (
-    <div ref={top} className="scroll-mt-24 space-y-6">
+    <div ref={top} className="predict-flow scroll-mt-24 space-y-6">
       {/* 1. 입찰 기업 조회 */}
-      <section className="card min-w-0 p-6" aria-labelledby="flow-corp">
+      <section className="flow-step card min-w-0 p-6" aria-labelledby="flow-corp">
         <StepTitle id="flow-corp" n={1} title="입찰 기업 조회" />
         {!CORP_LOOKUP_ON ? (
           <p className="mt-3 text-sm text-ink-500">이 미리보기에서는 기업 조회 서버에 연결할 수 없습니다.</p>
@@ -277,13 +277,13 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
 
       {/* 2. 입찰 공고 선택 */}
       {step === 1 ? (
-        <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 공고 선택">
+        <section className="flow-step card border-dashed p-6 text-ink-300" aria-label="입찰 공고 선택">
           <StepTitle n={2} title="입찰 공고 선택" muted />
           <p className="mt-2 text-sm">1단계 입찰 기업 조회가 끝나면 조회한 기업이 참가할 수 있는 공고만 골라 보여 줍니다.</p>
         </section>
       ) : step === 2 && judge ? (
         <section id="flow-step2" className="min-w-0 scroll-mt-24" aria-labelledby="flow-bid">
-          <div className="card p-6">
+          <div className="flow-step card p-6">
             <StepTitle id="flow-bid" n={2} title="입찰 공고 선택" />
             <p className="mt-2 text-sm text-ink-500">
               {src.pickNote ?? <>{corp?.corpName ?? "조회한 기업"}이 참가할 수 있는 마감 전 공고만 보여 줍니다. 계약방식, 나라장터 등록 업종과 공고의 투찰가능업종, 본사 소재지와 참가가능지역을 대조했습니다.<br />
@@ -295,7 +295,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
         </section>
       ) : (
         // 3단계에서도 2단계는 고른 공고와 함께 남겨 둔다. 다른 공고 선택을 누르면 공고 목록이 다시 열린다
-        <section id="flow-step2" className="card min-w-0 scroll-mt-24 p-6" aria-labelledby="flow-bid">
+        <section id="flow-step2" className="flow-step card min-w-0 scroll-mt-24 p-6" aria-labelledby="flow-bid">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <StepTitle id="flow-bid" n={2} title="입찰 공고 선택" />
             <button type="button" onClick={repick} className="btn-ghost btn-sm">다른 공고 선택</button>
@@ -314,7 +314,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
 
       {/* 3. 입찰 점수 예측 */}
       {step === 3 && corp && bidId && hold && (
-        <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">
+        <section className="flow-step card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">
           <StepTitle n={3} title={src.step3?.title ?? "입찰 점수 예측"} muted />
           <p className="mt-2 text-sm">2단계 평가 기준과 참가자격 확인이 끝나면 이어서 보여 줍니다.</p>
         </section>
@@ -322,7 +322,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
       {step === 3 && corp && bidId ? (
         // 한눈에 보기부터 낙찰 결과 분석까지 3단계 카드 안에 둔다 (사용자 요청 2026-12-08)
         // 숨겨 둔 동안에도 계산은 돌린다 (2단계 카드 안 평가 기준·참가자격도 이 계산이 그린다)
-        <section className="card min-w-0 p-6" aria-labelledby="flow-score" hidden={hold}>
+        <section className="flow-step card min-w-0 p-6" aria-labelledby="flow-score" hidden={hold}>
           <StepTitle id="flow-score" n={3} title={src.step3?.title ?? "입찰 점수 예측"} />
           <p className="mt-2 text-sm text-ink-500">{src.step3 ? src.step3.note(corp.corpName ?? "조회한 기업") : <>선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</>}</p>
           <div className="mt-5 min-w-0">
@@ -330,7 +330,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
           </div>
         </section>
       ) : (
-        <section className="card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">
+        <section className="flow-step card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">
           <StepTitle n={3} title={src.step3?.title ?? "입찰 점수 예측"} muted />
           <p className="mt-2 text-sm">{src.step3?.idle ?? "공고를 고르면 평가 기준, 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과 분석을 보여 줍니다."}</p>
         </section>

@@ -689,6 +689,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const [analysis, setAnalysis] = useState<AwardAnalysis | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [likelyPending, setLikelyPending] = useState(false);
+  /** '다시 계산'을 누른 횟수: 단계별로 열어 둔 영역을 처음부터 다시 연다 */
+  const [runNo, setRunNo] = useState(0);
   useEffect(() => {
     if (!bid || PRIV) return;
     // 저장한 예측 결과: 저장 당시 낙찰 결과 분석(같은 사업 확인 포함)을 그대로 쓴다
@@ -928,6 +930,8 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const canRecalc = !!savedPred && !!bids && !!bidId && !!findBidById(bids, bidId);
   const recalc = () => {
     if (!predKey) return;
+    // 다시 계산도 처음 열 때처럼 위에서 아래로 단계별로 연다 (사용자 요청 2026-12-20)
+    setRunNo((n) => n + 1);
     saver.cancel();
     void removePrediction(predKey);
     restored.current = null;
@@ -1041,14 +1045,14 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
   const awardReady = D2B ? !!d2b.data || d2b.error : NURI ? !!nuri.data || nuri.error : !analysisLoading;
   const sheetReady = !!docs && aiRead !== "reading" && sheetCheck !== "checking";
   const corpReady = !corp || (!!eligibility && !(perfBizno && autoPerf.pending));
-  const rivalCardKey = showRivals && bid ? `${bid.id}|${rivalList.map((c) => c.name).join("|")}` : "";
+  const rivalCardKey = showRivals && bid ? `${bid.id}#${runNo}|${rivalList.map((c) => c.name).join("|")}` : "";
   const [rivalBusy, setRivalBusy] = useState<{ k: string; n: number } | null>(null);
   const onRivalBusy = useCallback((n: number) => setRivalBusy((p) => (p && p.k === rivalCardKey && p.n === n ? p : { k: rivalCardKey, n })), [rivalCardKey]);
   const rivalsReady = !rivalsWaiting && (!rivalCardKey || (rivalBusy?.k === rivalCardKey && rivalBusy.n === 0));
   const stageReady = [sheetReady, corpReady, awardReady && !settling, awardReady, rivalsReady, true, true];
   let stageNow = 0;
   while (stageNow < stageReady.length - 1 && stageReady[stageNow]) stageNow++;
-  const stageKey = bid?.id ?? "";
+  const stageKey = bid ? `${bid.id}#${runNo}` : "";
   // 한 번 연 영역은 같은 공고에서 다시 닫지 않는다 (값을 고쳐 다시 확인하는 동안 화면이 깜빡이지 않게)
   const [stageSeen, setStageSeen] = useState<{ k: string; n: number }>({ k: "", n: 0 });
   const stage = Math.max(stageNow, stageSeen.k === stageKey ? stageSeen.n : 0);

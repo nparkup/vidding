@@ -253,12 +253,13 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
               </p>
             )}
             {corp && (
-              // 조회한 기업 정보(국세청·나라장터·금융위원회 등)는 1단계 카드 안에, 바깥 상자·접기 없이 모두 펼쳐 둔다 (사용자 요청 2026-12-08)
-              <CorpPanel corp={corp} edited={editedKeys(corpEdit)} />
+              // 1단계 안 영역은 영역별로 접기·펼치기, 처음엔 접어 둔다 (사용자 요청 2026-12-20, 네 출처 공통)
+              <Fold title="조회한 기업 정보" hint="사업자 상태·조달업체 등록·기업 기본정보·재무 요약·부정당제재·공공구매 확인서">
+                <CorpPanel corp={corp} edited={editedKeys(corpEdit)} />
+              </Fold>
             )}
             {corpOk && !src.hideBasics && (
-              <div className="mt-5 border-t border-ink-100 pt-5">
-                <h3 className="font-bold">입찰 기업 정보</h3>
+              <Fold title="입찰 기업 정보" hint={step === 3 ? "업력·종업원 수·실적·신용평가등급 등 점수 계산에 쓰는 값과 이 공고에 필요한 항목" : "업력·종업원 수·실적·신용평가등급 등 점수 계산에 쓰는 값"}>
                 {step === 3 ? <div ref={setInputsSlot} /> : corp && !src.hideBasics && (
                   // 공고를 고르기 전: 어느 공고에나 쓰는 값만 먼저 받는다. 공고를 고르면 그 공고 평가 기준에 필요한 항목이 더해진다
                   <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
@@ -267,7 +268,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
                     <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">입찰 공고를 고르면 그 공고의 평가 기준에 따라 필요한 항목(재무비율·기술등급·특허·신뢰도 가감점 등)이 더해지고, 위에 넣은 값은 그대로 이어서 씁니다.</p>
                   </div>
                 )}
-              </div>
+              </Fold>
             )}
             {(lookup.status === "error" || blocker) && <p className="mt-3 text-xs text-ink-500">입찰 기업 조회가 끝나야 다음 단계인 입찰 공고 선택으로 넘어갑니다.</p>}
           </div>
@@ -351,6 +352,27 @@ function StepTitle({ id, n, title, muted }: { id?: string; n: number; title: str
 
 /** 사업자정보설정에서 고객이 고친 칸 표시 */
 const Edited = ({ on }: { on?: boolean }) => (on ? <span className="ml-1 rounded bg-ink-100 px-1 py-px align-[1px] text-[10px] font-semibold text-ink-500">수정됨</span> : null);
+
+/**
+ * 1단계 '입찰 기업 조회' 안 영역 접기·펼치기. 처음엔 접혀 있다 (사용자 요청 2026-12-20).
+ * 접혀도 내용은 그려 둔다(hidden): 3단계 입력 칸이 이 안으로 포털로 그려지고, 입력 값도 유지된다.
+ */
+function Fold({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-5 border-t border-ink-100 pt-5">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-start justify-between gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-mint">
+        <span className="min-w-0">
+          <span className="block font-bold">{title}</span>
+          {!open && hint && <span className="mt-0.5 block text-xs leading-relaxed text-ink-500">{hint}</span>}
+        </span>
+        <span className="shrink-0 rounded-full border border-ink-100 bg-white px-3 py-1 text-xs font-semibold text-ink-500 hover:text-ink">{open ? "접기" : "펼치기"}</span>
+      </button>
+      <div hidden={!open}>{children}</div>
+    </div>
+  );
+}
 
 export function CorpCard({ corp, blocker, edited }: { corp: CorpLookup; blocker: string | null; edited?: Set<string> }) {
   const n = corp.nara;

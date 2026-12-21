@@ -106,8 +106,6 @@ export default async function Home() {
   const featuredBid = cases[1].top?.bid ?? digest.recommended[0]?.bid ?? bids[0];
   // cases 쪽 공고는 이미 가려져 있다. 다른 데서 온 공고만 여기서 가린다
   const featured = featuredBid.demandAgency.startsWith(MASK) ? featuredBid : maskBid(featuredBid);
-  // 히어로 아래 사정율 분석 미리보기 공고: 예시 고객사 상위 공고 중 낙찰하한율이 있어 투찰금액까지 계산되는 것 (모두 이름 가림)
-  const assessBid = cases.map((c) => c.top?.bid).find((b) => b && b.lowerLimitRate && b.baseAmount > 0) ?? featured;
   const featuredEval = evaluate(featuredBid, itClient);
   const docs = documentChecklist(featured);
   const docCount = docs.reduce((s, g) => s + g.items.length, 0);
@@ -376,7 +374,7 @@ export default async function Home() {
 
           <div className="relative mx-auto mt-14 max-w-5xl sm:mt-16">
             <div className="pointer-events-none absolute -inset-x-10 bottom-8 top-10 rounded-[48px] bg-gradient-to-b from-mint/20 to-sky/10 blur-3xl" />
-            <div className="relative"><AssessMockup bid={assessBid} /></div>
+            <div className="relative"><AssessMockup /></div>
           </div>
         </div>
       </section>

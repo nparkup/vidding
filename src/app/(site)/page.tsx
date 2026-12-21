@@ -359,7 +359,7 @@ export default async function Home() {
             <span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">경쟁사의 입찰 전략을 꿰뚫고!</span>
           </h1>
           <p className="lead mx-auto mt-6 max-w-3xl">
-            <b className="font-bold text-ink"><Brand tail="파인더" /></b>가 나라장터·K-apt 공동주택 전 업종 입찰공고에서 참가할 수 있는 공고를 찾고,<br /><b className="font-bold text-ink"><Brand tail="아틀라스" /></b>가 면허·지역·규모부터 경쟁 강도·실적·준비 기간까지 분석하고,<br /><b className="font-bold text-ink"><Brand tail="프리비전" /></b>이 입찰 점수와 낙찰 가능성을 예측합니다.
+            <b className="font-bold text-ink"><Brand tail="파인더" /></b>, <b className="font-bold text-ink"><Brand tail="아틀라스" /></b>, <b className="font-bold text-ink"><Brand tail="프리비전" /></b>이 분석한<br />입찰 예상 참여기업과 예상 투찰금액을 알려드립니다!
           </p>
           <HeroStats builtAt={builtAt} notices={awardCount?.notices ?? null} aptNotices={aptNotices} awards={awardCount?.rows ?? null} aptAwards={aptAwards} />
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">

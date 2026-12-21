@@ -12,7 +12,7 @@ import { BidRow } from "@/components/BidRow";
 import { FeatureTabs } from "@/components/home/FeatureTabs";
 import { EngineTrio } from "@/components/home/EngineTrio";
 import type { EngineId } from "@/lib/engines";
-import { ProductMockup } from "@/components/home/ProductMockup";
+import { AssessMockup } from "@/components/home/AssessMockup";
 import { HeroStats } from "@/components/home/HeroStats";
 import { AnalysisEngine } from "@/components/home/AnalysisEngine";
 import { AgencyMark } from "@/components/home/AgencyMark";
@@ -25,8 +25,6 @@ import { buildDigest } from "@/lib/digest";
 import { dday, won } from "@/lib/format";
 import { SEED_CLIENTS } from "@/lib/mock/seed";
 import { getAptBids, getAwardAnalyses, getAwardCount, getBids, getD2bBids, getNuriBids } from "@/lib/store";
-import { forecast, priorOf, type AwardAnalysis } from "@/lib/awards/analysis";
-import type { MockInsight } from "@/components/home/ProductMockup";
 import { CATEGORY_GROUPS, type Bid, type BizType } from "@/lib/types";
 import { aptBidHref, bidHref } from "@/lib/links";
 
@@ -62,27 +60,6 @@ const PERSONAS = [
 /** 사례 카드 머리 색 (참고 팔레트의 남색·중간 파랑·밝은 파랑) */
 const PERSONA_HEAD = ["bg-ink", "bg-[#2E75B5]", "bg-[#4C95EC]"];
 
-
-/** 메인 제품 화면 오른쪽 패널: 공고 한 건의 낙찰 결과 기반 예측값 (입찰점수 예측 화면과 같은 계산) */
-function mockInsight(a: AwardAnalysis | undefined, bid: Bid): MockInsight {
-  if (!a) return {};
-  const fc = forecast(a, bid);
-  const prior = priorOf(a);
-  const rate = fc.suggestRate
-    ? { label: "과거 낙찰자 투찰률", value: fc.suggestRate.value, basis: fc.suggestRate.basis }
-    : fc.rival
-      ? { label: "예상 최저 경쟁 투찰률", value: fc.rival.value, basis: fc.rival.basis }
-      : fc.winRate
-        ? { label: "과거 낙찰률", value: fc.winRate.value, basis: fc.winRate.basis }
-        : undefined;
-  return {
-    pre: fc.pre,
-    rate,
-    bidders: fc.bidders?.q,
-    level: fc.competition?.level,
-    prior: prior ? { date: prior.date, rate: prior.rate, bidders: prior.bidders } : undefined,
-  };
-}
 
 export default async function Home() {
   const bids = await getBids();
@@ -122,7 +99,6 @@ export default async function Home() {
       label,
       digest: { ...d, client: { ...d.client, company: maskCompany(d.client.company) }, recommended: top ? [top, ...recommended.filter((r) => r !== top)] : recommended, closingSoon: pick.filter((r) => r.daysLeft <= 3).slice(0, 3) },
       top,
-      insight: top ? mockInsight(analyses[top.bid.id], top.bid) : undefined,
     };
   });
   // 분석 예시 공고는 IT 용역 고객사 기준
@@ -130,6 +106,8 @@ export default async function Home() {
   const featuredBid = cases[1].top?.bid ?? digest.recommended[0]?.bid ?? bids[0];
   // cases 쪽 공고는 이미 가려져 있다. 다른 데서 온 공고만 여기서 가린다
   const featured = featuredBid.demandAgency.startsWith(MASK) ? featuredBid : maskBid(featuredBid);
+  // 히어로 아래 사정율 분석 미리보기 공고: 예시 고객사 상위 공고 중 낙찰하한율이 있어 투찰금액까지 계산되는 것 (모두 이름 가림)
+  const assessBid = cases.map((c) => c.top?.bid).find((b) => b && b.lowerLimitRate && b.baseAmount > 0) ?? featured;
   const featuredEval = evaluate(featuredBid, itClient);
   const docs = documentChecklist(featured);
   const docCount = docs.reduce((s, g) => s + g.items.length, 0);
@@ -398,7 +376,7 @@ export default async function Home() {
 
           <div className="relative mx-auto mt-14 max-w-5xl sm:mt-16">
             <div className="pointer-events-none absolute -inset-x-10 bottom-8 top-10 rounded-[48px] bg-gradient-to-b from-mint/20 to-sky/10 blur-3xl" />
-            <div className="relative"><ProductMockup cases={cases} /></div>
+            <div className="relative"><AssessMockup bid={assessBid} /></div>
           </div>
         </div>
       </section>

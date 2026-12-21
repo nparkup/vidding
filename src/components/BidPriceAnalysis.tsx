@@ -107,7 +107,7 @@ function RatioSlider({ range, value, onChange, base, baseNote, onReset, dirty }:
   );
 }
 
-function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRest = (x) => x }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined; locked?: boolean; wrapRest?: (rest: React.ReactNode) => React.ReactNode }) {
+export function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRest = (x) => x }: { bid: Bid; info?: NoticeInfo; analysis: AwardAnalysis | null | undefined; locked?: boolean; wrapRest?: (rest: React.ReactNode) => React.ReactNode }) {
   const st = useMemo(() => assessStats(analysis?.assess, info?.baseRange, bid.postedAt.slice(0, 10), 1), [analysis, info?.baseRange, bid.postedAt]);
   // 표본이 5건보다 적으면 그 적은 건수로 계산하되 표시를 붙이고, 0건이면 비슷한 공고 묶음의 사정율을 참고로 쓴다
   const few = !!st && st.n < ASSESS_FEW;

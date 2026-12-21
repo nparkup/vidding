@@ -366,11 +366,6 @@ export default async function Home() {
             <Link href="/apply" className="btn-mint px-7 text-base">무료 체험 시작하기</Link>
             <Link href="/bids" className="btn-ghost px-7 text-base">공고 검색 둘러보기</Link>
           </div>
-          <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-ink-400">
-            {[<>입찰공고 <TrialN />건 무료 분석</>, "카드 등록 없음", "약정 없음", "조건 등록 3분"].map((t, i) => (
-              <li key={i} className="flex items-center gap-1.5"><Check className="h-4 w-4 text-mint" />{t}</li>
-            ))}
-          </ul>
 
           <div className="relative mx-auto mt-14 max-w-5xl sm:mt-16">
             <div className="pointer-events-none absolute -inset-x-10 bottom-8 top-10 rounded-[48px] bg-gradient-to-b from-mint/20 to-sky/10 blur-3xl" />

@@ -5,6 +5,7 @@ import { assessStats, type AssessData, type AssessSample } from "@/lib/awards/as
  * 예시 값은 모두 한 이야기로 맞춘다: OO시 상하수도사업본부의 최근 3년 낙찰 48건(사정율 흐름의 점 48개)을
  * 세 업체가 나눠 받았고(18+16+14건, 평균 참가 3곳), 오른쪽 '한눈에 보기'는 이 기관의 하수처리장 공고다.
  * 사정율 분포 막대는 흐름 그래프와 같은 표본으로 세고, 예상 예정가격은 가장 높은 막대 구간의 평균 사정율,
+ * 추천 투찰금액은 예정가격 × (하한율 + 0.055%p)로 하한율은 넘고 예상 최저 경쟁 투찰금액보다 낮게,
  * 예상 투찰금액은 예정가격 × 평균 낙찰률로 계산한다. 숫자를 바꿀 땐 아래 상수만 고친다.
  */
 export const SAMPLE_ASOF = "2026-12-01";
@@ -45,6 +46,10 @@ const SAMPLE_LOW = Math.ceil((SAMPLE_PRICE * SAMPLE_WIN_RATE) / 100 / 1000) * 10
 
 /** 이 공고의 직전 낙찰: 지난해 기초금액 × 흐름 그래프 맨 오른쪽 점(가장 최근 사정율) × 평균 낙찰률 */
 const SAMPLE_PRIOR = Math.ceil((((SAMPLE_PREV_BASE * SAMPLE_ASSESS.samples[0][1]) / 100) * SAMPLE_WIN_RATE) / 100 / 1000) * 1000;
+
+/** 추천 투찰률(%): 하한율 바로 위, 평균 낙찰률(예상 최저 경쟁 투찰)보다 낮다 */
+const SAMPLE_REC_RATE = Math.round((SAMPLE_LOWER + 0.055) * 1000) / 1000;
+const SAMPLE_REC = Math.ceil((SAMPLE_PRICE * SAMPLE_REC_RATE) / 100 / 1000) * 1000;
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
@@ -128,7 +133,7 @@ const SAMPLE_LIKELY: [string, number][] = [
   [SAMPLE_TOP[2][0], SAMPLE_LOW + 4_582_000],
 ];
 
-/** navyPrice: 예상 예정가격 상자도 남색 바탕·노란 금액, likely: 참가 예상 기업 세 곳과 예상 투찰금액 (메인 히어로) */
+/** navyPrice: 추천 투찰금액 상자도 남색 바탕·노란 금액, likely: 참가 예상 기업 세 곳과 예상 투찰금액 (메인 히어로) */
 export function InsightExample({ bare = false, navyPrice = false, likely = false }: { bare?: boolean; navyPrice?: boolean; likely?: boolean }) {
   return (
     <Example title="한눈에 보기" bare={bare}>
@@ -141,9 +146,9 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
           <p className="mt-0.5 text-[11px] text-gold">통과 기준 95점 이상</p>
         </div>
         <div className={`min-w-0 rounded-xl p-3.5 ${navyPrice ? "bg-ink text-white" : "bg-mint-50"}`}>
-          <p className={`text-[11px] ${navyPrice ? "text-ink-300" : "text-ink-500"}`}>예상 예정가격</p>
-          <p className={`mt-0.5 font-extrabold tabular-nums ${navyPrice ? "whitespace-nowrap text-2xl text-gold lg:text-[length:clamp(18px,1.6vw,21px)]" : "text-base text-mint-700"}`}>{won(SAMPLE_PRICE)}</p>
-          <p className={`mt-0.5 text-[11px] ${navyPrice ? "text-gold" : "text-ink-500"}`}>기초금액 × 사정율 {SAMPLE_RATE.toFixed(3)}%</p>
+          <p className={`text-[11px] ${navyPrice ? "text-ink-300" : "text-ink-500"}`}>추천 투찰금액</p>
+          <p className={`mt-0.5 font-extrabold tabular-nums ${navyPrice ? "whitespace-nowrap text-2xl text-gold lg:text-[length:clamp(18px,1.6vw,21px)]" : "text-base text-mint-700"}`}>{won(SAMPLE_REC)}</p>
+          <p className={`mt-0.5 text-[11px] ${navyPrice ? "text-gold" : "text-ink-500"}`}><span className="whitespace-nowrap">예상 예정가격 {won(SAMPLE_PRICE)}</span> <span className="whitespace-nowrap">× 투찰률 {SAMPLE_REC_RATE.toFixed(3)}%</span></p>
         </div>
       </div>
       <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100 text-sm">

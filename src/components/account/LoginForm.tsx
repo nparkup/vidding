@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ACCOUNT_API, accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
-import { OrLine, SocialButtons } from "@/components/account/SocialButtons";
+import { SocialButtons } from "@/components/account/SocialButtons";
 import { SocialSignupForm, type SocialProfileView } from "@/components/account/SocialSignupForm";
-import { PROVIDER_NAME, useSocialProviders } from "@/lib/social";
+import { PROVIDER_NAME } from "@/lib/social";
 
 type Session = { token: string; exp: number; member: AccountMember };
 /** 간편 로그인에서 돌아온 뒤 상태 (?social=코드) */
@@ -111,12 +111,6 @@ export function LoginForm({ email }: { email: string }) {
           {social.prof.email} 이메일로 가입한 회원이 있습니다.<br />비밀번호로 한 번 로그인하면 {PROVIDER_NAME[social.prof.provider]} 계정이 연결되고, 다음부터는 {PROVIDER_NAME[social.prof.provider]}로 바로 로그인할 수 있습니다.
         </p>
       )}
-      {social?.kind !== "link" && (
-        <>
-          <SocialButtons next={next === "/account/business" ? "" : next} onError={setMsg} />
-          <SocialOr />
-        </>
-      )}
       {!ACCOUNT_API && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">로그인 서버에 연결할 수 없는 환경입니다.</p>}
       {msg && <p role="alert" className="rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg}</p>}
 
@@ -127,6 +121,8 @@ export function LoginForm({ email }: { email: string }) {
 
       <button className="btn-mint w-full text-base" disabled={busy || gate.open || !ACCOUNT_API}>{busy || gate.open ? "확인하는 중…" : social?.kind === "link" ? "로그인하고 연결하기" : "로그인"}</button>
 
+      {social?.kind !== "link" && <SocialButtons next={next === "/account/business" ? "" : next} onError={setMsg} />}
+
       <div className="space-y-2 border-t border-ink-100 pt-4 text-sm text-ink-500">
         <p>아직 회원이 아니신가요? <Link href="/apply" className="font-semibold text-mint-600 hover:underline">회원가입하고 무료 체험</Link></p>
         <p className="text-xs text-ink-400">비밀번호를 잊으셨으면 {email}로 회사명과 사업자등록번호를 보내 주세요.<br />임시 비밀번호를 보내 드립니다.</p>
@@ -135,10 +131,4 @@ export function LoginForm({ email }: { email: string }) {
     {gate.panel}
     </>
   );
-}
-
-/** 간편 로그인 버튼이 보일 때만 '또는 이메일로' 줄 */
-function SocialOr() {
-  const list = useSocialProviders();
-  return list?.length ? <OrLine /> : null;
 }

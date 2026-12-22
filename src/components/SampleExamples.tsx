@@ -10,8 +10,12 @@ import { assessStats, type AssessData, type AssessSample } from "@/lib/awards/as
 export const SAMPLE_ASOF = "2026-12-01";
 const SAMPLE_N = 48;
 const SAMPLE_BASE = 2_156_000_000;
-/** 평균 낙찰률(%): 낙찰금액 ÷ 예정가격 */
-const SAMPLE_WIN_RATE = 87.742;
+/** 낙찰하한율(%): 일반용역 적격심사. 모든 예상 투찰금액은 예정가격 × 이 비율 이상이어야 한다 */
+const SAMPLE_LOWER = 87.745;
+/** 평균 낙찰률(%): 낙찰금액 ÷ 예정가격, 하한율 바로 위 */
+const SAMPLE_WIN_RATE = 87.906;
+/** 지난해 같은 공고의 기초금액 */
+const SAMPLE_PREV_BASE = 2_098_000_000;
 
 /** 고정 난수라 늘 같은 모양. 최근 순, 약 3년(22일 간격) */
 function sampleAssess(): AssessData {
@@ -37,10 +41,10 @@ const SAMPLE_RATE = (() => {
   return Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 1000) / 1000;
 })();
 const SAMPLE_PRICE = Math.round((SAMPLE_BASE * SAMPLE_RATE) / 100);
-const SAMPLE_LOW = Math.floor((SAMPLE_PRICE * SAMPLE_WIN_RATE) / 100 / 1000) * 1000;
+const SAMPLE_LOW = Math.ceil((SAMPLE_PRICE * SAMPLE_WIN_RATE) / 100 / 1000) * 1000;
 
-/** 이 공고의 직전 낙찰: 직전 낙찰 업체(가장 많이 낙찰받은 곳)가 지난해 받은 금액, 올해 예상보다 조금 낮다 */
-const SAMPLE_PRIOR = Math.floor((SAMPLE_LOW * 0.9952) / 1000) * 1000;
+/** 이 공고의 직전 낙찰: 지난해 기초금액 × 흐름 그래프 맨 오른쪽 점(가장 최근 사정율) × 평균 낙찰률 */
+const SAMPLE_PRIOR = Math.ceil((((SAMPLE_PREV_BASE * SAMPLE_ASSESS.samples[0][1]) / 100) * SAMPLE_WIN_RATE) / 100 / 1000) * 1000;
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
@@ -110,18 +114,18 @@ export function AtlasExample({ bare = false, trend }: { bare?: boolean; trend?: 
   );
 }
 
-/** 발주처 분석 예시: 최근 3년 낙찰을 나눠 받은 세 업체 [이름, 건수, 낙찰금액 합계] (합계 건수 = 표본 수) */
+/** 발주처 분석 예시: 최근 3년 낙찰을 나눠 받은 세 업체 [이름, 건수, 낙찰금액 합계] (합계 건수 = 표본 수, 건당 17~19억 원으로 오른쪽 공고 규모와 비슷) */
 const SAMPLE_TOP: [string, number, number][] = [
-  ["(주)OO환경", 18, 21_846_300_000],
-  ["OO수처리(주)", 16, 19_032_840_000],
-  ["(주)OO엔지니어링", 14, 16_417_560_000],
+  ["(주)OO환경", 18, 33_346_920_000],
+  ["OO수처리(주)", 16, 28_519_360_000],
+  ["(주)OO엔지니어링", 14, 23_700_940_000],
 ];
 
 /** 한눈에 보기 예시: 참가 예상 기업 세 곳(발주처 분석의 세 업체)과 예상 투찰금액. 첫 곳이 예상 최저 경쟁 투찰금액 */
 const SAMPLE_LIKELY: [string, number][] = [
   [SAMPLE_TOP[0][0], SAMPLE_LOW],
-  [SAMPLE_TOP[1][0], SAMPLE_LOW + 3_211_000],
-  [SAMPLE_TOP[2][0], SAMPLE_LOW + 6_636_000],
+  [SAMPLE_TOP[1][0], SAMPLE_LOW + 2_137_000],
+  [SAMPLE_TOP[2][0], SAMPLE_LOW + 4_582_000],
 ];
 
 /** navyPrice: 예상 예정가격 상자도 남색 바탕·노란 금액, likely: 참가 예상 기업 세 곳과 예상 투찰금액 (메인 히어로) */
@@ -129,7 +133,7 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
   return (
     <Example title="한눈에 보기" bare={bare}>
       <p className="text-sm font-bold leading-snug">2026년 하수처리장 운영관리 용역</p>
-      <p className="mt-0.5 text-xs text-ink-500">적격심사 · 기초금액 {won(SAMPLE_BASE)}</p>
+      <p className="mt-0.5 text-xs text-ink-500">적격심사 · 낙찰하한율 {SAMPLE_LOWER}% · 기초금액 {won(SAMPLE_BASE)}</p>
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className="min-w-0 rounded-xl bg-ink p-3.5 text-white">
           <p className="text-[11px] text-ink-300">예상 평가점수</p>
@@ -139,7 +143,8 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
         <div className={`min-w-0 rounded-xl p-3.5 ${navyPrice ? "bg-ink text-white" : "bg-mint-50"}`}>
           <p className={`text-[11px] ${navyPrice ? "text-ink-300" : "text-ink-500"}`}>예상 예정가격</p>
           <p className={`mt-0.5 font-extrabold tabular-nums ${navyPrice ? "whitespace-nowrap text-2xl text-gold lg:text-[length:clamp(18px,1.6vw,21px)]" : "text-base text-mint-700"}`}>{won(SAMPLE_PRICE)}</p>
-                  </div>
+          <p className={`mt-0.5 text-[11px] ${navyPrice ? "text-gold" : "text-ink-500"}`}>기초금액 × 사정율 {SAMPLE_RATE.toFixed(3)}%</p>
+        </div>
       </div>
       <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100 text-sm">
         {[

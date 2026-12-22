@@ -659,7 +659,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       if (!rec?.auth?.pw || !(await checkPassword(pw, rec.auth.pw))) {
         // 없는 아이디는 기록을 남기지 않고 늦추기만 한다
         if (rec) await fail(id); else await new Promise((r) => setTimeout(r, 800));
-        if (rec && !rec.auth) return json({ error: "비밀번호를 아직 정하지 않은 회원입니다. 아래 '비밀번호 처음 정하기'로 정해 주세요.", code: "no-password" }, 401, noStore);
+        if (rec && !rec.auth) return json({ error: "비밀번호를 아직 정하지 않은 회원입니다. 아래 안내된 메일로 회사명과 사업자등록번호를 보내 주시면 임시 비밀번호를 보내 드립니다.", code: "no-password" }, 401, noStore);
         return json({ error: "이메일(사업자등록번호) 또는 비밀번호가 맞지 않습니다." }, 401, noStore);
       }
       if (rec.status === "suspended") return json({ error: "이용이 정지된 계정입니다. 고객센터로 문의해 주세요." }, 403, noStore);

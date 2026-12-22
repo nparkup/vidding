@@ -130,7 +130,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
           <p className="mt-4 text-2xl font-extrabold">{done.status === "exists" ? "이미 가입된 사업자번호입니다" : "회원가입이 완료되었습니다"}</p>
           {done.status === "exists" ? (
             <p className="mt-2 text-sm text-ink-500">
-              처음 가입하신 정보는 그대로 두었습니다. {done.hasPassword ? "가입하신 이메일과 비밀번호로 로그인해 주세요." : "비밀번호 없이 가입하셨던 사업자번호입니다. 로그인 화면의 '비밀번호 처음 정하기'에서 비밀번호를 정해 주세요."}
+              처음 가입하신 정보는 그대로 두었습니다. {done.hasPassword ? "가입하신 이메일과 비밀번호로 로그인해 주세요." : "비밀번호 없이 가입하셨던 사업자번호입니다. 임시 비밀번호를 받으시려면 " + (email || "고객센터 메일") + "로 회사명과 사업자등록번호를 보내 주세요."}
               {" "}<Link href="/login" className="font-semibold text-mint-600 underline">로그인하러 가기</Link>
             </p>
           ) : (

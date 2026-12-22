@@ -71,8 +71,15 @@ export function AtlasExample({ bare = false, trend }: { bare?: boolean; trend?: 
   );
 }
 
-/** navyPrice: 예상 예정가격 상자도 남색 바탕·노란 금액 (메인 히어로) */
-export function InsightExample({ bare = false, navyPrice = false }: { bare?: boolean; navyPrice?: boolean }) {
+/** 한눈에 보기 예시: 참가 예상 기업 중 세 곳과 예상 투찰금액 (이름은 가린 예시) */
+const SAMPLE_LIKELY: [string, number][] = [
+  ["(주)OO환경", 1_889_604_000],
+  ["OO수처리(주)", 1_892_815_000],
+  ["(주)OO엔지니어링", 1_896_240_000],
+];
+
+/** navyPrice: 예상 예정가격 상자도 남색 바탕·노란 금액, likely: 참가 예상 기업 세 곳과 예상 투찰금액 (메인 히어로) */
+export function InsightExample({ bare = false, navyPrice = false, likely = false }: { bare?: boolean; navyPrice?: boolean; likely?: boolean }) {
   return (
     <Example title="한눈에 보기" bare={bare}>
       <p className="text-sm font-bold leading-snug">2026년 하수처리장 운영관리 용역</p>
@@ -85,7 +92,7 @@ export function InsightExample({ bare = false, navyPrice = false }: { bare?: boo
         </div>
         <div className={`min-w-0 rounded-xl p-3.5 ${navyPrice ? "bg-ink text-white" : "bg-mint-50"}`}>
           <p className={`text-[11px] ${navyPrice ? "text-ink-300" : "text-ink-500"}`}>예상 예정가격</p>
-          <p className={`mt-0.5 text-base font-extrabold tabular-nums ${navyPrice ? "text-gold" : "text-mint-700"}`}>2,158,371,600원</p>
+          <p className={`mt-0.5 font-extrabold tabular-nums ${navyPrice ? "whitespace-nowrap text-2xl text-gold lg:text-[length:clamp(18px,1.6vw,21px)]" : "text-base text-mint-700"}`}>2,158,371,600원</p>
                   </div>
       </div>
       <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100 text-sm">
@@ -100,6 +107,22 @@ export function InsightExample({ bare = false, navyPrice = false }: { bare?: boo
           </li>
         ))}
       </ul>
+      {likely && (
+        <div className="mt-2 rounded-xl border border-ink-100">
+          <p className="flex justify-between gap-3 border-b border-ink-100 px-3 py-2 text-[11px] font-semibold text-ink-400">
+            <span>예상 참가 기업</span>
+            <span>예상 투찰금액</span>
+          </p>
+          <ul className="divide-y divide-ink-100 text-sm">
+            {SAMPLE_LIKELY.map(([n, a]) => (
+              <li key={n} className="flex flex-wrap justify-between gap-x-3 px-3 py-2">
+                <span className="font-semibold">{n}</span>
+                <span className="font-bold tabular-nums">{won(a)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </Example>
   );
 }

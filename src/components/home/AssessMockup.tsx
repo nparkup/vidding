@@ -5,7 +5,7 @@ import { AtlasExample, InsightExample, SAMPLE_ASSESS, SAMPLE_STATS } from "@/com
 
 /**
  * 히어로 아래 큰 제품 화면 미리보기: 왼쪽 발주처 분석(사정율 분포 + 사정율 흐름), 오른쪽 한눈에 보기.
- * 흐림 없이 모두 보이고, 예상 예정가격은 남색 바탕·노란 금액(사용자 지정). 모두 예시 값이다.
+ * 흐림 없이 모두 보이고, 추천 투찰금액 상자는 남색 바탕·노란 금액(사용자 지정). 모두 예시 값이다.
  * 사정율 흐름은 분포 막대·숫자와 같은 표본(SAMPLE_ASSESS)을 쓴다.
  */
 export function AssessMockup() {

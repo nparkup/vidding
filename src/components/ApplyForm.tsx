@@ -198,7 +198,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
           </div>
           {!action && acc.status !== "in" && !!socials?.length && (
             <div className="space-y-3">
-              <SocialButtons verb="시작하기" onError={setMsg} />
+              <SocialButtons title="간편 가입" onError={setMsg} />
               <p className="text-center text-xs text-ink-400">간편 가입도 처음 한 번 회사 정보(사업자등록번호·연락처)를 받습니다.</p>
               <OrLine text="또는 이메일로 가입" />
             </div>

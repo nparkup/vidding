@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 import { ACCOUNT_API, accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
-import { OrLine, SocialButtons } from "@/components/account/SocialButtons";
+import { SocialButtons } from "@/components/account/SocialButtons";
 import { SocialSignupForm, type SocialProfileView } from "@/components/account/SocialSignupForm";
-import { PROVIDER_NAME, useSocialProviders } from "@/lib/social";
+import { PROVIDER_NAME } from "@/lib/social";
 
 type Session = { token: string; exp: number; member: AccountMember };
 /** 간편 로그인에서 돌아온 뒤 상태 (?social=코드) */
@@ -123,12 +123,6 @@ export function LoginForm({ email }: { email: string }) {
           {social.prof.email} 이메일로 가입한 회원이 있습니다.<br />비밀번호로 한 번 로그인하면 {PROVIDER_NAME[social.prof.provider]} 계정이 연결되고, 다음부터는 {PROVIDER_NAME[social.prof.provider]}로 바로 로그인할 수 있습니다.
         </p>
       )}
-      {mode === "login" && social?.kind !== "link" && (
-        <>
-          <SocialButtons next={next === "/account/business" ? "" : next} onError={setMsg} />
-          <SocialOr />
-        </>
-      )}
       {!ACCOUNT_API && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">로그인 서버에 연결할 수 없는 환경입니다.</p>}
       {msg && <p role="alert" className="rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg}</p>}
 
@@ -150,6 +144,8 @@ export function LoginForm({ email }: { email: string }) {
 
       <button className="btn-mint w-full text-base" disabled={busy || gate.open || !ACCOUNT_API}>{busy || gate.open ? "확인하는 중…" : mode === "login" ? (social?.kind === "link" ? "로그인하고 연결하기" : "로그인") : "비밀번호 정하고 로그인"}</button>
 
+      {mode === "login" && social?.kind !== "link" && <SocialButtons next={next === "/account/business" ? "" : next} onError={setMsg} />}
+
       <div className="space-y-2 border-t border-ink-100 pt-4 text-sm text-ink-500">
         {mode === "login" ? (
           <>
@@ -165,10 +161,4 @@ export function LoginForm({ email }: { email: string }) {
     {gate.panel}
     </>
   );
-}
-
-/** 간편 로그인 버튼이 보일 때만 '또는 이메일로' 줄 */
-function SocialOr() {
-  const list = useSocialProviders();
-  return list?.length ? <OrLine /> : null;
 }

@@ -17,18 +17,18 @@ export function ProviderMark({ p, className = "h-[18px] w-[18px]" }: { p: Provid
   );
 }
 
-/** 제공자별 버튼 색 (네이버 초록, 카카오 노랑, 구글 흰 바탕) */
+/** 제공자별 원형 버튼 색 (네이버 초록, 카카오 노랑, 구글 흰 바탕) */
 export const PROVIDER_BTN: Record<Provider, string> = {
-  naver: "bg-[#03C75A] text-white hover:brightness-95",
-  kakao: "bg-[#FEE500] text-black/85 hover:brightness-95",
-  google: "border border-ink-200 bg-white text-ink-700 hover:bg-ink-50",
+  naver: "bg-[#03C75A] text-white",
+  kakao: "bg-[#FEE500] text-[#3C1E1E]",
+  google: "border border-ink-200 bg-white",
 };
 
 /**
- * 로그인·회원가입 화면의 간편 로그인 버튼. 처음 오는 계정이면 로그인 화면에서 짧은 가입 정보를 받는다.
- * 키가 들어 있는 제공자가 없으면 아무것도 그리지 않는다.
+ * 로그인·회원가입 화면의 간편 로그인. 제목 한 줄 아래 원형 로고 버튼과 이름을 가로로 놓는다.
+ * 처음 오는 계정이면 로그인 화면에서 짧은 가입 정보를 받는다. 키가 들어 있는 제공자가 없으면 아무것도 그리지 않는다.
  */
-export function SocialButtons({ verb = "로그인", next = "", onError }: { verb?: "로그인" | "시작하기"; next?: string; onError?: (m: string) => void }) {
+export function SocialButtons({ title = "다른 계정으로 로그인", next = "", onError }: { title?: string; next?: string; onError?: (m: string) => void }) {
   const list = useSocialProviders();
   const [busy, setBusy] = useState<Provider | null>(null);
   if (!list?.length) return null;
@@ -37,14 +37,21 @@ export function SocialButtons({ verb = "로그인", next = "", onError }: { verb
     try { await startSocial(p, "login", next); } catch (e) { onError?.((e as Error).message); setBusy(null); }
   }
   return (
-    <div className="space-y-2">
-      {list.map((p) => (
-        <button key={p} type="button" onClick={() => go(p)} disabled={!!busy}
-          className={`flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold transition disabled:opacity-60 ${PROVIDER_BTN[p]}`}>
-          <ProviderMark p={p} />
-          {busy === p ? "이동하는 중…" : `${PROVIDER_NAME[p]}로 ${verb}`}
-        </button>
-      ))}
+    <div className="text-center">
+      <p className="text-sm font-medium text-ink-600">{title}</p>
+      <ul className="mt-3 flex justify-center gap-7 sm:gap-9">
+        {list.map((p) => (
+          <li key={p}>
+            <button type="button" onClick={() => go(p)} disabled={!!busy} aria-label={`${PROVIDER_NAME[p]}로 ${title.includes("가입") ? "가입" : "로그인"}`}
+              className="group flex flex-col items-center gap-2 text-sm text-ink-700 disabled:opacity-60">
+              <span className={`flex h-14 w-14 items-center justify-center rounded-full shadow-sm transition group-hover:brightness-95 group-focus-visible:ring-2 group-focus-visible:ring-mint-500 group-focus-visible:ring-offset-2 ${PROVIDER_BTN[p]}`}>
+                <ProviderMark p={p} className={p === "naver" ? "h-5 w-5" : "h-7 w-7"} />
+              </span>
+              {busy === p ? "이동 중…" : PROVIDER_NAME[p]}
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

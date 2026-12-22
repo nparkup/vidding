@@ -102,24 +102,31 @@ const form = (v: Record<string, string>) => ({ method: "POST", headers: { "Conte
 /** 받은 코드로 제공자 접근 토큰을 받고, 회원 정보를 읽는다 */
 export async function fetchProfile(env: OAuthEnv, p: Provider, code: string, redirect: string, state: string, f: typeof fetch = fetch): Promise<SocialProfile> {
   let token = "";
+  /** 제공자가 알려 준 오류 (invalid_client 등). 화면 안내에 붙여 원인을 알 수 있게 한다 */
+  let why = "";
+  const take = async (r: Response) => {
+    const j = (await r.json().catch(() => ({}))) as { access_token?: string; error?: string; error_code?: string; error_description?: string };
+    if (!j.access_token) why = String(j.error_code || j.error || `HTTP ${r.status}`).replace(/[^\w\-. ]/g, "").slice(0, 60);
+    return String(j.access_token ?? "");
+  };
   if (p === "naver") {
     const r = await f("https://nid.naver.com/oauth2.0/token", form({ grant_type: "authorization_code", client_id: env.NAVER_CLIENT_ID!, client_secret: env.NAVER_CLIENT_SECRET!, code, state }));
-    token = String(((await r.json().catch(() => ({}))) as { access_token?: string }).access_token ?? "");
+    token = await take(r);
   } else if (p === "kakao") {
     const v: Record<string, string> = { grant_type: "authorization_code", client_id: env.KAKAO_REST_KEY!, redirect_uri: redirect, code };
     if (env.KAKAO_CLIENT_SECRET) v.client_secret = env.KAKAO_CLIENT_SECRET;
     const r = await f("https://kauth.kakao.com/oauth/token", form(v));
-    token = String(((await r.json().catch(() => ({}))) as { access_token?: string }).access_token ?? "");
+    token = await take(r);
   } else {
     const r = await f("https://oauth2.googleapis.com/token", form({ grant_type: "authorization_code", client_id: env.GOOGLE_CLIENT_ID!, client_secret: env.GOOGLE_CLIENT_SECRET!, redirect_uri: redirect, code }));
-    token = String(((await r.json().catch(() => ({}))) as { access_token?: string }).access_token ?? "");
+    token = await take(r);
   }
-  if (!token) throw new Error("token");
+  if (!token) throw new Error(`token ${why}`.trim());
   const auth = { headers: { Authorization: `Bearer ${token}` } };
   if (p === "naver") {
     const j = (await (await f("https://openapi.naver.com/v1/nid/me", auth)).json().catch(() => ({}))) as { resultcode?: string; response?: { id?: string; email?: string; name?: string; mobile?: string } };
     const r = j.response ?? {};
-    if (j.resultcode !== "00" || !r.id) throw new Error("profile");
+    if (j.resultcode !== "00" || !r.id) throw new Error(`profile ${j.resultcode ?? ""}`.trim());
     return { p, sub: String(r.id), email: String(r.email ?? ""), name: String(r.name ?? ""), phone: normPhone(r.mobile) };
   }
   if (p === "kakao") {

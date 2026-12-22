@@ -17,6 +17,7 @@ export function SettingsTab({ call, guard }: TabProps) {
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [featSaving, setFeatSaving] = useState<string | null>(null);
 
   useEffect(() => {
     guard(call<{ config: SiteConfig }>("settings"))
@@ -41,6 +42,27 @@ export function SettingsTab({ call, guard }: TabProps) {
   }
 
   const num = (v: string) => Number(v.replace(/\D/g, "")) || 0;
+
+  // 기능 스위치는 누르는 즉시 저장한다 (저장된 설정에 기능 값만 바꿔 보내므로, 화면에서 고치던 다른 값은 함께 저장되지 않는다)
+  async function toggle(k: keyof SiteConfig["features"], v: boolean) {
+    if (!cfg || !saved) return;
+    setFeatSaving(k);
+    setErr("");
+    setNote("");
+    setCfg({ ...cfg, features: { ...cfg.features, [k]: v } });
+    try {
+      const r = await guard(call<{ config: SiteConfig }>("settings", { body: { ...saved, features: { ...saved.features, [k]: v } } }));
+      if (r) {
+        const c = normalizeConfig(r.config);
+        setSaved(c);
+        setCfg((cur) => cur && { ...cur, features: c.features, updatedAt: c.updatedAt });
+        setNote(`'${k === "mybox" ? "내 공고 보관함" : "신규 회원가입 받기"}' 기능을 ${v ? "켰" : "껐"}습니다. 사이트에는 1~2분 안에 반영됩니다.`);
+      }
+    } catch (e) {
+      setCfg((cur) => cur && { ...cur, features: { ...cur.features, [k]: !v } });
+      setErr(`저장하지 못했습니다: ${(e as Error).message}`);
+    } finally { setFeatSaving(null); }
+  }
 
   return (
     <>
@@ -112,15 +134,15 @@ export function SettingsTab({ call, guard }: TabProps) {
 
       <section className="card mt-5 p-5 sm:p-6">
         <h2 className="text-lg font-bold">기능 켜고 끄기</h2>
-        <p className="mt-1 text-sm text-ink-500">스위치를 누르면 켜짐·꺼짐이 바뀌고, 아래 &lsquo;저장&rsquo;을 눌러야 사이트에 반영됩니다.</p>
+        <p className="mt-1 text-sm text-ink-500">스위치를 누르면 바로 저장되고, 사이트에는 1~2분 안에 반영됩니다.</p>
         <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100">
           <li className="flex items-start justify-between gap-4 py-4 text-sm">
             <span><b>내 공고 보관함</b><span className="mt-0.5 block text-ink-500">상단 메뉴의 &lsquo;내 공고 보관함&rsquo;, 공고의 &lsquo;즐겨찾기&rsquo; 버튼, 정정 알림의 &lsquo;관심공고만&rsquo;을 보입니다. 로그인 기능이 생기기 전에는 담은 공고가 그 브라우저에만 남습니다.</span></span>
-            <Switch label="내 공고 보관함" on={cfg.features.mybox} onChange={(v) => setCfg({ ...cfg, features: { ...cfg.features, mybox: v } })} />
+            <Switch label="내 공고 보관함" on={cfg.features.mybox} busy={featSaving === "mybox"} onChange={(v) => toggle("mybox", v)} />
           </li>
           <li className="flex items-start justify-between gap-4 py-4 text-sm">
             <span><b>신규 회원가입 받기</b><span className="mt-0.5 block text-ink-500">끄면 이메일 가입과 네이버·카카오·구글 간편 가입을 모두 막습니다. 이미 가입한 회원의 로그인과 관리자 회원 등록은 그대로 됩니다. 바꾼 뒤 최대 1분 안에 서버에 반영됩니다. 꺼 둔 동안 시험 가입은 <a href="/apply/test" target="_blank" rel="noreferrer" className="font-semibold text-mint-600 underline">/apply/test</a> (관리자 화면에 로그인한 이 브라우저에서만)</span></span>
-            <Switch label="신규 회원가입 받기" on={cfg.features.signupOpen} onChange={(v) => setCfg({ ...cfg, features: { ...cfg.features, signupOpen: v } })} />
+            <Switch label="신규 회원가입 받기" on={cfg.features.signupOpen} busy={featSaving === "signupOpen"} onChange={(v) => toggle("signupOpen", v)} />
           </li>
         </ul>
       </section>

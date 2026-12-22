@@ -1064,7 +1064,12 @@ export async function handleOAuthCallback(req: Request, env: AccountEnv): Promis
   const code = url.searchParams.get("code") ?? "";
   if (!code || url.searchParams.get("error")) return fail(back, page, `${PROVIDER_NAME[p]} 로그인을 취소했습니다.`);
   let prof: SocialProfile;
-  try { prof = await fetchProfile(env, p, code.slice(0, 600), callbackUrl(req, p), state); } catch { return fail(back, page, `${PROVIDER_NAME[p]}에서 회원 정보를 받지 못했습니다. 잠시 후 다시 시도해 주세요.`); }
+  try { prof = await fetchProfile(env, p, code.slice(0, 600), callbackUrl(req, p), state); } catch (e) {
+    // 제공자가 준 오류 코드(invalid_client 등)를 붙여 원인(키·설정)을 알 수 있게 한다. 비밀 값은 담기지 않는다
+    const why = String((e as Error)?.message ?? "").replace(/[^\w\-. ]/g, "").slice(0, 80);
+    console.log(`oauth ${p} fail: ${why}`);
+    return fail(back, page, `${PROVIDER_NAME[p]}에서 회원 정보를 받지 못했습니다. 잠시 후 다시 시도해 주세요.${why ? ` (${why})` : ""}`);
+  }
   const sk = await socialKey(p, prof.sub);
   const ownerId = (await readJson<{ id?: string }>(bucket, sk))?.id ?? "";
   const owner = ownerId ? await readJson(bucket, `members/${ownerId}.json`) : null;

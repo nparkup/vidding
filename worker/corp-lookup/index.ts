@@ -318,6 +318,9 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
     const cors: Record<string, string> = allowed.includes(origin)
       ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Credentials": "true", Vary: "Origin" }
       : {};
+    // 응답이 Origin 에 따라 달라지므로 Origin 이 없는 요청(주소창에서 직접 연 경우)에도 Vary 를 붙인다.
+    // 없으면 브라우저가 CORS 헤더 없는 캐시를 사이트 요청에 다시 써서 간편 로그인 버튼 목록 같은 조회가 막힌다
+    cors.Vary = "Origin";
     const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...cors, ...extra } });
 

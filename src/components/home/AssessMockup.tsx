@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo } from "react";
 import { Brand } from "@/components/BrandText";
 import { TrendChart, fakeAssess } from "@/components/BidPriceAnalysis";
@@ -11,8 +10,8 @@ import { assessStats } from "@/lib/awards/assess";
 const SAMPLE = { id: "R26BK00000001", postedAt: "2026-12-01" };
 
 /**
- * 히어로 아래 큰 제품 화면 미리보기: 발주처 분석·한눈에 보기 예시 카드와 아래 사정율 흐름 그래프.
- * 흐림 없이 모두 보이고, 맨 아래 '비드매트릭스로 분석 확인' 버튼. 모두 예시 값이다.
+ * 히어로 아래 큰 제품 화면 미리보기: 왼쪽 발주처 분석(사정율 분포 + 사정율 흐름), 오른쪽 한눈에 보기.
+ * 흐림 없이 모두 보이고, 예상 예정가격은 남색 바탕·노란 금액(사용자 지정). 모두 예시 값이다.
  */
 export function AssessMockup() {
   const assess = useMemo(() => fakeAssess(SAMPLE), []);
@@ -29,23 +28,18 @@ export function AssessMockup() {
         </span>
       </div>
 
-      {/* 왼쪽 발주처 분석, 오른쪽 한눈에 보기 + 사정율 흐름 (넓은 화면), 좁은 화면은 위아래로 */}
-      <div className="grid items-start gap-3 bg-paper p-3 sm:gap-4 sm:p-5 lg:grid-cols-2">
-        <AtlasExample bare />
-        <div className="grid min-w-0 gap-3 sm:gap-4">
-          <InsightExample bare />
-          {/* 사정율 흐름 (예시 표본, 흐림 없이 모두 보인다) */}
-          {st && (
-            <div className="min-w-0 rounded-2xl bg-white p-4 shadow-card sm:p-5">
-              <p className="text-xs font-semibold text-ink-400">화면 예시 · 사정율 분석</p>
-              <p className="mt-3 text-sm font-semibold">사정율 흐름 <span className="font-normal text-ink-400">낙찰일 순</span></p>
+      {/* 왼쪽 발주처 분석(사정율 분포 옆에 사정율 흐름), 오른쪽 한눈에 보기. 좁은 화면은 위아래로 */}
+      <div className="grid gap-3 bg-paper p-3 sm:gap-4 sm:p-5 lg:grid-cols-2">
+        <AtlasExample
+          bare
+          trend={st && (
+            <>
+              <p className="text-xs font-semibold text-ink-500">사정율 흐름 <span className="font-normal text-ink-400">낙찰일 순</span></p>
               <TrendChart st={st} samples={assess.samples} />
-              <div className="mt-3 flex justify-center">
-                <Link href="/analysis/agency" className="btn-mint max-w-full whitespace-nowrap px-6 text-base">비드매트릭스로 분석 확인</Link>
-              </div>
-            </div>
+            </>
           )}
-        </div>
+        />
+        <InsightExample bare navyPrice />
       </div>
     </div>
   );

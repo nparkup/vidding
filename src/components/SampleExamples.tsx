@@ -16,7 +16,8 @@ export function Example({ children, title, bare = false }: { children: React.Rea
   return bare ? card : <div className="min-w-0 rounded-[28px] bg-paper p-3 sm:p-5">{card}</div>;
 }
 
-export function AtlasExample({ bare = false }: { bare?: boolean }) {
+/** trend: 넣으면 사정율 분포 오른쪽에 함께 둔다 (메인 히어로) */
+export function AtlasExample({ bare = false, trend }: { bare?: boolean; trend?: React.ReactNode }) {
   const max = Math.max(...SAMPLE_DIST);
   return (
     <Example title="발주처 분석" bare={bare}>
@@ -34,13 +35,30 @@ export function AtlasExample({ bare = false }: { bare?: boolean }) {
           </div>
         ))}
       </div>
-      <p className="mt-4 text-xs font-semibold text-ink-500">사정율 분포 (98% ~ 102%)</p>
-      <div className="mt-2 flex h-24 items-end gap-1 border-b border-ink-100" aria-hidden>
-        {SAMPLE_DIST.map((v, i) => (
-          <div key={i} className={`flex-1 rounded-t ${v === max ? "bg-ink" : "bg-mint-400/70"}`} style={{ height: `${(v / max) * 100}%` }} />
-        ))}
-      </div>
-      <div className="mt-1 flex justify-between text-[11px] tabular-nums text-ink-400"><span>98%</span><span>100%</span><span>102%</span></div>
+      {trend ? (
+        <div className="mt-4 grid items-end gap-4 sm:grid-cols-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-ink-500">사정율 분포 (98% ~ 102%)</p>
+            <div className="mt-2 flex h-24 items-end gap-1 border-b border-ink-100" aria-hidden>
+              {SAMPLE_DIST.map((v, i) => (
+                <div key={i} className={`flex-1 rounded-t ${v === max ? "bg-ink" : "bg-mint-400/70"}`} style={{ height: `${(v / max) * 100}%` }} />
+              ))}
+            </div>
+            <div className="mt-1 flex justify-between text-[11px] tabular-nums text-ink-400"><span>98%</span><span>100%</span><span>102%</span></div>
+          </div>
+          <div className="min-w-0">{trend}</div>
+        </div>
+      ) : (
+        <>
+        <p className="mt-4 text-xs font-semibold text-ink-500">사정율 분포 (98% ~ 102%)</p>
+        <div className="mt-2 flex h-24 items-end gap-1 border-b border-ink-100" aria-hidden>
+          {SAMPLE_DIST.map((v, i) => (
+            <div key={i} className={`flex-1 rounded-t ${v === max ? "bg-ink" : "bg-mint-400/70"}`} style={{ height: `${(v / max) * 100}%` }} />
+          ))}
+        </div>
+        <div className="mt-1 flex justify-between text-[11px] tabular-nums text-ink-400"><span>98%</span><span>100%</span><span>102%</span></div>
+        </>
+      )}
       <ul className="mt-4 divide-y divide-ink-100 border-t border-ink-100 text-sm">
         {[["(주)OO전기", "6건", 2_418_300_000], ["OO종합건설(주)", "5건", 3_104_920_000], ["(주)OO조경", "4건", 861_050_000]].map(([n, c, a]) => (
           <li key={n as string} className="flex flex-wrap justify-between gap-x-3 py-2">
@@ -53,7 +71,8 @@ export function AtlasExample({ bare = false }: { bare?: boolean }) {
   );
 }
 
-export function InsightExample({ bare = false }: { bare?: boolean }) {
+/** navyPrice: 예상 예정가격 상자도 남색 바탕·노란 금액 (메인 히어로) */
+export function InsightExample({ bare = false, navyPrice = false }: { bare?: boolean; navyPrice?: boolean }) {
   return (
     <Example title="한눈에 보기" bare={bare}>
       <p className="text-sm font-bold leading-snug">2026년 하수처리장 운영관리 용역</p>
@@ -64,9 +83,9 @@ export function InsightExample({ bare = false }: { bare?: boolean }) {
           <p className="mt-0.5 text-2xl font-extrabold tabular-nums">95.4<span className="text-sm font-bold text-ink-300"> / 100점</span></p>
           <p className="mt-0.5 text-[11px] text-gold">통과 기준 95점 이상</p>
         </div>
-        <div className="min-w-0 rounded-xl bg-mint-50 p-3.5">
-          <p className="text-[11px] text-ink-500">예상 예정가격</p>
-          <p className="mt-0.5 text-base font-extrabold tabular-nums text-mint-700">2,158,371,600원</p>
+        <div className={`min-w-0 rounded-xl p-3.5 ${navyPrice ? "bg-ink text-white" : "bg-mint-50"}`}>
+          <p className={`text-[11px] ${navyPrice ? "text-ink-300" : "text-ink-500"}`}>예상 예정가격</p>
+          <p className={`mt-0.5 text-base font-extrabold tabular-nums ${navyPrice ? "text-gold" : "text-mint-700"}`}>2,158,371,600원</p>
                   </div>
       </div>
       <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100 text-sm">

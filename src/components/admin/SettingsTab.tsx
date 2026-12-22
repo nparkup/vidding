@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { TabProps } from "./AdminConsole";
 import { dt, won } from "./adminApi";
 import { Field } from "./MembersTab";
+import { Switch } from "./Switch";
 import { DEFAULT_CONFIG, normalizeConfig, type SiteConfig } from "@/lib/siteConfigCore";
 
 /**
@@ -49,7 +50,7 @@ export function SettingsTab({ call, guard }: TabProps) {
       <section className="card mt-5 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold">공지 띠</h2>
-          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={cfg.banner.on} onChange={(e) => setB({ on: e.target.checked })} />사이트에 보이기</label>
+          <div className="flex items-center gap-3 text-sm font-semibold">사이트에 보이기<Switch label="공지 띠 사이트에 보이기" on={cfg.banner.on} onChange={(v) => setB({ on: v })} /></div>
         </div>
         <p className="mt-1 text-sm text-ink-500">모든 공개 화면 맨 위에 한 줄로 보입니다. 기간을 비우면 끌 때까지 보입니다.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -111,14 +112,17 @@ export function SettingsTab({ call, guard }: TabProps) {
 
       <section className="card mt-5 p-5 sm:p-6">
         <h2 className="text-lg font-bold">기능 켜고 끄기</h2>
-        <label className="mt-3 flex items-start gap-3 text-sm">
-          <input type="checkbox" className="mt-1" checked={cfg.features.mybox} onChange={(e) => setCfg({ ...cfg, features: { ...cfg.features, mybox: e.target.checked } })} />
-          <span><b>내 공고 보관함</b><span className="block text-ink-500">상단 메뉴의 &lsquo;내 공고 보관함&rsquo;, 공고의 &lsquo;즐겨찾기&rsquo; 버튼, 정정 알림의 &lsquo;관심공고만&rsquo;을 보입니다. 로그인 기능이 생기기 전에는 담은 공고가 그 브라우저에만 남습니다.</span></span>
-        </label>
-        <label className="mt-3 flex items-start gap-3 text-sm">
-          <input type="checkbox" className="mt-1" checked={cfg.features.signupOpen} onChange={(e) => setCfg({ ...cfg, features: { ...cfg.features, signupOpen: e.target.checked } })} />
-          <span><b>신규 회원가입 받기</b><span className="block text-ink-500">끄면 이메일 가입과 네이버·카카오·구글 간편 가입을 모두 막습니다. 이미 가입한 회원의 로그인과 관리자 회원 등록은 그대로 됩니다. 바꾼 뒤 최대 1분 안에 서버에 반영됩니다. 꺼 둔 동안 시험 가입은 <a href="/apply/test" target="_blank" rel="noreferrer" className="font-semibold text-mint-600 underline">/apply/test</a> (관리자 화면에 로그인한 이 브라우저에서만)</span></span>
-        </label>
+        <p className="mt-1 text-sm text-ink-500">스위치를 누르면 켜짐·꺼짐이 바뀌고, 아래 &lsquo;저장&rsquo;을 눌러야 사이트에 반영됩니다.</p>
+        <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100">
+          <li className="flex items-start justify-between gap-4 py-4 text-sm">
+            <span><b>내 공고 보관함</b><span className="mt-0.5 block text-ink-500">상단 메뉴의 &lsquo;내 공고 보관함&rsquo;, 공고의 &lsquo;즐겨찾기&rsquo; 버튼, 정정 알림의 &lsquo;관심공고만&rsquo;을 보입니다. 로그인 기능이 생기기 전에는 담은 공고가 그 브라우저에만 남습니다.</span></span>
+            <Switch label="내 공고 보관함" on={cfg.features.mybox} onChange={(v) => setCfg({ ...cfg, features: { ...cfg.features, mybox: v } })} />
+          </li>
+          <li className="flex items-start justify-between gap-4 py-4 text-sm">
+            <span><b>신규 회원가입 받기</b><span className="mt-0.5 block text-ink-500">끄면 이메일 가입과 네이버·카카오·구글 간편 가입을 모두 막습니다. 이미 가입한 회원의 로그인과 관리자 회원 등록은 그대로 됩니다. 바꾼 뒤 최대 1분 안에 서버에 반영됩니다. 꺼 둔 동안 시험 가입은 <a href="/apply/test" target="_blank" rel="noreferrer" className="font-semibold text-mint-600 underline">/apply/test</a> (관리자 화면에 로그인한 이 브라우저에서만)</span></span>
+            <Switch label="신규 회원가입 받기" on={cfg.features.signupOpen} onChange={(v) => setCfg({ ...cfg, features: { ...cfg.features, signupOpen: v } })} />
+          </li>
+        </ul>
       </section>
 
       {err && <p className="mt-4 rounded-xl bg-coral-100 p-3 text-sm text-coral">{err}</p>}

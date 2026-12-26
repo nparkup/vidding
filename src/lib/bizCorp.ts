@@ -33,7 +33,18 @@ export async function saveCorp(corp: CorpLookup): Promise<SavedCorp | null> {
   } catch { return null; }
 }
 
-export const isStale = (c: SavedCorp) => !c.savedAt || Date.now() - Date.parse(c.savedAt) > STALE_DAYS * 86400e3;
+/** 출처 중 하나라도 조회에 실패한 결과 (일시 오류). 저장돼 있어도 다음에 다시 조회한다 */
+export const hasLookupErrors = (c: CorpLookup) => Object.keys(c.errors ?? {}).length > 0;
+
+/** 오래됐거나(30일) 일부 출처 조회에 실패한 저장 결과는 새로 조회한다 */
+export const isStale = (c: SavedCorp) => !c.savedAt || Date.now() - Date.parse(c.savedAt) > STALE_DAYS * 86400e3 || hasLookupErrors(c);
+
+/**
+ * 나라장터·금융위원회에 없는 회사(신규 개인사업자 등)는 조회 결과에 상호가 없다.
+ * 회원 자기 회사면 회원가입 때 등록한 회사명을 상호로 쓴다.
+ */
+export const withCompanyName = <T extends CorpLookup>(c: T, company?: string): T =>
+  c.corpName || !company?.trim() ? c : { ...c, corpName: company.trim() };
 
 export const savedDate = (c: SavedCorp) =>
   c.savedAt ? new Date(c.savedAt).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Seoul" }) : "";

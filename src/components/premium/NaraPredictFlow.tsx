@@ -16,7 +16,7 @@ import { CloseDdayBadge } from "@/components/Badges";
 import { useAccount, useAccountRefresh } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
 import { applyCorpEdit, editedKeys, validIndustries } from "@/lib/corpEdit";
-import { isStale, loadSavedCorp, saveCorp, savedDate } from "@/lib/bizCorp";
+import { isStale, loadSavedCorp, saveCorp, savedDate, withCompanyName } from "@/lib/bizCorp";
 import { corpBlocker, makeListJudge, type ListVerdict } from "@/lib/listEligibility";
 import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
@@ -100,9 +100,10 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
       const saved = mine ? await loadSavedCorp(no) : null;
       let c: CorpLookup;
       let savedAt: string | undefined;
-      if (saved && !isStale(saved)) { c = saved; savedAt = saved.savedAt; }
+      if (saved && !isStale(saved)) { c = withCompanyName(saved, memberCompany); savedAt = saved.savedAt; }
       else {
         c = await fetchCorp(no);
+        if (mine) c = withCompanyName(c, memberCompany);
         if (mine) savedAt = (await saveCorp(c))?.savedAt;
       }
       if (!c.corpName && !c.nts?.registered) setLookup({ status: "error", no, msg: "조회된 기업 정보가 없습니다. 회원 정보에 등록한 사업자등록번호가 맞는지 확인해 주세요." });

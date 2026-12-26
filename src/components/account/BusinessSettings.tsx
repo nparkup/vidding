@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { accountCall, refreshAccount, useAccount, useAccountRefresh, type AccountMember } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
-import { loadSavedCorp, saveCorp as storeCorp, savedDate } from "@/lib/bizCorp";
+import { hasLookupErrors, loadSavedCorp, saveCorp as storeCorp, savedDate, withCompanyName } from "@/lib/bizCorp";
 import { applyBizProfile, bizProfileOf, CompanyBasics, CorpPanel, CORP_LOOKUP_ON, fetchCorp, fetchPatentLookup, savedPatentLookup, useCompanyStore } from "@/components/premium/ScorePredictor";
 import { PatentSettings } from "./PatentSettings";
 import type { PatentLookup } from "@/lib/patents";
@@ -40,6 +40,8 @@ export function BusinessSettings() {
   const bizno = acc.status === "in" && validBizno(acc.bizno) ? acc.bizno : "";
   const member: AccountMember | undefined = acc.status === "in" ? acc.member : undefined;
   const saved = member?.biz;
+  /** 회원가입 때 등록한 회사명: 나라장터·금융위원회에 없는 회사(신규 개인사업자 등)의 상호로 쓴다 */
+  const companyName = member?.company || (acc.status === "in" ? acc.company : "");
   const [patentRes, setPatentRes] = useState<PatentLookup | null>(null);
   const [patentLoading, setPatentLoading] = useState(false);
   const [patentOff, setPatentOff] = useState<Set<string>>(new Set());
@@ -64,10 +66,11 @@ export function BusinessSettings() {
     setMsg(null);
     applied.current = "";
     try {
+      // 일부 출처 조회에 실패한 채 저장된 결과는 쓰지 않고 새로 조회한다 (일시 오류가 30일 동안 남지 않게)
       const saved0 = fresh ? null : await loadSavedCorp(no);
-      if (saved0) { store.fill(saved0); setLookup({ status: "done", corp: saved0, savedAt: saved0.savedAt }); return; }
+      if (saved0 && !hasLookupErrors(saved0)) { store.fill(saved0); setLookup({ status: "done", corp: saved0, savedAt: saved0.savedAt }); return; }
       if (!CORP_LOOKUP_ON) { setLookup({ status: "error", msg: "기업 조회 서버에 연결할 수 없습니다. 값은 아래에서 직접 넣어 저장할 수 있습니다." }); return; }
-      const c = await fetchCorp(no);
+      const c = withCompanyName(await fetchCorp(no), companyName);
       if (!c.corpName && !c.nts?.registered) setLookup({ status: "error", msg: "조회된 기업 정보가 없습니다. 값은 아래에서 직접 넣어 저장할 수 있습니다." });
       else {
         store.fill(c);
@@ -166,7 +169,7 @@ export function BusinessSettings() {
   const corp = lookup.status === "done" ? lookup.corp : null;
   const savedEdit = saved?.corpEdit;
   // 화면에 보이는 사업자 정보 = 조회 결과 위에 고객이 고친 값. 조회를 못 했어도 고친 값이 있으면 보여 준다
-  const shownCorp = corp ? applyCorpEdit(corp, savedEdit) : savedEdit && lookup.status === "error" ? applyCorpEdit({ bizno, finance: [], errors: {} }, savedEdit) : null;
+  const shownCorp = corp ? applyCorpEdit(withCompanyName(corp, companyName), savedEdit) : savedEdit && lookup.status === "error" ? applyCorpEdit({ bizno, finance: [], errors: {} }, savedEdit) : null;
   const startEdit = () => {
     const c = shownCorp;
     setCorpMsg(null);

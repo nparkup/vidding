@@ -16,7 +16,7 @@ async function sample(): Promise<{ no: string; tag: string }[]> {
       const txt = await (await fetch(u)).text();
       let j: { response?: { header?: unknown; body?: { items?: { bidwinnrBizno?: string }[] } } } = {};
       try { j = JSON.parse(txt); } catch { console.log("sample nonjson", op, txt.slice(0, 200)); }
-      console.log("sample", op, JSON.stringify(j.response?.header), (j.response?.body?.items ?? []).length);
+      console.log("sample", op, txt.slice(0, 300).replace(/serviceKey=[^&"]*/g, ""), (j.response?.body?.items ?? []).length);
       const seen = new Set(out.map((x) => x.no));
       let k = 0;
       for (const it of j.response?.body?.items ?? []) {

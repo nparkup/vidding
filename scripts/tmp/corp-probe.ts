@@ -9,21 +9,22 @@ async function sample(): Promise<{ no: string; tag: string }[]> {
   ];
   const end = new Date(Date.now() + 9 * 3600e3);
   const fmt = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
-  const bgn = new Date(end.getTime() - 20 * 86400e3);
-  for (const op of ["Servc", "Cnstwk", "Thng"]) {
-    const u = `https://apis.data.go.kr/1230000/as/ScsbidInfoService/getScsbidListSttus${op}?${new URLSearchParams({ serviceKey: KEY, type: "json", pageNo: "1", numOfRows: "200", inqryDiv: "1", inqryBgnDt: `${fmt(bgn)}0000`, inqryEndDt: `${fmt(end)}2359` })}`;
+  const bgn0 = new Date(end.getTime() - 6 * 86400e3);
+  const old = [new Date("2017-03-06T00:00:00Z"), new Date("2017-03-12T00:00:00Z")];
+  for (const [op, bgn, e2, cap] of [["Servc", bgn0, end, 12], ["Cnstwk", bgn0, end, 12], ["Thng", bgn0, end, 12], ["Servc", old[0], old[1], 14]] as [string, Date, Date, number][]) {
+    const u = `https://apis.data.go.kr/1230000/as/ScsbidInfoService/getScsbidListSttus${op}?${new URLSearchParams({ serviceKey: KEY, type: "json", pageNo: "1", numOfRows: "200", inqryDiv: "1", inqryBgnDt: `${fmt(bgn)}0000`, inqryEndDt: `${fmt(e2)}2359` })}`;
     try {
       const txt = await (await fetch(u)).text();
       let j: { response?: { header?: unknown; body?: { items?: { bidwinnrBizno?: string }[] } } } = {};
       try { j = JSON.parse(txt); } catch { console.log("sample nonjson", op, txt.slice(0, 200)); }
-      console.log("sample", op, txt.slice(0, 300).replace(/serviceKey=[^&"]*/g, ""), (j.response?.body?.items ?? []).length);
+      console.log("sample", op, (j.response?.body?.items ?? []).length, j.response ? "" : txt.slice(0, 400).replace(/serviceKey=[^&"]*/g, ""));
       const seen = new Set(out.map((x) => x.no));
       let k = 0;
       for (const it of j.response?.body?.items ?? []) {
         const no = (it.bidwinnrBizno ?? "").replace(/\D/g, "");
         if (no.length !== 10 || seen.has(no)) continue;
-        seen.add(no); out.push({ no, tag: `낙찰업체(${op})` });
-        if (++k >= 14) break;
+        seen.add(no); out.push({ no, tag: `낙찰업체(${op}${bgn.getFullYear() < 2020 ? " 2017" : ""})` });
+        if (++k >= cap) break;
       }
     } catch (e) { console.log("sample fail", op, (e as Error).message); }
   }

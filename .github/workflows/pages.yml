@@ -52,7 +52,8 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 공공데이터포털 연결이 끊긴 때 시작하면 최대 10분 기다린다 (scripts/fetch-bids.ts waitForDataGoKr)
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

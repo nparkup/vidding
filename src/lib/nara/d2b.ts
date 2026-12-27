@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "path";
 import { classify, mapLimit } from "./client";
 import { RETAIN_YEARS, keepFromYmd } from "../retention";
+import { BUILD_WAITS_MS, gatewayTransient, jitter, sleep } from "../net/retry";
 import type { BizType } from "../types";
 import { d2bAgencyKey, type D2bAssessRow, type D2bBid, type D2bBidsFile, type D2bContract, type D2bKind, type D2bResult } from "../d2b";
 
@@ -82,20 +83,29 @@ async function call(path: string, params: Record<string, string | number | undef
   const qs = new URLSearchParams({ serviceKey: key });
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") qs.set(k, String(v));
   let last: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // 연결 실패·시간 초과·게이트웨이 일시 오류(HTTP 에러·서비스 시간 초과)는 쉬었다 다시 부른다.
+  // 예전엔 게이트웨이 오류를 모두 '인증 오류'로 보고 이번 실행의 남은 호출을 전부 멈췄다 (진짜 키 오류만 그렇게 한다)
+  for (let attempt = 0; attempt <= BUILD_WAITS_MS.length; attempt++) {
+    if (attempt) await sleep(jitter(BUILD_WAITS_MS[attempt - 1]));
     try {
       calls++;
       const res = await fetch(`${BASE}/${path}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(60_000) });
+      const text = await res.text();
+      const r = parseD2bXml(text);
+      if (r.code === "AUTH") {
+        const reason = text.match(/<returnReasonCode>([^<]*)/)?.[1];
+        if (gatewayTransient(reason, `${r.msg ?? ""} ${text.match(/<errMsg>([^<]*)/)?.[1] ?? ""}`)) throw new Error(`게이트웨이 오류: ${reason ?? ""} ${r.msg ?? ""}`);
+        authFail = `국방전자조달 인증 오류: ${r.msg}`;
+        throw Object.assign(new Error(authFail), { fatal: true });
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const r = parseD2bXml(await res.text());
-      if (r.code === "AUTH") { authFail = `국방전자조달 인증 오류: ${r.msg}`; throw Object.assign(new Error(authFail), { fatal: true }); }
       // 00 정상, 03 자료 없음
       if (r.code && r.code !== "00" && r.code !== "03" && r.code !== "0") throw Object.assign(new Error(`${path} 오류(${r.code}): ${r.msg}`), { fatal: true });
       return { items: r.items, total: r.total };
     } catch (e) {
       last = e;
       if ((e as { fatal?: boolean }).fatal) break;
-      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      if (attempt < BUILD_WAITS_MS.length) console.warn(`  국방전자조달 ${path} 다시 시도 ${attempt + 1}/${BUILD_WAITS_MS.length}: ${(e as Error).message}`);
     }
   }
   throw last instanceof Error ? last : new Error(String(last));

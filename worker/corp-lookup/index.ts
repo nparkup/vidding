@@ -743,6 +743,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const r = await lookupBid(env.DATA_GO_KR_SERVICE_KEY, no, ord || undefined);
           if (!r) return { body: { error: "나라장터에서 이 공고를 찾지 못했습니다." }, ttl: 3600 };
           // 마감된 공고는 더 바뀌지 않으니 하루, 아직 마감 전이면 정정이 붙을 수 있어 1시간
+          if (r.partial) return { body: r, ttl: 0 };
           return { body: r, ttl: new Date(r.bid.closeAt).getTime() < Date.now() ? 86400 : 3600 };
         });
       }
@@ -751,7 +752,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const nos = (sp.get("ntce") ?? "").split(",").map((s) => s.trim()).filter(Boolean).sort();
         return await cached(`ntce/${biz}/${nos.join(",")}`, async () => {
           const r = await fetchNtceClasses(env.DATA_GO_KR_SERVICE_KEY, biz, nos);
-          // 공사는 분류가 비어 오는 경우가 많다: 다 채워졌으면 30일, 아니면 하루만 둔다
+          // 공사는 분류가 비어 오는 경우가 많다: 다 채워졌으면 30일, 아니면 하루만 둔다. 조회가 실패한 공고가 섞였으면 캐시하지 않는다
+          if (r.some((c) => c.failed)) return { body: r, ttl: 0 };
           return { body: r, ttl: r.every((c) => c.clsfcNo || c.midNm || c.mainWork) ? 30 * 86400 : 86400 };
         });
       }

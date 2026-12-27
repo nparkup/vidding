@@ -19,7 +19,7 @@ export function BidView() {
   const { bids, error } = useBids();
   const listed = bids ? findBidById(bids, id) : undefined;
   const live = useEndedBid(bids && !listed && id ? id : "");
-  const bid = listed ?? (live ? live.bid : undefined);
+  const bid = listed ?? (live && live !== "error" ? live.bid : undefined);
 
   useEffect(() => {
     if (bid) document.title = `${bid.title} 공고 분석 | 비드매트릭스`;
@@ -29,35 +29,38 @@ export function BidView() {
   if (!bids) return <BidViewFallback />;
   if (listed) return <BidDetailView bid={listed} />;
   if (live === undefined) return <BidViewFallback />;
-  if (!live) return <Message text="마감되었거나 취소된 공고일 수 있습니다. 나라장터에서도 이 공고를 불러오지 못했습니다." id={id} />;
+  // 나라장터 조회가 잠깐 실패한 것(시간 초과·일시 장애)은 '없는 공고'와 다르게 알린다
+  if (live === "error") return <Message title="공고를 잠시 불러오지 못했습니다." text="나라장터 조회가 잠시 실패했습니다. 잠시 후 새로고침해 주세요." id={id} />;
+  if (!live) return <Message text="마감되었거나 취소된 공고일 수 있습니다. 나라장터에서도 이 공고를 찾지 못했습니다." id={id} />;
   return <BidDetailView bid={live.bid} ended={live.ended} />;
 }
 
-/** 목록에 없는 공고를 중계 서버에서 받는다. undefined = 받는 중, null = 못 받음 */
-function useEndedBid(id: string): { bid: Bid; ended: EndedBid } | null | undefined {
-  const [r, setR] = useState<{ id: string; v: { bid: Bid; ended: EndedBid } | null } | null>(null);
+/** 목록에 없는 공고를 중계 서버에서 받는다. undefined = 받는 중, null = 나라장터에 없음, "error" = 조회 실패 (잠시 뒤 다시) */
+function useEndedBid(id: string): { bid: Bid; ended: EndedBid } | null | "error" | undefined {
+  const [r, setR] = useState<{ id: string; v: { bid: Bid; ended: EndedBid } | null | "error" } | null>(null);
   useEffect(() => {
     if (!id) return;
     if (!API || !/^[A-Za-z0-9]{8,20}(-\d{1,3})?$/.test(id)) { setR({ id, v: null }); return; }
     let alive = true;
     const ord = /-\d+$/.test(id) ? bidOrdOf(id) : "";
     fetch(`${API}?bidinfo=${encodeURIComponent(bidNoOf(id))}${ord ? `&ord=${ord}` : ""}`)
-      .then((x) => (x.ok ? x.json() : null))
-      .then((j: { bid?: Bid; files?: EndedBid["files"]; qual?: EndedBid["qual"]; cancelled?: boolean } | null) => {
+      .then((x) => (x.ok ? x.json() : "error"))
+      .then((j: { bid?: Bid; files?: EndedBid["files"]; qual?: EndedBid["qual"]; cancelled?: boolean } | "error" | null) => {
         if (!alive) return;
+        if (j === "error") { setR({ id, v: "error" }); return; }
         setR({ id, v: j?.bid ? { bid: j.bid, ended: { files: j.files ?? [], qual: j.qual, cancelled: !!j.cancelled } } : null });
       })
-      .catch(() => alive && setR({ id, v: null }));
+      .catch(() => alive && setR({ id, v: "error" }));
     return () => { alive = false; };
   }, [id]);
   if (!id) return null;
   return r && r.id === id ? r.v : undefined;
 }
 
-function Message({ text, id }: { text: string; id?: string }) {
+function Message({ text, id, title = "공고를 찾을 수 없습니다." }: { text: string; id?: string; title?: string }) {
   return (
     <div className="container-x py-20 text-center">
-      <p className="text-3xl font-extrabold tracking-tight">공고를 찾을 수 없습니다.</p>
+      <p className="text-3xl font-extrabold tracking-tight">{title}</p>
       <p className="mt-3 text-ink-500">{text}</p>
       <div className="mt-8 flex flex-wrap justify-center gap-2">
         <Link href="/bids" className="btn-primary">공고 검색으로</Link>

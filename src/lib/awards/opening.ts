@@ -41,7 +41,7 @@ async function items(url: string): Promise<{ items: Item[]; total: number }> {
   for (let i = 0; i < 3; i++) {
     if (i) await new Promise((r) => setTimeout(r, 800 * i));
     try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+      const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
       const text = await r.text();
       let j: { response?: { header?: { resultCode?: string; resultMsg?: string }; body?: { items?: unknown; totalCount?: number | string } }; OpenAPI_ServiceResponse?: { cmmMsgHeader?: { returnAuthMsg?: string } } };
       try { j = JSON.parse(text); } catch { throw new Error(`응답 형식 오류 (HTTP ${r.status})`); }

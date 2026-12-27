@@ -392,7 +392,7 @@ export function CorpCard({ corp, blocker, edited }: { corp: CorpLookup; blocker:
       <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
         <div className="min-w-0"><dt className="text-xs text-ink-500">본사 소재지<Edited on={e.has("region")} /></dt><dd className="[overflow-wrap:anywhere]">{n?.region || "조회 안 됨"}</dd></div>
         <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 참여 분야<Edited on={e.has("divisions")} /></dt><dd>{n?.bizDivisions.length ? n.bizDivisions.join(", ") : n ? "정보 없음" : "등록 안 됨"}</dd></div>
-        <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 등록 업종<Edited on={e.has("industries")} /></dt><dd className="[overflow-wrap:anywhere]">{inds.length ? `${inds.slice(0, 3).map((i) => i.name || i.code).join(", ")}${inds.length > 3 ? ` 외 ${inds.length - 3}개` : ""}` : "없음"}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 등록 업종<Edited on={e.has("industries")} /></dt><dd className="[overflow-wrap:anywhere]">{inds.length ? `${inds.slice(0, 3).map((i) => i.name || i.code).join(", ")}${inds.length > 3 ? ` 외 ${inds.length - 3}개` : ""}` : corp.errors.naraIndustry ? "조회하지 못함" : "없음"}</dd></div>
       </dl>
       {blocker && <p className="mt-3 text-sm font-semibold text-coral">{blocker}</p>}
       {!blocker && corp.errors.nara && <p className="mt-3 text-xs text-ink-500">나라장터 조달업체 정보를 조회하지 못해 업종·지역은 공고를 고른 뒤 다시 확인합니다.</p>}

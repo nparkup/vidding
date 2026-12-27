@@ -43,6 +43,8 @@ export interface NaraCorp {
   registeredAt?: string;
   /** 나라장터 등록 업종. 오래된 업종은 이름 없이 코드만 오기도 한다 */
   industries: { name: string; code: string; representative: boolean; expiresAt?: string }[];
+  /** 업종 조회만 실패했을 때의 사유 (기본정보는 받았음). 있으면 industries 가 비어 있어도 '등록 업종 없음'이 아니다 */
+  industryError?: string;
 }
 
 export interface FscCorp {
@@ -199,17 +201,21 @@ async function naraCorp(key: string, no: string): Promise<NaraCorp | undefined> 
   if (!b) return undefined;
   // 업종 조회는 조회 기간이 필요하고 길게 잡으면 범위 초과(07)라, 최근 변경분 기준으로 넓게 잡는다
   let industries: NaraCorp["industries"] = [];
+  let industryError: string | undefined;
+  const now = new Date();
+  const indUrl = `${NARA}/getPrcrmntCorpIndstrytyInfo02?${qs(key, {
+    type: "json", pageNo: "1", numOfRows: "100", inqryDiv: "1", bizno: no,
+    inqryBgnDt: kstStamp(new Date(now.getTime() - 28 * 86400e3)), inqryEndDt: kstStamp(now),
+  })}`;
   try {
-    const now = new Date();
-    const r = itemsOf(await getJson(`${NARA}/getPrcrmntCorpIndstrytyInfo02?${qs(key, {
-      type: "json", pageNo: "1", numOfRows: "100", inqryDiv: "1", bizno: no,
-      inqryBgnDt: kstStamp(new Date(now.getTime() - 28 * 86400e3)), inqryEndDt: kstStamp(now),
-    })}`));
+    // 업종 조회가 가끔 시간 초과로 비어 오던 것(2026-12-27 점검, 같은 회사 두 번째 조회는 업종 7개)을 한 번 더 부른다
+    const r = itemsOf(await getJson(indUrl).catch(() => getJson(indUrl)));
     // 이름이 빈 업종(옛 업종 코드)도 참가자격 판정에 필요해 코드가 있으면 모두 남긴다
     industries = r.filter((i) => i.bizno === no && (i.indstrytyNm || i.indstrytyCd))
       .map((i) => ({ name: clean(i.indstrytyNm) ?? "", code: i.indstrytyCd ?? "", representative: i.rprsntIndstrytyYn === "Y", expiresAt: dateOf(i.vldPrdExprtDt) }));
-  } catch {
-    // 업종 조회 실패는 기본정보만으로 진행
+  } catch (e) {
+    // 업종 조회 실패는 기본정보만으로 진행하되, 실패를 남겨 '등록 업종 없음'으로 캐시·저장되지 않게 한다
+    industryError = (e as Error).message || "업종 조회 실패";
   }
   return {
     corpName: clean(b.corpNm) ?? "",
@@ -222,6 +228,7 @@ async function naraCorp(key: string, no: string): Promise<NaraCorp | undefined> 
     manufacturer: clean(b.mnfctDivNm),
     registeredAt: dateOf(b.rgstDt),
     industries,
+    ...(industryError ? { industryError } : {}),
   };
 }
 
@@ -363,6 +370,7 @@ export async function lookupCompany(bizno: string, serviceKey: string): Promise<
     catchTo("directProduction", directProduction(serviceKey, no)),
   ]);
   const fin = fsc ? (await catchTo("finance", finance(serviceKey, fsc.crno))) ?? [] : [];
+  if (nara?.industryError) errors.naraIndustry = nara.industryError;
 
   return {
     bizno: no,

@@ -53,6 +53,10 @@ export function mergeWithSaved(fresh: CorpLookup, saved: CorpLookup | null | und
   };
   take("nts", !!saved.nts, () => { out.nts = saved.nts; });
   take("nara", true, () => { out.nara = saved.nara; });
+  take("naraIndustry", !!out.nara && !!saved.nara && !saved.nara.industryError, () => {
+    out.nara = { ...out.nara!, industries: saved.nara!.industries };
+    delete out.nara.industryError;
+  });
   take("fsc", true, () => { out.fsc = saved.fsc; if (!se.finance) { out.finance = saved.finance; delete out.errors.finance; } });
   take("finance", true, () => { out.finance = saved.finance; });
   take("sanction", saved.sanctions !== undefined, () => { out.sanctions = saved.sanctions; });

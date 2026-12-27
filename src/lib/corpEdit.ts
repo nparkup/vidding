@@ -252,6 +252,9 @@ export function applyCorpEdit(c: CorpLookup, e: CorpEdit | null | undefined, now
         const representative = anyRep ? !!i.rep : !!o?.representative;
         return o ? { ...o, name: i.name || o.name, representative } : { name: i.name, code: i.code, representative };
       });
+      // 고객이 업종을 직접 넣었으면 업종 조회 실패는 더 이상 문제가 아니다
+      delete nara.industryError;
+      delete out.errors.naraIndustry;
     }
     out.nara = nara;
     if (naraEdit) delete out.errors.nara;

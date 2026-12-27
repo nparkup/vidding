@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { accountCall, refreshAccount, useAccount, useAccountRefresh, type AccountMember } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
-import { hasLookupErrors, loadSavedCorp, saveCorp as storeCorp, savedDate, withCompanyName } from "@/lib/bizCorp";
+import { hasLookupErrors, loadSavedCorp, mergeWithSaved, saveCorp as storeCorp, savedDate, withCompanyName } from "@/lib/bizCorp";
 import { applyBizProfile, bizProfileOf, CompanyBasics, CorpPanel, CORP_LOOKUP_ON, fetchCorp, fetchPatentLookup, savedPatentLookup, useCompanyStore } from "@/components/premium/ScorePredictor";
 import { PatentSettings } from "./PatentSettings";
 import type { PatentLookup } from "@/lib/patents";
@@ -67,10 +67,11 @@ export function BusinessSettings() {
     applied.current = "";
     try {
       // 일부 출처 조회에 실패한 채 저장된 결과는 쓰지 않고 새로 조회한다 (일시 오류가 30일 동안 남지 않게)
-      const saved0 = fresh ? null : await loadSavedCorp(no);
+      const prev = await loadSavedCorp(no);
+      const saved0 = fresh ? null : prev;
       if (saved0 && !hasLookupErrors(saved0)) { store.fill(saved0); setLookup({ status: "done", corp: saved0, savedAt: saved0.savedAt }); return; }
       if (!CORP_LOOKUP_ON) { setLookup({ status: "error", msg: "기업 조회 서버에 연결할 수 없습니다. 값은 아래에서 직접 넣어 저장할 수 있습니다." }); return; }
-      const c = withCompanyName(await fetchCorp(no), companyName);
+      const c = withCompanyName(mergeWithSaved(await fetchCorp(no), prev), companyName);
       if (!c.corpName && !c.nts?.registered) setLookup({ status: "error", msg: "조회된 기업 정보가 없습니다. 값은 아래에서 직접 넣어 저장할 수 있습니다." });
       else {
         store.fill(c);

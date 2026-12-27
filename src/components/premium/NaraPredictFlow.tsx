@@ -16,7 +16,7 @@ import { CloseDdayBadge } from "@/components/Badges";
 import { useAccount, useAccountRefresh } from "@/lib/account";
 import { validBizno, type CorpLookup } from "@/lib/corpLookup";
 import { applyCorpEdit, editedKeys, validIndustries } from "@/lib/corpEdit";
-import { isStale, loadSavedCorp, saveCorp, savedDate, withCompanyName } from "@/lib/bizCorp";
+import { isStale, loadSavedCorp, mergeWithSaved, saveCorp, savedDate, withCompanyName } from "@/lib/bizCorp";
 import { corpBlocker, makeListJudge, type ListVerdict } from "@/lib/listEligibility";
 import { won } from "@/lib/format";
 import type { Bid } from "@/lib/types";
@@ -103,7 +103,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
       if (saved && !isStale(saved)) { c = withCompanyName(saved, memberCompany); savedAt = saved.savedAt; }
       else {
         c = await fetchCorp(no);
-        if (mine) c = withCompanyName(c, memberCompany);
+        if (mine) c = withCompanyName(mergeWithSaved(c, saved), memberCompany);
         if (mine) savedAt = (await saveCorp(c))?.savedAt;
       }
       if (!c.corpName && !c.nts?.registered) setLookup({ status: "error", no, msg: "조회된 기업 정보가 없습니다. 회원 정보에 등록한 사업자등록번호가 맞는지 확인해 주세요." });
@@ -392,7 +392,7 @@ export function CorpCard({ corp, blocker, edited }: { corp: CorpLookup; blocker:
       <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
         <div className="min-w-0"><dt className="text-xs text-ink-500">본사 소재지<Edited on={e.has("region")} /></dt><dd className="[overflow-wrap:anywhere]">{n?.region || "조회 안 됨"}</dd></div>
         <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 참여 분야<Edited on={e.has("divisions")} /></dt><dd>{n?.bizDivisions.length ? n.bizDivisions.join(", ") : n ? "정보 없음" : "등록 안 됨"}</dd></div>
-        <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 등록 업종<Edited on={e.has("industries")} /></dt><dd className="[overflow-wrap:anywhere]">{inds.length ? `${inds.slice(0, 3).map((i) => i.name || i.code).join(", ")}${inds.length > 3 ? ` 외 ${inds.length - 3}개` : ""}` : "없음"}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-ink-500">나라장터 등록 업종<Edited on={e.has("industries")} /></dt><dd className="[overflow-wrap:anywhere]">{inds.length ? `${inds.slice(0, 3).map((i) => i.name || i.code).join(", ")}${inds.length > 3 ? ` 외 ${inds.length - 3}개` : ""}` : corp.errors.naraIndustry ? "조회하지 못함" : "없음"}</dd></div>
       </dl>
       {blocker && <p className="mt-3 text-sm font-semibold text-coral">{blocker}</p>}
       {!blocker && corp.errors.nara && <p className="mt-3 text-xs text-ink-500">나라장터 조달업체 정보를 조회하지 못해 업종·지역은 공고를 고른 뒤 다시 확인합니다.</p>}

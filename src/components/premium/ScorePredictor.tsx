@@ -2153,6 +2153,7 @@ export function CorpPanel({ corp, edited }: { corp: CorpLookup; edited?: Set<str
               <p>개업 {nara.openedAt ?? "-"} · 종업원 {nara.employees?.toLocaleString("ko-KR") ?? "-"}명{nara.manufacturer ? ` · ${nara.manufacturer}` : ""}{nara.registeredAt ? ` · 등록 ${nara.registeredAt}` : ""}</p>
               {nara.bizDivisions.length > 0 && <p className="text-ink-500">참여 분야 {nara.bizDivisions.join(", ")}</p>}
               {nara.address && <p className="text-ink-500">{nara.address}</p>}
+              {nara.industryError && nara.industries.length === 0 && <p className="text-ink-500">등록 업종은 조회하지 못했습니다. 잠시 후 다시 조회해 주세요.</p>}
               {nara.industries.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {nara.industries.map((i) => (

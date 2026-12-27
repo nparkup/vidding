@@ -33,8 +33,42 @@ export async function saveCorp(corp: CorpLookup): Promise<SavedCorp | null> {
   } catch { return null; }
 }
 
+/** 활용신청 전인 자료(등록되지 않은 서비스키)는 다시 불러도 같은 결과라 일시 오류로 보지 않는다 */
+const transient = (m: string) => !/등록되지 않은 서비스키/.test(m);
+
 /** 출처 중 하나라도 조회에 실패한 결과 (일시 오류). 저장돼 있어도 다음에 다시 조회한다 */
-export const hasLookupErrors = (c: CorpLookup) => Object.keys(c.errors ?? {}).length > 0;
+export const hasLookupErrors = (c: CorpLookup) => Object.values(c.errors ?? {}).some(transient);
+
+/**
+ * 새로 조회한 결과에서 실패한 출처는 예전에 저장한 결과(그 출처는 성공한 값)로 채운다.
+ * 공공데이터포털(apis.data.go.kr)이 잠깐 통째로 응답하지 않을 때(국세청만 되고 나머지 전부 실패, 2026-12-26·27 확인)
+ * 다시 조회하거나 30일 지나 새로 조회하면서 멀쩡한 저장 결과를 오류로 덮어쓰지 않게 한다.
+ */
+export function mergeWithSaved(fresh: CorpLookup, saved: CorpLookup | null | undefined): CorpLookup {
+  if (!saved || saved.bizno !== fresh.bizno || !hasLookupErrors(fresh)) return fresh;
+  const out: CorpLookup = { ...fresh, errors: { ...fresh.errors }, certs: { ...fresh.certs } };
+  const se = saved.errors ?? {};
+  const take = (src: string, ok: boolean, apply: () => void) => {
+    if (out.errors[src] && !se[src] && ok) { apply(); delete out.errors[src]; }
+  };
+  take("nts", !!saved.nts, () => { out.nts = saved.nts; });
+  take("nara", true, () => { out.nara = saved.nara; });
+  take("naraIndustry", !!out.nara && !!saved.nara && !saved.nara.industryError, () => {
+    out.nara = { ...out.nara!, industries: saved.nara!.industries };
+    delete out.nara.industryError;
+  });
+  take("fsc", true, () => { out.fsc = saved.fsc; if (!se.finance) { out.finance = saved.finance; delete out.errors.finance; } });
+  take("finance", true, () => { out.finance = saved.finance; });
+  take("sanction", saved.sanctions !== undefined, () => { out.sanctions = saved.sanctions; });
+  take("disabledCert", saved.certs?.disabled !== undefined, () => { out.certs = { ...out.certs, disabled: saved.certs?.disabled }; });
+  take("womenCert", saved.certs?.women !== undefined, () => { out.certs = { ...out.certs, women: saved.certs?.women }; });
+  take("directProduction", saved.directProduction !== undefined, () => { out.directProduction = saved.directProduction; });
+  out.corpName = out.nara?.corpName || out.fsc?.corpName || fresh.corpName || saved.corpName;
+  out.ceoName = out.nara?.ceoName || out.fsc?.ceoName || fresh.ceoName || saved.ceoName;
+  out.openedAt = out.nara?.openedAt || out.fsc?.establishedAt || fresh.openedAt || saved.openedAt;
+  out.employees = out.nara?.employees ?? out.fsc?.employees ?? fresh.employees ?? saved.employees;
+  return out;
+}
 
 /** 오래됐거나(30일) 일부 출처 조회에 실패한 저장 결과는 새로 조회한다 */
 export const isStale = (c: SavedCorp) => !c.savedAt || Date.now() - Date.parse(c.savedAt) > STALE_DAYS * 86400e3 || hasLookupErrors(c);

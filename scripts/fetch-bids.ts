@@ -9,6 +9,7 @@ import { flushApiCounts } from "./apiCounter";
 import { dirname, join } from "path";
 import { buildMockBids } from "../src/lib/mock/bids";
 import { fetchAllBidsWithChanges, hasServiceKey } from "../src/lib/nara/client";
+import { waitForDataGoKr } from "../src/lib/net/retry";
 import { dayCacheFull, dayCacheFullAt, dayCacheStats, markDayCacheFull } from "../src/lib/nara/dayCache";
 import { NARA_APIS } from "../src/lib/nara/endpoints";
 import type { NoticeChange } from "../src/lib/noticeChanges";
@@ -147,7 +148,7 @@ async function collectApt(): Promise<{ aptBids?: AptBidsFile; aptChangeItems: No
       for (const [no, v] of stored) if (!en.map.has(no) || v.bids) { en.map.set(no, v); fromR2++; }
       if (fromR2) console.log(`공동주택 응찰 업체 저장소에서 ${fromR2.toLocaleString()}건 더함`);
       aptAn = aptAnalysis(won, en.map);
-      console.log(`입찰 분석(공동주택): 낙찰 ${aptAn.summary.total.toLocaleString()}건, 단지 ${aptAn.summary.agencies.length.toLocaleString()}곳, 응찰 업체 있는 낙찰 ${aptAn.summary.withEntrants.toLocaleString()}건 (이번 조회 ${en.asked}건·실패 ${en.failed}건), 업체 ${aptAn.summary.corps.length.toLocaleString()}곳`);
+      console.log(`입찰 분석(공동주택): 낙찰 ${aptAn.summary.total.toLocaleString()}건, 단지 ${aptAn.summary.agencies.length.toLocaleString()}곳, 응찰 업체 있는 낙찰 ${aptAn.summary.withEntrants.toLocaleString()}건 (이번 조회 ${en.asked}건·실패 ${en.failed}건${en.error ? ` — ${en.error.slice(0, 120)}` : ""}), 업체 ${aptAn.summary.corps.length.toLocaleString()}곳`);
     } catch (e) {
       console.warn("입찰 분석(공동주택) 건너뜀:", e instanceof Error ? e.message : e);
     }
@@ -175,6 +176,8 @@ async function main() {
     console.log("서비스키 없음: 목업 공고 저장");
     return;
   }
+  // 공공데이터포털 연결이 잠깐 끊긴 때 시작하면 첫 호출에서 빌드 전체가 실패한다: 돌아올 때까지 조금 기다린다
+  if (!(await waitForDataGoKr(10 * 60_000))) throw new Error("공공데이터포털에 연결되지 않습니다 (다음 정기 배포 때 다시 받습니다)");
   const full = dayCacheFull();
   const fullAt = dayCacheFullAt();
   console.log(full ? "공고 목록: 전체 받기 (60일 모두 새로 받음)" : `공고 목록: 증분 받기 (오늘·어제와 바뀔 수 있는 날만, 마지막 전체 받기 ${fullAt ? new Date(fullAt + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ") + " KST" : "?"})`);

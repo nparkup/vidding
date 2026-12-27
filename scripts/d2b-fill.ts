@@ -4,10 +4,13 @@
  * 사용: npx tsx --conditions=react-server scripts/d2b-fill.ts [건수=12000] [초=2400]
  */
 import { d2bResults } from "../src/lib/nara/d2b";
+import { waitForDataGoKr } from "../src/lib/net/retry";
 
 (async () => {
   const budget = Number(process.argv[2] ?? 12000);
   const seconds = Number(process.argv[3] ?? 2400);
+  // 공공데이터포털 연결이 끊긴 때면 조금 기다리고, 그래도 안 되면 이번 실행은 건너뛴다 (채우기라 다음 실행이 이어 받는다)
+  if (!(await waitForDataGoKr(5 * 60_000))) { console.log("국방전자조달 순위 채우기: 공공데이터포털 연결이 안 되어 이번 실행은 건너뜀"); return; }
   const t = Date.now();
   const r = await d2bResults(budget, seconds);
   const ranked = r.results.filter((x) => x.ranks.length).length;

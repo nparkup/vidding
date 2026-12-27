@@ -1,0 +1,16 @@
+name: corp-probe (임시)
+on:
+  push:
+    branches: [claude/project-thread-mjpyit]
+    paths: [".github/workflows/corp-probe.yml", "scripts/tmp/corp-probe.ts"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npx -y tsx scripts/tmp/corp-probe.ts
+        env:
+          KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}

@@ -3,7 +3,7 @@
  * 사용: DATA_GO_KR_SERVICE_KEY=... npx tsx --conditions=react-server scripts/fetch-bids.ts data/bids.json
  * 키가 없으면 목업 데이터를 저장한다. 키가 있는데 수집에 실패하면 종료 코드 1 (이전 배포 유지).
  */
-import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "fs";
 // 공공데이터포털 호출 수 (관리자 화면 API 사용량). 다른 모듈보다 먼저 불러 전역 fetch를 감싼다
 import { flushApiCounts } from "./apiCounter";
 import { dirname, join } from "path";
@@ -177,7 +177,11 @@ async function main() {
     return;
   }
   // 공공데이터포털 연결이 잠깐 끊긴 때 시작하면 첫 호출에서 빌드 전체가 실패한다: 돌아올 때까지 조금 기다린다
-  if (!(await waitForDataGoKr(10 * 60_000))) throw new Error("공공데이터포털에 연결되지 않습니다 (다음 정기 배포 때 다시 받습니다)");
+  // 러너(IP)에 따라 연결이 안 되는 때가 있어 오래 기다리지 않고, 워크플로가 새 러너로 다시 돌린다 (pages.yml unreachable)
+  if (!(await waitForDataGoKr(3 * 60_000))) {
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "unreachable=1\n");
+    throw new Error("공공데이터포털에 연결되지 않습니다 (새 러너로 다시 실행하거나 다음 정기 배포 때 받습니다)");
+  }
   const full = dayCacheFull();
   const fullAt = dayCacheFullAt();
   console.log(full ? "공고 목록: 전체 받기 (60일 모두 새로 받음)" : `공고 목록: 증분 받기 (오늘·어제와 바뀔 수 있는 날만, 마지막 전체 받기 ${fullAt ? new Date(fullAt + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ") + " KST" : "?"})`);

@@ -28,8 +28,8 @@ export const jitter = (ms: number) => ms + Math.floor(Math.random() * Math.min(1
 
 /**
  * 공공데이터포털에 연결될 때까지 기다린다 (빌드·정기 수집 시작 전). 키 없이 불러 아무 응답이나 오면 연결된 것으로 본다.
- * 2026-12-27 실측: 해외(GitHub Actions·Cloudflare)에서 apis.data.go.kr 연결이 50분 가까이 안 되다가 돌아왔다.
- * 그동안 시작한 수집은 첫 호출에서 실패했으므로, 시작 전에 maxMs 까지 30초마다 확인한다. 돌아오지 않으면 false.
+ * 2026-12-27 실측: GitHub 러너에서 apis.data.go.kr 연결이 수십 분 안 되는 때가 있는데, 같은 시각 다른 러너(IP)는 연결됐다.
+ * 그래서 시작 전에 maxMs 까지만 30초마다 확인하고, 돌아오지 않으면 false (Pages 는 새 러너로 다시 실행한다).
  */
 export async function waitForDataGoKr(maxMs = 10 * 60_000, log: (s: string) => void = console.log): Promise<boolean> {
   const started = Date.now();
@@ -40,7 +40,7 @@ export async function waitForDataGoKr(maxMs = 10 * 60_000, log: (s: string) => v
       return true;
     } catch (e) {
       if (Date.now() - started > maxMs) { log(`공공데이터포털 연결 안 됨: ${Math.round(maxMs / 60_000)}분 기다렸으나 돌아오지 않음`); return false; }
-      if (i === 0) log(`공공데이터포털 연결 안 됨 (${(e as Error).message}): 30초마다 다시 확인 (최대 ${Math.round(maxMs / 60_000)}분)`);
+      if (i === 0) log(`공공데이터포털 연결 안 됨 (${(e as Error).message} ${(e as { cause?: { code?: string } }).cause?.code ?? ""}): 30초마다 다시 확인 (최대 ${Math.round(maxMs / 60_000)}분)`);
       await sleep(30_000);
     }
   }

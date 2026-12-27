@@ -11,16 +11,19 @@ async function sample(): Promise<{ no: string; tag: string }[]> {
   const fmt = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
   const bgn = new Date(end.getTime() - 20 * 86400e3);
   for (const op of ["Servc", "Cnstwk", "Thng"]) {
-    const u = `https://apis.data.go.kr/1230000/as/ScsbidInfoService/getScsbidListSttus${op}?serviceKey=${KEY}&type=json&pageNo=1&numOfRows=60&inqryDiv=1&inqryBgnDt=${fmt(bgn)}0000&inqryEndDt=${fmt(end)}2359`;
+    const u = `https://apis.data.go.kr/1230000/as/ScsbidInfoService/getScsbidListSttus${op}?${new URLSearchParams({ serviceKey: KEY, type: "json", pageNo: "1", numOfRows: "200", inqryDiv: "1", inqryBgnDt: `${fmt(bgn)}0000`, inqryEndDt: `${fmt(end)}2359` })}`;
     try {
-      const j = await (await fetch(u)).json() as { response?: { body?: { items?: { bidwinnrBizno?: string }[] } } };
+      const txt = await (await fetch(u)).text();
+      let j: { response?: { header?: unknown; body?: { items?: { bidwinnrBizno?: string }[] } } } = {};
+      try { j = JSON.parse(txt); } catch { console.log("sample nonjson", op, txt.slice(0, 200)); }
+      console.log("sample", op, JSON.stringify(j.response?.header), (j.response?.body?.items ?? []).length);
       const seen = new Set(out.map((x) => x.no));
       let k = 0;
       for (const it of j.response?.body?.items ?? []) {
         const no = (it.bidwinnrBizno ?? "").replace(/\D/g, "");
         if (no.length !== 10 || seen.has(no)) continue;
         seen.add(no); out.push({ no, tag: `낙찰업체(${op})` });
-        if (++k >= 12) break;
+        if (++k >= 14) break;
       }
     } catch (e) { console.log("sample fail", op, (e as Error).message); }
   }

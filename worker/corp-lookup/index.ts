@@ -67,7 +67,7 @@ import { handlePayWebhook } from "./payments";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
 export { Metrics } from "./metrics";
 import { purgeRetained, runBackup, type BBucket } from "./backup";
-import { netKey, overLimit, readBodyCapped, sameText, takeAiBudget, takeDaily, withSecurityHeaders, type RateLimiter } from "./security";
+import { netKey, overLimit, readBodyCapped, sameText, takeAiBudget, takeDaily, withSecurityHeaders, type RateLimiter, jobKey } from "./security";
 import { keyringOf, readSealState, sealBucket, sealExisting, type Keyring } from "./sealed";
 import { purgePredictions, type PredBucket } from "./predsave";
 import { industryCandidates, industryName } from "../../src/lib/industryCodes";
@@ -425,7 +425,9 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const q = new URL(req.url).searchParams;
       const gated = MEMBER_ONLY.some((k) => q.has(k)) && !(q.has("awardmeta") && !q.has("awards"));
       if (gated) {
-        const g = await memberGate(req, env);
+        // 맞춤 공고 메일 작업(scripts/mail/daily.ts)은 회원 로그인이 없으므로 작업 키로 낙찰 기록만 읽는다
+        const mailJob = q.has("awards") && req.headers.has("X-Mail-Key") && sameText(await jobKey(env, "mail"), req.headers.get("X-Mail-Key") ?? "");
+        const g = mailJob ? null : await memberGate(req, env);
         if (g) return json(g.body, g.status, { "Cache-Control": "no-store" });
       } else if (q.has("corps") || (q.has("bizno") && !q.has("perf"))) {
         // 비회원 업체 검색·사업자번호 조회는 가입 화면에서 쓰므로 열어 두되, 로그인류와 같은 좁은 한도로 센다
@@ -587,7 +589,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
     }
     if (sp.has("health")) {
       // 이상 접근·장애 알림용 최근 1시간 숫자 (.github/workflows/alerts.yml 이 매시 부른다). 숫자만 돌려주고, 관리자 비밀번호에서 만든 키가 있어야 한다
-      const want = env.ADMIN_PASSWORD ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`bidmate-health:${env.ADMIN_PASSWORD}`))), (x) => x.toString(16).padStart(2, "0")).join("") : "";
+      const want = await jobKey(env, "health");
       if (!sameText(want, req.headers.get("X-Health-Key") ?? "")) return json({ error: "권한이 없습니다." }, 403);
       if (!env.METRICS) return json({ error: "off" }, 503);
       const since = Date.now() - 3600_000;

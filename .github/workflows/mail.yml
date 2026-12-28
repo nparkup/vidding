@@ -53,6 +53,7 @@ jobs:
         id: api
         env:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          MEMBER_KEY: ${{ secrets.MEMBER_KEY }}
           CORP_API_URL: ${{ vars.CORP_API_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -64,7 +65,9 @@ jobs:
             [ -n "$sub" ] && url="https://bidmate-corp-lookup.$sub.workers.dev"
           fi
           [ -z "$url" ] && { echo "중계 서버 주소 없음"; exit 1; }
-          key=$(printf '%s' "bidmate-mail:$ADMIN_PASSWORD" | sha256sum | cut -d' ' -f1)
+          # Worker security.ts jobKey 와 같은 식
+          MEMBER_KEY="${MEMBER_KEY#"${MEMBER_KEY%%[![:space:]]*}"}"; MEMBER_KEY="${MEMBER_KEY%"${MEMBER_KEY##*[![:space:]]}"}"
+          key=$(printf '%s' "bidmate-mail:$ADMIN_PASSWORD${MEMBER_KEY:+:$MEMBER_KEY}" | sha256sum | cut -d' ' -f1)
           echo "::add-mask::$key"
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "key=$key" >> "$GITHUB_OUTPUT"

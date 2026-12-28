@@ -309,9 +309,12 @@ export async function cancelWithdraw(bucket: AdminBucket, rec: Rec): Promise<Rec
 
 /** 화면에 돌려줄 가입 정보 (비밀번호 해시·관리 메모는 빼고) */
 export function publicMember(rec: Rec) {
-  const { auth, memo: _memo, social: _social, ...rest } = rec;
+  const { auth, memo: _memo, social: _social, limit, ...rest } = rec;
   void _memo; void _social;
-  return { ...rest, id: memberId(rec), social: socialView(rec), login: auth ? { email: auth.email, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp, hasPassword: !!auth.pw } : null };
+  // 이용 한도에 붙은 관리자 메모도 회원에게 보내지 않는다
+  const { memo: _limitMemo, ...lim } = (limit ?? {}) as Record<string, unknown>;
+  void _limitMemo;
+  return { ...rest, ...(limit ? { limit: lim } : {}), id: memberId(rec), social: socialView(rec), login: auth ? { email: auth.email, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp, hasPassword: !!auth.pw } : null };
 }
 
 /** 관리자 화면용: 비밀번호 해시만 빼고 로그인 여부를 붙인다 */

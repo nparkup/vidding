@@ -1,11 +1,11 @@
 /**
  * 맞춤 공고 메일 (src/lib/mailing.ts, scripts/mail/daily.ts, .github/workflows/mail.yml).
  *
- * - ?mailing=list  : 메일을 받을 회원 목록. 관리자 비밀번호에서 만든 키(X-Mail-Key)가 있어야 답한다 (메일 작업만 부른다).
+ * - ?mailing=list  : 메일을 받을 회원 목록. 작업 키(X-Mail-Key, security.ts jobKey)가 있어야 답한다 (메일 작업만 부른다).
  *                    수신 동의(agreeMail)한 회원. 이메일·사업자번호(낙찰 유사 공고용)·회원명·사업자명·설정과 수신 거부 주소만 돌려준다
  * - ?mailoff=회원ID.서명 : 메일 아래 '수신 거부' 링크. 열면 확인 화면, 버튼(POST)을 누르면 로그인 없이 그 회원의 수신 동의만 끈다 (동의 철회 시각을 남김)
  */
-import { sameText } from "./security";
+import { jobKey, sameText } from "./security";
 import { mailOffSig, memberId, MEMBER_ID, type AccountEnv } from "./account";
 import type { AdminBucket } from "./admin";
 import { parseKeywords } from "../../src/lib/keywords";
@@ -14,8 +14,6 @@ import { cleanIndustries, cleanRegions } from "../../src/lib/mailPrefs";
 type Json = (body: unknown, status?: number, extra?: Record<string, string>) => Response;
 type Rec = Record<string, unknown> & { id?: string; bizno?: string; email?: string; status?: string; auth?: { email?: string } };
 
-const enc = new TextEncoder();
-const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const noStore = { "Cache-Control": "no-store" };
 
@@ -25,12 +23,7 @@ async function readJson(bucket: AdminBucket, key: string): Promise<Rec | null> {
   try { return JSON.parse(new TextDecoder().decode(await o.arrayBuffer())) as Rec; } catch { return null; }
 }
 
-/** 메일 작업 키 = sha256("bidmate-mail:" + 관리자 비밀번호). alerts.yml 의 health 키와 같은 방식 */
-async function mailKey(env: { ADMIN_PASSWORD?: string }): Promise<string> {
-  return env.ADMIN_PASSWORD ? hex(await crypto.subtle.digest("SHA-256", enc.encode(`bidmate-mail:${env.ADMIN_PASSWORD}`))) : "";
-}
-
-export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASSWORD?: string }, json: Json): Promise<Response> {
+export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASSWORD?: string; MEMBER_KEY?: string }, json: Json): Promise<Response> {
   const url = new URL(req.url);
   const sp = url.searchParams;
   const bucket = env.AWARDS as unknown as AdminBucket | undefined;
@@ -58,7 +51,7 @@ export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASS
   }
 
   // ?mailing=list
-  const want = await mailKey(env);
+  const want = await jobKey(env, "mail");
   if (!sameText(want, req.headers.get("X-Mail-Key") ?? "")) return json({ error: "권한이 없습니다." }, 403, noStore);
   const keys: string[] = [];
   let cursor: string | undefined;

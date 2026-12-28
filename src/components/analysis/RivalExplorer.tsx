@@ -100,7 +100,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
       saveSrc(src, next); setSaved(next);
     } catch { setErr("조회 실패"); } finally { setLoading(false); }
   }
-  const go = (no: string, hint?: string) => (other ? lookSrc(no, hint) : look(no, hint));
+  const go = (no: string, hint?: string) => (other ? lookSrc(no, hint) : look(no));
 
   /** 마이페이지 우리 회사 진단: 회원 사업자번호로 조회만 하고 이 브라우저에는 아무것도 남기지 않는다 */
   async function lookFixed(no: string) {
@@ -108,16 +108,17 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
     try { setData(await fetchAwards(no)); } catch (e) { setErr(e instanceof Error ? e.message : "조회 실패"); } finally { setLoading(false); }
   }
 
-  async function look(no: string, hint?: string) {
+  async function look(no: string) {
     const n = normalizeBizno(no);
     if (!validBizno(n)) { setErr("사업자등록번호 10자리를 확인해 주세요."); return; }
     setErr(""); setLoading(true); setBizno(n); setData(null);
     try {
       const j = await fetchAwards(n);
       setData(j);
-      // 낙찰 기록이 없으면 고른 이름이나 전에 저장한 이름을 그대로 둔다
-      const name = (j.wins[0] ? winnerName(j.wins) : "") || hint || loadSaved(mode).find((s) => s.bizno === n)?.name || "";
-      const next = [{ bizno: n, name }, ...loadSaved(mode).filter((s) => s.bizno !== n)];
+      // 관심 업체 목록에는 공개된 낙찰 자료에 있는 번호와 이름만 남긴다. 넣은 번호(회원의 번호일 수 있다)는 적지 않으므로, 낙찰이 없는 업체는 남지 않는다
+      const hit = j.wins.flatMap((w) => w.top).find((t) => t.bizno === n);
+      if (!hit) return;
+      const next = [{ bizno: hit.bizno, name: winnerName(j.wins) || hit.name }, ...loadSaved(mode).filter((s) => s.bizno !== n)];
       save(mode, next); setSaved(next);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "조회 실패");
@@ -166,7 +167,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
         {other
           ? <SrcCorpSearch id="rival-no" src={src as OtherSrc} label={`${srcLabel(src)} 경쟁사 기업명`} value={input} onChange={setInput} onPick={(cid, name) => lookSrc(cid, name)} busy={loading} />
           : <CorpSearch id="rival-no" label={mode === "mine" ? "우리 회사 사업자등록번호 또는 기업명" : "경쟁사 사업자등록번호 또는 기업명"}
-          value={input} onChange={setInput} onBizno={(no, name) => look(no, name)} busy={loading} />}
+          value={input} onChange={setInput} onBizno={(no) => look(no)} busy={loading} />}
         {err && <p className="mt-2 text-sm text-coral">{err}</p>}
         <p className="mt-2 text-xs leading-relaxed text-ink-500">{other ? `${srcLabel(src)} ${src === "apt" ? "낙찰·응찰 업체" : "개찰 상위 5위에 든 업체"} 이름으로 찾습니다. 조회한 업체는 관심 업체로 이 브라우저에 남습니다.` : mode === "mine" ? "기업명으로 찾으면 같은 이름 업체를 사업자번호와 함께 보여 드립니다. 고른 번호는 이 브라우저에만 남아 다음에 바로 진단합니다." : "기업명으로 찾으면 같은 이름 업체를 사업자번호와 함께 보여 드립니다. 조회한 업체는 관심 업체로 이 브라우저에 남습니다. 공고 상세의 참가 예상 기업이나 개찰 순위에 나온 업체를 넣어 보세요."}</p>
         <AnalysisUsageIntro className="mt-3" />

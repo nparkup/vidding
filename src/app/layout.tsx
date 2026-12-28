@@ -39,6 +39,8 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESC, images: [OG_IMAGE.url] },
 };
 
+const BOT_TRAP = process.env.NEXT_PUBLIC_CORP_API ? `${process.env.NEXT_PUBLIC_CORP_API.replace(/\/+$/, "")}/archive/bid-list` : "";
+
 /** 다른 사이트가 이 화면을 투명한 틀(iframe)에 넣고 클릭을 가로채지 못하게: 틀 안에서 열리면 내용을 감추고 원래 주소로 빠져나온다 */
 const frameGuard = `if(self!==top){document.documentElement.style.display="none";try{top.location=self.location.href}catch(e){}}`;
 
@@ -55,6 +57,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <PageBeacon />
         <IpGate />
+        {/* 로봇 함정: 사람에게는 보이지 않고 읽어 주기·키보드로도 닿지 않는 링크. robots.txt 로 금지한 주소라 따라오면 규칙을 어긴 수집 로봇이다 (worker botguard.ts) */}
+        {BOT_TRAP && <a href={BOT_TRAP} rel="nofollow noopener" tabIndex={-1} aria-hidden="true" hidden>bid list archive</a>}
       </body>
     </html>
   );

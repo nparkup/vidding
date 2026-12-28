@@ -20,8 +20,10 @@ export function IpGate() {
     const api = process.env.NEXT_PUBLIC_CORP_API;
     if (!api || path?.startsWith("/admin")) return;
     try { if (Date.now() - Number(sessionStorage.getItem(OK_KEY) || 0) < OK_MS) return; } catch { /* 무시 */ }
+    // 자동 조종 브라우저(셀레니움·플레이라이트 등)는 이 값이 켜져 있다. 사람이 쓰는 브라우저에서는 꺼져 있다 (worker botguard.ts)
+    const auto = navigator.webdriver === true;
     let gone = false;
-    fetch(`${api}?ipcheck=1`, { cache: "no-store" })
+    fetch(`${api}?ipcheck=${auto ? "auto" : "1"}`, { cache: "no-store" })
       .then(async (r) => {
         const j = (await r.json().catch(() => ({}))) as { blocked?: boolean; code?: string };
         if (gone) return;

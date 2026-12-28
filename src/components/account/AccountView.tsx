@@ -8,6 +8,7 @@ import { daysBetween, kstToday, nextDay } from "@/lib/usagePeriod";
 import { useSiteConfig } from "@/lib/siteConfig";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { SocialLinksCard } from "@/components/account/SocialLinksCard";
+import { PW_HINT, pwProblem } from "@/lib/password";
 
 const bizFmt = (n: string) => `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`;
 const day = (d: string) => `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
@@ -226,6 +227,8 @@ function PasswordForm({ hasPw }: { hasPw: boolean }) {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
+    const bad = pwProblem(String(f.get("next") ?? ""));
+    if (bad) { setMsg({ ok: false, t: bad }); return; }
     if (f.get("next") !== f.get("next2")) { setMsg({ ok: false, t: "새 비밀번호 확인이 맞지 않습니다." }); return; }
     setBusy(true);
     setMsg(null);
@@ -245,7 +248,7 @@ function PasswordForm({ hasPw }: { hasPw: boolean }) {
         <div><label className="label" htmlFor="p-new">새 비밀번호</label><input id="p-new" name="next" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
         <div><label className="label" htmlFor="p-new2">새 비밀번호 확인</label><input id="p-new2" name="next2" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
       </div>
-      <p className="mt-2 text-xs text-ink-400">영문과 숫자를 함께 넣어 8자 이상.</p>
+      <p className="mt-2 text-xs text-ink-400">{PW_HINT}.</p>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
       <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "저장하는 중…" : hasPw ? "비밀번호 변경" : "비밀번호 정하기"}</button>
     </form>

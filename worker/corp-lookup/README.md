@@ -68,3 +68,8 @@ Worker는 그 기간을 7일 단위로 다시 쪼개 조달청 낙찰정보서�
 - 하루 한도: `takeDaily`. 회원 조회 2,000·새 판독 300(`AI_MEMBER_DAILY`)·저장 2,000·예측 저장 300, 비회원 공공데이터 조회 합계 20,000(`ANON_DATA_DAILY`), 판독 전체 1,500.
 - 관리자 토큰은 로그인한 브라우저의 HttpOnly 쿠키(`__Host-bm_a`)와 짝이 맞아야 통한다. 간편 로그인도 시작한 브라우저(`__Host-bm_o`)에서만 끝낼 수 있다.
 - 사이트 화면의 보안 정책(CSP)은 `scripts/csp.mjs` 가 빌드 뒤에 넣는다. 새 외부 스크립트·서버를 쓰면 그 목록에 더한다.
+
+## 로봇 자동 차단
+
+- 숨은 함정 주소, 자동 조종 브라우저, 가짜 검색 로봇, 크롬 흉내, 오래 이어진 과다 요청을 찾으면 IP를 7일(다시 걸리면 30일) 막는다 (`botguard.ts`). 관리자 화면 > 접속 차단에서 보고 푼다.
+- 저장소 Secrets `CF_FIREWALL_TOKEN`(선택, bidmatrix.co.kr 존의 Zone 읽기·Firewall Services 편집)을 넣고 corp-worker.yml 을 돌리면 Cloudflare 앞단에서도 막는다.

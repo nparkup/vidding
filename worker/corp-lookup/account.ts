@@ -51,6 +51,7 @@ import { TRIAL_LIMIT_ENABLED } from "../../src/lib/trialLimit";
 import { clearTry, overLimit, sameText, takeDaily, takeTry, turnstileCheck, type RateLimiter } from "./security";
 import type { MetricsNs } from "./metrics";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
+import { pwProblem } from "../../src/lib/password";
 import { cleanBizProfile } from "../../src/lib/bizProfile";
 import { assessKey } from "../../src/lib/awards/assessShard";
 import { cleanIndustries, cleanRegions } from "../../src/lib/mailPrefs";
@@ -171,13 +172,6 @@ const putJson = (bucket: AdminBucket, key: string, v: unknown) => bucket.put(key
 
 export const normEmail = (e: string) => e.trim().toLowerCase();
 export const emailKey = async (email: string) => `auth/email/${await sha(`bidmate-email:${normEmail(email)}`)}.json`;
-
-/** 비밀번호 규칙: 8~64자, 영문과 숫자를 모두 */
-export function pwProblem(pw: string): string {
-  if (pw.length < 8 || pw.length > 64) return "비밀번호는 8자 이상 64자 이하로 정해 주세요.";
-  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return "비밀번호에 영문과 숫자를 함께 넣어 주세요.";
-  return "";
-}
 
 export async function hashPassword(pw: string, iter = PBKDF2_ITER, salt?: Uint8Array): Promise<PwHash> {
   const s = salt ?? crypto.getRandomValues(new Uint8Array(16));
@@ -358,9 +352,9 @@ export async function issueTempPassword(bucket: AdminBucket, id: string): Promis
   return { temp };
 }
 
-/** 임시 비밀번호: 헷갈리는 글자(0·O·1·l·I)를 뺀 영문+숫자 10자 */
+/** 임시 비밀번호: 헷갈리는 글자(0·O·1·l·I)를 뺀 영문+숫자+특수문자 10자 */
 export function makeTempPassword(): string {
-  const abc = "abcdefghjkmnpqrstuvwxyz23456789";
+  const abc = "abcdefghjkmnpqrstuvwxyz23456789!@#$%*?";
   let temp = "";
   while (pwProblem(temp)) temp = Array.from(crypto.getRandomValues(new Uint8Array(10)), (x) => abc[x % abc.length]).join("");
   return temp;

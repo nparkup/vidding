@@ -22,6 +22,7 @@ import { TrialN } from "@/components/Cfg";
 import { OrLine, SocialButtons } from "@/components/account/SocialButtons";
 import { useSocialProviders } from "@/lib/social";
 import { savedAdminToken, useIsAdmin } from "@/lib/adminSession";
+import { PW_HINT, pwProblem } from "@/lib/password";
 
 const SIZES = [
   ["0-100000000", "1억 이하"],
@@ -73,7 +74,8 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
     if (!f.get("agreePrivacy")) { setMsg("개인정보 수집·이용에 동의해 주세요."); return; }
     const password = String(f.get("password") ?? "");
     if (SIGNUP_API) {
-      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) { setMsg("비밀번호는 영문과 숫자를 함께 넣어 8자 이상으로 정해 주세요."); return; }
+      const bad = pwProblem(password);
+      if (bad) { setMsg(bad); return; }
       if (password !== f.get("password2")) { setMsg("비밀번호 확인이 맞지 않습니다."); return; }
     }
     // 가입 버튼을 누르면 자동 입력 방지 확인 창을 띄우고, 통과하면 바로 가입을 보낸다
@@ -211,7 +213,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
               <div className="sm:col-span-2"><label className="label" htmlFor="email">이메일 * <span className="font-normal text-ink-300">(로그인 아이디)</span></label><input id="email" name="email" type="email" required autoComplete="username" maxLength={120} className="input" placeholder="안내를 받고 로그인할 이메일" /></div>
               {!action && (
                 <>
-                  <div><label className="label" htmlFor="password">비밀번호 *</label><input id="password" name="password" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" placeholder="영문+숫자 8자 이상" /></div>
+                  <div><label className="label" htmlFor="password">비밀번호 *</label><input id="password" name="password" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" placeholder={PW_HINT} /></div>
                   <div><label className="label" htmlFor="password2">비밀번호 확인 *</label><input id="password2" name="password2" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
                 </>
               )}

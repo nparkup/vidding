@@ -286,6 +286,15 @@ jobs:
         run: |
           if [ -z "$ADMIN_GITHUB_TOKEN" ]; then echo "ADMIN_GITHUB_TOKEN 없음: 공개 API로 읽습니다"; exit 0; fi
           printf '%s' "$ADMIN_GITHUB_TOKEN" | npx --yes wrangler@4.40.0 secret put GITHUB_TOKEN
+      # 선택: 자동 차단한 로봇 IP를 Cloudflare 앞단에서도 막는다 (botguard.ts). 권한은 bidmatrix.co.kr 존의 Zone 읽기·Firewall Services 편집만
+      - name: 방화벽 토큰을 Worker 비밀값으로 저장
+        if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+        working-directory: worker/corp-lookup
+        env:
+          CF_FIREWALL_TOKEN: ${{ secrets.CF_FIREWALL_TOKEN }}
+        run: |
+          if [ -z "$CF_FIREWALL_TOKEN" ]; then echo "CF_FIREWALL_TOKEN 없음: 로봇 자동 차단은 조회 서버와 사이트 화면에서만 합니다"; exit 0; fi
+          printf '%s' "$CF_FIREWALL_TOKEN" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put CF_FIREWALL_TOKEN
       - name: 수집 예약 토큰을 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup

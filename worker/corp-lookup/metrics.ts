@@ -9,7 +9,9 @@
  * - log: 최근 요청 3,000건(경로·상태·처리 시간·나라·IP 앞자리). 30일 지나면 지운다
  * - audit: 관리자 로그인·변경 기록 (IP 앞자리만)
  *
- * IP는 앞 세 자리(IPv4 a.b.c.*, IPv6 앞 세 묶음)만 남긴다. 이름·연락처 같은 개인 정보는 여기에 쓰지 않는다.
+ * - bots: 자동 차단한 로봇 IP (botguard.ts). 막으려면 전체 주소가 필요해 여기만 전체 IP를 둔다. 차단이 끝나고 90일 뒤 지운다
+ *
+ * 그 밖의 IP는 앞 세 자리(IPv4 a.b.c.*, IPv6 앞 세 묶음)만 남긴다. 이름·연락처 같은 개인 정보는 여기에 쓰지 않는다.
  */
 
 export interface Hit { kind: string; key: string; n?: number }
@@ -49,6 +51,7 @@ export class Metrics {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS audit (ts INTEGER, action TEXT, detail TEXT, ip TEXT)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS salt (day TEXT PRIMARY KEY, v TEXT)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS tries (key TEXT PRIMARY KEY, n INTEGER, until INTEGER)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS bots (ip TEXT PRIMARY KEY, state TEXT, why TEXT, ua TEXT, country TEXT, org TEXT, path TEXT, first INTEGER, last INTEGER, until INTEGER, times INTEGER, hits INTEGER, cf TEXT)`);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -98,6 +101,12 @@ export class Metrics {
       this.sql.exec(`INSERT INTO hits (day, kind, key, n) VALUES (?, 'quota', ?, 1) ON CONFLICT (day, kind, key) DO UPDATE SET n = n + 1`, day, key);
       return out({ ok: true, n: cur + 1 });
     }
+    if (url.pathname === "/bots") {
+      // 자동 차단 (botguard.ts). all=1 이면 관리자 화면용 전체 기록
+      if (url.searchParams.get("all") === "1") return out({ rows: this.sql.exec(`SELECT * FROM bots ORDER BY last DESC LIMIT 2000`).toArray() });
+      return out({ ips: this.sql.exec(`SELECT ip FROM bots WHERE state = 'block' AND until > ?`, Date.now()).toArray().map((r) => String(r.ip)) });
+    }
+    if (req.method === "POST" && url.pathname.startsWith("/bot")) return out(this.bot(url.pathname, (await req.json()) as Record<string, unknown>));
     if (req.method === "POST" && url.pathname === "/try") {
       // 비밀번호·인증 코드 시도 횟수 (security.ts takeTry). 확인하기 '전에' 한 번을 먼저 쓰므로 동시에 여러 번 보내도 max 번까지만 확인된다
       const b = (await req.json()) as { key?: string; max?: number; ms?: number; clear?: boolean };
@@ -121,6 +130,45 @@ export class Metrics {
       return out({ rows: this.sql.exec(`SELECT bizno, last, n FROM seen`).toArray() });
     }
     return new Response("not found", { status: 404 });
+  }
+
+  /** 로봇 신호 적기(/bot)·막힌 요청 수(/bot-hit)·풀어 주기(/bot-free)·존 규칙 번호(/bot-cf) */
+  private bot(path: string, b: Record<string, unknown>): Record<string, unknown> {
+    const now = Date.now();
+    const t = (v: unknown, n: number) => String(v ?? "").slice(0, n);
+    const ip = t(b.ip, 60);
+    if (!ip) return { blocked: false };
+    if (path === "/bot-hit") { this.sql.exec(`UPDATE bots SET hits = hits + ?, last = ? WHERE ip = ?`, Math.round(Number(b.n) || 0), now, ip); return { ok: true }; }
+    if (path === "/bot-cf") { this.sql.exec(`UPDATE bots SET cf = ? WHERE ip = ?`, t(b.cf, 64), ip); return { ok: true }; }
+    if (path === "/bot-free") {
+      const until = now + Math.max(0, Number(b.ms) || 0);
+      this.sql.exec(`INSERT INTO bots (ip, state, why, ua, country, org, path, first, last, until, times, hits, cf) VALUES (?, 'free', ?, '', '', '', '', ?, ?, ?, 0, 0, '') ON CONFLICT (ip) DO UPDATE SET state = 'free', until = excluded.until, why = CASE WHEN excluded.why = '' THEN why ELSE excluded.why END`, ip, t(b.why, 10), now, now, until);
+      return { ok: true };
+    }
+    if (path !== "/bot") return { ok: false };
+    const row = this.sql.exec(`SELECT state, until, times FROM bots WHERE ip = ?`, ip).toArray()[0];
+    if (row && Number(row.until) > now) return { blocked: row.state === "block" };
+    const why = t(b.why, 10);
+    const need = Math.max(1, Number(b.need) || 1);
+    if (need > 1) {
+      const key = `bot:${why}:${ip}`;
+      const cur = this.sql.exec(`SELECT n, until FROM tries WHERE key = ?`, key).toArray()[0];
+      const live = !!cur && Number(cur.until) > now;
+      const n = (live ? Number(cur!.n) : 0) + 1;
+      if (n < need) {
+        this.sql.exec(`INSERT INTO tries (key, n, until) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET n = excluded.n, until = excluded.until`, key, n, live ? Number(cur!.until) : now + 3600_000);
+        return { blocked: false };
+      }
+      this.sql.exec(`DELETE FROM tries WHERE key = ?`, key);
+    }
+    const times = Number(row?.times ?? 0) + 1;
+    this.sql.exec(
+      `INSERT INTO bots (ip, state, why, ua, country, org, path, first, last, until, times, hits, cf) VALUES (?, 'block', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '')
+       ON CONFLICT (ip) DO UPDATE SET state = 'block', why = excluded.why, ua = excluded.ua, country = excluded.country, org = excluded.org, path = excluded.path, last = excluded.last, until = excluded.until, times = excluded.times`,
+      ip, why, t(b.ua, 300), t(b.country, 4), t(b.org, 80), t(b.path, 60), now, now, now + (times > 1 ? 30 : 7) * 86400_000, times);
+    // 존 규칙이 남아 있는 줄은 먼저 존에서 빼야 하므로 지우지 않는다
+    this.sql.exec(`DELETE FROM bots WHERE until < ? AND cf = ''`, now - 90 * 86400_000);
+    return { blocked: true, fresh: true };
   }
 
   /** 그날만 쓰는 무작위 값 (순 방문 브라우저 해시용) */

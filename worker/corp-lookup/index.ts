@@ -60,6 +60,7 @@ import { rankFiles } from "../../src/lib/nara/attachText";
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
 import { handleAdmin, readSiteConfig } from "./admin";
 import { matchRule, readIpRules } from "./ipblock";
+import { TRAP_PATH, botBlocked, floodMinute, headerSign, reportBot, syncZone, trapSprung } from "./botguard";
 import { handleAccount, handleOAuthCallback, memberOfToken, memberId, processDueWithdrawals, tokenOf } from "./account";
 import { purgeOAuth } from "./oauth";
 import { handlePayWebhook } from "./payments";
@@ -134,6 +135,8 @@ interface Env {
   AI_MEMBER_DAILY?: string;
   /** 비회원이 하루에 새로 부를 수 있는 공공데이터포털 조회 수 (모두 합쳐, 기본 20000). 회원 몫의 호출 한도를 남겨 둔다 */
   ANON_DATA_DAILY?: string;
+  /** Cloudflare 존 방화벽 토큰 (선택, 비밀값). 있으면 자동 차단 IP를 사이트 앞단에서도 막는다 (botguard.ts) */
+  CF_FIREWALL_TOKEN?: string;
   /** 로그인 쿠키 도메인 (wrangler.toml). 있으면 workers.dev 주소를 닫는다 */
   COOKIE_SITE?: string;
   PRESENCE?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request | string): Promise<Response> } };
@@ -277,6 +280,8 @@ export default {
     const bucket = env.AWARDS!;
     const sealRaw = raw as unknown as Parameters<typeof sealExisting>[0];
     if (ev.cron === HOURLY_CRON) {
+      // 기한이 지난 자동 차단을 Cloudflare 존에서 빼고, 넣지 못한 것을 다시 넣는다 (botguard.ts)
+      ctx.waitUntil(syncZone(env.METRICS, env).catch(() => undefined));
       if (!ring.current) return;
       ctx.waitUntil((async () => {
         const st = await readSealState(sealRaw, ring).catch(() => null);
@@ -319,6 +324,8 @@ async function anonDataOver(req: Request, env: Env): Promise<boolean> {
   return (await takeDaily(env.METRICS, "data:anon", Number(env.ANON_DATA_DAILY) > 0 ? Number(env.ANON_DATA_DAILY) : 20_000)) === false;
 }
 const ANON_OVER = "오늘 비회원 조회 한도를 모두 썼습니다. 로그인하면 계속 이용할 수 있습니다.";
+
+const IP_BLOCKED = { error: "이 곳에서는 사이트에 접속할 수 없습니다.", code: "ip-blocked", blocked: true };
 
 /** 요청의 로그인 회원 (토큰·쿠키, 정지 회원 제외). 없으면 null. 같은 요청에서 두 번 읽지 않게 기억한다 */
 const memberMemo = new WeakMap<Request, Promise<Record<string, unknown> | null>>();
@@ -377,7 +384,18 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const exempt = q.has("admin") || q.has("adminlogin") || q.has("members") || q.has("pg-webhook") || q.has("mailing") || q.has("mailoff");
       if (!exempt) {
         const hit = matchRule(req.headers.get("CF-Connecting-IP") ?? "", await readIpRules(env.AWARDS).catch(() => []));
-        if (hit) return json({ error: "이 곳에서는 사이트에 접속할 수 없습니다.", code: "ip-blocked", blocked: true }, 403, { "Cache-Control": "no-store" });
+        if (hit) return json(IP_BLOCKED, 403, { "Cache-Control": "no-store" });
+        // 정체를 숨긴 로봇 자동 차단 (botguard.ts). 로그인한 회원은 세지도 막지도 않는다
+        const path = new URL(req.url).pathname;
+        if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        if (env.METRICS) {
+          const auto = q.get("ipcheck") === "auto" && !!cors["Access-Control-Allow-Origin"];
+          const sign = headerSign(req);
+          const why = path === TRAP_PATH ? (sign !== "search" && trapSprung(req) ? "trap" : null) : auto ? "auto" : sign === "search" ? null : sign;
+          if ((await botBlocked(req, env.METRICS, ctx)) && !(await memberOfReq(req, env))) return json(IP_BLOCKED, 403, { "Cache-Control": "no-store" });
+          if (why && !(await memberOfReq(req, env)) && (await reportBot(req, env.METRICS, why, env, ctx))) return json(IP_BLOCKED, 403, { "Cache-Control": "no-store" });
+        }
+        if (path === TRAP_PATH) return json({ error: "찾을 수 없습니다." }, 404, { "Cache-Control": "no-store" });
         if (q.has("ipcheck")) return json({ blocked: false }, 200, { "Cache-Control": "no-store" });
       }
     }
@@ -396,6 +414,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const kind = auth ? "auth" : ai ? "aiq" : q.has("find") ? "find" : oauthBack ? "oauth" : api ? "api" : q.has("account") ? "acct" : q.has("admin") || q.has("members") ? "admin" : "site";
       // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
       if (ip && rl && (await overLimit(rl, `${kind}:${ip}`))) {
+        // 회원·관리자·로그인 시도가 아닌 조회를 10분 넘게 계속 쏟아붓는 곳은 IP를 막는다 (botguard.ts)
+        if (["api", "find", "aiq"].includes(kind) && floodMinute(ip) && !(await memberOfReq(req, env))) ctx.waitUntil(reportBot(req, env.METRICS, "flood", env, ctx));
         return json({ error: "요청이 너무 많습니다. 1분 뒤에 다시 시도해 주세요.", code: "rate-limit" }, 429, { "Retry-After": "60", "Cache-Control": "no-store" });
       }
     }

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { TabProps } from "./AdminConsole";
 import { dt } from "./adminApi";
+import { BotBlocks } from "./BotBlocks";
 
 interface Rule { ip: string; memo: string; at: string }
 interface Res { rules: Rule[]; myIp: string; mine: string | null; max: number }
@@ -82,7 +83,7 @@ export function IpBlockTab({ call, guard }: TabProps) {
       {note && <p className="mt-3 text-sm text-mint-700">{note}</p>}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <p className="font-bold">차단 목록 <span className="text-sm font-semibold text-ink-400">{rules.length.toLocaleString()}개</span></p>
+        <p className="font-bold">직접 넣은 차단 목록 <span className="text-sm font-semibold text-ink-400">{rules.length.toLocaleString()}개</span></p>
         {rules.length > 5 && <input className="input sm:max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} placeholder="IP·메모 검색" aria-label="차단 목록 검색" />}
       </div>
       <ul className="mt-2 divide-y divide-ink-100 overflow-hidden rounded-2xl border border-ink-100 bg-white text-sm">
@@ -116,6 +117,7 @@ export function IpBlockTab({ call, guard }: TabProps) {
         ))}
         {!shown.length && <li className="p-6 text-center text-ink-400">{d ? (rules.length ? "검색에 맞는 항목이 없습니다." : "차단한 IP가 없습니다.") : err ? "" : "불러오는 중…"}</li>}
       </ul>
+      <BotBlocks call={call} guard={guard} />
     </>
   );
 }

@@ -56,6 +56,9 @@ export function AccountView({ email }: { email: string }) {
       {m?.login?.temp && (
         <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />{m.login.tempUntil ? `${day(m.login.tempUntil)}이 지나면 이 비밀번호로 로그인할 수 없습니다. ` : ""}아래에서 비밀번호를 새로 정해 주세요.</p>
       )}
+      {m?.login?.pwDue && (
+        <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">비밀번호를 정한 지 60일이 지났습니다.<br />안전을 위해 아래에서 새 비밀번호로 바꿔 주세요.</p>
+      )}
       {m?.status === "suspended" && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">이용이 정지된 계정입니다.<br />새 공고를 분석할 수 없습니다. {email}로 문의해 주세요.</p>}
       {m ? <ProfileForm m={m} bc={acc.biznoChange} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
       <PasswordForm hasPw={m?.login?.hasPassword !== false} />
@@ -247,7 +250,7 @@ function PasswordForm({ hasPw }: { hasPw: boolean }) {
     } catch (err) { setMsg({ ok: false, t: (err as Error).message }); } finally { setBusy(false); }
   }
   return (
-    <form onSubmit={save} className="card p-5 sm:p-6">
+    <form id="password" onSubmit={save} className="card scroll-mt-24 p-5 sm:p-6">
       <p className="font-bold">{hasPw ? "비밀번호 변경" : "비밀번호 정하기"}</p>
       {!hasPw && <p className="mt-1 text-xs text-ink-400">간편 로그인으로 가입하셨습니다.<br />비밀번호를 정하면 로그인 이메일과 비밀번호로도 로그인할 수 있습니다.</p>}
       <div className={`mt-4 grid gap-4 ${hasPw ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>

@@ -92,7 +92,7 @@ type Json = (body: unknown, status?: number, extra?: Record<string, string>) => 
 
 export interface PwHash { i: number; s: string; h: string }
 /** pw 가 없으면 간편 로그인(네이버·카카오·구글)으로만 가입한 회원 (oauth.ts) */
-export interface MemberAuth { email: string; pw?: PwHash; ver: number; setAt: string; lastLogin?: string; temp?: boolean; /** 임시 비밀번호로 로그인할 수 있는 마지막 시각 */ tempUntil?: string }
+export interface MemberAuth { email: string; pw?: PwHash; ver: number; setAt: string; lastLogin?: string; temp?: boolean; /** 임시 비밀번호로 로그인할 수 있는 마지막 시각 */ tempUntil?: string; /** 60일 비밀번호 변경 안내에서 '연장'을 누른 시각 (이때부터 다시 60일) */ pwLater?: string }
 type Rec = Record<string, unknown> & { id?: string; bizno?: string; email?: string; status?: string; auth?: MemberAuth };
 
 /** 회원 ID 모양: 사업자번호 10자리, 같은 번호의 두 번째 회원부터는 뒤에 -8자리 */
@@ -330,6 +330,17 @@ export async function cancelWithdraw(bucket: AdminBucket, rec: Rec): Promise<Rec
   return next;
 }
 
+/** 비밀번호 변경 안내 주기 (사용자 요청 2026-12-28: 60일이 지나면 변경 또는 연장을 고르게 한다) */
+export const PW_AGE_DAYS = 60;
+/** 비밀번호를 정한(바꾼) 지 60일이 지났고 연장한 지도 60일이 지났으면 true. 간편 가입으로 비밀번호가 없는 회원과 임시 비밀번호는 제외 */
+export function pwDue(rec: Rec, now = Date.now()): boolean {
+  const a = rec.auth as MemberAuth | undefined;
+  if (!a?.pw || a.temp) return false;
+  const t = (v?: string) => { const n = v ? Date.parse(v) : NaN; return Number.isFinite(n) ? n : 0; };
+  const base = Math.max(t(a.setAt) || t(String(rec.joinedAt ?? "")), t(a.pwLater));
+  return !!base && now - base >= PW_AGE_DAYS * 86_400_000;
+}
+
 /** 화면에 돌려줄 가입 정보 (비밀번호 해시·관리 메모는 빼고) */
 export function publicMember(rec: Rec) {
   const { auth, memo: _memo, social: _social, limit, ...rest } = rec;
@@ -337,7 +348,7 @@ export function publicMember(rec: Rec) {
   // 이용 한도에 붙은 관리자 메모도 회원에게 보내지 않는다
   const { memo: _limitMemo, ...lim } = (limit ?? {}) as Record<string, unknown>;
   void _limitMemo;
-  return { ...rest, ...(limit ? { limit: lim } : {}), id: memberId(rec), social: socialView(rec), login: auth ? { email: auth.email, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp, ...(auth.tempUntil ? { tempUntil: auth.tempUntil } : {}), hasPassword: !!auth.pw } : null };
+  return { ...rest, ...(limit ? { limit: lim } : {}), id: memberId(rec), social: socialView(rec), login: auth ? { email: auth.email, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp, ...(auth.tempUntil ? { tempUntil: auth.tempUntil } : {}), hasPassword: !!auth.pw, ...(auth.pw ? { pwAt: auth.setAt } : {}), ...(pwDue(rec) ? { pwDue: true } : {}) } : null };
 }
 
 /** 관리자 화면용: 비밀번호 해시만 빼고 로그인 여부를 붙인다 */
@@ -879,6 +890,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       if (bad) return json({ error: bad }, 400);
       rec.auth = { ...rec.auth!, pw: await hashPassword(pw), ver: rec.auth!.ver + 1, setAt: nowIso(), temp: false };
       delete rec.auth.tempUntil;
+      delete rec.auth.pwLater;
       await putJson(bucket, key, rec);
       await endMemberSessions(env.METRICS, mid);
       return json({ status: "ok", ...(await issue(rec)) }, 200, noStore);
@@ -987,6 +999,15 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       if (!post) break;
       if (rec.guideSeen) return json({ status: "ok", member: publicMember(rec) }, 200, noStore);
       const next: Rec = { ...rec, guideSeen: nowIso() };
+      await putJson(bucket, key, next);
+      return json({ status: "ok", member: publicMember(next) }, 200, noStore);
+    }
+    case "pw-later": {
+      // 60일 비밀번호 변경 안내에서 '60일 연장' (src/components/PasswordAgeNotice.tsx). 지금부터 60일 뒤에 다시 묻는다
+      if (!post) break;
+      if (!rec.auth?.pw || rec.auth.temp) return json({ error: "연장할 비밀번호가 없습니다." }, 400, noStore);
+      if (!pwDue(rec)) return json({ status: "ok", member: publicMember(rec) }, 200, noStore);
+      const next: Rec = { ...rec, auth: { ...rec.auth, pwLater: nowIso() } };
       await putJson(bucket, key, next);
       return json({ status: "ok", member: publicMember(next) }, 200, noStore);
     }

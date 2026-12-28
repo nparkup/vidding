@@ -4,6 +4,7 @@
  * 회원별 이용 한도: 요금제(무료 체험·라이트·스탠다드)마다 기본 한도가 있고, 관리자가 회원마다 개별 한도를 정할 수 있다.
  * 계산은 중계 서버와 같은 src/lib/usagePeriod.ts limitOf. 서버가 보낸 값(m.quota)이 있으면 그것을 쓴다.
  */
+import { Panel } from "./Panel";
 import { useState } from "react";
 import type { TabProps } from "./AdminConsole";
 import { dt, type AnalysisQuota, type Member, type MemberQuota, memberKey } from "./adminApi";
@@ -104,12 +105,10 @@ export function LimitEditor({ m, call, guard, onSaved }: {
 
   const left = leftOf(q);
   return (
-    <div className="rounded-2xl border border-ink-100 p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm font-bold">이용 한도</p>
-        <p className="text-xs text-ink-400">{tierLabel(q)} · {periodText(q)}</p>
-      </div>
-      <p className="mt-2 flex items-baseline justify-between text-sm">
+    <Panel title="이용 한도" side={<span>{tierLabel(q)} · {periodText(q)}</span>}>
+     <div className="grid gap-5 lg:grid-cols-2">
+      <div className="min-w-0">
+      <p className="flex items-baseline justify-between text-sm">
         <span className="text-ink-500">{q.tier === "trial" ? "공고 예측 (누적)" : "이번 달 공고 예측"}</span>
         <span className="tabular-nums"><b className="text-lg">{q.used.toLocaleString()}</b> / {quotaText(q.quota)}</span>
       </p>
@@ -129,8 +128,9 @@ export function LimitEditor({ m, call, guard, onSaved }: {
         <dt className="text-xs text-ink-500">남은 건수</dt><dd className="tabular-nums">공고 예측 {left === null ? "제한 없음" : `${left.toLocaleString()}건`}{qa ? ` · 입찰 분석 ${leftOf(qa) === null ? "제한 없음" : `${leftOf(qa)!.toLocaleString()}건`}` : ""}</dd>
         {m.limit?.at && <><dt className="text-xs text-ink-500">개별 한도 설정</dt><dd>{dt(m.limit.at)}{m.limit.memo ? ` · ${m.limit.memo}` : ""}</dd></>}
       </dl>
+      </div>
 
-      <div className="mt-4 space-y-2 border-t border-ink-100 pt-3">
+      <div className="min-w-0 space-y-2 border-t border-ink-100 pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
         <p className="text-xs font-semibold text-ink-500">이 회원의 한도</p>
         <div className="flex flex-col gap-1.5 text-sm">
           <label className="flex items-center gap-2"><input type="radio" name={`lim-${memberKey(m)}`} checked={mode === "base"} onChange={() => setMode("base")} />요금제 기본 한도 (공고 예측 {quotaText(q.base)}{qa ? ` · 입찰 분석 ${quotaText(qa.base)}` : ""})</label>
@@ -163,6 +163,7 @@ export function LimitEditor({ m, call, guard, onSaved }: {
         )}
         <p className="text-xs text-ink-400">개별 한도는 이 회원의 지금 요금제에 적용됩니다. 무료 체험이면 누적 건수, 이용권이면 한 달 건수입니다. 요금제 기본 한도는 페이지 설정에서 바꿉니다.</p>
       </div>
-    </div>
+     </div>
+    </Panel>
   );
 }

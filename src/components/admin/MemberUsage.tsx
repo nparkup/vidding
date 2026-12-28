@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TabProps } from "./AdminConsole";
 import { dt, type Member, memberKey } from "./adminApi";
+import { Panel } from "./Panel";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -102,12 +103,8 @@ export function MemberUsage({ m, call, guard, onSaved }: { m: Member; call: TabP
   const charged = rows.filter((e) => !e.f).length;
 
   return (
-    <section className="mt-5 border-t border-ink-100 pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-bold">이용내역 관리</p>
-        <button type="button" onClick={load} className="btn-ghost btn-sm" disabled={busy}>새로 불러오기</button>
-      </div>
-      <p className="mt-1 text-xs text-ink-500">기록을 지우면 그만큼 한도가 돌아오고, 무차감으로 바꾸면 기록은 남기되 한도에 세지 않습니다. 회원 마이페이지 이용내역에도 같은 내용이 보입니다.</p>
+    <Panel title="이용내역 관리" side={<button type="button" onClick={load} className="btn-ghost btn-sm" disabled={busy}>새로 불러오기</button>}>
+      <p className="text-xs text-ink-500">기록을 지우면 그만큼 한도가 돌아오고, 무차감으로 바꾸면 기록은 남기되 한도에 세지 않습니다. 회원 마이페이지 이용내역에도 같은 내용이 보입니다.</p>
       {err && <p className="mt-2 rounded-xl bg-coral-100 p-3 text-sm text-coral">{err}</p>}
       {!data ? <p className="mt-3 text-sm text-ink-400">{err ? "" : "불러오는 중…"}</p> : (
         <>
@@ -151,7 +148,7 @@ export function MemberUsage({ m, call, guard, onSaved }: { m: Member; call: TabP
           </div>
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 

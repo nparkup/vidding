@@ -65,6 +65,16 @@ export interface PredictFlowSource {
   pickedLine?: (b: Bid) => string;
 }
 
+/** 주소의 ?bid= 값을 바꾼다 (null 이면 지움). 화면 기록은 늘리지 않는다 */
+function setBidInUrl(bidId: string | null) {
+  const q = new URLSearchParams(window.location.search);
+  if ((q.get("bid") ?? null) === bidId) return;
+  if (bidId) q.set("bid", bidId);
+  else { q.delete("bid"); q.delete("from"); }
+  const qs = q.toString();
+  window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+}
+
 export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) {
   const acc = useAccount();
   useAccountRefresh();
@@ -202,7 +212,15 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
     setAsking(null);
     toTop();
   };
-  const repick = () => { setBidId(null); toTop(); };
+  const repick = () => { setBidId(null); setBidInUrl(null); toTop(); };
+
+  // 고른 공고를 주소(?bid=)에 적어 둔다: 다른 화면에 갔다가 뒤로 가기로 돌아오면 같은 공고 결과를 다시 연다 (사용자 요청 2026-12-28).
+  // 이미 예측한 공고는 위 주소 처리에서 확인 창 없이 바로 열린다 (다시 세지 않음)
+  useEffect(() => {
+    if (!bidId) return;
+    urlDone.current = true;
+    setBidInUrl(bidId);
+  }, [bidId]);
 
   return (
     <div ref={top} className="predict-flow scroll-mt-24 space-y-6">

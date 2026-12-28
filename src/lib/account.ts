@@ -26,6 +26,18 @@ export const IDLE_LIMIT_MS = 60 * 60 * 1000;
 /** 자동 로그아웃 안내를 한 번 보여 주기 위한 표시 (이 탭에서만) */
 export const IDLE_NOTICE_KEY = "bm-idle-out";
 export const IDLE_NOTICE_EVENT = "bm-idle-out";
+/**
+ * 브라우저를 모두 닫으면 로그아웃: 만료 시각 없는 세션 쿠키를 로그인 표시로 둔다.
+ * 브라우저를 닫으면 쿠키가 사라지므로, 다음에 열었을 때 로그인 정보가 남아 있어도 쿠키가 없으면 로그아웃한다.
+ * relayAuth.ts 의 ALIVE_COOKIE 와 같게.
+ */
+export const ALIVE_COOKIE = "bm_alive";
+function aliveOn(): boolean {
+  try { return document.cookie.split(/;\s*/).some((c) => c === `${ALIVE_COOKIE}=1`); } catch { return true; }
+}
+function setAlive(on: boolean) {
+  try { document.cookie = on ? `${ALIVE_COOKIE}=1; Path=/; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}` : `${ALIVE_COOKIE}=; Path=/; Max-Age=0`; } catch { /* 무시 */ }
+}
 /** 자동 로그아웃한 시각 (다른 탭에 알리기용) */
 const IDLE_OUT_AT = "bm-idle-out-at";
 
@@ -105,6 +117,8 @@ function readSaved(): Saved | null {
     const j = JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as Saved | null;
     const ok = j && typeof j.token === "string" && (j.token || j.cookie) && j.exp > Date.now() ? j : null;
     if (ok && idleOver()) { endSession(ok, true); return null; }
+    // 브라우저를 닫았다가 다시 열었다 (세션 쿠키가 없다)
+    if (ok && !aliveOn()) { endSession(ok, false); return null; }
     return ok;
   } catch { return null; }
 }
@@ -155,6 +169,7 @@ export async function accountCall<T = Record<string, unknown>>(action: string, b
 
 /** 로그인·가입·비밀번호 변경이 돌려준 토큰을 저장한다 */
 export function saveSession(r: { token: string; exp: number; member: AccountMember; cookie?: boolean }) {
+  setAlive(true);
   try { localStorage.setItem(IDLE_KEY, String(Date.now())); sessionStorage.removeItem(IDLE_NOTICE_KEY); localStorage.removeItem(IDLE_OUT_AT); } catch { /* 무시 */ }
   try { localStorage.setItem(AUTH_KEY, JSON.stringify({ token: r.cookie ? "" : r.token, exp: r.exp, bizno: r.member.bizno, company: r.member.company, ...(r.cookie ? { cookie: true } : {}) } satisfies Saved)); } catch { /* 저장 못 하면 이 화면에서만 로그인 */ }
   saveMember({ bizno: r.member.bizno, company: r.member.company, at: Date.now() });
@@ -172,6 +187,7 @@ function endSession(saved: Saved | null, idle: boolean) {
   // 쿠키 로그인이면 서버가 쿠키를 지운다
   if (saved?.cookie && ACCOUNT_API) { try { void fetch(`${ACCOUNT_API}?account=logout`, { method: "POST", credentials: "include", keepalive: true }).catch(() => undefined); } catch { /* 무시 */ } }
   try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(MYBOX_SYNC_KEY); localStorage.removeItem(IDLE_KEY); } catch { /* 무시 */ }
+  setAlive(false);
   if (idle) { try { localStorage.setItem(IDLE_OUT_AT, String(Date.now())); } catch { /* 무시 */ } showIdleNotice(); }
   // 즐겨찾기는 계정 것이므로 로그아웃하면 이 브라우저에서도 지운다 (다시 로그인하면 서버에서 받는다)
   try { applying = true; localStorage.removeItem(MYBOX_KEY); window.dispatchEvent(new Event(MYBOX_EVENT)); } catch { /* 무시 */ } finally { applying = false; }

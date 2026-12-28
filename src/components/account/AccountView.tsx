@@ -7,6 +7,7 @@ import { planName } from "@/lib/plans";
 import { daysBetween, kstToday, nextDay } from "@/lib/usagePeriod";
 import { useSiteConfig } from "@/lib/siteConfig";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
+import { SessionsCard } from "@/components/account/SessionsCard";
 import { SocialLinksCard } from "@/components/account/SocialLinksCard";
 import { PW_HINT, pwProblem } from "@/lib/password";
 
@@ -53,12 +54,13 @@ export function AccountView({ email }: { email: string }) {
         </div>
       </div>
       {m?.login?.temp && (
-        <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />아래에서 비밀번호를 새로 정해 주세요.</p>
+        <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />{m.login.tempUntil ? `${day(m.login.tempUntil)}이 지나면 이 비밀번호로 로그인할 수 없습니다. ` : ""}아래에서 비밀번호를 새로 정해 주세요.</p>
       )}
       {m?.status === "suspended" && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">이용이 정지된 계정입니다.<br />새 공고를 분석할 수 없습니다. {email}로 문의해 주세요.</p>}
       {m ? <ProfileForm m={m} bc={acc.biznoChange} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
       <PasswordForm hasPw={m?.login?.hasPassword !== false} />
       {m && <SocialLinksCard m={m} />}
+      {m && <SessionsCard m={m} />}
       {m && <WithdrawCard m={m} usage={acc.usage} onDone={() => setLeft(acc.company)} />}
     </div>
   );
@@ -253,7 +255,7 @@ function PasswordForm({ hasPw }: { hasPw: boolean }) {
         <div><label className="label" htmlFor="p-new">새 비밀번호</label><input id="p-new" name="next" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
         <div><label className="label" htmlFor="p-new2">새 비밀번호 확인</label><input id="p-new2" name="next2" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
       </div>
-      <p className="mt-2 text-xs text-ink-400">{PW_HINT}.</p>
+      <p className="mt-2 text-xs text-ink-400">{PW_HINT}. 다른 사이트에서 유출된 비밀번호는 쓸 수 없습니다.</p>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
       <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "저장하는 중…" : hasPw ? "비밀번호 변경" : "비밀번호 정하기"}</button>
     </form>

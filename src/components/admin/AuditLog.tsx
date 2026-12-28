@@ -10,7 +10,7 @@ interface AuditRes { rows: AuditRow[]; review: { ts: number; detail: string } | 
 const AUDIT: Record<string, string> = {
   login: "로그인", "login-fail": "로그인 실패", "login-locked": "잠긴 상태 로그인 시도", "login-step": "로그인 1단계 통과", logout: "로그아웃", "totp-on": "2단계 인증 켬", "totp-off": "2단계 인증 끔",
   "members-view": "회원 목록 조회", "billing-view": "결제 기록 조회", "usage-view": "이용내역 조회", download: "CSV·연락처 보기", "member-edit": "회원 수정", "member-create": "회원 등록", "member-delete": "탈퇴 처리",
-  "withdraw-cancel": "탈퇴 예약 취소", "password-temp": "임시 비밀번호", "trial-reset": "체험 초기화", "member-limit": "이용 한도", "usage-reset": "이용권 사용 초기화", billing: "결제 기록 변경",
+  "withdraw-cancel": "탈퇴 예약 취소", "password-temp": "임시 비밀번호", "sessions-end": "회원 로그아웃시킴", "trial-reset": "체험 초기화", "member-limit": "이용 한도", "usage-reset": "이용권 사용 초기화", billing: "결제 기록 변경",
   settings: "페이지 설정", opsconfig: "API 한도·환율", backup: "백업", "backup-verify": "복구 시험", "log-review": "접속기록 점검",
 };
 /** 점검 때 먼저 볼 기록 */

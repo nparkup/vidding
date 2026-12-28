@@ -55,6 +55,9 @@ export class Metrics {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS salt (day TEXT PRIMARY KEY, v TEXT)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS tries (key TEXT PRIMARY KEY, n INTEGER, until INTEGER)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS bots (ip TEXT PRIMARY KEY, state TEXT, why TEXT, ua TEXT, country TEXT, org TEXT, path TEXT, first INTEGER, last INTEGER, until INTEGER, times INTEGER, hits INTEGER, cf TEXT)`);
+    // 살아 있는 로그인 (sessions.ts). 끝난 줄은 바로 지우므로 지금 쓰는 로그인만 남는다
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS sess (sid TEXT PRIMARY KEY, mid TEXT, t0 INTEGER, last INTEGER, exp INTEGER, idle INTEGER, dev TEXT, ip TEXT)`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS sess_mid ON sess (mid)`);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -131,10 +134,46 @@ export class Metrics {
       if (Math.random() < 0.02) this.sql.exec(`DELETE FROM tries WHERE until < ?`, now);
       return out({ ok: true });
     }
+    if (req.method === "POST" && url.pathname === "/sess") return out(this.sess((await req.json()) as Record<string, unknown>));
     if (url.pathname === "/seen") {
       return out({ rows: this.sql.exec(`SELECT bizno, last, n FROM seen`).toArray() });
     }
     return new Response("not found", { status: 404 });
+  }
+
+  /** 로그인 세션 (sessions.ts): 만들기·확인·목록·끊기 */
+  private sess(b: Record<string, unknown>): Record<string, unknown> {
+    const now = Date.now();
+    const mid = String(b.mid ?? "").slice(0, 24);
+    const sid = String(b.sid ?? "").replace(/[^0-9a-f]/g, "").slice(0, 32);
+    const live = `exp > ${now} AND last + idle > ${now}`;
+    const drop = (where: string, ...a: unknown[]) => {
+      const n = Number(this.sql.exec(`SELECT COUNT(*) AS c FROM sess WHERE ${where}`, ...a).one().c);
+      if (n) this.sql.exec(`DELETE FROM sess WHERE ${where}`, ...a);
+      return { ok: true, n };
+    };
+    if (b.op === "end-all") return drop(`mid != 'admin'`);
+    if (!mid) return { ok: false, n: 0, rows: [] };
+    switch (b.op) {
+      case "add": {
+        if (sid.length !== 32) return { ok: false };
+        this.sql.exec(`DELETE FROM sess WHERE NOT (${live})`);
+        this.sql.exec(`INSERT INTO sess (sid, mid, t0, last, exp, idle, dev, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, sid, mid, now, now, Math.round(Number(b.exp) || 0), Math.round(Number(b.idle) || 0), String(b.dev ?? "").slice(0, 40), String(b.ip ?? "").slice(0, 50));
+        this.sql.exec(`DELETE FROM sess WHERE mid = ? AND sid NOT IN (SELECT sid FROM sess WHERE mid = ? ORDER BY last DESC, t0 DESC, rowid DESC LIMIT ?)`, mid, mid, Math.max(1, Number(b.max) || 1));
+        return { ok: true };
+      }
+      case "check": {
+        const row = this.sql.exec(`SELECT last FROM sess WHERE sid = ? AND mid = ? AND ${live}`, sid, mid).toArray()[0];
+        if (!row) return { ok: false };
+        // 쓰기를 아끼려고 5분에 한 번만 고친다
+        if (now - Number(row.last) > 5 * 60_000) this.sql.exec(`UPDATE sess SET last = ? WHERE sid = ?`, now, sid);
+        return { ok: true };
+      }
+      case "list": return { rows: this.sql.exec(`SELECT sid, t0, last, dev, ip FROM sess WHERE mid = ? AND ${live} ORDER BY last DESC`, mid).toArray() };
+      case "end": return sid.length >= 12 ? drop(`mid = ? AND substr(sid, 1, ?) = ?`, mid, sid.length, sid) : { ok: false, n: 0 };
+      case "end-member": return drop(`mid = ? AND sid != ?`, mid, sid);
+    }
+    return { ok: false, n: 0 };
   }
 
   /** 로봇 신호 적기(/bot)·막힌 요청 수(/bot-hit)·풀어 주기(/bot-free)·존 규칙 번호(/bot-cf) */

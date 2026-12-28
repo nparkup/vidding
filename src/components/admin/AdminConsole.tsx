@@ -13,6 +13,7 @@ import { IpBlockTab } from "./IpBlockTab";
 import { ScrollRow } from "@/components/ScrollRow";
 import { TotpCard } from "./TotpCard";
 import { QrCode } from "./QrCode";
+import { MemberSessionsCard } from "./MemberSessionsCard";
 import { BackupCard } from "./BackupCard";
 
 /** 이 시간 동안 화면 조작이 없으면 자동으로 로그아웃한다 */
@@ -245,6 +246,7 @@ export function AdminConsole({ api }: { api: string }) {
             {tab === "usage" && <UsageTab {...shared} />}
             {tab === "settings" && <TotpCard call={call} onToken={newToken} />}
             {tab === "settings" && <BackupCard call={call} />}
+            {tab === "settings" && <MemberSessionsCard call={call} />}
             {tab === "settings" && <SettingsTab {...shared} />}
             {tab === "api" && <ApiTab {...shared} />}
             {tab === "system" && <SystemTab {...shared} />}

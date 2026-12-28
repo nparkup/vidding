@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { accountCall, refreshAccount, type AccountMember } from "@/lib/account";
 import { PROVIDER_NAME, startSocial, useSocialProviders, type Provider } from "@/lib/social";
+import { PasswordAsk } from "@/components/account/PasswordAsk";
 import { ProviderMark } from "@/components/account/SocialButtons";
 
 const day = (d: string) => (d ? `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}` : "");
@@ -17,6 +18,9 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
   const list = useSocialProviders();
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState<Provider | null>(null);
+  /** 비밀번호를 기다리는 동작 */
+  const [ask, setAsk] = useState<{ p: Provider; on: boolean } | null>(null);
+  const hasPw = m.login?.hasPassword !== false;
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const linked = q.get("social") ?? "";
@@ -31,18 +35,22 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
   const shown = (list ?? []).concat((Object.keys(linked) as Provider[]).filter((p) => !list?.includes(p)));
   if (!shown.length) return null;
 
-  async function link(p: Provider) {
+  async function link(p: Provider, password = "") {
     setBusy(p); setMsg(null);
-    try { await startSocial(p, "link"); } catch (e) { setMsg({ ok: false, t: (e as Error).message }); setBusy(null); }
+    try { await startSocial(p, "link", "", false, password); } catch (e) { setMsg({ ok: false, t: (e as Error).message }); setBusy(null); }
   }
-  async function unlink(p: Provider) {
+  async function unlink(p: Provider, password = "") {
     setBusy(p); setMsg(null);
     try {
-      await accountCall("oauth-unlink", { p });
+      await accountCall("oauth-unlink", { p, password });
+      setAsk(null);
       await refreshAccount();
       setMsg({ ok: true, t: `${PROVIDER_NAME[p]} 연결을 해제했습니다.` });
     } catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(null); }
   }
+
+  // 로그인 방법을 늘리거나 줄이는 일이라 비밀번호를 한 번 더 확인한다
+  const pick = (p: Provider, on: boolean) => { setMsg(null); if (hasPw) setAsk({ p, on }); else if (on) link(p); else unlink(p); };
 
   return (
     <section className="card p-5 sm:p-6">
@@ -61,14 +69,15 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
                 </div>
               </div>
               {v ? (
-                <button type="button" onClick={() => unlink(p)} disabled={!!busy} className="btn-ghost btn-sm">{busy === p ? "해제하는 중…" : "연결 해제"}</button>
+                <button type="button" onClick={() => pick(p, false)} disabled={!!busy} className="btn-ghost btn-sm">{busy === p ? "해제하는 중…" : "연결 해제"}</button>
               ) : list?.includes(p) ? (
-                <button type="button" onClick={() => link(p)} disabled={!!busy} className="btn-primary btn-sm">{busy === p ? "이동하는 중…" : "연결하기"}</button>
+                <button type="button" onClick={() => pick(p, true)} disabled={!!busy} className="btn-primary btn-sm">{busy === p ? "이동하는 중…" : "연결하기"}</button>
               ) : null}
             </li>
           );
         })}
       </ul>
+      {ask && <PasswordAsk key={`${ask.p}${ask.on}`} label={`${PROVIDER_NAME[ask.p]} ${ask.on ? "연결하기" : "연결 해제"}`} busy={!!busy} onSubmit={(pw) => (ask.on ? link : unlink)(ask.p, pw)} onClose={() => setAsk(null)} />}
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
     </section>
   );

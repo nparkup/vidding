@@ -12,13 +12,13 @@ import { memoryToken } from "./sessionToken";
 const IDLE_KEY = "bm-active.v1";
 const IDLE_LIMIT_MS = 60 * 60 * 1000;
 /** src/lib/account.ts ALIVE_COOKIE 와 같게: 브라우저를 닫았다 연 뒤(세션 쿠키 없음)에는 토큰을 붙이지 않는다 */
-const ALIVE_COOKIE = "bm_alive";
+const ALIVE_COOKIE = () => (location.protocol === "https:" ? "__Host-bm_alive" : "bm_alive");
 
 function savedToken(): string {
   try {
     const t = Number(localStorage.getItem(IDLE_KEY) ?? 0) || 0;
     if (t > 0 && Date.now() - t > IDLE_LIMIT_MS) return "";
-    if (!document.cookie.split(/;\s*/).some((c) => c === `${ALIVE_COOKIE}=1`)) return "";
+    if (!document.cookie.split(/;\s*/).some((c) => c === `${ALIVE_COOKIE()}=1`)) return "";
     return memoryToken();
   } catch { return ""; }
 }

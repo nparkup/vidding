@@ -6,6 +6,8 @@
  * - GET  me       : 가입 정보, 이용권, 이번 기간 공고 예측 사용 건수 (무료 체험이면 체험 사용 공고)
  * - POST me       : 담당자·연락처·이메일·맞춤 조건·메일 수신 고치기
  * - POST password : 비밀번호 바꾸기 (다른 기기의 로그인은 모두 풀린다) → 새 토큰
+ * - GET  ping     : 화면을 쓰고 있다는 신호 (서버 쪽 미사용 만료를 미룬다)
+ * - GET  sessions : 지금 로그인된 기기 목록. POST sessions { id | others: true, password } 로 하나 또는 이 기기를 뺀 전부를 끊는다 (sessions.ts)
  * - POST use      : 공고 예측 1건 사용 { k: "nara:공고ID" | "apt:입찰번호" | "nuri:공고번호-차수", title }. 유료면 이용권 월 건수에서, 아니면 무료 체험에서 뺀다.
  *                   이미 쓴 공고는 다시 빼지 않는다
  * - GET  mybox / POST mybox : 내 서류함 (담은 공고 목록)
@@ -50,6 +52,8 @@ import { checkAdmin, readSiteConfig, type AdminBucket } from "./admin";
 import { TRIAL_LIMIT_ENABLED } from "../../src/lib/trialLimit";
 import { clearTry, overLimit, sameText, takeDaily, takeTry, turnstileCheck, type RateLimiter } from "./security";
 import type { MetricsNs } from "./metrics";
+import { endMemberSessions, endSession, listSessions, MEMBER_IDLE_MS, openSession, sessionAlive } from "./sessions";
+import { weakPassword } from "./pwcheck";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
 import { pwProblem } from "../../src/lib/password";
 import { cleanBizProfile } from "../../src/lib/bizProfile";
@@ -88,7 +92,7 @@ type Json = (body: unknown, status?: number, extra?: Record<string, string>) => 
 
 export interface PwHash { i: number; s: string; h: string }
 /** pw 가 없으면 간편 로그인(네이버·카카오·구글)으로만 가입한 회원 (oauth.ts) */
-export interface MemberAuth { email: string; pw?: PwHash; ver: number; setAt: string; lastLogin?: string; temp?: boolean }
+export interface MemberAuth { email: string; pw?: PwHash; ver: number; setAt: string; lastLogin?: string; temp?: boolean; /** 임시 비밀번호로 로그인할 수 있는 마지막 시각 */ tempUntil?: string }
 type Rec = Record<string, unknown> & { id?: string; bizno?: string; email?: string; status?: string; auth?: MemberAuth };
 
 /** 회원 ID 모양: 사업자번호 10자리, 같은 번호의 두 번째 회원부터는 뒤에 -8자리 */
@@ -149,6 +153,9 @@ async function newMemberId(bucket: AdminBucket, bizno: string): Promise<string> 
 /** 간편 로그인을 시작한 브라우저가 아닐 때 (oauth.ts sameBrowser) */
 const OTHER_BROWSER = "다른 창이나 다른 브라우저에서 시작한 간편 로그인입니다. 이 브라우저에서 처음부터 다시 시도해 주세요.";
 const SESSION_MS = 30 * 86400_000;
+/** 임시 비밀번호(관리자 발급·관리자 등록)를 쓸 수 있는 기간 */
+export const TEMP_PW_DAYS = 7;
+const tempUntil = () => new Date(Date.now() + TEMP_PW_DAYS * 86400_000).toISOString();
 const PBKDF2_ITER = 100_000;
 const MAX_FAIL = 5;
 const LOCK_MS = 15 * 60_000;
@@ -223,22 +230,32 @@ export async function mailOffSig(env: AccountEnv, bucket: AdminBucket, id: strin
   return hex(await crypto.subtle.sign("HMAC", await signKey(env, bucket), enc.encode(`mailoff.${id}`))).slice(0, 32);
 }
 
-async function sign(env: AccountEnv, bucket: AdminBucket, id: string, ver: number) {
+/** 새 로그인: 서버 세션 목록에 적고 그 번호가 든 토큰을 만든다. 이 브라우저가 쓰던 예전 로그인은 끊는다 */
+async function sign(env: AccountEnv, bucket: AdminBucket, id: string, ver: number, req: Request) {
+  const old = await parseToken(tokenOf(req), env, bucket);
+  if (old) await endSession(env.METRICS, old.id, old.sid);
   const exp = Date.now() + SESSION_MS;
-  const body = `m1.${id}.${exp}.${ver}`;
+  const sid = hex(crypto.getRandomValues(new Uint8Array(16)));
+  await openSession(env.METRICS, id, sid, req, SESSION_MS, MEMBER_IDLE_MS);
+  const body = `m2.${id}.${exp}.${ver}.${sid}`;
   const sig = hex(await crypto.subtle.sign("HMAC", await signKey(env, bucket), enc.encode(body)));
   return { token: `${body}.${sig}`, exp };
 }
 
-/** 토큰이 맞으면 그 회원 가입 정보 (비밀번호를 바꿨거나 탈퇴했으면 null) */
+/** 서명과 기한이 맞는 토큰의 내용. 서버에서 끊은 로그인인지는 여기서 보지 않는다 */
+async function parseToken(token: string, env: AccountEnv, bucket: AdminBucket): Promise<{ id: string; ver: number; sid: string } | null> {
+  const m = /^(m2\.(\d{10}(?:-[0-9a-f]{8})?)\.(\d{10,16})\.(\d{1,9})\.([0-9a-f]{32}))\.([0-9a-f]{64})$/.exec(token);
+  if (!m || Number(m[3]) < Date.now()) return null;
+  const sig = hex(await crypto.subtle.sign("HMAC", await signKey(env, bucket), enc.encode(m[1])));
+  return same(sig, m[6]) ? { id: m[2], ver: Number(m[4]), sid: m[5] } : null;
+}
+
+/** 토큰이 맞으면 그 회원 가입 정보 (로그아웃했거나, 비밀번호를 바꿨거나, 탈퇴·이용 정지했으면 null) */
 export async function memberOfToken(token: string, env: AccountEnv, bucket: AdminBucket): Promise<Rec | null> {
-  const m = /^m1\.(\d{10}(?:-[0-9a-f]{8})?)\.(\d{10,16})\.(\d{1,9})\.([0-9a-f]{64})$/.exec(token);
-  if (!m || Number(m[2]) < Date.now()) return null;
-  const body = `m1.${m[1]}.${m[2]}.${m[3]}`;
-  const sig = hex(await crypto.subtle.sign("HMAC", await signKey(env, bucket), enc.encode(body)));
-  if (!same(sig, m[4])) return null;
-  const rec = await readJson(bucket, `members/${m[1]}.json`);
-  if (!rec?.auth || rec.auth.ver !== Number(m[3])) return null;
+  const t = await parseToken(token, env, bucket);
+  if (!t) return null;
+  const [rec, alive] = await Promise.all([readJson(bucket, `members/${t.id}.json`), sessionAlive(env.METRICS, t.id, t.sid)]);
+  if (!alive || !rec?.auth || rec.auth.ver !== t.ver || rec.status === "suspended") return null;
   if (await finishIfDue(bucket, rec)) return null;
   return rec;
 }
@@ -320,14 +337,14 @@ export function publicMember(rec: Rec) {
   // 이용 한도에 붙은 관리자 메모도 회원에게 보내지 않는다
   const { memo: _limitMemo, ...lim } = (limit ?? {}) as Record<string, unknown>;
   void _limitMemo;
-  return { ...rest, ...(limit ? { limit: lim } : {}), id: memberId(rec), social: socialView(rec), login: auth ? { email: auth.email, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp, hasPassword: !!auth.pw } : null };
+  return { ...rest, ...(limit ? { limit: lim } : {}), id: memberId(rec), social: socialView(rec), login: auth ? { email: auth.email, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp, ...(auth.tempUntil ? { tempUntil: auth.tempUntil } : {}), hasPassword: !!auth.pw } : null };
 }
 
 /** 관리자 화면용: 비밀번호 해시만 빼고 로그인 여부를 붙인다 */
 export function adminMember(rec: Rec) {
   const { auth, social: _social, ...rest } = rec;
   void _social;
-  return { ...rest, id: memberId(rec), social: socialView(rec), login: auth ? { email: auth.email, setAt: auth.setAt, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp, hasPassword: !!auth.pw } : null };
+  return { ...rest, id: memberId(rec), social: socialView(rec), login: auth ? { email: auth.email, setAt: auth.setAt, lastLogin: auth.lastLogin ?? null, temp: !!auth.temp, ...(auth.tempUntil ? { tempUntil: auth.tempUntil } : {}), hasPassword: !!auth.pw } : null };
 }
 
 /** 로그인 이메일 색인을 옮긴다. 다른 회원이 쓰는 이메일이면 false */
@@ -356,7 +373,7 @@ export async function issueTempPassword(bucket: AdminBucket, id: string): Promis
   if (!EMAIL.test(email)) return { error: "회원 이메일이 없어 로그인 계정을 만들 수 없습니다. 이메일부터 저장해 주세요." };
   const temp = makeTempPassword();
   if (!(await moveEmail(bucket, id, rec.auth?.email, email))) return { error: "이 이메일은 다른 회원이 로그인에 쓰고 있습니다." };
-  rec.auth = { email: normEmail(email), pw: await hashPassword(temp), ver: rec.auth ? rec.auth.ver + 1 : newVer(), setAt: new Date().toISOString(), lastLogin: rec.auth?.lastLogin, temp: true };
+  rec.auth = { email: normEmail(email), pw: await hashPassword(temp), ver: rec.auth ? rec.auth.ver + 1 : newVer(), setAt: new Date().toISOString(), lastLogin: rec.auth?.lastLogin, temp: true, tempUntil: tempUntil() };
   await putJson(bucket, `members/${id}.json`, rec);
   return { temp };
 }
@@ -389,14 +406,14 @@ export async function createMemberByAdmin(bucket: AdminBucket, body: Record<stri
   let pw = String(body.password ?? "");
   let temp: string | undefined;
   if (!pw) pw = temp = makeTempPassword();
-  const bad = pwProblem(pw);
+  const bad = pwProblem(pw) || (temp ? "" : await weakPassword(pw, { email, bizno, phone: s(body.phone, 30) }));
   if (bad) return { error: bad, status: 400 };
   // 같은 사업자번호로 이미 회원이 있으면 새 회원 ID로 따로 만든다
   const id = await newMemberId(bucket, bizno);
   const key = `members/${id}.json`;
   if (!(await moveEmail(bucket, id, undefined, email))) return { error: "이 이메일은 다른 회원이 로그인에 쓰고 있습니다.", status: 409 };
   const now = new Date().toISOString();
-  const rec: Rec = { ...(id !== bizno ? { id } : {}), ...m, joinedAt: now, createdBy: "admin", auth: { email, pw: await hashPassword(pw), ver: newVer(), setAt: now, temp: !!temp || body.mustChange === true } };
+  const rec: Rec = { ...(id !== bizno ? { id } : {}), ...m, joinedAt: now, createdBy: "admin", auth: { email, pw: await hashPassword(pw), ver: newVer(), setAt: now, temp: !!temp || body.mustChange === true, ...(temp || body.mustChange === true ? { tempUntil: tempUntil() } : {}) } };
   await putJson(bucket, key, rec);
   return { rec, temp };
 }
@@ -550,7 +567,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
   const LOCK_MSG = "비밀번호를 여러 번 틀려 15분 동안 로그인할 수 없습니다. 잠시 후 다시 시도해 주세요.";
   const LOCK_PW = "비밀번호를 여러 번 틀려 15분 동안 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.";
   const issue = async (rec: Rec) => {
-    const t = await sign(env, bucket, memberId(rec), rec.auth!.ver);
+    const t = await sign(env, bucket, memberId(rec), rec.auth!.ver, req);
     // 같은 사이트면 토큰은 HttpOnly 쿠키로만 (화면 스크립트가 읽을 수 없다)
     if (useCookie) {
       setCookie = sessionCookie(t.token, Math.floor(SESSION_MS / 1000));
@@ -560,10 +577,26 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
   };
 
   if (action === "logout") {
-    // 쿠키 로그인 지우기 (본문 토큰 방식은 화면이 지운다)
+    // 서버 세션을 끊고(훔친 토큰이 있어도 더 쓸 수 없다) 쿠키를 지운다 (본문 토큰 방식은 화면이 지운다)
+    const t = await parseToken(tokenOf(req), env, bucket);
+    if (t) await endSession(env.METRICS, t.id, t.sid);
     setCookie = sessionCookie("", 0);
     return json({ status: "ok" }, 200, noStore);
   }
+
+  /** 로그인한 뒤에도 비밀번호를 한 번 더 확인하는 동작. 통과하면 null, 아니면 돌려줄 응답. 비밀번호가 없는 간편 가입 회원은 통과 */
+  const confirmPw = async (rec: Rec): Promise<Response | null> => {
+    if (!rec.auth?.pw) return null;
+    const who = memberId(rec);
+    if (!body.password) return json({ error: "지금 비밀번호를 입력해 주세요.", code: "need-password" }, 400, noStore);
+    if (!(await tryPw(who))) return json({ error: LOCK_PW }, 429, noStore);
+    if (!(await pwOk(rec, String(body.password)))) {
+      await new Promise((r) => setTimeout(r, 800));
+      return json({ error: "비밀번호가 맞지 않습니다." }, 400, noStore);
+    }
+    await pwDone(who);
+    return null;
+  };
 
   // 간편 로그인 (oauth.ts): 다른 기기 로그인 정보(토큰)는 그대로 쓰고, 연결 정보는 회원 기록 social 에 둔다
   /** 회원 기록에 간편 로그인 연결 (이미 다른 회원이 쓰는 제공자 계정이면 오류 문구) */
@@ -588,6 +621,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     if (mode === "link") {
       const r = await memberOfToken(tokenOf(req), env, bucket);
       if (!r) return json({ error: "로그인이 필요합니다." }, 401, noStore);
+      const no = await confirmPw(r);
+      if (no) return no;
       id = memberId(r);
     }
     const state = randomId();
@@ -690,6 +725,10 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
         return json({ error: "로그인 정보가 맞지 않습니다. 사업자등록번호로 안 되면 가입한 이메일로, 네이버·카카오·구글로 가입하셨으면 간편 로그인 버튼으로 로그인해 주세요." }, 401, noStore);
       }
       if (rec.status === "suspended") return json({ error: "이용이 정지된 계정입니다. 고객센터로 문의해 주세요." }, 403, noStore);
+      if (rec.auth.temp && rec.auth.tempUntil && rec.auth.tempUntil < nowIso()) {
+        await pwDone(who);
+        return json({ error: `임시 비밀번호를 쓸 수 있는 ${TEMP_PW_DAYS}일이 지났습니다. 고객센터로 문의하시면 새로 발급해 드립니다.`, code: "temp-expired" }, 403, noStore);
+      }
       rec.auth.lastLogin = nowIso();
       // 간편 로그인 첫 로그인에서 같은 이메일 회원으로 확인된 경우: 비밀번호로 로그인하면서 그 계정을 연결한다
       if (validId(body.social)) {
@@ -724,6 +763,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     };
     if (!m.company || !m.name || !m.phone) return json({ error: "사업자명, 담당자 이름, 연락처를 입력해 주세요." }, 400);
     if (!m.agreePrivacy) return json({ error: "개인정보 수집·이용에 동의해 주세요." }, 400);
+    const weak = await weakPassword(pw, m);
+    if (weak) return json({ error: weak }, 400, noStore);
     // 한 회사에서 여러 명이 가입할 수 있다: 사업자번호에 이미 회원이 있으면 새 회원 ID로 따로 만든다. 로그인 이메일만 겹치지 않게 한다
     const TAKEN = "이 이메일로는 새로 가입할 수 없습니다. 이미 가입하셨다면 로그인해 주세요. 비밀번호를 잊으셨으면 고객센터로 문의해 주세요.";
     const mid = cur ? await newMemberId(bucket, bizno) : bizno;
@@ -832,11 +873,30 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       }
       await pwDone(mid);
       const pw = String(body.next ?? "");
-      const bad = pwProblem(pw);
+      const bad = pwProblem(pw)
+        || (pw === String(body.current ?? "") ? "지금 비밀번호와 다르게 정해 주세요." : "")
+        || (await weakPassword(pw, { email: rec.auth!.email, bizno: String(rec.bizno ?? ""), phone: String(rec.phone ?? "") }));
       if (bad) return json({ error: bad }, 400);
       rec.auth = { ...rec.auth!, pw: await hashPassword(pw), ver: rec.auth!.ver + 1, setAt: nowIso(), temp: false };
+      delete rec.auth.tempUntil;
       await putJson(bucket, key, rec);
+      await endMemberSessions(env.METRICS, mid);
       return json({ status: "ok", ...(await issue(rec)) }, 200, noStore);
+    }
+    case "ping": return json({ status: "ok" }, 200, noStore);
+    case "sessions": {
+      const cur = (await parseToken(token, env, bucket))?.sid ?? "";
+      if (post) {
+        const no = await confirmPw(rec);
+        if (no) return no;
+        const id = s(body.id, 12);
+        if (body.others === true) await endMemberSessions(env.METRICS, mid, cur);
+        else if (/^[0-9a-f]{12}$/.test(id) && !cur.startsWith(id)) await endSession(env.METRICS, mid, id);
+        else return json({ error: "끊을 기기를 골라 주세요." }, 400, noStore);
+      }
+      // 번호는 앞 12자리만 보낸다 (고르는 데만 쓴다)
+      const rows = (await listSessions(env.METRICS, mid)).map((r) => ({ id: r.sid.slice(0, 12), here: r.sid === cur, dev: r.dev, ip: r.ip, at: r.t0, last: r.last }));
+      return json({ rows }, 200, noStore);
     }
     case "use": {
       if (!post) break;
@@ -895,6 +955,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       const prev = rec.withdraw as WithdrawInfo | undefined;
       const kakao = socialOf(rec).kakao?.sub;
       await finishWithdraw(bucket, rec, "now", reason || prev?.reason, prev?.requestedAt);
+      await endMemberSessions(env.METRICS, mid);
       if (kakao) await kakaoUnlink(env, kakao);
       setCookie = sessionCookie("", 0);
       return json({ status: "withdrawn" }, 200, noStore);
@@ -905,7 +966,9 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       const p = body.p;
       const links = socialOf(rec);
       if (!isProvider(p) || !links[p]) return json({ error: "연결되어 있지 않습니다." }, 400, noStore);
-      if (!rec.auth!.pw && Object.keys(links).filter(isProvider).length <= 1) return json({ error: "로그인할 방법이 없어집니다. 비밀번호를 먼저 정한 뒤 해제해 주세요.", code: "need-password" }, 400, noStore);
+      if (!rec.auth!.pw && Object.keys(links).filter(isProvider).length <= 1) return json({ error: "로그인할 방법이 없어집니다. 비밀번호를 먼저 정한 뒤 해제해 주세요.", code: "last-login" }, 400, noStore);
+      const no = await confirmPw(rec);
+      if (no) return no;
       const sub = links[p]!.sub;
       const k = await socialKey(p, sub);
       if ((await readJson<{ id?: string }>(bucket, k))?.id === mid) await bucket.delete(k);

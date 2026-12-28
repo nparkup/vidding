@@ -8,7 +8,7 @@
  * - 정적 배포(GitHub Pages)에서만 동작한다. 중계 서버 주소가 없으면 로그인 화면이 안내만 보여 준다.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { saveMember } from "./member";
+import { MEMBER_KEY, saveMember } from "./member";
 import { loadMyBox, MYBOX_EVENT, MYBOX_KEY, type MyBoxItem } from "./mybox";
 import type { PaidPlanId, WithdrawInfo } from "./usagePeriod";
 import type { BizProfile } from "./bizProfile";
@@ -186,7 +186,7 @@ export function logout() {
 function endSession(saved: Saved | null, idle: boolean) {
   // 쿠키 로그인이면 서버가 쿠키를 지운다
   if (saved?.cookie && ACCOUNT_API) { try { void fetch(`${ACCOUNT_API}?account=logout`, { method: "POST", credentials: "include", keepalive: true }).catch(() => undefined); } catch { /* 무시 */ } }
-  try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(MYBOX_SYNC_KEY); localStorage.removeItem(IDLE_KEY); } catch { /* 무시 */ }
+  try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(MYBOX_SYNC_KEY); localStorage.removeItem(IDLE_KEY); localStorage.removeItem(MEMBER_KEY); } catch { /* 무시 */ }
   setAlive(false);
   if (idle) { try { localStorage.setItem(IDLE_OUT_AT, String(Date.now())); } catch { /* 무시 */ } showIdleNotice(); }
   // 즐겨찾기는 계정 것이므로 로그아웃하면 이 브라우저에서도 지운다 (다시 로그인하면 서버에서 받는다)

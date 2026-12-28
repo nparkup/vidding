@@ -8,7 +8,7 @@
  *
  * 첨부파일은 읽지 않는다. 판정은 공고 API 값 규칙뿐이다.
  * SMTP_HOST 가 없으면 보내지 않고 건수만 남긴다 (DRY_RUN=1 도 같다).
- * 로그에는 이메일 주소를 남기지 않는다.
+ * 로그에는 이메일 주소(일부도)와 메일 서버 오류 원문을 남기지 않는다.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname } from "path";
@@ -25,7 +25,8 @@ const MAX_AGE_MS = 10 * 86400_000;
 interface State { at: string; keys: Record<MailSource, string[]> }
 interface Recipient extends MailPrefs { id: string; email: string; bizno?: string; name: string; company: string; unsub: string }
 
-const mask = (e: string) => e.replace(/^(.).*?(@.).*$/, "$1***$2***");
+/** 공개 저장소라 실행 기록을 누구나 볼 수 있다: 메일 주소는 일부도 남기지 않고 순번만, 메일 서버 오류는 주소가 섞이는 원문 대신 코드만 적는다 */
+const errCode = (e: unknown) => { const x = e as { code?: string; responseCode?: number }; return [x.code, x.responseCode].filter(Boolean).join(" ") || "알 수 없는 오류"; };
 function readState(): State | null {
   if (!existsSync(STATE_FILE)) return null;
   try { return JSON.parse(readFileSync(STATE_FILE, "utf8")) as State; } catch { return null; }
@@ -84,7 +85,7 @@ const WIN_YEARS = 5;
 async function winsOf(bizno: string | undefined, now: number): Promise<MailWin[] | null> {
   if (!bizno || !/^\d{10}$/.test(bizno)) return [];
   try {
-    const j = await getJson<{ ready?: boolean; wins?: { title: string; agency: string; date: string; amount: number; cls?: { clsfcNo?: string; clsfcNm?: string; lic?: string } }[] }>(`${API}?awards=${bizno}`);
+    const j = await getJson<{ ready?: boolean; wins?: { title: string; agency: string; date: string; amount: number; cls?: { clsfcNo?: string; clsfcNm?: string; lic?: string } }[] }>(`${API}?awards=${bizno}`, { headers: { "X-Mail-Key": MAIL_KEY } });
     if (j.ready === false) return null;
     const from = new Date(now - WIN_YEARS * 365.25 * 86400_000).toISOString().slice(0, 10);
     return (j.wins ?? []).filter((w) => (w.date ?? "") >= from).map((w) => ({
@@ -122,24 +123,25 @@ async function main() {
 
   const from = process.env.MAIL_FROM || process.env.SMTP_USER || "";
   let sent = 0, failed = 0, empty = 0;
-  for (const r of list) {
+  for (const [i, r] of list.entries()) {
+    const who = `회원 ${i + 1}`;
     const wins = await winsOf(r.bizno, now);
     const m = matchMail(fresh, r, wins ?? [], new Date(now), open);
-    console.log(`- ${mask(r.email)}: 낙찰 ${wins?.length ?? "?"}건 기준 · 오늘 ${m.today.length} · 낙찰 유사 ${m.similar.length} · 키워드 ${m.keywords.reduce((a, k) => a + k.bids.length, 0)} · 업종 ${m.industries.length} · 지역 ${m.regions.length} · D-1 ${m.due1.length} · D-7 ${m.due7.length}`);
+    console.log(`- ${who}: 낙찰 ${wins?.length ?? "?"}건 기준 · 오늘 ${m.today.length} · 낙찰 유사 ${m.similar.length} · 키워드 ${m.keywords.reduce((a, k) => a + k.bids.length, 0)} · 업종 ${m.industries.length} · 지역 ${m.regions.length} · D-1 ${m.due1.length} · D-7 ${m.due7.length}`);
     if (!m.total) { empty++; continue; }
     await addInsights(shownBids(m));
     const ctx = { site: SITE, name: r.name, company: r.company, unsub: r.unsub, now: new Date(now), prefs: r, hasWins: wins === null ? undefined : wins.length > 0, fresh: freshBy };
-    if (DRY || !transport) { console.log(`- ${mask(r.email)}: ${m.total}건 (보내지 않음)`); continue; }
+    if (DRY || !transport) { console.log(`- ${who}: ${m.total}건 (보내지 않음)`); continue; }
     try {
       await transport.sendMail({
         from, to: r.email, subject: mailSubject(m, new Date(now)), html: mailHtml(m, ctx), text: mailText(m, ctx),
         headers: { "List-Unsubscribe": `<${r.unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
       });
       sent++;
-      console.log(`- ${mask(r.email)}: ${m.total}건 보냄`);
+      console.log(`- ${who}: ${m.total}건 보냄`);
     } catch (e) {
       failed++;
-      console.log(`- ${mask(r.email)}: 실패 ${(e as Error).message.slice(0, 200)}`);
+      console.log(`- ${who}: 실패 ${errCode(e)}`);
     }
     await sleep(1200);
   }

@@ -60,6 +60,18 @@ export function sameText(a: string, b: string): boolean {
   return d === 0;
 }
 
+/**
+ * GitHub 작업(메일·이상 접근 알림)이 회원 목록·지표를 부를 때 쓰는 키 = sha256("bidmate-{이름}:{관리자 비밀번호}:{MEMBER_KEY}").
+ * 무작위 값인 MEMBER_KEY 를 섞는다: 비밀번호만으로 만들면 비밀번호를 하나씩 넣어 보는 것으로 2단계 인증 없이 회원 목록을 받을 수 있다.
+ * mail.yml·alerts.yml 이 같은 식으로 만든다. MEMBER_KEY 가 없는 환경에서는 예전 식
+ */
+export async function jobKey(env: { ADMIN_PASSWORD?: string; MEMBER_KEY?: string }, name: "mail" | "health"): Promise<string> {
+  if (!env.ADMIN_PASSWORD) return "";
+  const mk = (env.MEMBER_KEY ?? "").trim();
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`bidmate-${name}:${env.ADMIN_PASSWORD}${mk ? `:${mk}` : ""}`));
+  return Array.from(new Uint8Array(h), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
 /** 한 번에 받는 요청 본문 한도. 가장 큰 정상 요청(입찰점수 예측 결과 저장 30만 자, 한글 3바이트)보다 조금 크게 */
 export const BODY_MAX_BYTES = 1_000_000;
 /** 본문을 한도까지만 읽는다. 넘으면 null (다 받기 전에 끊어 메모리를 지킨다) */

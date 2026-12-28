@@ -21,7 +21,8 @@ export function openWelcomeGuide() {
   try { window.dispatchEvent(new Event(OPEN_EVENT)); } catch { /* 서버 렌더링 */ }
 }
 
-function seenHere(id: string) {
+/** 이 브라우저에서 가이드를 닫았는지 (비밀번호 변경 안내가 가이드와 겹치지 않게 PasswordAgeNotice.tsx도 쓴다) */
+export function seenHere(id: string) {
   try { return (JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]") as string[]).includes(id); } catch { return false; }
 }
 function rememberHere(id: string) {

@@ -76,7 +76,7 @@ export interface AccountMember {
   /** 탈퇴 예약 (이용권 마지막 날까지 쓰고 다음 날 지운다) */
   withdraw?: WithdrawInfo;
   /** hasPassword false = 간편 로그인(네이버·카카오·구글)으로만 가입해 비밀번호가 없는 회원 */
-  login: { email: string; lastLogin: string | null; temp: boolean; tempUntil?: string; hasPassword?: boolean } | null;
+  login: { email: string; lastLogin: string | null; temp: boolean; tempUntil?: string; hasPassword?: boolean; /** 비밀번호를 정한(바꾼) 시각 */ pwAt?: string; /** 비밀번호를 정한 지 60일이 지나 변경 안내를 띄울 때 true (PasswordAgeNotice.tsx) */ pwDue?: boolean } | null;
   /** 연결된 간편 로그인 (제공자별 연결 시각·제공자 이메일) */
   social?: Partial<Record<"naver" | "kakao" | "google", { at: string; email: string }>>;
   /** 마이페이지 사업자정보설정에 저장한 점수 계산 값 */
@@ -233,6 +233,12 @@ function endSession(saved: Saved | null, idle: boolean) {
 }
 
 /** 첫 로그인 이용 가이드를 봤다고 서버에 적는다. 다른 기기에서 로그인해도 다시 뜨지 않는다 */
+/** 60일 비밀번호 변경 안내에서 '60일 연장'. 서버가 연장 시각을 적고 pwDue 를 지운 회원 정보를 돌려준다 */
+export async function extendPassword() {
+  const j = await accountCall<{ member: AccountMember }>("pw-later", {});
+  if (state.status === "in" && j.member) set({ ...state, member: { ...(state.member ?? j.member), login: j.member.login } });
+}
+
 export async function markGuideSeen() {
   try {
     const j = await accountCall<{ member: AccountMember }>("guide", {});

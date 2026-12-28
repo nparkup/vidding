@@ -10,6 +10,7 @@ import { logout, useAccount } from "@/lib/account";
 import { hardGo } from "@/lib/hardGo";
 import { IdleLogoutNotice } from "./IdleLogoutNotice";
 import { WelcomeGuide } from "./WelcomeGuide";
+import { PasswordAgeNotice } from "./PasswordAgeNotice";
 
 type Item = { href: string; label: string; desc: string; /** 관리자 화면에서 공고 보관함을 켰을 때만 */ mybox?: boolean };
 type Entry = { label: string; href: string } | { label: string; items: Item[] };
@@ -223,6 +224,7 @@ export function SiteHeader() {
     </header>
     <IdleLogoutNotice />
     <WelcomeGuide />
+    <PasswordAgeNotice />
 
       {/* 헤더의 backdrop-blur가 fixed 기준을 바꾸므로 메뉴 판은 헤더 밖에 둔다 */}
       {mobile && (

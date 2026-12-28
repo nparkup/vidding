@@ -62,6 +62,12 @@ export function SignupCompanyFields() {
       if (name) {
         setCompany(name);
         setNote({ tone: stateNote ? "warn" : "ok", text: `회사명과 사업자등록번호를 채웠습니다. 회사명이 다르면 아래에서 고쳐 주세요.${stateNote}` });
+      } else if (j.errors?.nara || j.errors?.fsc) {
+        // 공공데이터포털이 잠깐 응답하지 않으면 상호를 주는 나라장터·금융위원회 조회가 실패한다
+        setNote({ tone: "warn", text: `사업자등록번호를 넣었습니다. 상호를 알려 주는 나라장터·금융위원회 조회가 잠시 되지 않습니다. 잠시 뒤 다시 조회하거나 회사명을 아래에 직접 입력해 주세요.${stateNote}` });
+      } else if (j.nts?.registered && !stateNote) {
+        // 국세청 상태 조회는 상호를 주지 않는다. 나라장터 조달업체 등록 전이거나 공시 법인이 아니면(신규 개인사업자 등) 공공데이터에 상호가 없다
+        setNote({ tone: "ok", text: "국세청에서 계속사업자로 확인했습니다. 나라장터 조달업체로 등록되기 전인 회사(신규 개인사업자 등)는 공공데이터에 상호가 없어, 회사명은 아래에 직접 입력해 주세요." });
       } else {
         setNote({ tone: "warn", text: `사업자등록번호를 넣었습니다. 등록된 상호를 찾지 못해 회사명은 아래에 직접 입력해 주세요.${stateNote}` });
       }

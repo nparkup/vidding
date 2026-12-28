@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollRow } from "@/components/ScrollRow";
+import { openWelcomeGuide } from "@/components/WelcomeGuide";
 import { BuyCallout } from "@/components/checkout/BuyNudge";
 import { MyBox } from "@/components/MyBox";
 import { UsageCard } from "@/components/account/AccountView";
@@ -41,6 +42,7 @@ export function MyPageNav() {
             </Link>
           );
         })}
+        <button type="button" onClick={openWelcomeGuide} className="shrink-0 rounded-full border border-ink-100 bg-white px-4 py-2 text-sm font-semibold text-ink-500 hover:text-ink">이용 가이드</button>
       </ScrollRow>
       <nav aria-label="마이페이지" className="hidden lg:block">
         <ul className="overflow-hidden rounded-2xl border border-ink-100 bg-white">
@@ -55,6 +57,7 @@ export function MyPageNav() {
             );
           })}
         </ul>
+        <button type="button" onClick={openWelcomeGuide} className="mt-3 w-full rounded-2xl border border-ink-100 bg-white px-4 py-3 text-left text-sm font-semibold text-ink-500 hover:bg-paper hover:text-ink">이용 가이드 다시 보기</button>
       </nav>
     </>
   );

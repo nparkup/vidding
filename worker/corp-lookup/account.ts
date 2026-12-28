@@ -889,6 +889,14 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       const next = await cancelWithdraw(bucket, rec);
       return json({ status: "ok", member: publicMember(next) }, 200, noStore);
     }
+    case "guide": {
+      // 첫 로그인 이용 가이드를 본 시각 (src/components/WelcomeGuide.tsx). 한 번 적으면 다른 기기에서도 다시 뜨지 않는다
+      if (!post) break;
+      if (rec.guideSeen) return json({ status: "ok", member: publicMember(rec) }, 200, noStore);
+      const next: Rec = { ...rec, guideSeen: nowIso() };
+      await putJson(bucket, key, next);
+      return json({ status: "ok", member: publicMember(next) }, 200, noStore);
+    }
     case "biz": {
       if (!post) break;
       const biz = { ...cleanBizProfile(body), savedAt: nowIso() };

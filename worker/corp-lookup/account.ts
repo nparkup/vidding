@@ -484,7 +484,11 @@ export function tokenOf(req: Request): string {
   const m = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`).exec(req.headers.get("Cookie") ?? "");
   return m ? decodeURIComponent(m[1]) : "";
 }
-const sessionCookie = (token: string, maxAge: number) => `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Lax`;
+/**
+ * 로그인 쿠키는 만료 시각 없는 세션 쿠키로 둔다: 브라우저를 모두 닫으면 사라져 로그아웃된다 (사용자 요청 2026-12-28).
+ * 토큰 자체의 30일 만료는 서버가 따로 검사한다. maxAge 0 = 지우기.
+ */
+const sessionCookie = (token: string, maxAge: number) => `${SESSION_COOKIE}=${token}; Path=/;${maxAge > 0 ? "" : " Max-Age=0;"} Secure; HttpOnly; SameSite=Lax`;
 
 export async function handleAccount(req: Request, env: AccountEnv, json0: Json): Promise<Response> {
   // 로그인·로그아웃이 쿠키를 정하면 그 응답에 Set-Cookie 를 붙인다

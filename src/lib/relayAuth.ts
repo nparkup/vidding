@@ -10,12 +10,15 @@ const AUTH_KEY = "bm-auth.v1";
 /** src/lib/account.ts IDLE_KEY·IDLE_LIMIT_MS 와 같게: 1시간 미사용이면 토큰을 붙이지 않는다 (account.ts 가 곧 로그아웃한다) */
 const IDLE_KEY = "bm-active.v1";
 const IDLE_LIMIT_MS = 60 * 60 * 1000;
+/** src/lib/account.ts ALIVE_COOKIE 와 같게: 브라우저를 닫았다 연 뒤(세션 쿠키 없음)에는 토큰을 붙이지 않는다 */
+const ALIVE_COOKIE = "bm_alive";
 
 function savedToken(): string {
   try {
     const j = JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as { token?: string; exp?: number } | null;
     const t = Number(localStorage.getItem(IDLE_KEY) ?? 0) || 0;
     if (t > 0 && Date.now() - t > IDLE_LIMIT_MS) return "";
+    if (!document.cookie.split(/;\s*/).some((c) => c === `${ALIVE_COOKIE}=1`)) return "";
     return j && typeof j.token === "string" && (j.exp ?? 0) > Date.now() ? j.token : "";
   } catch { return ""; }
 }

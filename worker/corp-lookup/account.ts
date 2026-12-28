@@ -570,7 +570,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     const state = randomId();
     const st: OAuthState = { p, mode, ...(id ? { id } : {}), back: safeBack(env, body.back), next: safeNext(body.next), exp: Date.now() + 10 * 60_000 };
     await putJson(bucket, stateKey(state), st);
-    return json({ url: authorizeUrl(env, p, callbackUrl(req, p), state) }, 200, noStore);
+    return json({ url: authorizeUrl(env, p, callbackUrl(req, p), state, body.consent === true && mode === "login") }, 200, noStore);
   }
   if (action === "oauth-redeem") {
     if (!post) return json({ error: "POST만 지원합니다." }, 405);

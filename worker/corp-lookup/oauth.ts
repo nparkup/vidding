@@ -40,6 +40,8 @@ export interface OAuthEnv {
 
 export interface SocialProfile { p: Provider; sub: string; email: string; name: string; phone: string }
 export interface OAuthState { p: Provider; mode: "login" | "link"; id?: string; back: string; next: string; exp: number }
+/** 가입 화면에서 시작하면 이미 동의한 계정도 제공자 정보 제공 동의 화면을 다시 보여 준다 (네이버 auth_type=reprompt, 구글 prompt=consent. 카카오는 다시 묻는 방법이 없어 새 항목만 묻는다) */
+export type ConsentMode = boolean;
 export type OAuthCode = { kind: "session"; id: string; p: Provider; exp: number } | ({ kind: "new"; exp: number } & SocialProfile);
 
 const STATE_MS = 10 * 60_000;
@@ -81,11 +83,11 @@ export const safeNext = (n: unknown) => (typeof n === "string" && /^\/[\w\-/]*(\
 export const callbackUrl = (req: Request, p: Provider) => `${new URL(req.url).origin}/oauth/${p}`;
 
 /** 제공자 로그인 화면 주소 */
-export function authorizeUrl(env: OAuthEnv, p: Provider, redirect: string, state: string): string {
+export function authorizeUrl(env: OAuthEnv, p: Provider, redirect: string, state: string, consent: ConsentMode = false): string {
   const q = (base: string, v: Record<string, string>) => `${base}?${new URLSearchParams(v).toString()}`;
-  if (p === "naver") return q("https://nid.naver.com/oauth2.0/authorize", { response_type: "code", client_id: env.NAVER_CLIENT_ID!, redirect_uri: redirect, state });
+  if (p === "naver") return q("https://nid.naver.com/oauth2.0/authorize", { response_type: "code", client_id: env.NAVER_CLIENT_ID!, redirect_uri: redirect, state, ...(consent ? { auth_type: "reprompt" } : {}) });
   if (p === "kakao") return q("https://kauth.kakao.com/oauth/authorize", { response_type: "code", client_id: env.KAKAO_REST_KEY!, redirect_uri: redirect, state });
-  return q("https://accounts.google.com/o/oauth2/v2/auth", { response_type: "code", client_id: env.GOOGLE_CLIENT_ID!, redirect_uri: redirect, scope: "openid email profile", state, prompt: "select_account" });
+  return q("https://accounts.google.com/o/oauth2/v2/auth", { response_type: "code", client_id: env.GOOGLE_CLIENT_ID!, redirect_uri: redirect, scope: "openid email profile", state, prompt: consent ? "consent select_account" : "select_account" });
 }
 
 /** +82 10-1234-5678, 01012345678 → 010-1234-5678 */

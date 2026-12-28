@@ -34,7 +34,7 @@ export function SocialButtons({ title = "다른 계정으로 로그인", next = 
   if (!list?.length) return null;
   async function go(p: Provider) {
     setBusy(p);
-    try { await startSocial(p, "login", next); } catch (e) { onError?.((e as Error).message); setBusy(null); }
+    try { await startSocial(p, "login", next, title.includes("가입")); } catch (e) { onError?.((e as Error).message); setBusy(null); }
   }
   return (
     <div className="text-center">

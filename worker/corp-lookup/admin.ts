@@ -37,7 +37,7 @@ import { metricsStub, type AuditRow, type MetricsNs } from "./metrics";
 import { actions, apiUsage, storage } from "./ops";
 import { listBackups, runBackup, verifyBackup, type BBucket } from "./backup";
 import { readSealState, sealExisting, type Keyring } from "./sealed";
-import { adminFail, adminFailClear, adminLocked, newTotpSecret, readTotp, takeTry, totpOk, totpStep, writeTotp, type AdminTotp } from "./security";
+import { adminFail, adminFailClear, adminLocked, newTotpSecret, readTotp, takeTry, totpStep, writeTotp, type AdminTotp } from "./security";
 import { IPBLOCK_MAX, matchRule, readIpRules, writeIpRules } from "./ipblock";
 import { ADMIN_IDLE_MS, ADMIN_MID, endAllMemberSessions, endMemberSessions, endSession, openSession, sessionAlive } from "./sessions";
 import { botRows, freeBot, syncZone, ipKeyOf } from "./botguard";
@@ -237,6 +237,12 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
   const bizno = sp.get("bizno") ?? sp.get("delete") ?? "";
   const needBizno = () => MEMBER_ID.test(bizno);
   const post = req.method === "POST";
+
+  /** 2단계 인증 켜기·끄기 코드. 로그인과 같이 한 번 쓴 코드는 다시 받지 않는다 */
+  const freshCode = async (secret: string, code: string) => {
+    const step = await totpStep(secret, code);
+    return step !== null && takeTry(env.METRICS, bucket, `totp-used:${step}`, 1, 5 * 60_000);
+  };
 
   switch (action) {
     case "members": {
@@ -527,7 +533,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       }
       if (b.step === "enable") {
         if (!cur || cur.on) return json({ error: "먼저 새 인증 키를 만들어 주세요." }, 400, noStore);
-        if (!(await totpOk(cur.secret, String(b.code ?? "")))) return json({ error: "인증 코드가 맞지 않습니다. 인증 앱의 지금 숫자를 넣어 주세요." }, 400, noStore);
+        if (!(await freshCode(cur.secret, String(b.code ?? "")))) return json({ error: "인증 코드가 맞지 않거나 이미 쓴 코드입니다. 인증 앱의 지금 숫자를 넣어 주세요." }, 400, noStore);
         const next = { ...cur, on: true, at: new Date().toISOString() };
         await writeTotp(bucket, next);
         audit("totp-on", "2단계 인증 켬");
@@ -537,7 +543,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       }
       if (b.step === "disable") {
         if (cur?.on && !(await takeTry(env.METRICS, bucket, "2fa:off", 5, 15 * 60_000))) return json({ error: "인증 코드를 여러 번 틀렸습니다. 15분 뒤에 다시 시도해 주세요." }, 429, noStore);
-        if (cur?.on && !(await totpOk(cur.secret, String(b.code ?? "")))) return json({ error: "인증 코드가 맞지 않습니다." }, 400, noStore);
+        if (cur?.on && !(await freshCode(cur.secret, String(b.code ?? "")))) return json({ error: "인증 코드가 맞지 않거나 이미 쓴 코드입니다. 다음 숫자가 나오면 넣어 주세요." }, 400, noStore);
         await writeTotp(bucket, null);
         audit("totp-off", "2단계 인증 끔");
         const exp = Date.now() + ADMIN_SESSION_MS;

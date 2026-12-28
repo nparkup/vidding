@@ -7,6 +7,7 @@ import { planName } from "@/lib/plans";
 import { MemberCreate } from "./MemberCreate";
 import { MemberUsage } from "./MemberUsage";
 import { fullOf, LimitEditor, QuotaBadge, tierName, useMemberQuota } from "./limits";
+import { Panel } from "./Panel";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const bidLink = (k: string) => (k.startsWith("d2b:") ? `/premium/d2b?bid=${encodeURIComponent(k.slice(4))}#predict` : k.startsWith("apt:") ? `/apt-bids/view?no=${encodeURIComponent(k.slice(4))}` : k.startsWith("nuri:") ? `/nuri-bids/view?no=${encodeURIComponent(k.slice(5).replace(/-\d+$/, ""))}` : `/bids/view?id=${encodeURIComponent(k.slice(5))}`);
@@ -157,7 +158,7 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
               </div>
             </div>
             {open === memberKey(m) && (
-              <div className="mt-4 border-t border-ink-100 pt-4">
+              <div className="mt-4 space-y-4 border-t border-ink-100 pt-4">
                 <MemberEditor m={m} limit={limit} call={call} guard={guard} onSaved={(x, msg) => { updateMember(x); setNote(msg); }} onDeleted={(w) => { removeMember(memberKey(m)); if (w) addWithdrawn(w); setOpen(null); setNote(`${m.company} 탈퇴 처리했습니다.`); }} />
                 <MemberUsage m={m} call={call} guard={guard} onSaved={(x, msg) => { updateMember(x); setNote(msg); }} />
               </div>
@@ -274,89 +275,109 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
     } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
   }
 
+  const srcName = (k: string) => (k.startsWith("apt:") ? "공동주택" : k.startsWith("nuri:") ? "누리장터" : k.startsWith("d2b:") ? "국방전자조달" : "나라장터");
+  const social = (Object.keys(m.social ?? {}) as ("naver" | "kakao" | "google")[]);
+
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <Field label="회사명"><input className="input" value={f.company} onChange={set("company")} /></Field>
-        <Field label="회원명"><input className="input" value={f.name} onChange={set("name")} /></Field>
-        <Field label="연락처"><input className="input" value={f.phone} onChange={set("phone")} /></Field>
-        <Field label="이메일"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
-        <Field label="업종·면허 (쉼표로 구분)"><input className="input" value={f.licenses} onChange={set("licenses")} /></Field>
-        <Field label="지역 (쉼표로 구분)"><input className="input" value={f.regions} onChange={set("regions")} /></Field>
-        <Field label="관심 키워드"><input className="input" value={f.keywords} onChange={set("keywords")} /></Field>
-        <Field label="상태">
-          <select className="input" value={f.status} onChange={set("status")}>
-            <option value="active">정상</option>
-            <option value="suspended">이용 정지</option>
-          </select>
-        </Field>
-        <div className="sm:col-span-2"><Field label="관리 메모 (회원에게 보이지 않음)"><textarea className="input min-h-[5rem]" value={f.memo} onChange={set("memo")} /></Field></div>
-        <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={f.agreeMail} onChange={set("agreeMail")} />맞춤 공고 메일 수신 동의</label>
-        {err && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral sm:col-span-2">{err}</p>}
-        <div className="flex flex-wrap gap-2 sm:col-span-2">
-          <button className="btn-primary btn-sm" disabled={saving}>{saving ? "저장 중…" : "저장"}</button>
-          {m.updatedAt && <span className="self-center text-xs text-ink-400">마지막 수정 {dt(m.updatedAt)}</span>}
-        </div>
-      </form>
-      <div className="space-y-4 text-sm">
+    <>
+      {/* 1. 회원정보: 가입 정보 고치기·계정 정보·계정 관리 */}
+      <Panel title="회원정보" side={m.updatedAt ? <span>마지막 수정 {dt(m.updatedAt)}</span> : null}>
         {m.withdraw && (
-          <div className="rounded-xl bg-coral-100/60 p-3">
+          <div className="mb-4 rounded-xl bg-coral-100/60 p-3 text-sm">
             <p className="text-xs font-semibold text-coral">탈퇴 예정</p>
-            <p className="mt-1">{day(m.withdraw.on)}까지 이용하고 {day(nextDay(m.withdraw.on))} 0시 10분에 가입 정보를 지웁니다.<br />다음 결제는 하지 않습니다.</p>
+            <p className="mt-1">{day(m.withdraw.on)}까지 이용하고 {day(nextDay(m.withdraw.on))} 0시 10분에 가입 정보를 지웁니다. 다음 결제는 하지 않습니다.</p>
             <p className="mt-1 text-xs text-ink-500">신청 {dt(m.withdraw.requestedAt)}{m.withdraw.reason ? ` · 사유: ${m.withdraw.reason}` : ""}</p>
           </div>
         )}
-        <LimitEditor m={m} call={call} guard={guard} onSaved={onSaved} />
-        <div>
-          <p className="text-xs font-semibold text-ink-500">무료 체험으로 분석한 공고 ({m.trial.length}/{limit})</p>
-          {m.trial.length ? (
-            <ul className="mt-1 space-y-1">
-              {m.trial.map((t) => (
-                <li key={t.k} className="[overflow-wrap:anywhere]">
-                  <a href={`${base}${bidLink(t.k)}`} target="_blank" rel="noreferrer" className="text-mint-600 hover:underline">{t.k.startsWith("apt:") ? "공동주택" : t.k.startsWith("nuri:") ? "누리장터" : t.k.startsWith("d2b:") ? "국방전자조달" : "나라장터"} {t.k.replace(/^(nara|apt|nuri|d2b):/, "")}</a>
-                  <span className="ml-2 text-xs text-ink-400">{dt(t.t)}</span>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="mt-1 text-ink-400">아직 없음</p>}
-        </div>
-        <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1">
-          <dt className="text-xs text-ink-500">규모</dt><dd>{SIZE_LABEL[m.size ?? ""] ?? "-"}</dd>
-          <dt className="text-xs text-ink-500">관심 이용권</dt><dd>{m.plan ? planName(m.plan) : "-"}</dd>
-          <dt className="text-xs text-ink-500">마지막 조회</dt><dd>{m.seen ? `${dt(m.seen.last)} (${m.seen.n.toLocaleString()}회)` : "-"}</dd>
-          <dt className="text-xs text-ink-500">로그인 계정</dt><dd className="[overflow-wrap:anywhere]">{m.login ? `${m.login.email}${m.login.temp ? " (임시 비밀번호)" : ""}${m.login.hasPassword === false ? " (비밀번호 없음)" : ""}` : "비밀번호 없음 (예전 가입)"}</dd>
-          <dt className="text-xs text-ink-500">간편 로그인</dt><dd>{Object.keys(m.social ?? {}).length ? (Object.keys(m.social ?? {}) as ("naver" | "kakao" | "google")[]).map((p) => SOCIAL_NAME[p]).join(", ") + (m.joinedVia ? ` (${SOCIAL_NAME[m.joinedVia]}로 가입)` : "") : "-"}</dd>
-          <dt className="text-xs text-ink-500">마지막 로그인</dt><dd>{m.login?.lastLogin ? dt(m.login.lastLogin) : "-"}</dd>
-        </dl>
-        {temp && (
-          <div className="rounded-xl bg-mint-50 p-3">
-            <p className="text-xs text-ink-500">임시 비밀번호 (이 화면에서만 보입니다. 회원에게 전하고 로그인 뒤 바꾸게 해 주세요)</p>
-            <p className="mt-1 select-all font-mono text-lg font-bold tracking-wider">{temp}</p>
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <form className="grid content-start gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
+            <Field label="회사명"><input className="input" value={f.company} onChange={set("company")} /></Field>
+            <Field label="회원명"><input className="input" value={f.name} onChange={set("name")} /></Field>
+            <Field label="연락처"><input className="input" value={f.phone} onChange={set("phone")} /></Field>
+            <Field label="이메일"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+            <Field label="업종·면허 (쉼표로 구분)"><input className="input" value={f.licenses} onChange={set("licenses")} /></Field>
+            <Field label="지역 (쉼표로 구분)"><input className="input" value={f.regions} onChange={set("regions")} /></Field>
+            <Field label="관심 키워드"><input className="input" value={f.keywords} onChange={set("keywords")} /></Field>
+            <Field label="상태">
+              <select className="input" value={f.status} onChange={set("status")}>
+                <option value="active">정상</option>
+                <option value="suspended">이용 정지</option>
+              </select>
+            </Field>
+            <div className="sm:col-span-2"><Field label="관리 메모 (회원에게 보이지 않음)"><textarea className="input min-h-[4.5rem]" value={f.memo} onChange={set("memo")} /></Field></div>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={f.agreeMail} onChange={set("agreeMail")} />맞춤 공고 메일 수신 동의</label>
+            {err && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral sm:col-span-2">{err}</p>}
+            <div className="flex items-center gap-3 sm:col-span-2">
+              <button type="submit" className="btn-primary btn-sm min-w-[7rem]" disabled={saving}>{saving ? "저장 중…" : "회원정보 저장"}</button>
+            </div>
+          </form>
+          <div className="min-w-0 space-y-4 text-sm">
+            <div className="rounded-xl bg-ink-50/70 p-3.5">
+              <p className="text-xs font-semibold text-ink-500">계정</p>
+              <dl className="mt-2 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+                <dt className="text-xs text-ink-500">로그인 계정</dt><dd className="[overflow-wrap:anywhere]">{m.login ? `${m.login.email}${m.login.temp ? " (임시 비밀번호)" : ""}${m.login.hasPassword === false ? " (비밀번호 없음)" : ""}` : "비밀번호 없음 (예전 가입)"}</dd>
+                <dt className="text-xs text-ink-500">간편 로그인</dt><dd>{social.length ? social.map((p) => SOCIAL_NAME[p]).join(", ") + (m.joinedVia ? ` (${SOCIAL_NAME[m.joinedVia]}로 가입)` : "") : "-"}</dd>
+                <dt className="text-xs text-ink-500">마지막 로그인</dt><dd className="tabular-nums">{m.login?.lastLogin ? dt(m.login.lastLogin) : "-"}</dd>
+                <dt className="text-xs text-ink-500">마지막 조회</dt><dd className="tabular-nums">{m.seen ? `${dt(m.seen.last)} (${m.seen.n.toLocaleString()}회)` : "-"}</dd>
+                <dt className="text-xs text-ink-500">규모</dt><dd>{SIZE_LABEL[m.size ?? ""] ?? "-"}</dd>
+                <dt className="text-xs text-ink-500">관심 이용권</dt><dd>{m.plan ? planName(m.plan) : "-"}</dd>
+              </dl>
+            </div>
+            {temp && (
+              <div className="rounded-xl bg-mint-50 p-3">
+                <p className="text-xs text-ink-500">임시 비밀번호 (이 화면에서만 보입니다. 회원에게 전하고 로그인 뒤 바꾸게 해 주세요)</p>
+                <p className="mt-1 select-all font-mono text-lg font-bold tracking-wider">{temp}</p>
+              </div>
+            )}
+            <div>
+              <p className="text-xs font-semibold text-ink-500">계정 관리</p>
+              <div className="mt-2">
+                {confirm === "temp" ? (
+                  <Confirm text={`임시 비밀번호를 만들면 지금 비밀번호와 다른 기기의 로그인이 모두 풀립니다. 로그인 이메일: ${m.login?.email ?? m.email}`} label="발급" onYes={issueTemp} onNo={() => setConfirm("")} busy={saving} />
+                ) : confirm === "unwithdraw" ? (
+                  <Confirm text={`${m.company} 탈퇴 예약을 취소할까요? 회원으로 계속 남습니다.`} label="예약 취소" onYes={unWithdraw} onNo={() => setConfirm("")} busy={saving} />
+                ) : confirm === "delete" ? (
+                  <div className="space-y-2">
+                    <input className="input" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="탈퇴 사유 (선택, 탈퇴한 회원 목록에 남음)" aria-label="탈퇴 사유" maxLength={200} />
+                    <Confirm text={`${m.company} 회원을 탈퇴 처리할까요? 가입 정보·로그인 계정·즐겨찾기·저장된 예측 결과를 지우고, 결제 기록은 법정 보존(5년)용으로만 따로 둡니다. 되돌릴 수 없습니다.`} label="탈퇴 처리" onYes={del} onNo={() => setConfirm("")} busy={saving} />
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setConfirm("temp")} className="btn-ghost btn-sm">임시 비밀번호 발급</button>
+                    {m.withdraw && <button type="button" onClick={() => setConfirm("unwithdraw")} className="btn-ghost btn-sm">탈퇴 예약 취소</button>}
+                    <button type="button" onClick={() => setConfirm("delete")} className="btn-ghost btn-sm text-coral">{m.withdraw ? "지금 탈퇴 처리" : "탈퇴 처리"}</button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
-        )}
-        <div className="space-y-2 border-t border-ink-100 pt-3">
-          {confirm === "trial" ? (
-            <Confirm text={`무료 체험 기록을 지우면 ${limit}건을 다시 쓸 수 있습니다.`} label="초기화" onYes={resetTrial} onNo={() => setConfirm("")} busy={saving} />
-          ) : confirm === "temp" ? (
-            <Confirm text={`임시 비밀번호를 만들면 지금 비밀번호와 다른 기기의 로그인이 모두 풀립니다. 로그인 이메일: ${m.login?.email ?? m.email}`} label="발급" onYes={issueTemp} onNo={() => setConfirm("")} busy={saving} />
-          ) : confirm === "unwithdraw" ? (
-            <Confirm text={`${m.company} 탈퇴 예약을 취소할까요? 회원으로 계속 남습니다.`} label="예약 취소" onYes={unWithdraw} onNo={() => setConfirm("")} busy={saving} />
-          ) : confirm === "delete" ? (
-            <div className="space-y-2">
-            <input className="input" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="탈퇴 사유 (선택, 탈퇴한 회원 목록에 남음)" aria-label="탈퇴 사유" maxLength={200} />
-            <Confirm text={`${m.company} 회원을 탈퇴 처리할까요? 가입 정보·로그인 계정·즐겨찾기·저장된 예측 결과를 지우고, 결제 기록은 법정 보존(5년)용으로만 따로 둡니다. 되돌릴 수 없습니다.`} label="탈퇴 처리" onYes={del} onNo={() => setConfirm("")} busy={saving} />
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setConfirm("temp")} className="btn-ghost btn-sm">임시 비밀번호 발급</button>
-              <button type="button" onClick={() => setConfirm("trial")} className="btn-ghost btn-sm" disabled={!m.trial.length}>무료 체험 초기화</button>
-              {m.withdraw && <button type="button" onClick={() => setConfirm("unwithdraw")} className="btn-ghost btn-sm">탈퇴 예약 취소</button>}
-              <button type="button" onClick={() => setConfirm("delete")} className="btn-ghost btn-sm text-coral">{m.withdraw ? "지금 탈퇴 처리" : "탈퇴 처리"}</button>
-            </div>
-          )}
         </div>
-      </div>
-    </div>
+      </Panel>
+
+      {/* 2. 이용 한도 */}
+      <LimitEditor m={m} call={call} guard={guard} onSaved={onSaved} />
+
+      {/* 3. 무료 체험으로 분석한 공고 */}
+      <Panel title="무료 체험으로 분석한 공고" side={<>
+        <TrialBadge n={m.trial.length} limit={limit} />
+        {confirm !== "trial" && <button type="button" onClick={() => setConfirm("trial")} className="btn-ghost btn-sm" disabled={!m.trial.length}>무료 체험 초기화</button>}
+      </>}>
+        {confirm === "trial" && <div className="mb-3"><Confirm text={`무료 체험 기록을 지우면 ${limit}건을 다시 쓸 수 있습니다.`} label="초기화" onYes={resetTrial} onNo={() => setConfirm("")} busy={saving} /></div>}
+        {m.trial.length ? (
+          <ul className="divide-y divide-ink-100 overflow-hidden rounded-xl border border-ink-100 text-sm">
+            {m.trial.map((t) => (
+              <li key={t.k} className="flex flex-col gap-1 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <p className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="shrink-0 rounded-lg bg-ink-50 px-2 py-0.5 text-xs font-semibold text-ink-500">{srcName(t.k)}</span>
+                  <a href={`${base}${bidLink(t.k)}`} target="_blank" rel="noreferrer" className="font-semibold tabular-nums text-mint-600 [overflow-wrap:anywhere] hover:underline">{t.k.replace(/^(nara|apt|nuri|d2b):/, "")}</a>
+                </p>
+                <span className="shrink-0 text-xs tabular-nums text-ink-400">{dt(t.t)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-ink-400">아직 무료 체험으로 분석한 공고가 없습니다.</p>}
+      </Panel>
+    </>
   );
 }
 

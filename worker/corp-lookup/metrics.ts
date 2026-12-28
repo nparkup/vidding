@@ -7,7 +7,7 @@
  * - uv(day, h): 그날 처음 본 브라우저인지 가리는 값. IP·브라우저 정보를 그날만 쓰는 무작위 값과 섞은 해시 앞 16자라 다른 날과 이어지지 않고, 이틀 뒤 지운다
  * - seen(bizno, last, n): 사업자번호를 넣은 조회(기업 정보·유사 실적·낙찰·무료 체험)가 마지막으로 온 때와 횟수. 회원 사용량에 쓴다
  * - log: 최근 요청 3,000건(경로·상태·처리 시간·나라·IP 앞자리). 30일 지나면 지운다
- * - audit: 관리자 로그인·변경 기록 (IP 앞자리만)
+ * - audit: 관리자(개인정보취급자) 접속기록. 누가(who)·언제·어디서(전체 IP)·누구 정보로·무엇을 했는지. 접속지를 알아볼 수 있어야 해서 전체 IP를 둔다. 400일
  *
  * - bots: 자동 차단한 로봇 IP (botguard.ts). 막으려면 전체 주소가 필요해 여기만 전체 IP를 둔다. 차단이 끝나고 90일 뒤 지운다
  *
@@ -16,7 +16,7 @@
 
 export interface Hit { kind: string; key: string; n?: number }
 export interface LogRow { ts: number; route: string; status: number; ms: number; ip: string; country: string; msg?: string }
-export interface AuditRow { ts: number; action: string; detail: string; ip: string }
+export interface AuditRow { ts: number; action: string; detail: string; ip: string; who?: string }
 export interface RecBody {
   hits?: Hit[];
   uv?: string;
@@ -49,6 +49,9 @@ export class Metrics {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS log (ts INTEGER, route TEXT, status INTEGER, ms INTEGER, ip TEXT, country TEXT, msg TEXT)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS log_ts ON log (ts)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS audit (ts INTEGER, action TEXT, detail TEXT, ip TEXT)`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS audit_ts ON audit (ts)`);
+    // 예전 표에는 who(관리자 계정) 칸이 없다
+    try { this.sql.exec(`ALTER TABLE audit ADD COLUMN who TEXT DEFAULT ''`); } catch { /* 이미 있음 */ }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS salt (day TEXT PRIMARY KEY, v TEXT)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS tries (key TEXT PRIMARY KEY, n INTEGER, until INTEGER)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS bots (ip TEXT PRIMARY KEY, state TEXT, why TEXT, ua TEXT, country TEXT, org TEXT, path TEXT, first INTEGER, last INTEGER, until INTEGER, times INTEGER, hits INTEGER, cf TEXT)`);
@@ -78,8 +81,10 @@ export class Metrics {
       return out({ rows });
     }
     if (url.pathname === "/audit") {
-      const rows = this.sql.exec(`SELECT ts, action, detail, ip FROM audit ORDER BY ts DESC LIMIT 300`).toArray();
-      return out({ rows });
+      const n = (k: string, d: number) => { const v = Number(url.searchParams.get(k)); return Number.isFinite(v) && v > 0 ? v : d; };
+      const rows = this.sql.exec(`SELECT ts, action, detail, ip, who FROM audit WHERE ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?`, n("from", 0), n("to", Date.now() + 60_000), Math.min(10_000, n("limit", 1000))).toArray();
+      const review = this.sql.exec(`SELECT ts, detail FROM audit WHERE action = 'log-review' ORDER BY ts DESC LIMIT 1`).toArray()[0] ?? null;
+      return out({ rows, review });
     }
     if (req.method === "POST" && url.pathname === "/take") {
       // 회원별 하루 조회 한도 (index.ts memberGate). Durable Object 하나가 차례로 처리하므로 동시에 몰려도 정확히 센다
@@ -201,7 +206,7 @@ export class Metrics {
       this.sql.exec(`INSERT INTO log (ts, route, status, ms, ip, country, msg) VALUES (?, ?, ?, ?, ?, ?, ?)`, l.ts, l.route.slice(0, 40), l.status, Math.round(l.ms), l.ip.slice(0, 50), (l.country ?? "").slice(0, 4), (l.msg ?? "").slice(0, 300));
     }
     for (const a of b.audit ?? []) {
-      this.sql.exec(`INSERT INTO audit (ts, action, detail, ip) VALUES (?, ?, ?, ?)`, a.ts, a.action.slice(0, 40), a.detail.slice(0, 300), a.ip.slice(0, 50));
+      this.sql.exec(`INSERT INTO audit (ts, action, detail, ip, who) VALUES (?, ?, ?, ?, ?)`, a.ts, a.action.slice(0, 40), a.detail.slice(0, 300), a.ip.slice(0, 50), (a.who ?? "").slice(0, 40));
     }
     // 가끔 오래된 기록을 지운다
     if (Math.random() < 0.02) {

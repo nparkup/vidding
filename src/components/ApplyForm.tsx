@@ -13,7 +13,7 @@ import { loadBids } from "@/lib/useBids";
 import { keywordHits, parseKeywords, type KeywordHit } from "@/lib/keywords";
 import { bidHref } from "@/lib/links";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
-import { readMember, saveMember } from "@/lib/member";
+import { saveMember } from "@/lib/member";
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
 import { accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { useSiteConfig } from "@/lib/siteConfig";
@@ -56,12 +56,10 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const gate = useTurnstileGate();
-  const [joined, setJoined] = useState<string | null>(null);
   const acc = useAccount();
   const socials = useSocialProviders();
   const cfg = useSiteConfig();
   const isAdmin = useIsAdmin();
-  useEffect(() => { setJoined(readMember()?.company ?? null); }, []);
   // 정적 배포: 참가 가능 공고 계산에 쓸 공고를 미리 받아 둔다
   useEffect(() => { if (!action) loadBids().catch(() => {}); }, [action]);
 
@@ -190,8 +188,6 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
             <p className="mt-1 text-sm text-ink-500">가입하면 바로 무료 체험이 시작됩니다.</p>
             {acc.status === "in" ? (
               <p className="mt-2 rounded-xl bg-mint-50 px-3 py-2 text-xs text-mint-700">{acc.company}(으)로 로그인되어 있습니다.<br />바로 <Link href="/premium#predict" className="font-semibold underline">공고 분석</Link>을 시작하셔도 됩니다.</p>
-            ) : joined ? (
-              <p className="mt-2 rounded-xl bg-mint-50 px-3 py-2 text-xs text-mint-700">이 브라우저는 {joined}(으)로 가입되어 있습니다. <Link href="/login" className="font-semibold underline">로그인</Link>하면 다른 기기에서도 이어서 쓸 수 있습니다.</p>
             ) : (
               <p className="mt-2 text-xs text-ink-500">이미 가입하셨나요? <Link href="/login" className="font-semibold text-mint-600 underline">로그인</Link></p>
             )}

@@ -94,7 +94,7 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
           <p className="font-semibold text-mint-700">{done.company} 회원을 등록했습니다. 로그인 이메일: <span className="[overflow-wrap:anywhere]">{done.email}</span></p>
           {done.temp && (
             <>
-              <p className="mt-2 text-xs text-ink-500">임시 비밀번호 (이 화면에서만 보입니다. 회원에게 전하고 로그인 뒤 바꾸게 해 주세요)</p>
+              <p className="mt-2 text-xs text-ink-500">임시 비밀번호 (이 화면에서만 보이고 7일 동안만 쓸 수 있습니다. 회원에게 전하고 로그인 뒤 바꾸게 해 주세요)</p>
               <p className="mt-1 select-all font-mono text-lg font-bold tracking-wider">{done.temp}</p>
             </>
           )}

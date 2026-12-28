@@ -31,14 +31,14 @@ export const IDLE_NOTICE_EVENT = "bm-idle-out";
 /**
  * 브라우저를 모두 닫으면 로그아웃: 만료 시각 없는 세션 쿠키를 로그인 표시로 둔다.
  * 브라우저를 닫으면 쿠키가 사라지므로, 다음에 열었을 때 로그인 정보가 남아 있어도 쿠키가 없으면 로그아웃한다.
- * relayAuth.ts 의 ALIVE_COOKIE 와 같게.
+ * relayAuth.ts 의 ALIVE_COOKIE 와 같게. __Host- 는 다른 하위 도메인이 같은 이름으로 덮어쓰지 못하게 한다.
  */
-export const ALIVE_COOKIE = "bm_alive";
+const aliveCookie = () => (location.protocol === "https:" ? "__Host-bm_alive" : "bm_alive");
 function aliveOn(): boolean {
-  try { return document.cookie.split(/;\s*/).some((c) => c === `${ALIVE_COOKIE}=1`); } catch { return true; }
+  try { return document.cookie.split(/;\s*/).some((c) => c === `${aliveCookie()}=1`); } catch { return true; }
 }
 function setAlive(on: boolean) {
-  try { document.cookie = on ? `${ALIVE_COOKIE}=1; Path=/; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}` : `${ALIVE_COOKIE}=; Path=/; Max-Age=0`; } catch { /* 무시 */ }
+  try { document.cookie = `${aliveCookie()}=${on ? "1" : ""}; Path=/; SameSite=Lax${on ? "" : "; Max-Age=0"}${location.protocol === "https:" ? "; Secure" : ""}`; } catch { /* 무시 */ }
 }
 /** 자동 로그아웃한 시각 (다른 탭에 알리기용) */
 const IDLE_OUT_AT = "bm-idle-out-at";
@@ -76,7 +76,7 @@ export interface AccountMember {
   /** 탈퇴 예약 (이용권 마지막 날까지 쓰고 다음 날 지운다) */
   withdraw?: WithdrawInfo;
   /** hasPassword false = 간편 로그인(네이버·카카오·구글)으로만 가입해 비밀번호가 없는 회원 */
-  login: { email: string; lastLogin: string | null; temp: boolean; hasPassword?: boolean } | null;
+  login: { email: string; lastLogin: string | null; temp: boolean; tempUntil?: string; hasPassword?: boolean } | null;
   /** 연결된 간편 로그인 (제공자별 연결 시각·제공자 이메일) */
   social?: Partial<Record<"naver" | "kakao" | "google", { at: string; email: string }>>;
   /** 마이페이지 사업자정보설정에 저장한 점수 계산 값 */
@@ -139,6 +139,9 @@ function idleOver(): boolean {
   const t = lastActive();
   return t > 0 && Date.now() - t > IDLE_LIMIT_MS;
 }
+/** 서버도 90분 동안 요청이 없으면 로그인을 끝낸다(worker sessions.ts). 서버를 부르지 않는 화면만 쓰는 동안에는 20분마다 신호를 보낸다 */
+const PING_MS = 20 * 60_000;
+let lastCall = Date.now();
 function touchActive(force = false) {
   try {
     if (!memSession && !localStorage.getItem(AUTH_KEY)) return;
@@ -146,6 +149,7 @@ function touchActive(force = false) {
     const now = Date.now();
     // 너무 자주 쓰지 않는다 (15초에 한 번)
     if (force || now - lastActive() > 15_000) localStorage.setItem(IDLE_KEY, String(now));
+    if (now - lastCall > PING_MS) accountCall("ping").catch(() => undefined);
   } catch { /* 무시 */ }
 }
 
@@ -157,6 +161,7 @@ export const hasSession = () => !!readSaved();
 export async function accountCall<T = Record<string, unknown>>(action: string, body?: unknown): Promise<T> {
   if (!ACCOUNT_API) throw new Error("로그인 서버에 연결할 수 없습니다.");
   const token = authToken();
+  lastCall = Date.now();
   let r: Response;
   try {
     r = await fetch(`${ACCOUNT_API}?account=${action}`, {
@@ -213,8 +218,9 @@ export function logout() {
 
 /** 로그아웃 처리. idle = 1시간 미사용으로 자동 로그아웃 (안내를 띄운다) */
 function endSession(saved: Saved | null, idle: boolean) {
-  // 쿠키 로그인이면 서버가 쿠키를 지운다
-  if (saved?.cookie && ACCOUNT_API) { try { void fetch(`${ACCOUNT_API}?account=logout`, { method: "POST", credentials: "include", keepalive: true }).catch(() => undefined); } catch { /* 무시 */ } }
+  // 서버가 이 로그인을 끊고 쿠키를 지운다
+  const token = memoryToken();
+  if ((saved?.cookie || token) && ACCOUNT_API) { try { void fetch(`${ACCOUNT_API}?account=logout`, { method: "POST", credentials: "include", keepalive: true, headers: token ? { Authorization: `Bearer ${token}` } : {} }).catch(() => undefined); } catch { /* 무시 */ } }
   try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(MYBOX_SYNC_KEY); localStorage.removeItem(IDLE_KEY); localStorage.removeItem(MEMBER_KEY); } catch { /* 무시 */ }
   memSession = null;
   setMemoryToken("");

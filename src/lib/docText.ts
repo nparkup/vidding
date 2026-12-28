@@ -54,9 +54,20 @@ async function readPdf(buf: ArrayBuffer): Promise<{ text: string; pages: number 
 
 /* ---------- ZIP + XML (HWPX, DOCX) ---------- */
 
+const INFLATE_MAX = 100 * 1024 * 1024;
 async function inflate(data: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  // 풀면 크기가 폭발하는 파일로 브라우저가 멈추지 않게 한도까지만 푼다
+  const rd = new Blob([data as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > INFLATE_MAX) { await rd.cancel().catch(() => undefined); throw new UnsupportedDocError("압축을 풀면 너무 큰 파일입니다. 필요한 쪽만 따로 저장해 주세요."); }
+    parts.push(value);
+  }
+  return new Uint8Array(await new Blob(parts as unknown as BlobPart[]).arrayBuffer());
 }
 
 /** 중앙 디렉터리를 읽어 이름이 맞는 항목을 순서대로 푼다 */

@@ -64,6 +64,8 @@ import { TRAP_PATH, botBlocked, floodMinute, headerSign, reportBot, syncZone, tr
 import { handleAccount, handleOAuthCallback, memberOfToken, memberId, processDueWithdrawals, tokenOf } from "./account";
 import { purgeOAuth } from "./oauth";
 import { handlePayWebhook } from "./payments";
+import { safeError } from "../../src/lib/safeError";
+import { badQuery } from "./routes";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
 export { Metrics } from "./metrics";
 import { purgeRetained, exportAudit, runBackup, type BBucket } from "./backup";
@@ -371,6 +373,13 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
     const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...cors, ...extra } });
 
+    {
+      // 암호화하지 않은 http 요청은 다른 주소로 넘기지 않고 거절한다 (넘겨 주면 처음 보낸 쿠키·토큰이 평문으로 나간 것을 알 수 없다, ASVS 4.1.2)
+      const u = new URL(req.url);
+      if (u.protocol === "http:" && env.COOKIE_SITE && u.hostname.endsWith(`.${env.COOKIE_SITE}`)) return json({ error: "https 주소로 접속해 주세요." }, 403, { "Cache-Control": "no-store" });
+      if (!["GET", "HEAD", "POST", "OPTIONS"].includes(req.method)) return json({ error: "지원하지 않는 방식입니다." }, 405, { Allow: "GET, POST, OPTIONS" });
+      if (req.method !== "OPTIONS" && badQuery(u)) return json({ error: "올바른 요청이 아닙니다." }, 400, { "Cache-Control": "no-store" });
+    }
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Max-Age": "86400" } });
     {
       // 예전 주소(*.workers.dev)는 Cloudflare 보안 규칙(봇 차단·요청 한도)이 걸리지 않는 뒷문이라 닫는다. 사이트는 api.bidmatrix.co.kr 만 쓴다.
@@ -517,7 +526,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           ctx.waitUntil(run.catch(() => undefined));
           return json(await run);
         } catch (e) {
-          return json({ status: "error", ok: [], no: [], reason: (e as Error).message.slice(0, 200) }, 502);
+          return json({ status: "error", ok: [], no: [], reason: safeError(e) }, 502);
         }
       }
       if (sp0.has("sheetverify")) {
@@ -544,7 +553,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
           return json(await runAndCache(env, ctx, key, () => verifySheetWithAI(client, { bid, text: src.text, sheet, issues: sheetIssues(sheet) }, env.AI_SHEET_MODEL || undefined)));
         } catch (e) {
-          return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
+          return json({ status: "error", reason: safeError(e) }, 502);
         }
       }
       if (sp0.has("perfcheck") || sp0.has("reqcheck")) {
@@ -568,7 +577,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
             ? checkPerfWithAI(client, input as PerfCheckInput, env.AI_SHEET_MODEL || undefined)
             : checkReqWithAI(client, input as ReqCheckInput, industryCandidates((input as ReqCheckInput).reqs.map((r) => r.quote).join(" ")), env.AI_SHEET_MODEL || undefined))));
         } catch (e) {
-          return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
+          return json({ status: "error", reason: safeError(e) }, 502);
         }
       }
       if (sp0.has("pv")) {
@@ -684,7 +693,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         }
         return json(r, r.error ? 400 : 200, { "Cache-Control": "private, max-age=3600" });
       } catch (e) {
-        return json({ error: (e as Error).message, ready: false, hits: [] }, 400);
+        return json({ error: safeError(e), ready: false, hits: [] }, 400);
       }
     }
     if (sp.has("awards") || sp.has("awardmeta")) {
@@ -692,7 +701,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const r = await readAwards(env.AWARDS, sp.get("awards") ?? "", sp.get("biz") ?? "");
         return json(r, 200, { "Cache-Control": sp.has("awards") ? "private, max-age=3600" : "public, max-age=3600" });
       } catch (e) {
-        return json({ error: (e as Error).message, ready: false }, 400);
+        return json({ error: safeError(e), ready: false }, 400);
       }
     }
     if (sp.has("aisheet")) {
@@ -737,7 +746,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         // 일시 오류는 캐시하지 않는다. 표 없음·검증 탈락은 다시 불러도 같으므로 캐시해 비용을 막는다
         return json(await runAndCache<AiSheetResult>(env, ctx, key, () => readAiInput(client, input, env.AI_SHEET_MODEL || undefined)));
       } catch (e) {
-        return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
+        return json({ status: "error", reason: safeError(e) }, 502);
       }
     }
     if (sp.has("relate")) {
@@ -757,7 +766,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
         return json(await runAndCache<RelateResult>(env, ctx, key, () => relateAll(client, a, env.AI_SHEET_MODEL || undefined)));
       } catch (e) {
-        return json({ status: "error", same: [], reason: (e as Error).message.slice(0, 200) }, 502);
+        return json({ status: "error", same: [], reason: safeError(e) }, 502);
       }
     }
     if (sp.has("patents")) {
@@ -826,7 +835,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         });
       }
     } catch (e) {
-      return json({ error: (e as Error).message }, 400);
+      return json({ error: safeError(e) }, 400);
     }
 
     const no = normalizeBizno(sp.get("bizno") ?? "");
@@ -847,7 +856,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       }
       return json(data);
     } catch (e) {
-      return json({ error: (e as Error).message }, 400);
+      return json({ error: safeError(e) }, 400);
     }
   }
 }
@@ -928,7 +937,7 @@ async function patents(env: Env, no: string, ctx: { waitUntil(p: Promise<unknown
       result = await fetchPatentsRgst(env.DATA_GO_KR_SERVICE_KEY, no);
     } catch (e) {
       const msg = (e as Error).message.slice(0, 160);
-      result = off(/등록되지 않은|SERVICE_KEY/.test(msg) ? "off" : "error", msg);
+      result = off(/등록되지 않은|SERVICE_KEY/.test(msg) ? "off" : "error", safeError(e));
     }
   }
   // 2) KIPRIS Plus (키가 있을 때만, 등록원부가 실패했을 때)
@@ -948,7 +957,7 @@ async function patents(env: Env, no: string, ctx: { waitUntil(p: Promise<unknown
       try {
         result = await fetchPatents(env.KIPRIS_API_KEY, no, counted);
       } catch (e) {
-        result = off("error", (e as Error).message.slice(0, 160));
+        result = off("error", safeError(e));
       }
       if (bucket) ctx.waitUntil(bucket.put(ukey, JSON.stringify({ calls: used + calls }), { httpMetadata: { contentType: "application/json" } }));
     }

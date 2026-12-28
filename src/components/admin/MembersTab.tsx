@@ -230,7 +230,7 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
   });
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
-  const [confirm, setConfirm] = useState<"" | "delete" | "trial" | "temp" | "unwithdraw">("");
+  const [confirm, setConfirm] = useState<"" | "delete" | "trial" | "temp" | "sessions" | "unwithdraw">("");
   const [temp, setTemp] = useState("");
   const [why, setWhy] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -260,6 +260,15 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
     try {
       const r = await guard(call<{ member: Member }>("withdraw-cancel", { params: { bizno: memberKey(m) }, body: {} }));
       if (r) onSaved({ ...m, withdraw: null }, `${m.company} 탈퇴 예약을 취소했습니다.`);
+    } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
+  }
+
+  async function endSessions() {
+    setSaving(true);
+    setErr("");
+    try {
+      const r = await guard(call<{ n: number }>("sessions-end", { params: { bizno: memberKey(m) }, body: {} }));
+      if (r) onSaved(m, `${m.company} 회원의 로그인 ${r.n}개를 끊었습니다.`);
     } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
   }
 
@@ -325,14 +334,16 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
             </div>
             {temp && (
               <div className="rounded-xl bg-mint-50 p-3">
-                <p className="text-xs text-ink-500">임시 비밀번호 (이 화면에서만 보입니다. 회원에게 전하고 로그인 뒤 바꾸게 해 주세요)</p>
+                <p className="text-xs text-ink-500">임시 비밀번호 (이 화면에서만 보이고 7일 동안만 쓸 수 있습니다. 회원에게 전하고 로그인 뒤 바꾸게 해 주세요)</p>
                 <p className="mt-1 select-all font-mono text-lg font-bold tracking-wider">{temp}</p>
               </div>
             )}
             <div>
               <p className="text-xs font-semibold text-ink-500">계정 관리</p>
               <div className="mt-2">
-                {confirm === "temp" ? (
+                {confirm === "sessions" ? (
+                  <Confirm text={`${m.company} 회원을 모든 기기에서 로그아웃시킵니다. 비밀번호는 그대로라 다시 로그인할 수 있습니다.`} label="로그아웃" onYes={endSessions} onNo={() => setConfirm("")} busy={saving} />
+                ) : confirm === "temp" ? (
                   <Confirm text={`임시 비밀번호를 만들면 지금 비밀번호와 다른 기기의 로그인이 모두 풀립니다. 로그인 이메일: ${m.login?.email ?? m.email}`} label="발급" onYes={issueTemp} onNo={() => setConfirm("")} busy={saving} />
                 ) : confirm === "unwithdraw" ? (
                   <Confirm text={`${m.company} 탈퇴 예약을 취소할까요? 회원으로 계속 남습니다.`} label="예약 취소" onYes={unWithdraw} onNo={() => setConfirm("")} busy={saving} />
@@ -344,6 +355,7 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setConfirm("temp")} className="btn-ghost btn-sm">임시 비밀번호 발급</button>
+                    <button type="button" onClick={() => setConfirm("sessions")} className="btn-ghost btn-sm">모든 기기 로그아웃</button>
                     {m.withdraw && <button type="button" onClick={() => setConfirm("unwithdraw")} className="btn-ghost btn-sm">탈퇴 예약 취소</button>}
                     <button type="button" onClick={() => setConfirm("delete")} className="btn-ghost btn-sm text-coral">{m.withdraw ? "지금 탈퇴 처리" : "탈퇴 처리"}</button>
                   </div>

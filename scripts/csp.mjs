@@ -40,7 +40,7 @@ export function policyOf(html, api = "") {
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",
-    "base-uri 'self'",
+    "base-uri 'none'",
     "upgrade-insecure-requests",
   ].join("; ");
 }

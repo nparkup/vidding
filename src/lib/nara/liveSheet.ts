@@ -1,3 +1,4 @@
+import { safeError } from "../safeError";
 import { tierSheet } from "../tierSheet";
 import { createHash } from "crypto";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -124,6 +125,6 @@ export async function readSheetLive(
     if (r.status !== "ok" && fallback) return { ...fallback, usage: r.usage };
     return { ...base, ...extra, ...r, read, failed, by: "ai" };
   } catch (e) {
-    return fallback ?? { ...base, ...extra, status: "error", reason: (e as Error).message.slice(0, 200), read, failed };
+    return fallback ?? { ...base, ...extra, status: "error", reason: safeError(e), read, failed };
   }
 }

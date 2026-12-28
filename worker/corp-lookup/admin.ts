@@ -37,8 +37,9 @@ import { metricsStub, type AuditRow, type MetricsNs } from "./metrics";
 import { actions, apiUsage, storage } from "./ops";
 import { listBackups, runBackup, verifyBackup, type BBucket } from "./backup";
 import { readSealState, sealExisting, type Keyring } from "./sealed";
-import { adminFail, adminFailClear, adminLocked, newTotpSecret, readTotp, takeTry, totpOk, totpStep, writeTotp, type AdminTotp } from "./security";
+import { adminFail, adminFailClear, adminLocked, newTotpSecret, readTotp, takeTry, totpStep, writeTotp, type AdminTotp } from "./security";
 import { IPBLOCK_MAX, matchRule, readIpRules, writeIpRules } from "./ipblock";
+import { ADMIN_IDLE_MS, ADMIN_MID, endAllMemberSessions, endMemberSessions, endSession, openSession, sessionAlive } from "./sessions";
 import { botRows, freeBot, syncZone, ipKeyOf } from "./botguard";
 import { USAGE_DIR, USE_KEY, uniqUse, type UseEntry } from "./account";
 import type { UsageKind } from "../../src/lib/usagePeriod";
@@ -153,7 +154,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       const exp = Date.now() + ADMIN_SESSION_MS;
       const mark = sameSiteReq(req, env) ? hex(crypto.getRandomValues(new Uint8Array(24)).buffer) : "";
       const cookie: Record<string, string> = mark ? { "Set-Cookie": `${ADMIN_COOKIE}=${mark}; Path=/; Max-Age=${ADMIN_SESSION_MS / 1000}; Secure; HttpOnly; SameSite=Strict` } : {};
-      return json({ token: await signAdmin(exp, env, totp, mark), exp }, 200, { ...noStore, ...cookie });
+      return json({ token: await openAdmin(exp, env, totp, mark, req), exp }, 200, { ...noStore, ...cookie });
     };
     /** 인증 앱 코드 확인. 한 번 쓴 코드는 다시 받지 않는다 (엿본 코드를 30초 안에 다시 쓰지 못하게) */
     const codeOk = async (totp: AdminTotp, code: string): Promise<"ok" | "bad" | "used"> => {
@@ -224,8 +225,11 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
   }
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (action === "logout") {
-    // 토큰은 쿠키와 짝이라 쿠키를 지우면 남은 토큰도 이 브라우저에서 쓸 수 없다
-    if (await checkAdmin(token, env, bucket, req)) audit("logout", "로그아웃");
+    // 서버 세션을 끊어 남은 토큰도 쓸 수 없게 한다
+    if (await checkAdmin(token, env, bucket, req)) {
+      await endSession(env.METRICS, ADMIN_MID, await adminSid(token));
+      audit("logout", "로그아웃");
+    }
     return json({ status: "ok" }, 200, { ...noStore, "Set-Cookie": `${ADMIN_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict` });
   }
   if (!(await checkAdmin(token, env, bucket, req))) return json({ error: "로그인이 필요합니다." }, 401, noStore);
@@ -233,6 +237,12 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
   const bizno = sp.get("bizno") ?? sp.get("delete") ?? "";
   const needBizno = () => MEMBER_ID.test(bizno);
   const post = req.method === "POST";
+
+  /** 2단계 인증 켜기·끄기 코드. 로그인과 같이 한 번 쓴 코드는 다시 받지 않는다 */
+  const freshCode = async (secret: string, code: string) => {
+    const step = await totpStep(secret, code);
+    return step !== null && takeTry(env.METRICS, bucket, `totp-used:${step}`, 1, 5 * 60_000);
+  };
 
   switch (action) {
     case "members": {
@@ -257,6 +267,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
         next.auth = { ...auth, email: normEmail(String(next.email)) };
       }
       await putJson(bucket, `members/${bizno}.json`, next);
+      if (next.status === "suspended") await endMemberSessions(env.METRICS, bizno);
       audit("member-edit", `${bizno}${cur.status !== next.status ? ` 상태 ${next.status === "suspended" ? "이용 정지" : "정상"}` : ""}`);
       return json({ status: "ok", member: adminMember(next) }, 200, noStore);
     }
@@ -301,8 +312,19 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       if (!post || !needBizno()) break;
       const r = await issueTempPassword(bucket, bizno);
       if ("error" in r) return json(r, 400, noStore);
+      await endMemberSessions(env.METRICS, bizno);
       audit("password-temp", bizno);
       return json({ status: "ok", ...r }, 200, noStore);
+    }
+    case "sessions-end": {
+      // 회원 한 명(bizno) 또는 회원 전체(all: true)를 모든 기기에서 로그아웃시킨다. 가입 정보·비밀번호는 그대로
+      if (!post) break;
+      let b: Record<string, unknown> = {};
+      try { b = (await req.json()) as Record<string, unknown>; } catch { /* 빈 입력 */ }
+      if (b.all !== true && !needBizno()) break;
+      const n = b.all === true ? await endAllMemberSessions(env.METRICS) : await endMemberSessions(env.METRICS, bizno);
+      audit("sessions-end", `${b.all === true ? "회원 전체" : bizno} 로그인 ${n}개`);
+      return json({ status: "ok", n }, 200, noStore);
     }
     case "member-delete": {
       if (!post || !needBizno()) break;
@@ -310,6 +332,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       let b: Record<string, unknown> = {};
       try { b = (await req.json()) as Record<string, unknown>; } catch { /* 사유 없음 */ }
       const done = cur ? await finishWithdraw(bucket, cur, "admin", s(b.reason, 200) || undefined) : null;
+      await endMemberSessions(env.METRICS, bizno);
       audit("member-delete", bizno);
       return json({ status: "deleted", withdrawn: done }, 200, noStore);
     }
@@ -510,21 +533,21 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       }
       if (b.step === "enable") {
         if (!cur || cur.on) return json({ error: "먼저 새 인증 키를 만들어 주세요." }, 400, noStore);
-        if (!(await totpOk(cur.secret, String(b.code ?? "")))) return json({ error: "인증 코드가 맞지 않습니다. 인증 앱의 지금 숫자를 넣어 주세요." }, 400, noStore);
+        if (!(await freshCode(cur.secret, String(b.code ?? "")))) return json({ error: "인증 코드가 맞지 않거나 이미 쓴 코드입니다. 인증 앱의 지금 숫자를 넣어 주세요." }, 400, noStore);
         const next = { ...cur, on: true, at: new Date().toISOString() };
         await writeTotp(bucket, next);
         audit("totp-on", "2단계 인증 켬");
         // 서명 키가 바뀌어 기존 토큰(다른 기기 포함)은 모두 풀린다. 이 화면은 새 토큰으로 이어 간다
         const exp = Date.now() + ADMIN_SESSION_MS;
-        return json({ on: true, token: await signAdmin(exp, env, next, adminMarkOf(req)), exp }, 200, noStore);
+        return json({ on: true, token: await openAdmin(exp, env, next, adminMarkOf(req), req), exp }, 200, noStore);
       }
       if (b.step === "disable") {
         if (cur?.on && !(await takeTry(env.METRICS, bucket, "2fa:off", 5, 15 * 60_000))) return json({ error: "인증 코드를 여러 번 틀렸습니다. 15분 뒤에 다시 시도해 주세요." }, 429, noStore);
-        if (cur?.on && !(await totpOk(cur.secret, String(b.code ?? "")))) return json({ error: "인증 코드가 맞지 않습니다." }, 400, noStore);
+        if (cur?.on && !(await freshCode(cur.secret, String(b.code ?? "")))) return json({ error: "인증 코드가 맞지 않거나 이미 쓴 코드입니다. 다음 숫자가 나오면 넣어 주세요." }, 400, noStore);
         await writeTotp(bucket, null);
         audit("totp-off", "2단계 인증 끔");
         const exp = Date.now() + ADMIN_SESSION_MS;
-        return json({ on: false, token: await signAdmin(exp, env, null, adminMarkOf(req)), exp }, 200, noStore);
+        return json({ on: false, token: await openAdmin(exp, env, null, adminMarkOf(req), req), exp }, 200, noStore);
       }
       break;
     }
@@ -779,6 +802,13 @@ async function checkTicket(ticket: string, env: AdminEnv, totp: AdminTotp | null
   if ((kind === "code") !== totp.on) return null;
   return (await sameSecret(m[3], await ticketSig(kind, Number(m[2]), env, totp))) ? kind : null;
 }
+/** 관리자 로그인의 세션 번호 (토큰의 해시). 로그아웃하면 서버에서 끊는다 (sessions.ts) */
+const adminSid = async (token: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`bidmate-admin-sid:${token}`))).slice(0, 32);
+async function openAdmin(exp: number, env: AdminEnv, totp: AdminTotp | null, mark: string, req: Request): Promise<string> {
+  const token = await signAdmin(exp, env, totp, mark);
+  await openSession(env.METRICS, ADMIN_MID, await adminSid(token), req, exp - Date.now(), ADMIN_IDLE_MS);
+  return token;
+}
 export async function checkAdmin(token: string, env: AdminEnv, bucket: AdminBucket | undefined, req: Request): Promise<boolean> {
   const m = /^(\d{10,16})\.([0-9a-f]{64})$/.exec(token);
   if (!m || Number(m[1]) < Date.now()) return false;
@@ -786,5 +816,6 @@ export async function checkAdmin(token: string, env: AdminEnv, bucket: AdminBuck
   // 사이트에서 온 요청은 로그인한 브라우저의 쿠키가 꼭 있어야 한다
   if (!mark && sameSiteReq(req, env)) return false;
   const totp = bucket ? await readTotp(bucket) : null;
-  return sameSecret(token, await signAdmin(Number(m[1]), env, totp, mark));
+  if (!(await sameSecret(token, await signAdmin(Number(m[1]), env, totp, mark)))) return false;
+  return sessionAlive(env.METRICS, ADMIN_MID, await adminSid(token));
 }

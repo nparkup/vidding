@@ -1,7 +1,7 @@
 /**
  * 관리자 화면(/admin) API. 모든 요청은 ?admin=동작 이고, 로그인(login)만 빼고 Authorization: Bearer 토큰이 있어야 한다.
  *
- * - POST login                : 아이디·비밀번호(+ 2단계 인증 코드) → 12시간 서명 토큰. 관리자 아이디가 아닌 아이디로 IP마다 15분에 5번 틀리면 15분 잠금(관리자 아이디 시도는 잠금 없음)
+ * - POST login                : 1단계 아이디·비밀번호 → 확인표 + 2단계 인증(등록 전이면 등록 화면), 2단계 { ticket, code } → 12시간 서명 토큰. 관리자 아이디가 아닌 아이디로 IP마다 15분에 5번 틀리면 15분 잠금(관리자 아이디 시도는 잠금 없음)
  * - POST download            : CSV 내려받기 기록 (감사 기록만)
  * - GET/POST backup           : 회원·결제 자료 백업 목록·지금 백업·복구 시험 (backup.ts)
  * - GET/POST totp             : 관리자 2단계 인증 상태·설정·켜기·끄기 (security.ts)
@@ -117,10 +117,39 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
   const raw = env.AWARDS_RAW ?? bucket;
 
   if (action === "login") {
+    // 로그인은 두 단계다 (사용자 요청 2026-12-28).
+    // 1단계 { id, password } → 맞으면 5분짜리 확인표(ticket)와 다음 단계: 2단계 인증이 켜져 있으면 "code", 아직 등록 전이면 "setup"(새 인증 키·QR 주소)
+    // 2단계 { ticket, code } → 인증 앱 6자리가 맞으면 12시간 토큰. 등록 단계였으면 이때 2단계 인증이 켜진다
     if (req.method !== "POST") return json({ error: "POST만 지원합니다." }, 405);
     const fullIp = req.headers.get("CF-Connecting-IP") ?? "";
-    let b: { id?: unknown; password?: unknown; code?: unknown } = {};
+    let b: { id?: unknown; password?: unknown; code?: unknown; ticket?: unknown } = {};
     try { b = (await req.json()) as typeof b; } catch { /* 빈 입력 */ }
+    const slow = () => new Promise((r) => setTimeout(r, 1000)); // 대입 시도를 느리게
+    const issue = async (totp: AdminTotp | null, how: string) => {
+      await adminFailClear(bucket, fullIp);
+      audit("login", how);
+      const exp = Date.now() + ADMIN_SESSION_MS;
+      return json({ token: await signAdmin(exp, env, totp), exp }, 200, noStore);
+    };
+
+    if (typeof b.ticket === "string" && b.ticket) {
+      const totp = await readTotp(bucket, true);
+      const kind = await checkTicket(b.ticket, env, totp);
+      if (!kind) return json({ error: "확인 시간이 지났습니다. 아이디와 비밀번호부터 다시 넣어 주세요.", restart: true }, 401, noStore);
+      if (!totp || !(await totpOk(totp.secret, String(b.code ?? "")))) {
+        audit("login-fail", kind === "setup" ? "인증 앱 등록 코드 틀림" : "인증 코드 틀림");
+        await slow();
+        return json({ error: "인증 코드가 맞지 않습니다. 인증 앱에 지금 나온 6자리를 넣어 주세요." }, 401, noStore);
+      }
+      if (kind === "setup") {
+        const next = { ...totp, on: true, at: new Date().toISOString() };
+        await writeTotp(bucket, next);
+        audit("totp-on", "2단계 인증 켬 (로그인 중 등록)");
+        return issue(next, "로그인 (2단계 인증 등록)");
+      }
+      return issue(totp, "로그인 (2단계 인증)");
+    }
+
     const idOk = await sameSecret(String(b.id ?? ""), env.ADMIN_ID);
     // 관리자 아이디로 시도할 때는 실패 잠금을 쓰지 않는다(사용자 요청 2026-12-07). 다른 아이디로 틀리면 IP마다 15분에 5번 잠금
     if (!idOk && (await adminLocked(bucket, fullIp))) {
@@ -128,19 +157,24 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       return json({ error: "로그인을 여러 번 실패해 15분 동안 이 곳에서 로그인할 수 없습니다." }, 429, noStore);
     }
     const pwOk = await sameSecret(String(b.password ?? ""), env.ADMIN_PASSWORD);
-    // 2단계 인증을 켰으면 인증 앱 6자리도 맞아야 한다. 어느 것이 틀렸는지는 알려 주지 않는다
-    const totp = await readTotp(bucket, true);
-    const codeOk = !totp?.on || (await totpOk(totp.secret, String(b.code ?? "")));
-    if (!idOk || !pwOk || !codeOk) {
+    if (!idOk || !pwOk) {
       if (!idOk) await adminFail(bucket, fullIp);
-      audit("login-fail", !idOk ? "아이디 틀림" : !pwOk ? "비밀번호 틀림" : "인증 코드 틀림");
-      await new Promise((r) => setTimeout(r, 1000)); // 비밀번호 대입을 느리게
-      return json({ error: totp?.on ? "아이디, 비밀번호 또는 인증 코드가 맞지 않습니다." : "아이디 또는 비밀번호가 맞지 않습니다." }, 401, noStore);
+      audit("login-fail", !idOk ? "아이디 틀림" : "비밀번호 틀림");
+      await slow();
+      return json({ error: "아이디 또는 비밀번호가 맞지 않습니다." }, 401, noStore);
     }
-    await adminFailClear(bucket, fullIp);
-    audit("login", totp?.on ? "로그인 (2단계 인증)" : "로그인");
-    const exp = Date.now() + ADMIN_SESSION_MS;
-    return json({ token: await signAdmin(exp, env, totp), exp }, 200, noStore);
+    let totp = await readTotp(bucket, true);
+    // 예전 화면처럼 세 칸을 한 번에 보내도 받는다
+    if (totp?.on && b.code && (await totpOk(totp.secret, String(b.code)))) return issue(totp, "로그인 (2단계 인증)");
+    if (totp?.on) {
+      audit("login-step", "비밀번호 확인, 인증 코드 기다림");
+      return json({ step: "code", ticket: await signTicket("code", env, totp) }, 200, noStore);
+    }
+    // 아직 2단계 인증을 등록하지 않았다: 새 키를 만들어 등록 화면을 보여 준다 (등록을 마쳐야 들어갈 수 있다)
+    totp = { secret: newTotpSecret(), on: false, at: new Date().toISOString() };
+    await writeTotp(bucket, totp);
+    audit("login-step", "비밀번호 확인, 인증 앱 등록 기다림");
+    return json({ step: "setup", ticket: await signTicket("setup", env, totp), ...totpSetup(totp.secret, env) }, 200, noStore);
   }
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!(await checkAdmin(token, env, bucket))) return json({ error: "로그인이 필요합니다." }, 401, noStore);
@@ -402,8 +436,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
         if (cur?.on) return json({ error: "이미 켜져 있습니다. 끈 뒤 다시 설정해 주세요." }, 400, noStore);
         const secret = newTotpSecret();
         await writeTotp(bucket, { secret, on: false, at: new Date().toISOString() });
-        const label = encodeURIComponent(`비드매트릭스 관리자:${env.ADMIN_ID}`);
-        return json({ secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent("비드매트릭스")}&digits=6&period=30` }, 200, noStore);
+        return json(totpSetup(secret, env), 200, noStore);
       }
       if (b.step === "enable") {
         if (!cur || cur.on) return json({ error: "먼저 새 인증 키를 만들어 주세요." }, 400, noStore);
@@ -642,6 +675,31 @@ const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toStr
 async function signAdmin(exp: number, env: AdminEnv, totp: AdminTotp | null | undefined): Promise<string> {
   const sig = await crypto.subtle.sign("HMAC", await adminKey(env, totp), new TextEncoder().encode(`admin.${exp}`));
   return `${exp}.${hex(sig)}`;
+}
+/** 인증 앱 등록 정보 (설정 키와 QR 코드에 넣을 otpauth 주소) */
+function totpSetup(secret: string, env: AdminEnv) {
+  const label = encodeURIComponent(`비드매트릭스 관리자:${env.ADMIN_ID}`);
+  return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent("비드매트릭스")}&digits=6&period=30` };
+}
+
+/** 비밀번호까지 맞힌 뒤 2단계 화면에서 쓰는 5분짜리 확인표. 그때의 인증 키로 서명해 키가 바뀌면(새 등록·끄기) 함께 무효가 된다 */
+const TICKET_MS = 5 * 60_000;
+async function ticketSig(kind: "code" | "setup", exp: number, env: AdminEnv, totp: AdminTotp) {
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`bidmate-admin-2fa:${env.ADMIN_ID}:${env.ADMIN_PASSWORD}:${totp.secret}`));
+  const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`2fa.${kind}.${exp}`)));
+}
+async function signTicket(kind: "code" | "setup", env: AdminEnv, totp: AdminTotp): Promise<string> {
+  const exp = Date.now() + TICKET_MS;
+  return `${kind}.${exp}.${await ticketSig(kind, exp, env, totp)}`;
+}
+/** 확인표가 맞으면 단계 이름. 등록 확인표는 아직 켜지 않은 키에서만, 인증 확인표는 켜진 키에서만 통한다 */
+async function checkTicket(ticket: string, env: AdminEnv, totp: AdminTotp | null): Promise<"code" | "setup" | null> {
+  const m = /^(code|setup)\.(\d{10,16})\.([0-9a-f]{64})$/.exec(ticket);
+  if (!m || !totp || Number(m[2]) < Date.now()) return null;
+  const kind = m[1] as "code" | "setup";
+  if ((kind === "code") !== totp.on) return null;
+  return (await sameSecret(m[3], await ticketSig(kind, Number(m[2]), env, totp))) ? kind : null;
 }
 export async function checkAdmin(token: string, env: AdminEnv, bucket?: AdminBucket): Promise<boolean> {
   const m = /^(\d{10,16})\.([0-9a-f]{64})$/.exec(token);

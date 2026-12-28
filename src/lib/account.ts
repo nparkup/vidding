@@ -67,6 +67,8 @@ export interface AccountMember {
   social?: Partial<Record<"naver" | "kakao" | "google", { at: string; email: string }>>;
   /** 마이페이지 사업자정보설정에 저장한 점수 계산 값 */
   biz?: BizProfile;
+  /** 첫 로그인 이용 가이드를 본(닫은) 시각. 없으면 로그인했을 때 가이드를 한 번 보여 준다 (WelcomeGuide.tsx) */
+  guideSeen?: string;
 }
 
 export type Usage =
@@ -174,6 +176,14 @@ function endSession(saved: Saved | null, idle: boolean) {
   // 즐겨찾기는 계정 것이므로 로그아웃하면 이 브라우저에서도 지운다 (다시 로그인하면 서버에서 받는다)
   try { applying = true; localStorage.removeItem(MYBOX_KEY); window.dispatchEvent(new Event(MYBOX_EVENT)); } catch { /* 무시 */ } finally { applying = false; }
   set({ status: "out" });
+}
+
+/** 첫 로그인 이용 가이드를 봤다고 서버에 적는다. 다른 기기에서 로그인해도 다시 뜨지 않는다 */
+export async function markGuideSeen() {
+  try {
+    const j = await accountCall<{ member: AccountMember }>("guide", {});
+    if (state.status === "in" && j.member) set({ ...state, member: { ...(state.member ?? j.member), guideSeen: j.member.guideSeen } });
+  } catch { /* 못 적어도 이 브라우저에는 남겨 둔다 (WelcomeGuide.tsx) */ }
 }
 
 /** 가입 정보·사용 건수 다시 받기 */

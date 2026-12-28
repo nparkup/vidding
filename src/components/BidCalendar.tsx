@@ -58,9 +58,12 @@ export function BidCalendar() {
   const [limit, setLimit] = useState(PAGE);
   const favs = useMyBoxNos();
   const acc = useAccount();
-  const today = todayYmd();
+  // 오늘 날짜는 화면을 연 뒤에 정한다. 빌드 때 날짜로 그린 정적 HTML과 날짜가 바뀐 뒤 연 브라우저가 서로 달라 화면 오류(React 418)가 났다
+  const [now, setNow] = useState("");
+  const today = now || todayYmd();
 
   useEffect(() => {
+    setNow(todayYmd());
     loadSiteJson<CalFile>("calendar-data.json").then(setData).catch(() => setError(true));
     // 즐겨찾기 화면의 '달력으로 보기'에서 오면 즐겨찾기만
     if (new URLSearchParams(location.search).get("fav") === "1") setFavOnly(true);
@@ -101,6 +104,8 @@ export function BidCalendar() {
   const toggleKind = (k: CalKind) => setKinds(kinds.includes(k) ? (kinds.length > 1 ? kinds.filter((x) => x !== k) : kinds) : KINDS.filter((x) => x === k || kinds.includes(x)));
   const go = (n: number) => { const m = addMonth(ym, n); setMonth(m); setDay(m === monthOf(today) ? today : `${m}-01`); };
   const favLocked = acc.status !== "in" && favs.size === 0;
+
+  if (!now) return <div className="container-x min-h-[70vh] py-8" aria-busy="true" />;
 
   return (
     <div className="container-x py-8">

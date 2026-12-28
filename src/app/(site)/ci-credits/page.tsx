@@ -2,9 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PageHero } from "@/components/PageHero";
 
-export const metadata = { title: "발주기관 CI 출처 | 비드매트릭스" };
+export const metadata = { title: "발주기관 CI 출처" };
 
 type Credit = { file: string; source: string; page: string; license: string; artist: string };
+
+/** 작성자 표기에서 전자우편 주소를 뺀다. Cloudflare 이메일 난독화가 정적 HTML의 주소를 바꿔 화면 오류(React 418)가 나고, 개인 주소를 그대로 보일 까닭도 없다 */
+const artistOf = (a: string) => a.replace(/[^\s<>()]+@[^\s<>()]+\.[a-z]{2,}/gi, "").replace(/\s*[<(]\s*[>)]\s*/g, " ").replace(/\s+/g, " ").trim();
 
 /** 빌드 때 받은 발주기관 CI의 출처·라이선스 목록 (scripts/agency-logos/fetch.mjs 가 만든 credits.json) */
 function credits(): [string, Credit][] {
@@ -34,7 +37,7 @@ export default function CiCreditsPage() {
               <span className="min-w-0 text-sm">
                 <span className="block font-semibold">{name === "정부상징" ? "대한민국 정부상징 (중앙행정기관)" : name}</span>
                 <a href={c.page} target="_blank" rel="noreferrer" className="block break-all text-xs text-ink-500 underline-offset-2 hover:underline">
-                  {c.license || "라이선스 표기 없음"}{c.artist ? ` · ${c.artist}` : ""}
+                  {c.license || "라이선스 표기 없음"}{artistOf(c.artist ?? "") ? ` · ${artistOf(c.artist ?? "")}` : ""}
                 </a>
               </span>
             </li>

@@ -9,10 +9,14 @@ import { MYBOX_KEY } from "@/lib/mybox";
 const SNAP_KEY = "bm-back-snap";
 const MAX = 40;
 
-type Snap = { s: Record<string, string>; y: number; t: number };
+/** u: 화면 주소, s: 저장 값, y: 스크롤 위치, t: 적은 때. 주소를 객체 속성 이름으로 쓰지 않도록 배열로 둔다 */
+type Snap = { u: string; s: [string, string][]; y: number; t: number };
 
-function readAll(): Record<string, Snap> {
-  try { return (JSON.parse(sessionStorage.getItem(SNAP_KEY) ?? "null") as Record<string, Snap> | null) ?? {}; } catch { return {}; }
+function readAll(): Snap[] {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(SNAP_KEY) ?? "null") as unknown;
+    return Array.isArray(v) ? (v as Snap[]) : [];
+  } catch { return []; }
 }
 
 /** 화면 주소 표기: 끝의 / 를 떼고 ?조건 은 그대로 (#은 뺀다) */
@@ -24,23 +28,21 @@ export function snapUrl(pathname: string, search: string): string {
 /** 지금 화면(url)의 저장 값과 스크롤 위치를 적어 둔다 */
 export function saveSnap(url: string, y: number = typeof window !== "undefined" ? window.scrollY : 0) {
   try {
-    const s: Record<string, string> = {};
+    const kept: [string, string][] = [];
     const ls = window.localStorage;
     for (let i = 0; i < ls.length; i++) {
       const k = ls.key(i);
-      if (k && k.startsWith("bidmate.") && k !== MYBOX_KEY) s[k] = ls.getItem(k) ?? "";
+      if (k && k.startsWith("bidmate.") && k !== MYBOX_KEY) kept.push([k, ls.getItem(k) ?? ""]);
     }
-    const all = readAll();
-    all[url] = { s, y: Math.max(0, Math.round(y)), t: Date.now() };
-    const keys = Object.keys(all);
-    if (keys.length > MAX) keys.sort((a, b) => all[a].t - all[b].t).slice(0, keys.length - MAX).forEach((k) => delete all[k]);
-    sessionStorage.setItem(SNAP_KEY, JSON.stringify(all));
+    const all = readAll().filter((x) => x.u !== url);
+    all.push({ u: url, s: kept, y: Math.max(0, Math.round(y)), t: Date.now() });
+    sessionStorage.setItem(SNAP_KEY, JSON.stringify(all.slice(-MAX)));
   } catch { /* 적지 못해도 화면 이동은 그대로 */ }
 }
 
 /** 적어 둔 기록 (없으면 null) */
 export function readSnap(url: string): Snap | null {
-  return readAll()[url] ?? null;
+  return readAll().find((x) => x.u === url) ?? null;
 }
 
 /**
@@ -56,7 +58,7 @@ export function restoreSnapStorage(url: string): boolean {
       const k = ls.key(i);
       if (k && k.startsWith("bidmate.") && k !== MYBOX_KEY) ls.removeItem(k);
     }
-    for (const [k, v] of Object.entries(snap.s)) ls.setItem(k, v);
+    for (const [k, v] of snap.s) if (k.startsWith("bidmate.")) ls.setItem(k, v);
     return true;
   } catch { return false; }
 }

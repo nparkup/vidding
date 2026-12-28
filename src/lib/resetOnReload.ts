@@ -30,16 +30,17 @@ function run(keep: Record<string, string[]>, keepMybox: string, clearChecklist: 
       const isReload = nav ? nav.type === "reload" : legacy?.type === 1;
       // 뒤로·앞으로 가기로 페이지를 새로 불러온 경우(로고로 새로 연 뒤 뒤로 가기 등): 떠날 때 적어 둔 저장 값을 되살린다 (src/lib/backSnap.ts)
       if (!isReload && (nav ? nav.type === "back_forward" : legacy?.type === 2)) {
-        const snaps = JSON.parse(sessionStorage.getItem("bm-back-snap") ?? "null") as Record<string, { s: Record<string, string> }> | null;
+        const snaps = JSON.parse(sessionStorage.getItem("bm-back-snap") ?? "null") as { u: string; s: [string, string][] }[] | null;
         const p0 = location.pathname;
-        const snap = snaps?.[(p0.length > 1 ? p0.replace(/\/+$/, "") : p0) + location.search];
+        const su = (p0.length > 1 ? p0.replace(/\/+$/, "") : p0) + location.search;
+        const snap = Array.isArray(snaps) ? snaps.find((x) => x.u === su) : undefined;
         if (snap) {
           const ls0 = window.localStorage;
           for (let i = ls0.length - 1; i >= 0; i--) {
             const k = ls0.key(i);
             if (k && k.startsWith("bidmate.") && k !== keepMybox) ls0.removeItem(k);
           }
-          for (const k of Object.keys(snap.s)) ls0.setItem(k, snap.s[k]);
+          for (const [k, v] of snap.s) if (k.startsWith("bidmate.")) ls0.setItem(k, v);
         }
         return;
       }

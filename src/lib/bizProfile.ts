@@ -105,3 +105,13 @@ function cleanPatents(b: Record<string, unknown>): Pick<BizProfile, "patents" | 
   };
 }
 
+
+/**
+ * 예전 화면은 업력 7년·종업원 25명·기술인력 4명·신용평가등급 BBB0 을 예시 값으로 미리 채워 두었고,
+ * 고객이 그대로 저장하면 이 값이 실제 회사 값처럼 남았다 (2026-12-28 비비디그라운드 사례).
+ * 기술인력 4명과 BBB0 이 함께 있고 업력·종업원 수도 비었거나 예시 값이면 예시 값을 저장한 것으로 보고 네 칸을 비운다.
+ */
+export function withoutSampleValues(p: BizProfile): BizProfile {
+  const sample = p.techStaff === 4 && p.creditGrade === "BBB0" && (p.years === null || p.years === 7) && (p.employees === null || p.employees === 25);
+  return sample ? { ...p, years: null, employees: null, techStaff: null, creditGrade: null } : p;
+}

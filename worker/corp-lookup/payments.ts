@@ -18,8 +18,10 @@ import { kstToday, type BillingLike } from "../../src/lib/usagePeriod";
 import { ORDER_ID, purchasePlan, type BuyPlanId } from "../../src/lib/purchase";
 import { planName } from "../../src/lib/plans";
 import { readSiteConfig, type AdminBucket } from "./admin";
+import { clearTry, takeTry } from "./security";
+import type { MetricsNs } from "./metrics";
 
-export interface PayEnv { PORTONE_STORE_ID?: string; PORTONE_CHANNEL_KEY?: string; PORTONE_API_SECRET?: string; PORTONE_TEST?: string }
+export interface PayEnv { PORTONE_STORE_ID?: string; PORTONE_CHANNEL_KEY?: string; PORTONE_API_SECRET?: string; PORTONE_TEST?: string; METRICS?: MetricsNs }
 
 type O = Record<string, unknown>;
 const readJson = async <T = O>(bucket: AdminBucket, key: string): Promise<T | null> => {
@@ -74,6 +76,15 @@ export interface SettleResult { status: "done" | "not-paid" | "busy" | "refunded
  */
 export async function settleOrder(bucket: AdminBucket, env: PayEnv, orderId: string, mid?: string): Promise<SettleResult> {
   if (!ORDER_ID.test(orderId) || !env.PORTONE_API_SECRET) return { status: "missing" };
+  const first = await readJson(bucket, orderKey(orderId));
+  if (!first || (mid && first.mid !== mid)) return { status: "missing" };
+  // 화면 확인과 웹훅이 동시에 와도 회원마다 하나씩만 처리한다: 이용권이 두 번 늘거나, 두 번째 결제 기록이 첫 번째를 덮어쓰지 않게
+  const lock = `pay:${String(first.mid)}`;
+  if (env.METRICS && !(await takeTry(env.METRICS, bucket, lock, 1, LOCK_MS))) return { status: "busy", order: first };
+  try { return await settleLocked(bucket, env, orderId, mid); } finally { if (env.METRICS) await clearTry(env.METRICS, bucket, lock).catch(() => undefined); }
+}
+
+async function settleLocked(bucket: AdminBucket, env: PayEnv, orderId: string, mid?: string): Promise<SettleResult> {
   const okey = orderKey(orderId);
   const order = await readJson(bucket, okey);
   if (!order || (mid && order.mid !== mid)) return { status: "missing" };
@@ -99,8 +110,12 @@ export async function settleOrder(bucket: AdminBucket, env: PayEnv, orderId: str
   const total = Number((p.amount as O | undefined)?.total);
   const currency = String(p.currency ?? "");
   const member = await readJson(bucket, `members/${String(order.mid)}.json`);
+  const channel = (p.channel ?? {}) as O;
   let why = "";
-  if (total !== order.amount) why = `금액 불일치(주문 ${order.amount}, 결제 ${total})`;
+  // 돈이 나가지 않는 시험 채널 결제나 다른 상점의 결제로 이용권을 켜지 못하게 한다
+  if (channel.type === "TEST" && env.PORTONE_TEST !== "1") why = "시험 결제";
+  else if (p.storeId && p.storeId !== env.PORTONE_STORE_ID) why = "다른 상점의 결제";
+  else if (total !== order.amount) why = `금액 불일치(주문 ${order.amount}, 결제 ${total})`;
   else if (currency && currency !== "KRW" && currency !== "CURRENCY_KRW") why = `통화 불일치 ${currency}`;
   else if (prev === "replaced") why = "새 주문으로 대체된 주문의 결제(중복 결제)";
   else if (prev === "expired" || Date.now() - Date.parse(String(order.createdAt ?? "")) > ORDER_TTL_MS * 3) why = "유효 시간이 지난 주문의 결제";
@@ -171,6 +186,7 @@ export async function handlePayWebhook(req: Request, env: PayEnv & { AWARDS?: Ad
   const data = (b.data ?? {}) as O;
   const id = String(data.paymentId ?? b.payment_id ?? b.paymentId ?? "");
   if (!ORDER_ID.test(id)) return ok(200);
-  await settleOrder(env.AWARDS, env, id);
-  return ok(200);
+  const r = await settleOrder(env.AWARDS, env, id);
+  // 다른 결제를 처리하는 중이면 포트원이 다시 보내게 한다
+  return ok(r.status === "busy" ? 503 : 200);
 }

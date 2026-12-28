@@ -10,6 +10,7 @@ import { PLANS } from "@/lib/plans";
 import { REGIONS } from "@/lib/types";
 import { kstToday, MAX_QUOTA } from "@/lib/usagePeriod";
 import { useSiteConfig } from "@/lib/siteConfig";
+import { PW_HINT, pwProblem } from "@/lib/password";
 
 type Pw = "temp" | "set";
 type Lim = "base" | "num" | "unlimited" | "admin";
@@ -42,7 +43,8 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
     let password = "";
     if (pw === "set") {
       password = String(f.get("password") ?? "");
-      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) { setErr("비밀번호는 영문과 숫자를 함께 넣어 8자 이상으로 정해 주세요."); return; }
+      const bad = pwProblem(password);
+      if (bad) { setErr(bad); return; }
       if (password !== f.get("password2")) { setErr("비밀번호 확인이 맞지 않습니다."); return; }
     }
     let limit: Record<string, unknown> = { mode: lim, memo: s("limitMemo") };
@@ -92,7 +94,7 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
           <p className="font-semibold text-mint-700">{done.company} 회원을 등록했습니다. 로그인 이메일: <span className="[overflow-wrap:anywhere]">{done.email}</span></p>
           {done.temp && (
             <>
-              <p className="mt-2 text-xs text-ink-500">임시 비밀번호 (이 화면에서만 보입니다. 회원에게 전하고 로그인 뒤 바꾸게 해 주세요)</p>
+              <p className="mt-2 text-xs text-ink-500">임시 비밀번호 (이 화면에서만 보이고 7일 동안만 쓸 수 있습니다. 회원에게 전하고 로그인 뒤 바꾸게 해 주세요)</p>
               <p className="mt-1 select-all font-mono text-lg font-bold tracking-wider">{done.temp}</p>
             </>
           )}
@@ -118,7 +120,7 @@ export function MemberCreate({ call, guard, onCreated, onClose }: {
           </div>
           {pw === "set" && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <div><label className="label" htmlFor="mc-pw">비밀번호 *</label><input id="mc-pw" name="password" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" placeholder="영문+숫자 8자 이상" /></div>
+              <div><label className="label" htmlFor="mc-pw">비밀번호 *</label><input id="mc-pw" name="password" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" placeholder={PW_HINT} /></div>
               <div><label className="label" htmlFor="mc-pw2">비밀번호 확인 *</label><input id="mc-pw2" name="password2" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
               <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" name="mustChange" value="1" defaultChecked />첫 로그인 때 비밀번호를 바꾸도록 안내</label>
             </div>

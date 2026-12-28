@@ -3,7 +3,8 @@
  * 필요한 환경변수: CLOUDFLARE_API_TOKEN (Workers R2 Storage Write 권한), CLOUDFLARE_ACCOUNT_ID
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import { dirname } from "path";
+import { insideDir } from "../../src/lib/net/cacheFile";
 import { BUCKET } from "../../src/lib/awards/format";
 
 /** 시험용: R2_LOCAL_DIR 를 주면 R2 대신 그 폴더에 읽고 쓴다 */
@@ -65,7 +66,7 @@ async function req(method: string, url: string, body?: Buffer, contentType?: str
 }
 
 export async function r2Get(key: string): Promise<Buffer | null> {
-  if (LOCAL) return existsSync(join(LOCAL, key)) ? readFileSync(join(LOCAL, key)) : null;
+  if (LOCAL) return existsSync(insideDir(LOCAL, key)) ? readFileSync(insideDir(LOCAL, key)) : null;
   const r = await req("GET", objectUrl(key));
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`R2 GET ${key} ${r.status}: ${(await r.text()).slice(0, 200)}`);
@@ -73,13 +74,13 @@ export async function r2Get(key: string): Promise<Buffer | null> {
 }
 
 export async function r2Put(key: string, body: Buffer, contentType = "application/octet-stream"): Promise<void> {
-  if (LOCAL) { mkdirSync(dirname(join(LOCAL, key)), { recursive: true }); writeFileSync(join(LOCAL, key), body); return; }
+  if (LOCAL) { mkdirSync(dirname(insideDir(LOCAL, key)), { recursive: true }); writeFileSync(insideDir(LOCAL, key), body); return; }
   const r = await req("PUT", objectUrl(key), body, contentType);
   if (!r.ok) throw new Error(`R2 PUT ${key} ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 
 export async function r2Delete(key: string): Promise<void> {
-  if (LOCAL) { rmSync(join(LOCAL, key), { force: true }); return; }
+  if (LOCAL) { rmSync(insideDir(LOCAL, key), { force: true }); return; }
   const r = await req("DELETE", objectUrl(key));
   if (!r.ok && r.status !== 404) throw new Error(`R2 DELETE ${key} ${r.status}`);
 }

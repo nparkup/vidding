@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { CREDIT_GRADES, type EvalItem, type EvalSheet, type ItemKind, type ScoreBand } from "../evalscore";
+import { plainDoc } from "./aiSheet";
 import type { SheetIssue, SheetPatch } from "../sheetCheck";
 
 /**
@@ -205,7 +206,7 @@ export async function verifySheetWithAI(
     "",
     input.issues.length ? `규칙 점검이 찾은 의심:\n${input.issues.map((i) => `- [${i.id}] ${names.get(i.id) ?? ""}: ${i.text}`).join("\n")}` : "규칙 점검이 찾은 의심: 없음",
     "",
-    `공고 첨부의 평가 관련 본문:\n<document>\n${input.text}\n</document>`,
+    `공고 첨부의 평가 관련 본문:\n<document>\n${plainDoc(input.text)}\n</document>`,
   ].filter((l) => l !== undefined).join("\n");
   const msg = await client.messages.stream({
     model: m,

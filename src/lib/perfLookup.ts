@@ -50,6 +50,8 @@ export interface NtceClass {
   mainWork?: string;
   /** 첫 업종제한 업종명 (낙찰 저장소에서만 채워진다) */
   lic?: string;
+  /** 조회가 실패함 (중계 서버가 캐시하지 않는다) */
+  failed?: boolean;
 }
 
 export interface PerfChunk { wins: PerfWin[]; failed: number; windows: number }
@@ -206,7 +208,7 @@ export async function fetchNtceClasses(key: string, biz: PerfBiz, nos: string[])
         mainWork: i.mainCnsttyNm || undefined,
       };
     } catch {
-      return { bidNtceNo: no };
+      return { bidNtceNo: no, failed: true };
     }
   }, CALL_GAP_MS);
   return out;

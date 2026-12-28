@@ -13,7 +13,7 @@ import { loadBids } from "@/lib/useBids";
 import { keywordHits, parseKeywords, type KeywordHit } from "@/lib/keywords";
 import { bidHref } from "@/lib/links";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
-import { readMember, saveMember } from "@/lib/member";
+import { saveMember } from "@/lib/member";
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
 import { accountCall, saveSession, useAccount, type AccountMember } from "@/lib/account";
 import { useSiteConfig } from "@/lib/siteConfig";
@@ -22,6 +22,7 @@ import { TrialN } from "@/components/Cfg";
 import { OrLine, SocialButtons } from "@/components/account/SocialButtons";
 import { useSocialProviders } from "@/lib/social";
 import { savedAdminToken, useIsAdmin } from "@/lib/adminSession";
+import { PW_HINT, pwProblem } from "@/lib/password";
 
 const SIZES = [
   ["0-100000000", "1억 이하"],
@@ -56,12 +57,10 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const gate = useTurnstileGate();
-  const [joined, setJoined] = useState<string | null>(null);
   const acc = useAccount();
   const socials = useSocialProviders();
   const cfg = useSiteConfig();
   const isAdmin = useIsAdmin();
-  useEffect(() => { setJoined(readMember()?.company ?? null); }, []);
   // 정적 배포: 참가 가능 공고 계산에 쓸 공고를 미리 받아 둔다
   useEffect(() => { if (!action) loadBids().catch(() => {}); }, [action]);
 
@@ -75,7 +74,8 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
     if (!f.get("agreePrivacy")) { setMsg("개인정보 수집·이용에 동의해 주세요."); return; }
     const password = String(f.get("password") ?? "");
     if (SIGNUP_API) {
-      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) { setMsg("비밀번호는 영문과 숫자를 함께 넣어 8자 이상으로 정해 주세요."); return; }
+      const bad = pwProblem(password);
+      if (bad) { setMsg(bad); return; }
       if (password !== f.get("password2")) { setMsg("비밀번호 확인이 맞지 않습니다."); return; }
     }
     // 가입 버튼을 누르면 자동 입력 방지 확인 창을 띄우고, 통과하면 바로 가입을 보낸다
@@ -96,10 +96,10 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
     let hasPassword: boolean | undefined;
     try {
       if (!SIGNUP_API) throw new Error("off");
-      const j = await accountCall<{ status: "ok" | "exists"; hasPassword?: boolean; token?: string; exp?: number; member?: AccountMember }>("signup", { ...body, password, turnstile: token, ...(adminTest ? { adminToken: savedAdminToken() } : {}) });
+      const j = await accountCall<{ status: "ok" | "exists"; hasPassword?: boolean; token?: string; exp?: number; cookie?: boolean; member?: AccountMember }>("signup", { ...body, password, turnstile: token, ...(adminTest ? { adminToken: savedAdminToken() } : {}) });
       status = j.status;
       hasPassword = j.hasPassword;
-      if (j.status === "ok" && j.token && j.exp && j.member) saveSession({ token: j.token, exp: j.exp, member: j.member });
+      if (j.status === "ok" && (j.token || j.cookie) && j.exp && j.member) saveSession({ token: j.token ?? "", exp: j.exp, member: j.member, cookie: j.cookie });
     } catch (err) {
       // 입력이 잘못됐거나 이미 쓰는 이메일이면 고치게 한다. 서버에 닿지 못하면 이 브라우저로 체험은 시작한다
       const st = (err as { status?: number }).status;
@@ -190,8 +190,6 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
             <p className="mt-1 text-sm text-ink-500">가입하면 바로 무료 체험이 시작됩니다.</p>
             {acc.status === "in" ? (
               <p className="mt-2 rounded-xl bg-mint-50 px-3 py-2 text-xs text-mint-700">{acc.company}(으)로 로그인되어 있습니다.<br />바로 <Link href="/premium#predict" className="font-semibold underline">공고 분석</Link>을 시작하셔도 됩니다.</p>
-            ) : joined ? (
-              <p className="mt-2 rounded-xl bg-mint-50 px-3 py-2 text-xs text-mint-700">이 브라우저는 {joined}(으)로 가입되어 있습니다. <Link href="/login" className="font-semibold underline">로그인</Link>하면 다른 기기에서도 이어서 쓸 수 있습니다.</p>
             ) : (
               <p className="mt-2 text-xs text-ink-500">이미 가입하셨나요? <Link href="/login" className="font-semibold text-mint-600 underline">로그인</Link></p>
             )}
@@ -215,7 +213,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
               <div className="sm:col-span-2"><label className="label" htmlFor="email">이메일 * <span className="font-normal text-ink-300">(로그인 아이디)</span></label><input id="email" name="email" type="email" required autoComplete="username" maxLength={120} className="input" placeholder="안내를 받고 로그인할 이메일" /></div>
               {!action && (
                 <>
-                  <div><label className="label" htmlFor="password">비밀번호 *</label><input id="password" name="password" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" placeholder="영문+숫자 8자 이상" /></div>
+                  <div><label className="label" htmlFor="password">비밀번호 *</label><input id="password" name="password" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" placeholder={PW_HINT} /></div>
                   <div><label className="label" htmlFor="password2">비밀번호 확인 *</label><input id="password2" name="password2" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
                 </>
               )}

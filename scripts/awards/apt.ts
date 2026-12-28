@@ -13,7 +13,8 @@
 // 공공데이터포털 호출 수 (관리자 화면 API 사용량)
 import { flushApiCounts } from "../apiCounter";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import { dirname } from "path";
+import { insideDir } from "../../src/lib/net/cacheFile";
 import { gunzipSync, gzipSync } from "zlib";
 import { r2BucketBytes, r2Delete, r2Get, r2Put } from "./r2";
 import { loadEntrants, saveEntrants } from "./aptEntrantsStore";
@@ -58,7 +59,7 @@ export interface AptMeta {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const s = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
-const local = (key: string) => join(WORK, key);
+const local = (key: string) => insideDir(WORK, key);
 let calls = 0;
 
 async function call(path: string, op: string, params: Record<string, string>): Promise<{ items: Item[]; total: number }> {

@@ -92,6 +92,8 @@ async function copyText(text: string) {
    키가 없거나 SDK를 못 불러오면 링크를 복사하고 붙여넣도록 안내한다. 공유 링크의 도메인은 카카오 개발자 앱 [플랫폼 > Web]에 등록돼 있어야 한다 */
 const KAKAO_KEY = process.env.NEXT_PUBLIC_KAKAO_JS_KEY || "";
 const KAKAO_SDK = "https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js";
+/** 위 파일의 지문 (SRI). 배포처가 해킹돼 파일이 바뀌면 브라우저가 실행하지 않는다. SDK 판을 올리면 같이 바꾼다 */
+const KAKAO_SRI = "sha384-DKYJZ8NLiK8MN4/C5P2dtSmLQ4KwPaoqAfyA/DfmEc1VDxu4yyC7wy6K1Hs90nka";
 type KakaoSdk = { init: (k: string) => void; isInitialized: () => boolean; Share: { sendDefault: (o: unknown) => void } };
 let kakaoLoading: Promise<KakaoSdk | null> | null = null;
 function loadKakao(): Promise<KakaoSdk | null> {
@@ -108,6 +110,7 @@ function loadKakao(): Promise<KakaoSdk | null> {
     el.src = KAKAO_SDK;
     el.async = true;
     el.crossOrigin = "anonymous";
+    el.integrity = KAKAO_SRI;
     el.onload = ready;
     el.onerror = () => { kakaoLoading = null; resolve(null); };
     document.head.appendChild(el);

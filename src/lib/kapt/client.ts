@@ -1,21 +1,17 @@
 import "server-only";
 import { aptNoticeMonths, isSideDeal, type AptBid, type AptCategory, type AptPrior } from "../apt";
 import { aptTitleSim, type AptPriceRecord } from "../aptPrice";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { mapLimit } from "../nara/client";
+import { insideDir, readJsonCache, writeJsonCache } from "../net/cacheFile";
+import { BUILD_WAITS_MS, gatewayTransient, jitter, sleep } from "../net/retry";
 
 /** 빌드 사이에 남기는 캐시 (.github/workflows/pages.yml 이 복원·저장). 지난 연도 낙찰과 단지별 수의계약을 다시 묻지 않으려고 둔다 */
 const CACHE = ".cache/apt";
 function readCache<T>(name: string, maxAgeMs: number): T | undefined {
-  const file = join(CACHE, name);
-  try {
-    if (!existsSync(file) || Date.now() - statSync(file).mtimeMs > maxAgeMs) return undefined;
-    return JSON.parse(readFileSync(file, "utf8")) as T;
-  } catch { return undefined; }
+  try { return readJsonCache<T>(insideDir(CACHE, name), maxAgeMs); } catch { return undefined; }
 }
 function writeCache(name: string, v: unknown) {
-  try { mkdirSync(join(CACHE, name, ".."), { recursive: true }); writeFileSync(join(CACHE, name), JSON.stringify(v)); } catch { /* 캐시는 없어도 된다 */ }
+  try { writeJsonCache(insideDir(CACHE, name), v); } catch { /* 캐시는 없어도 된다 */ }
 }
 const DAY = 86_400_000;
 
@@ -44,17 +40,23 @@ async function call(path: string, op: string, params: Record<string, string>, op
   if (!key) throw new Error("DATA_GO_KR_SERVICE_KEY 가 설정되지 않았습니다.");
   const qs = new URLSearchParams({ serviceKey: key, _type: "json", pageNo: "1", numOfRows: String(ROWS), ...params });
   let last: unknown;
-  for (let attempt = 0; attempt < (opt.tries ?? 4); attempt++) {
+  // 따로 정하지 않으면 연결 실패·게이트웨이 일시 오류에 BUILD_WAITS_MS 만큼(모두 약 1분 반) 쉬며 다시 부른다.
+  // 한 단지씩 많이 묻는 조회(단지 기본정보 등)는 tries 를 작게 넘겨 한 건에 오래 매달리지 않는다
+  const tries = opt.tries ?? BUILD_WAITS_MS.length + 1;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    if (attempt) await sleep(jitter(opt.tries ? 2000 * attempt : BUILD_WAITS_MS[attempt - 1]));
     try {
       const res = await fetch(`${BASE}${path}/${op}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(opt.timeoutMs ?? 60_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
-      let json: { response?: { header?: { resultCode?: string; resultMsg?: string }; body?: { items?: unknown; totalCount?: unknown } }; OpenAPI_ServiceResponse?: { cmmMsgHeader?: { returnAuthMsg?: string; errMsg?: string } } };
+      let json: { response?: { header?: { resultCode?: string; resultMsg?: string }; body?: { items?: unknown; totalCount?: unknown } }; OpenAPI_ServiceResponse?: { cmmMsgHeader?: { returnAuthMsg?: string; errMsg?: string; returnReasonCode?: string } } };
       try { json = JSON.parse(text); } catch { throw new Error(`응답 파싱 실패: ${text.slice(0, 120)}`); }
       const auth = json.OpenAPI_ServiceResponse?.cmmMsgHeader;
       // 게이트웨이의 HTTP_ERROR·시간 초과는 잠깐 뒤 다시 하면 된다. 키 오류 등은 바로 멈춘다
-      if (auth) throw Object.assign(new Error(`게이트웨이 오류: ${auth.returnAuthMsg ?? auth.errMsg}`), { fatal: !/HTTP|TIMEOUT|LIMITED/i.test(`${auth.errMsg} ${auth.returnAuthMsg}`) });
+      if (auth) throw Object.assign(new Error(`게이트웨이 오류: ${auth.returnAuthMsg ?? auth.errMsg}`), { fatal: !gatewayTransient(auth.returnReasonCode, `${auth.errMsg} ${auth.returnAuthMsg}`) });
       const code = json.response?.header?.resultCode;
+      // 03 = 자료 없음 (scripts/awards/apt.ts 와 같게 빈 결과)
+      if (code === "03") return { items: [], total: 0 };
       if (code && code !== "00") throw Object.assign(new Error(`API 오류(${code}): ${json.response?.header?.resultMsg}`), { fatal: true });
       // 단지 기본정보처럼 한 건만 돌려주는 조회는 items 없이 body.item 에 바로 담는다
       const body = json.response?.body as { items?: unknown; item?: Item } | undefined;
@@ -64,7 +66,6 @@ async function call(path: string, op: string, params: Record<string, string>, op
     } catch (e) {
       last = e;
       if ((e as { fatal?: boolean }).fatal) break;
-      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
     }
   }
   throw new Error(`공동주택 ${op}: ${(last as Error)?.message}`);

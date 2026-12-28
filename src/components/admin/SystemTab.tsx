@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TabProps } from "./AdminConsole";
 import { dt } from "./adminApi";
+import { AuditLog } from "./AuditLog";
 import { Stats } from "./MembersTab";
 import { DailyBars, lastDays, RankBars, seriesOf, totalsOf, type HitRow } from "./Bars";
 
 interface LogRow { ts: number; route: string; status: number; ms: number; ip: string; country: string; msg: string }
-interface AuditRow { ts: number; action: string; detail: string; ip: string }
 interface Run { id: number; name: string; title: string; event: string; status: string; conclusion: string | null; branch: string; url: string; created: string; updated: string; started: string }
 
 const ROUTE: Record<string, string> = {
@@ -15,7 +15,6 @@ const ROUTE: Record<string, string> = {
   trial: "무료 체험 확인", signup: "회원가입", pv: "페이지 조회 신호", config: "사이트 설정 읽기", presence: "이용자 수(사용 안 함)", other: "기타",
 };
 const routeName = (r: string) => (r.startsWith("admin:") ? `관리자 ${r.slice(6)}` : ROUTE[r] ?? r);
-const AUDIT: Record<string, string> = { login: "로그인", "login-fail": "로그인 실패", "member-edit": "회원 수정", "member-delete": "탈퇴 처리", "withdraw-cancel": "탈퇴 예약 취소", "trial-reset": "체험 초기화", "member-limit": "이용 한도", "usage-reset": "이용권 사용 초기화", billing: "결제 기록", settings: "페이지 설정", opsconfig: "API 한도·환율", "login-locked": "잠긴 상태 로그인 시도", "totp-on": "2단계 인증 켬", "totp-off": "2단계 인증 끔", backup: "백업", download: "CSV 내려받기", "members-view": "회원 목록 조회", "backup-verify": "복구 시험", "password-temp": "임시 비밀번호", "member-create": "회원 등록" };
 const EVENT: Record<string, string> = { push: "머지", schedule: "예약", workflow_dispatch: "수동", pull_request: "PR 검사" };
 const SUB = [["incident", "장애"], ["traffic", "트래픽"], ["access", "접속·로그"]] as const;
 type Sub = (typeof SUB)[number][0];
@@ -26,7 +25,6 @@ export function SystemTab({ call, guard }: TabProps) {
   const [hits, setHits] = useState<HitRow[] | null>(null);
   const [errs, setErrs] = useState<LogRow[] | null>(null);
   const [logs, setLogs] = useState<LogRow[] | null>(null);
-  const [audit, setAudit] = useState<AuditRow[] | null>(null);
   const [runs, setRuns] = useState<{ runs: Run[]; authed: boolean; at: string } | null>(null);
   const [runErr, setRunErr] = useState("");
   const [err, setErr] = useState("");
@@ -38,7 +36,6 @@ export function SystemTab({ call, guard }: TabProps) {
     guard(call<{ rows: HitRow[] }>("hits", { params: { days: "30", kinds: "req,status,ms,pv,uv,ref,country,device" } })).then((r) => r && setHits(r.rows)).catch(fail);
     guard(call<{ rows: LogRow[] }>("logs", { params: { errors: "1", limit: "200" } })).then((r) => r && setErrs(r.rows)).catch(fail);
     guard(call<{ rows: LogRow[] }>("logs", { params: { limit: "500" } })).then((r) => r && setLogs(r.rows)).catch(fail);
-    guard(call<{ rows: AuditRow[] }>("audit")).then((r) => r && setAudit(r.rows)).catch(fail);
     setRunErr("");
     guard(call<{ runs: Run[]; authed: boolean; at: string }>("actions")).then((r) => r && setRuns(r)).catch((e) => setRunErr((e as Error).message));
   }, [call, guard]);
@@ -55,7 +52,7 @@ export function SystemTab({ call, guard }: TabProps) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold">시스템 정보</h1>
-          <p className="mt-1 text-sm text-ink-500">배포·수집 실행, 중계 서버 오류, 요청·페이지 조회, 관리자 접속 기록. IP는 앞 세 자리만 남깁니다.</p>
+          <p className="mt-1 text-sm text-ink-500">배포·수집 실행, 중계 서버 오류, 요청·페이지 조회, 관리자 접속기록. 이용자 요청 기록의 IP는 앞 세 자리만 남깁니다.</p>
         </div>
         <button type="button" className="btn-ghost btn-sm" onClick={load}>새로 불러오기</button>
       </div>
@@ -146,22 +143,7 @@ export function SystemTab({ call, guard }: TabProps) {
 
       {sub === "access" && (
         <>
-          <section className="card mt-4 p-5 sm:p-6">
-            <h2 className="text-lg font-bold">관리자 접속·변경 기록</h2>
-            {audit ? (
-              <ul className="mt-3 divide-y divide-ink-100 text-sm">
-                {audit.slice(0, 100).map((a, i) => (
-                  <li key={`${a.ts}-${i}`} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 py-1.5 sm:grid-cols-[10rem_7rem_minmax(0,1fr)_7rem]">
-                    <span className="tabular-nums text-ink-500">{dt(a.ts)}</span>
-                    <span className={`font-semibold ${a.action === "login-fail" ? "text-coral" : ""}`}>{AUDIT[a.action] ?? a.action}</span>
-                    <span className="col-span-2 text-ink-500 [overflow-wrap:anywhere] sm:col-span-1">{a.detail}</span>
-                    <span className="col-span-2 text-xs tabular-nums text-ink-400 sm:col-span-1 sm:text-right">{a.ip}</span>
-                  </li>
-                ))}
-                {!audit.length && <li className="py-6 text-center text-ink-400">기록이 없습니다.</li>}
-              </ul>
-            ) : <p className="mt-3 text-sm text-ink-400">불러오는 중…</p>}
-          </section>
+          <AuditLog call={call} guard={guard} />
           <section className="card mt-5 p-5 sm:p-6">
             <h2 className="text-lg font-bold">최근 요청 기록</h2>
             <p className="mt-1 text-sm text-ink-500">중계 서버가 받은 요청 500건 (페이지 조회 신호 제외). 30일 또는 3,000건이 지나면 지웁니다.</p>

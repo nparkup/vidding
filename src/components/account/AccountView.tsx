@@ -7,7 +7,9 @@ import { planName } from "@/lib/plans";
 import { daysBetween, kstToday, nextDay } from "@/lib/usagePeriod";
 import { useSiteConfig } from "@/lib/siteConfig";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
+import { SessionsCard } from "@/components/account/SessionsCard";
 import { SocialLinksCard } from "@/components/account/SocialLinksCard";
+import { PW_HINT, pwProblem } from "@/lib/password";
 
 const bizFmt = (n: string) => `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`;
 const day = (d: string) => `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
@@ -52,12 +54,16 @@ export function AccountView({ email }: { email: string }) {
         </div>
       </div>
       {m?.login?.temp && (
-        <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />아래에서 비밀번호를 새로 정해 주세요.</p>
+        <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />{m.login.tempUntil ? `${day(m.login.tempUntil)}이 지나면 이 비밀번호로 로그인할 수 없습니다. ` : ""}아래에서 비밀번호를 새로 정해 주세요.</p>
+      )}
+      {m?.login?.pwDue && (
+        <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">비밀번호를 정한 지 60일이 지났습니다.<br />안전을 위해 아래에서 새 비밀번호로 바꿔 주세요.</p>
       )}
       {m?.status === "suspended" && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">이용이 정지된 계정입니다.<br />새 공고를 분석할 수 없습니다. {email}로 문의해 주세요.</p>}
       {m ? <ProfileForm m={m} bc={acc.biznoChange} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
       <PasswordForm hasPw={m?.login?.hasPassword !== false} />
       {m && <SocialLinksCard m={m} />}
+      {m && <SessionsCard m={m} />}
       {m && <WithdrawCard m={m} usage={acc.usage} onDone={() => setLeft(acc.company)} />}
     </div>
   );
@@ -137,17 +143,21 @@ export function UsageCard({ usage, list = true, kind = "predict" }: { usage?: Us
 
 function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
   const [f, setF] = useState({ name: m.name, phone: m.phone, email: m.email });
+  const [pw, setPw] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [bizOpen, setBizOpen] = useState(false);
   useEffect(() => { setF({ name: m.name, phone: m.phone, email: m.email }); }, [m]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  // 로그인 이메일을 바꿀 때만 지금 비밀번호를 한 번 더 받는다 (간편 가입으로 비밀번호가 없으면 받지 않는다)
+  const askPw = m.login?.hasPassword !== false && f.email.trim().toLowerCase() !== (m.login?.email ?? m.email ?? "").toLowerCase();
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
     try {
-      await accountCall("me", f);
+      await accountCall("me", askPw ? { ...f, password: pw } : f);
+      setPw("");
       await refreshAccount();
       setMsg({ ok: true, t: "저장했습니다." });
     } catch (err) { setMsg({ ok: false, t: (err as Error).message }); } finally { setBusy(false); }
@@ -171,6 +181,7 @@ function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
         <div><label className="label" htmlFor="a-name">회원명</label><input id="a-name" className="input" required maxLength={40} value={f.name} onChange={set("name")} /></div>
         <div><label className="label" htmlFor="a-phone">연락처</label><input id="a-phone" className="input" required maxLength={30} value={f.phone} onChange={set("phone")} /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-email">이메일</label><input id="a-email" type="email" className="input" required maxLength={120} value={f.email} onChange={set("email")} /></div>
+        {askPw && <div className="sm:col-span-2"><label className="label" htmlFor="a-email-pw">지금 비밀번호 <span className="font-normal text-ink-300">(이메일을 바꿀 때 확인)</span></label><input id="a-email-pw" type="password" autoComplete="current-password" className="input" required maxLength={100} value={pw} onChange={(e) => setPw(e.target.value)} /></div>}
         <p className="text-sm text-ink-500 sm:col-span-2">관심 키워드·관심 업종과 메일 수신 여부는 <Link href="/account/mail" className="font-semibold text-mint-600 hover:underline">맞춤 공고 메일</Link>에서 정합니다.</p>
       </div>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
@@ -195,7 +206,7 @@ function BiznoChange({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setMsg("");
     try {
-      const r = await accountCall<{ token: string; exp: number; member: AccountMember }>("bizno", { bizno: digits, password: pw });
+      const r = await accountCall<{ token: string; exp: number; member: AccountMember; cookie?: boolean }>("bizno", { bizno: digits, password: pw });
       saveSession(r);
       onClose();
     } catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
@@ -226,18 +237,20 @@ function PasswordForm({ hasPw }: { hasPw: boolean }) {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
+    const bad = pwProblem(String(f.get("next") ?? ""));
+    if (bad) { setMsg({ ok: false, t: bad }); return; }
     if (f.get("next") !== f.get("next2")) { setMsg({ ok: false, t: "새 비밀번호 확인이 맞지 않습니다." }); return; }
     setBusy(true);
     setMsg(null);
     try {
-      const r = await accountCall<{ token: string; exp: number; member: AccountMember }>("password", { current: f.get("current"), next: f.get("next") });
+      const r = await accountCall<{ token: string; exp: number; member: AccountMember; cookie?: boolean }>("password", { current: f.get("current"), next: f.get("next") });
       saveSession(r);
       form.reset();
       setMsg({ ok: true, t: hasPw ? "비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해야 합니다." : "비밀번호를 정했습니다. 이제 이메일과 비밀번호로도 로그인할 수 있습니다." });
     } catch (err) { setMsg({ ok: false, t: (err as Error).message }); } finally { setBusy(false); }
   }
   return (
-    <form onSubmit={save} className="card p-5 sm:p-6">
+    <form id="password" onSubmit={save} className="card scroll-mt-24 p-5 sm:p-6">
       <p className="font-bold">{hasPw ? "비밀번호 변경" : "비밀번호 정하기"}</p>
       {!hasPw && <p className="mt-1 text-xs text-ink-400">간편 로그인으로 가입하셨습니다.<br />비밀번호를 정하면 로그인 이메일과 비밀번호로도 로그인할 수 있습니다.</p>}
       <div className={`mt-4 grid gap-4 ${hasPw ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
@@ -245,7 +258,7 @@ function PasswordForm({ hasPw }: { hasPw: boolean }) {
         <div><label className="label" htmlFor="p-new">새 비밀번호</label><input id="p-new" name="next" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
         <div><label className="label" htmlFor="p-new2">새 비밀번호 확인</label><input id="p-new2" name="next2" type="password" required minLength={8} maxLength={64} autoComplete="new-password" className="input" /></div>
       </div>
-      <p className="mt-2 text-xs text-ink-400">영문과 숫자를 함께 넣어 8자 이상.</p>
+      <p className="mt-2 text-xs text-ink-400">{PW_HINT}. 다른 사이트에서 유출된 비밀번호는 쓸 수 없습니다.</p>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
       <button className="btn-primary btn-sm mt-4" disabled={busy}>{busy ? "저장하는 중…" : hasPw ? "비밀번호 변경" : "비밀번호 정하기"}</button>
     </form>

@@ -4,6 +4,7 @@ export { mapRegions } from "../regions";
 import { CHANGE_DAYS, diffBids, type NoticeChange } from "../noticeChanges";
 import { NARA_BASE, STD_BID_API } from "./endpoints";
 import { cachedDay, pruneDayCache } from "./dayCache";
+import { BUILD_WAITS_MS, gatewayTransient, jitter, sleep } from "../net/retry";
 export { classify, classifyFacility } from "../classify";
 
 /**
@@ -26,7 +27,7 @@ interface ApiEnvelope {
     body?: { items?: Item[] | { item?: Item[] | Item }; totalCount?: number };
   };
   "nkoneps.com.response.ResponseError"?: { header?: { resultCode?: string; resultMsg?: string } };
-  OpenAPI_ServiceResponse?: { cmmMsgHeader?: { errMsg?: string; returnAuthMsg?: string } };
+  OpenAPI_ServiceResponse?: { cmmMsgHeader?: { errMsg?: string; returnAuthMsg?: string; returnReasonCode?: string } };
 }
 
 const kst = (d: Date) => new Date(d.getTime() + 9 * 3600 * 1000);
@@ -38,19 +39,24 @@ export async function call(path: string, op: string, params: Record<string, stri
   if (!key) throw new Error("DATA_GO_KR_SERVICE_KEY 가 설정되지 않았습니다.");
   const qs = new URLSearchParams({ serviceKey: key, type: "json", pageNo: "1", numOfRows: "100", ...params });
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // 연결 실패·시간 초과·게이트웨이 일시 오류는 쉬었다 다시 (BUILD_WAITS_MS, 모두 약 1분 반). 키 오류·하루 한도 초과는 바로 멈춘다
+  for (let attempt = 0; attempt <= BUILD_WAITS_MS.length; attempt++) {
+    if (attempt) await sleep(jitter(BUILD_WAITS_MS[attempt - 1]));
     try {
       const res = await fetch(`${NARA_BASE}${path}/${op}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(60_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       let json: ApiEnvelope;
       try {
         json = JSON.parse(text);
       } catch {
-        throw new Error(`응답 파싱 실패: ${text.slice(0, 120)}`);
+        throw new Error(res.ok ? `응답 파싱 실패: ${text.slice(0, 120)}` : `HTTP ${res.status}`);
       }
       const authErr = json.OpenAPI_ServiceResponse?.cmmMsgHeader;
-      if (authErr) throw Object.assign(new Error(`인증 오류: ${authErr.returnAuthMsg ?? authErr.errMsg}`), { fatal: true });
+      if (authErr) {
+        const msg = authErr.returnAuthMsg ?? authErr.errMsg;
+        throw Object.assign(new Error(`게이트웨이 오류: ${authErr.returnReasonCode ?? ""} ${msg}`), { fatal: !gatewayTransient(authErr.returnReasonCode, `${authErr.errMsg} ${authErr.returnAuthMsg}`) });
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const apiErr = json["nkoneps.com.response.ResponseError"]?.header;
       if (apiErr) throw Object.assign(new Error(`API 오류(${apiErr.resultCode}): ${apiErr.resultMsg}`), { fatal: true });
       const code = json.response?.header?.resultCode;
@@ -61,7 +67,7 @@ export async function call(path: string, op: string, params: Record<string, stri
     } catch (e) {
       lastErr = e;
       if ((e as { fatal?: boolean }).fatal) break;
-      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      if (attempt < BUILD_WAITS_MS.length) console.warn(`  나라장터 ${op} 다시 시도 ${attempt + 1}/${BUILD_WAITS_MS.length}: ${(e as Error).message}${(e as { cause?: { code?: string } }).cause?.code ? ` (${(e as { cause?: { code?: string } }).cause!.code})` : ""}`);
     }
   }
   throw new Error(`나라장터 ${op}: ${(lastErr as Error)?.message}`);

@@ -571,7 +571,9 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (!m || flow) return;
     setMemberNo(m.bizno);
     setBizno((v) => v || `${m.bizno.slice(0, 3)}-${m.bizno.slice(3, 5)}-${m.bizno.slice(5)}`);
-  }, []);
+    // 새로고침한 뒤에는 회원 정보를 서버에서 받은 다음에 채워진다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account.status === "in" ? account.bizno : ""]);
   const corpNo = corp?.bizno ?? memberNo;
   useEffect(() => {
     if (STATIC && CORP_API && corpNo && trialKey && trial?.status === "ok" && !trial.server && !trial.off) syncTrialServer(CORP_API, corpNo, trialKey);

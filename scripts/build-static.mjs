@@ -9,6 +9,7 @@ import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from "fs";
 import { execSync } from "child_process";
 import { join, resolve } from "path";
 import { tmpdir } from "os";
+import { addCsp } from "./csp.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const work = join(process.env.RUNNER_TEMP || tmpdir(), "ipchal-static-build");
@@ -44,4 +45,5 @@ execSync("npx next build", { cwd: work, stdio: "inherit", env: { ...process.env,
 
 rmSync(join(root, "out"), { recursive: true, force: true });
 cpSync(join(work, "out"), join(root, "out"), { recursive: true });
+console.log(`보안 정책(CSP) 넣음: HTML ${addCsp(join(root, "out"), process.env.NEXT_PUBLIC_CORP_API)}개`);
 console.log("정적 사이트 생성 완료 → out/");

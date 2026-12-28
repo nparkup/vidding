@@ -60,13 +60,16 @@ import { rankFiles } from "../../src/lib/nara/attachText";
 import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib/patents";
 import { handleAdmin, readSiteConfig } from "./admin";
 import { matchRule, readIpRules } from "./ipblock";
+import { TRAP_PATH, botBlocked, floodMinute, headerSign, reportBot, syncZone, trapSprung } from "./botguard";
 import { handleAccount, handleOAuthCallback, memberOfToken, memberId, processDueWithdrawals, tokenOf } from "./account";
 import { purgeOAuth } from "./oauth";
 import { handlePayWebhook } from "./payments";
+import { safeError } from "../../src/lib/safeError";
+import { badQuery } from "./routes";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
 export { Metrics } from "./metrics";
-import { purgeRetained, runBackup, type BBucket } from "./backup";
-import { overLimit, takeAiBudget, withSecurityHeaders, type RateLimiter } from "./security";
+import { purgeRetained, exportAudit, runBackup, type BBucket } from "./backup";
+import { netKey, overLimit, readBodyCapped, sameText, takeAiBudget, takeDaily, withSecurityHeaders, type RateLimiter, jobKey } from "./security";
 import { keyringOf, readSealState, sealBucket, sealExisting, type Keyring } from "./sealed";
 import { purgePredictions, type PredBucket } from "./predsave";
 import { industryCandidates, industryName } from "../../src/lib/industryCodes";
@@ -130,6 +133,12 @@ interface Env {
   AI_DAILY_LIMIT?: string;
   /** 로그인 회원 한 명이 하루에 쓸 수 있는 회원 전용 조회 수 (기본 2000, memberGate) */
   MEMBER_DAILY_LIMIT?: string;
+  /** 로그인 회원 한 명이 하루에 새로 부를 수 있는 Claude 판단 수 (기본 300). 한 계정이 전체 상한을 다 쓰지 못하게 */
+  AI_MEMBER_DAILY?: string;
+  /** 비회원이 하루에 새로 부를 수 있는 공공데이터포털 조회 수 (모두 합쳐, 기본 20000). 회원 몫의 호출 한도를 남겨 둔다 */
+  ANON_DATA_DAILY?: string;
+  /** Cloudflare 존 방화벽 토큰 (선택, 비밀값). 있으면 자동 차단 IP를 사이트 앞단에서도 막는다 (botguard.ts) */
+  CF_FIREWALL_TOKEN?: string;
   /** 로그인 쿠키 도메인 (wrangler.toml). 있으면 workers.dev 주소를 닫는다 */
   COOKIE_SITE?: string;
   PRESENCE?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request | string): Promise<Response> } };
@@ -158,13 +167,15 @@ patchFetch();
 
 /** 회원 자료 경로를 암호화해 읽고 쓰는 버킷으로 바꾼 env (sealed.ts). 원래 버킷은 AWARDS_RAW 로 남긴다 */
 /**
- * Claude 판단을 새로 부르기 전 관문: IP별 분당 한도(RL_AI)와 하루 상한.
+ * Claude 판단을 새로 부르기 전 관문: IP별 분당 한도(RL_AI), 회원별 하루 한도, 전체 하루 상한.
  * 캐시에 있는 판단은 여기를 거치지 않는다 (같은 공고를 여러 번 다시 계산해도 캐시 응답은 막지 않아, 한도에 걸려 규칙 판정으로 바뀌는 일이 없게)
  */
 async function aiBudget(req: Request, env: Env): Promise<boolean> {
-  const ip = req.headers.get("CF-Connecting-IP") ?? "";
+  const ip = netKey(req.headers.get("CF-Connecting-IP") ?? "");
   if (ip && (await overLimit(env.RL_AI, `ai:${ip}`))) return false;
-  return takeAiBudget(env.AWARDS, env.AI_DAILY_LIMIT);
+  const rec = await memberOfReq(req, env);
+  if (rec && (await takeDaily(env.METRICS, `ai:${memberId(rec)}`, Number(env.AI_MEMBER_DAILY) > 0 ? Number(env.AI_MEMBER_DAILY) : 300)) === false) return false;
+  return takeAiBudget(env.METRICS, env.AWARDS, env.AI_DAILY_LIMIT);
 }
 
 /**
@@ -225,18 +236,30 @@ async function verifyText(env: Env, id: string, ctx: { waitUntil(p: Promise<unkn
 }
 
 export default {
-  /** 요청마다 경로·상태·처리 시간과 그 사이 바깥 호출(공공데이터포털·Anthropic)을 지표 저장소(Metrics)에 남긴다 */
+  /**
+   * 요청 본문은 한도까지만 읽는다 (readBodyCapped).
+   * 요청마다 경로·상태·처리 시간과 그 사이 바깥 호출(공공데이터포털·Anthropic)을 지표 저장소(Metrics)에 남긴다
+   */
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const t0 = Date.now();
     let res: Response;
     let err = "";
     try {
-      res = await handle(req, await sealedEnv(env), ctx);
+      let r = req;
+      let tooBig = false;
+      if (req.method === "POST") {
+        const body = await readBodyCapped(req);
+        tooBig = body === null;
+        if (body) r = new Request(req.url, { method: "POST", headers: req.headers, body: body as unknown as BodyInit });
+      }
+      res = tooBig
+        ? new Response(JSON.stringify({ error: "입력이 너무 깁니다." }), { status: 413, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } })
+        : await handle(r, await sealedEnv(env), ctx);
     } catch (e) {
       err = (e as Error).message ?? String(e);
       res = new Response(JSON.stringify({ error: "중계 서버 오류" }), { status: 500, headers: { "Content-Type": "application/json; charset=utf-8" } });
     }
-    if (env.METRICS && req.method !== "OPTIONS") ctx.waitUntil(flushMetrics(req, res, Date.now() - t0, err, env.METRICS).catch(() => undefined));
+    if (env.METRICS && req.method !== "OPTIONS" && keepLog(res.status)) ctx.waitUntil(flushMetrics(req, res, Date.now() - t0, err, env.METRICS).catch(() => undefined));
     return withSecurityHeaders(res);
   },
   /**
@@ -259,6 +282,8 @@ export default {
     const bucket = env.AWARDS!;
     const sealRaw = raw as unknown as Parameters<typeof sealExisting>[0];
     if (ev.cron === HOURLY_CRON) {
+      // 기한이 지난 자동 차단을 Cloudflare 존에서 빼고, 넣지 못한 것을 다시 넣는다 (botguard.ts)
+      ctx.waitUntil(syncZone(env.METRICS, env).catch(() => undefined));
       if (!ring.current) return;
       ctx.waitUntil((async () => {
         const st = await readSealState(sealRaw, ring).catch(() => null);
@@ -275,13 +300,37 @@ export default {
       await purgePredictions(raw as unknown as PredBucket).catch(() => undefined);
       // 회원·결제 자료를 별도 버킷에 백업 (backup.ts). 암호화된 파일은 암호화된 그대로 복사한다. 보존 기간이 지난 기록 정리는 매달 1일
       await runBackup(raw as unknown as BBucket, env.BACKUP, env.BACKUP_KEY).catch(() => undefined);
+      // 어제 관리자 접속기록 사본 (backup.ts exportAudit)
+      const ns = env.METRICS;
+      if (ns) await exportAudit(async (from, to) => ((await (await metricsStub(ns).fetch(`https://metrics/audit?from=${from}&to=${to}&limit=10000`)).json()) as { rows: unknown[] }).rows, env.BACKUP as unknown as BBucket, env.BACKUP_KEY).catch(() => "");
       if (new Date(Date.now() + 9 * 3600e3).getUTCDate() === 1) await purgeRetained(bucket as unknown as BBucket).catch(() => 0);
     })());
   },
 };
 
 /** 로그인한 회원만 쓰는 조회 (memberGate). ?awardmeta 만 있는 요청(메인 누적 숫자)은 공개 */
-const MEMBER_ONLY = ["awards", "find", "patents", "perf", "aisheet", "relate", "likelycheck", "perfcheck", "reqcheck", "sheetverify"];
+const MEMBER_ONLY = ["awards", "find", "patents", "perf", "ntce", "aisheet", "relate", "likelycheck", "perfcheck", "reqcheck", "sheetverify"];
+
+/**
+ * 막은 요청(429·차단 IP 403)은 5초에 한 번만 지표에 남긴다: 요청을 쏟아부어 지표 저장소의 하루 쓰기 한도를 바닥내지 못하게.
+ * 알림(alerts.yml)의 '요청 제한 100번 넘음'은 10분 남짓 이어진 공격이면 그대로 울린다
+ */
+let blockedLogAt = 0;
+function keepLog(status: number): boolean {
+  if (status !== 429 && status !== 403 && status !== 413) return true;
+  if (Date.now() - blockedLogAt < 5000) return false;
+  blockedLogAt = Date.now();
+  return true;
+}
+
+/** 비회원이 공공데이터포털을 새로 부르는 조회의 하루 합계 한도. 넘었으면 true */
+async function anonDataOver(req: Request, env: Env): Promise<boolean> {
+  if (await memberOfReq(req, env)) return false;
+  return (await takeDaily(env.METRICS, "data:anon", Number(env.ANON_DATA_DAILY) > 0 ? Number(env.ANON_DATA_DAILY) : 20_000)) === false;
+}
+const ANON_OVER = "오늘 비회원 조회 한도를 모두 썼습니다. 로그인하면 계속 이용할 수 있습니다.";
+
+const IP_BLOCKED = { error: "이 곳에서는 사이트에 접속할 수 없습니다.", code: "ip-blocked", blocked: true };
 
 /** 요청의 로그인 회원 (토큰·쿠키, 정지 회원 제외). 없으면 null. 같은 요청에서 두 번 읽지 않게 기억한다 */
 const memberMemo = new WeakMap<Request, Promise<Record<string, unknown> | null>>();
@@ -314,7 +363,7 @@ async function memberGate(req: Request, env: Env): Promise<{ status: number; bod
 async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
   {
     const origin = req.headers.get("Origin") ?? "";
-    const allowed = (env.ALLOWED_ORIGINS ?? "https://nparkup.github.io").split(",").map((s) => s.trim()).filter(Boolean);
+    const allowed = (env.ALLOWED_ORIGINS ?? "https://bidmatrix.co.kr").split(",").map((s) => s.trim()).filter(Boolean);
     const cors: Record<string, string> = allowed.includes(origin)
       ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Credentials": "true", Vary: "Origin" }
       : {};
@@ -324,6 +373,13 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
     const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...cors, ...extra } });
 
+    {
+      // 암호화하지 않은 http 요청은 다른 주소로 넘기지 않고 거절한다 (넘겨 주면 처음 보낸 쿠키·토큰이 평문으로 나간 것을 알 수 없다, ASVS 4.1.2)
+      const u = new URL(req.url);
+      if (u.protocol === "http:" && env.COOKIE_SITE && u.hostname.endsWith(`.${env.COOKIE_SITE}`)) return json({ error: "https 주소로 접속해 주세요." }, 403, { "Cache-Control": "no-store" });
+      if (!["GET", "HEAD", "POST", "OPTIONS"].includes(req.method)) return json({ error: "지원하지 않는 방식입니다." }, 405, { Allow: "GET, POST, OPTIONS" });
+      if (req.method !== "OPTIONS" && badQuery(u)) return json({ error: "올바른 요청이 아닙니다." }, 400, { "Cache-Control": "no-store" });
+    }
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Max-Age": "86400" } });
     {
       // 예전 주소(*.workers.dev)는 Cloudflare 보안 규칙(봇 차단·요청 한도)이 걸리지 않는 뒷문이라 닫는다. 사이트는 api.bidmatrix.co.kr 만 쓴다.
@@ -340,22 +396,38 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const exempt = q.has("admin") || q.has("adminlogin") || q.has("members") || q.has("pg-webhook") || q.has("mailing") || q.has("mailoff");
       if (!exempt) {
         const hit = matchRule(req.headers.get("CF-Connecting-IP") ?? "", await readIpRules(env.AWARDS).catch(() => []));
-        if (hit) return json({ error: "이 곳에서는 사이트에 접속할 수 없습니다.", code: "ip-blocked", blocked: true }, 403, { "Cache-Control": "no-store" });
+        if (hit) return json(IP_BLOCKED, 403, { "Cache-Control": "no-store" });
+        // 정체를 숨긴 로봇 자동 차단 (botguard.ts). 로그인한 회원은 세지도 막지도 않는다
+        const path = new URL(req.url).pathname;
+        if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        if (env.METRICS) {
+          const auto = q.get("ipcheck") === "auto" && !!cors["Access-Control-Allow-Origin"];
+          const sign = headerSign(req);
+          const why = path === TRAP_PATH ? (sign !== "search" && trapSprung(req) ? "trap" : null) : auto ? "auto" : sign === "search" ? null : sign;
+          if ((await botBlocked(req, env.METRICS, ctx)) && !(await memberOfReq(req, env))) return json(IP_BLOCKED, 403, { "Cache-Control": "no-store" });
+          if (why && !(await memberOfReq(req, env)) && (await reportBot(req, env.METRICS, why, env, ctx))) return json(IP_BLOCKED, 403, { "Cache-Control": "no-store" });
+        }
+        if (path === TRAP_PATH) return json({ error: "찾을 수 없습니다." }, 404, { "Cache-Control": "no-store" });
         if (q.has("ipcheck")) return json({ blocked: false }, 200, { "Cache-Control": "no-store" });
       }
     }
     {
-      // 요청 제한 (IP마다 1분): 로그인류 10번, 배점표 판독·같은 사업 판정 30번(캐시 포함), 그 밖의 조회 120번 (wrangler.toml [[ratelimits]])
-      const ip = req.headers.get("CF-Connecting-IP") ?? "";
+      // 요청 제한 (IP마다 1분, IPv6 는 /64 마다): 로그인류 10번, 배점표 판독·같은 사업 판정 30번(캐시 포함), 그 밖의 조회 120번 (wrangler.toml [[ratelimits]])
+      // 회원 기능·관리자 화면·방문 신호도 종류마다 따로 120번까지 센다
+      const ip = netKey(req.headers.get("CF-Connecting-IP") ?? "");
       const q = new URL(req.url).searchParams;
       const act = q.get("account") ?? q.get("admin") ?? "";
-      const auth = (q.has("account") && ["login", "signup", "claim", "password", "withdraw", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
+      const auth = (q.has("account") && ["login", "signup", "password", "withdraw", "bizno", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
       const ai = q.has("aisheet") || q.has("relate") || q.has("likelycheck") || q.has("perfcheck") || q.has("reqcheck") || q.has("sheetverify");
       const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence") && !q.has("ipcheck");
       // Claude 판단 요청은 캐시 응답까지 RL_AI 로 세면 다시 계산 몇 번에 한도에 걸려 결과가 바뀌므로, 여기서는 일반 조회 한도로 세고 새 판단만 aiBudget 에서 RL_AI 로 센다
-      const rl = auth ? env.RL_AUTH : ai || api ? env.RL_API : undefined;
+      const rl = auth ? env.RL_AUTH : env.RL_API;
+      const oauthBack = new URL(req.url).pathname.startsWith("/oauth/");
+      const kind = auth ? "auth" : ai ? "aiq" : q.has("find") ? "find" : oauthBack ? "oauth" : api ? "api" : q.has("account") ? "acct" : q.has("admin") || q.has("members") ? "admin" : "site";
       // 낙찰 공고 찾기는 한 번 찾을 때 파일 여러 개를 받으므로 다른 조회와 따로 센다
-      if (ip && rl && (await overLimit(rl, `${auth ? "auth" : ai ? "aiq" : q.has("find") ? "find" : "api"}:${ip}`))) {
+      if (ip && rl && (await overLimit(rl, `${kind}:${ip}`))) {
+        // 회원·관리자·로그인 시도가 아닌 조회를 10분 넘게 계속 쏟아붓는 곳은 IP를 막는다 (botguard.ts)
+        if (["api", "find", "aiq"].includes(kind) && floodMinute(ip) && !(await memberOfReq(req, env))) ctx.waitUntil(reportBot(req, env.METRICS, "flood", env, ctx));
         return json({ error: "요청이 너무 많습니다. 1분 뒤에 다시 시도해 주세요.", code: "rate-limit" }, 429, { "Retry-After": "60", "Cache-Control": "no-store" });
       }
     }
@@ -365,11 +437,13 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const q = new URL(req.url).searchParams;
       const gated = MEMBER_ONLY.some((k) => q.has(k)) && !(q.has("awardmeta") && !q.has("awards"));
       if (gated) {
-        const g = await memberGate(req, env);
+        // 맞춤 공고 메일 작업(scripts/mail/daily.ts)은 회원 로그인이 없으므로 작업 키로 낙찰 기록만 읽는다
+        const mailJob = q.has("awards") && req.headers.has("X-Mail-Key") && sameText(await jobKey(env, "mail"), req.headers.get("X-Mail-Key") ?? "");
+        const g = mailJob ? null : await memberGate(req, env);
         if (g) return json(g.body, g.status, { "Cache-Control": "no-store" });
       } else if (q.has("corps") || (q.has("bizno") && !q.has("perf"))) {
         // 비회원 업체 검색·사업자번호 조회는 가입 화면에서 쓰므로 열어 두되, 로그인류와 같은 좁은 한도로 센다
-        const ip = req.headers.get("CF-Connecting-IP") ?? "";
+        const ip = netKey(req.headers.get("CF-Connecting-IP") ?? "");
         if (ip && !(await memberOfReq(req, env)) && (await overLimit(env.RL_AUTH, `anon:${ip}`))) {
           return json({ error: "요청이 너무 많습니다. 1분 뒤에 다시 시도해 주세요.", code: "rate-limit" }, 429, { "Retry-After": "60", "Cache-Control": "no-store" });
         }
@@ -452,7 +526,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           ctx.waitUntil(run.catch(() => undefined));
           return json(await run);
         } catch (e) {
-          return json({ status: "error", ok: [], no: [], reason: (e as Error).message.slice(0, 200) }, 502);
+          return json({ status: "error", ok: [], no: [], reason: safeError(e) }, 502);
         }
       }
       if (sp0.has("sheetverify")) {
@@ -479,7 +553,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
           return json(await runAndCache(env, ctx, key, () => verifySheetWithAI(client, { bid, text: src.text, sheet, issues: sheetIssues(sheet) }, env.AI_SHEET_MODEL || undefined)));
         } catch (e) {
-          return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
+          return json({ status: "error", reason: safeError(e) }, 502);
         }
       }
       if (sp0.has("perfcheck") || sp0.has("reqcheck")) {
@@ -503,7 +577,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
             ? checkPerfWithAI(client, input as PerfCheckInput, env.AI_SHEET_MODEL || undefined)
             : checkReqWithAI(client, input as ReqCheckInput, industryCandidates((input as ReqCheckInput).reqs.map((r) => r.quote).join(" ")), env.AI_SHEET_MODEL || undefined))));
         } catch (e) {
-          return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
+          return json({ status: "error", reason: safeError(e) }, 502);
         }
       }
       if (sp0.has("pv")) {
@@ -527,8 +601,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
     }
     if (sp.has("health")) {
       // 이상 접근·장애 알림용 최근 1시간 숫자 (.github/workflows/alerts.yml 이 매시 부른다). 숫자만 돌려주고, 관리자 비밀번호에서 만든 키가 있어야 한다
-      const want = env.ADMIN_PASSWORD ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`bidmate-health:${env.ADMIN_PASSWORD}`))), (x) => x.toString(16).padStart(2, "0")).join("") : "";
-      if (!want || req.headers.get("X-Health-Key") !== want) return json({ error: "권한이 없습니다." }, 403);
+      const want = await jobKey(env, "health");
+      if (!sameText(want, req.headers.get("X-Health-Key") ?? "")) return json({ error: "권한이 없습니다." }, 403);
       if (!env.METRICS) return json({ error: "off" }, 503);
       const since = Date.now() - 3600_000;
       const stub = metricsStub(env.METRICS);
@@ -555,7 +629,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const bizno = sp.get("trial") ?? "";
       let TRIAL_LIMIT = (await readSiteConfig(env.AWARDS)).trialLimit;
       const keys = (sp.get("bids") ?? "").split(",").filter((k) => /^(nara|apt|nuri|d2b):[A-Za-z0-9._-]{1,60}$/.test(k)).slice(0, 6);
-      if (!/^\d{10}$/.test(bizno)) return json({ error: "잘못된 사업자번호" }, 400);
+      if (!/^\d{10}$/.test(bizno) || !validBizno(bizno)) return json({ error: "잘못된 사업자번호" }, 400);
       if (!env.AWARDS) return json({ error: "off" }, 503);
       const key = `trial/${bizno}.json`;
       // 관리자가 이용 정지한 사업자번호는 새 공고를 더하지 않는다
@@ -589,7 +663,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const now = Date.now();
       if (!suspended && !adminAcc && !member) for (const k of keys) if (used.length < TRIAL_LIMIT && !used.some((e) => e.k === k)) used.push({ k, t: now });
       if (!/^[0-9a-f]{32}$/.test(salt)) salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
-      if (used.length !== before || !hit) await env.AWARDS.put(key, JSON.stringify({ used, s: salt }), { httpMetadata: { contentType: "application/json" } });
+      if (used.length !== before) await env.AWARDS.put(key, JSON.stringify({ used, s: salt }), { httpMetadata: { contentType: "application/json" } });
       // 이 브라우저가 보낸 공고만 그대로 돌려주고, 나머지는 건수만 알 수 있게 가린다 (사업자번호만으로 남의 분석 공고를 볼 수 없게)
       const mine = new Set(keys);
       const shown = await Promise.all(used.map(async (e) => {
@@ -597,7 +671,9 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}|${e.k}`));
         return { k: `x:${Array.from(new Uint8Array(h).slice(0, 8), (x) => x.toString(16).padStart(2, "0")).join("")}`, t: e.t, title: "다른 기기에서 분석한 공고" };
       }));
-      return json({ used: shown, limit: TRIAL_LIMIT, ...(suspended ? { suspended: true } : {}), ...(adminAcc ? { admin: true } : {}), ...(member ? { member: true } : {}) }, 200, { "Cache-Control": "no-store" });
+      // 회원의 사업자번호면 그 회원으로 로그인했을 때만 이용 정지·개별 한도·사용 시각을 준다 (사업자번호는 공개된 값이라 누구나 넣을 수 있다)
+      if (member && String((await memberOfReq(req, env))?.bizno ?? "") !== bizno) return json({ used: used.filter((e) => mine.has(e.k)).map((e) => ({ k: e.k, t: e.t })), limit: (await readSiteConfig(env.AWARDS)).trialLimit }, 200, { "Cache-Control": "no-store" });
+      return json({ used: shown, limit: TRIAL_LIMIT, ...(suspended ? { suspended: true } : {}) }, 200, { "Cache-Control": "no-store" });
     }
     if (sp.has("find")) {
       // 낙찰 공고 찾기 (src/lib/awards/find.ts): R2 idx/find/ 파일을 그대로 넘긴다. 찾기 계산은 브라우저가 한다
@@ -617,7 +693,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         }
         return json(r, r.error ? 400 : 200, { "Cache-Control": "private, max-age=3600" });
       } catch (e) {
-        return json({ error: (e as Error).message, ready: false, hits: [] }, 400);
+        return json({ error: safeError(e), ready: false, hits: [] }, 400);
       }
     }
     if (sp.has("awards") || sp.has("awardmeta")) {
@@ -625,7 +701,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const r = await readAwards(env.AWARDS, sp.get("awards") ?? "", sp.get("biz") ?? "");
         return json(r, 200, { "Cache-Control": sp.has("awards") ? "private, max-age=3600" : "public, max-age=3600" });
       } catch (e) {
-        return json({ error: (e as Error).message, ready: false }, 400);
+        return json({ error: safeError(e), ready: false }, 400);
       }
     }
     if (sp.has("aisheet")) {
@@ -670,7 +746,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         // 일시 오류는 캐시하지 않는다. 표 없음·검증 탈락은 다시 불러도 같으므로 캐시해 비용을 막는다
         return json(await runAndCache<AiSheetResult>(env, ctx, key, () => readAiInput(client, input, env.AI_SHEET_MODEL || undefined)));
       } catch (e) {
-        return json({ status: "error", reason: (e as Error).message.slice(0, 200) }, 502);
+        return json({ status: "error", reason: safeError(e) }, 502);
       }
     }
     if (sp.has("relate")) {
@@ -690,7 +766,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 60_000 });
         return json(await runAndCache<RelateResult>(env, ctx, key, () => relateAll(client, a, env.AI_SHEET_MODEL || undefined)));
       } catch (e) {
-        return json({ status: "error", same: [], reason: (e as Error).message.slice(0, 200) }, 502);
+        return json({ status: "error", same: [], reason: safeError(e) }, 502);
       }
     }
     if (sp.has("patents")) {
@@ -706,6 +782,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const k = new Request(`https://corp-lookup.cache/${encodeURIComponent(key)}`);
       const hit = await cache0.match(k);
       if (hit) return json(await hit.json(), 200, { "X-Cache": "HIT" });
+      if (await anonDataOver(req, env)) return json({ error: ANON_OVER, code: "anon-daily" }, 429, { "Cache-Control": "no-store" });
       const { body, ttl } = await make();
       if (ttl > 0) ctx.waitUntil(cache0.put(k, new Response(JSON.stringify(body), { headers: { "Cache-Control": `max-age=${ttl}` } })));
       return json(body);
@@ -743,6 +820,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
           const r = await lookupBid(env.DATA_GO_KR_SERVICE_KEY, no, ord || undefined);
           if (!r) return { body: { error: "나라장터에서 이 공고를 찾지 못했습니다." }, ttl: 3600 };
           // 마감된 공고는 더 바뀌지 않으니 하루, 아직 마감 전이면 정정이 붙을 수 있어 1시간
+          if (r.partial) return { body: r, ttl: 0 };
           return { body: r, ttl: new Date(r.bid.closeAt).getTime() < Date.now() ? 86400 : 3600 };
         });
       }
@@ -751,12 +829,13 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const nos = (sp.get("ntce") ?? "").split(",").map((s) => s.trim()).filter(Boolean).sort();
         return await cached(`ntce/${biz}/${nos.join(",")}`, async () => {
           const r = await fetchNtceClasses(env.DATA_GO_KR_SERVICE_KEY, biz, nos);
-          // 공사는 분류가 비어 오는 경우가 많다: 다 채워졌으면 30일, 아니면 하루만 둔다
+          // 공사는 분류가 비어 오는 경우가 많다: 다 채워졌으면 30일, 아니면 하루만 둔다. 조회가 실패한 공고가 섞였으면 캐시하지 않는다
+          if (r.some((c) => c.failed)) return { body: r, ttl: 0 };
           return { body: r, ttl: r.every((c) => c.clsfcNo || c.midNm || c.mainWork) ? 30 * 86400 : 86400 };
         });
       }
     } catch (e) {
-      return json({ error: (e as Error).message }, 400);
+      return json({ error: safeError(e) }, 400);
     }
 
     const no = normalizeBizno(sp.get("bizno") ?? "");
@@ -764,6 +843,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
     const cache = (caches as unknown as { default: Cache }).default;
     const hit = await cache.match(cacheKey);
     if (hit) return json(await hit.json(), 200, { "X-Cache": "HIT" });
+    if (await anonDataOver(req, env)) return json({ error: ANON_OVER, code: "anon-daily" }, 429, { "Cache-Control": "no-store" });
 
     try {
       const data = await lookupCompany(no, env.DATA_GO_KR_SERVICE_KEY);
@@ -776,7 +856,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       }
       return json(data);
     } catch (e) {
-      return json({ error: (e as Error).message }, 400);
+      return json({ error: safeError(e) }, 400);
     }
   }
 }
@@ -801,7 +881,7 @@ async function flushMetrics(req: Request, res: Response, ms: number, err: string
   const cf = (req as unknown as { cf?: { country?: string } }).cf;
   const body: RecBody = {
     hits,
-    seen: bizno && route !== "admin:members" ? [bizno] : [],
+    seen: bizno && route !== "admin:members" && !req.headers.has("X-Mail-Key") ? [bizno] : [],
     // 페이지 조회 신호는 요청 기록에 남기지 않는다 (너무 많다)
     logs: route === "pv" && res.status < 500 ? [] : [{ ts: Date.now(), route, status: res.status, ms, ip: truncIp(req.headers.get("CF-Connecting-IP") ?? ""), country: cf?.country ?? "", msg: err }],
   };
@@ -857,7 +937,7 @@ async function patents(env: Env, no: string, ctx: { waitUntil(p: Promise<unknown
       result = await fetchPatentsRgst(env.DATA_GO_KR_SERVICE_KEY, no);
     } catch (e) {
       const msg = (e as Error).message.slice(0, 160);
-      result = off(/등록되지 않은|SERVICE_KEY/.test(msg) ? "off" : "error", msg);
+      result = off(/등록되지 않은|SERVICE_KEY/.test(msg) ? "off" : "error", safeError(e));
     }
   }
   // 2) KIPRIS Plus (키가 있을 때만, 등록원부가 실패했을 때)
@@ -877,7 +957,7 @@ async function patents(env: Env, no: string, ctx: { waitUntil(p: Promise<unknown
       try {
         result = await fetchPatents(env.KIPRIS_API_KEY, no, counted);
       } catch (e) {
-        result = off("error", (e as Error).message.slice(0, 160));
+        result = off("error", safeError(e));
       }
       if (bucket) ctx.waitUntil(bucket.put(ukey, JSON.stringify({ calls: used + calls }), { httpMetadata: { contentType: "application/json" } }));
     }

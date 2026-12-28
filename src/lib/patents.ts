@@ -46,7 +46,7 @@ const KIPRIS = "http://plus.kipris.or.kr";
 const tag = (xml: string, name: string) => xml.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]?.replace(/<!\[CDATA\[|\]\]>/g, "").trim() ?? "";
 const blocks = (xml: string, name: string) => [...xml.matchAll(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "g"))].map((m) => m[1]);
 const ymd = (s: string) => (/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : /^\d{4}[.-]\d{2}[.-]\d{2}/.test(s) ? s.slice(0, 10).replace(/\./g, "-") : undefined);
-const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/<[^>]+>/g, "").trim();
+const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").split("<").map((x, i) => (i ? x.slice(x.indexOf(">") + 1) : x)).join("").trim();
 
 /** KIPRIS 응답의 오류 문구 (인증키 오류·한도 초과 등). 정상이면 빈 문자열 */
 function kiprisError(xml: string): string {
@@ -58,7 +58,7 @@ function kiprisError(xml: string): string {
 }
 
 async function getXml(url: string, f: typeof fetch): Promise<string> {
-  const r = await f(url, { headers: { Accept: "application/xml" } });
+  const r = await f(url, { headers: { Accept: "application/xml" }, signal: AbortSignal.timeout(15_000) });
   const t = await r.text();
   if (!r.ok) throw new Error(`KIPRIS ${r.status}`);
   const err = kiprisError(t);
@@ -130,7 +130,8 @@ export async function fetchPatentsRgst(serviceKey: string, bizno: string, f: typ
   type Row = Record<string, unknown>;
   const page = async (no: number, rows: number): Promise<{ total: number; list: Row[] }> => {
     const q = new URLSearchParams({ serviceKey, pageNo: String(no), numOfRows: String(rows), type: "json", searchType: "1", searchVal: dashed });
-    const r = await f(`${RGST}?${q}`);
+    // 공공데이터포털 연결이 안 될 때 끝없이 기다리지 않게 (Worker 는 연결 시간 한도가 따로 없다)
+    const r = await f(`${RGST}?${q}`, { signal: AbortSignal.timeout(15_000) });
     const t = await r.text();
     const auth = t.match(/<returnAuthMsg>([^<]*)<|"returnAuthMsg"\s*:\s*"([^"]*)"/);
     if (auth) throw new Error(`등록원부 ${auth[1] ?? auth[2]}`);

@@ -23,7 +23,7 @@ export interface BBucket {
 }
 
 /** 중요한 순서. 앞쪽부터 담는다 */
-const PREFIXES = ["members/", "billing/", "retain/", "withdraw/", "auth/email/", "usage/", "mybox/", "config/site.json", "config/admin.json", "trial/"];
+const PREFIXES = ["members/", "billing/", "retain/", "withdraw/", "auth/email/", "auth/social/", "bizmove/", "orders/", "orders-m/", "usage/", "usage-a/", "mybox/", "bizcorp/", "config/site.json", "config/admin.json", "trial/", "trial-a/"];
 const MAX_OBJECTS = 800;
 
 const kst = (t = Date.now()) => new Date(t + 9 * 3600e3).toISOString();
@@ -141,6 +141,24 @@ export async function verifyBackup(src: BBucket, dst: BBucket | undefined, key: 
   return { ok: true, file: info.key, at: snap.at, parsed: Object.keys(snap.objects).length, compare: out };
 }
 
+/** 접속기록 사본을 두는 날 수 (개인정보처리방침의 관리자 작업 기록과 같은 기간) */
+const AUDIT_KEEP = 400;
+/**
+ * 어제(한국 날짜) 관리자 접속기록을 백업 버킷 audit/{날짜} 에 따로 둔다 (ISMS-P 2.9.4: 위·변조와 분실에 대비해 원본과 떼어 보관).
+ * 이미 있는 날은 덮어쓰지 않는다
+ */
+export async function exportAudit(read: (from: number, to: number) => Promise<unknown[]>, dst: BBucket | undefined, key: string | undefined, now = Date.now()): Promise<string> {
+  if (!dst) return "";
+  const today = Date.parse(`${kst(now).slice(0, 10)}T00:00:00+09:00`);
+  const day = kst(today - 1).slice(0, 10);
+  const name = `audit/${day}.${key ? "json.enc" : "json"}`;
+  if (await dst.get(name)) return name;
+  const text = JSON.stringify({ v: 1, day, rows: await read(today - 86400e3, today) });
+  await dst.put(name, key ? await encrypt(key, text) : new TextEncoder().encode(text), { httpMetadata: { contentType: key ? "application/octet-stream" : "application/json" } });
+  await prune(dst, "audit/", AUDIT_KEEP);
+  return name;
+}
+
 /** 보존 기간이 지난 결제 기록·탈퇴 기록을 지운다 */
 export async function purgeRetained(src: BBucket, now = Date.now()): Promise<number> {
   let n = 0;
@@ -163,6 +181,24 @@ export async function purgeRetained(src: BBucket, now = Date.now()): Promise<num
       cursor = r.truncated ? r.cursor : undefined;
     } while (cursor);
   }
+  // 온라인 결제 주문: 돈이 오간 주문은 결제 기록이라 5년, 결제하지 않은 주문은 90일 뒤 지운다
+  let oc: string | undefined;
+  do {
+    const r = await src.list({ prefix: "orders/", cursor: oc, limit: 1000 });
+    for (const o of r.objects) {
+      const b = await src.get(o.key);
+      if (!b) continue;
+      let v: { orderId?: string; mid?: string; status?: string; createdAt?: string } = {};
+      try { v = JSON.parse(new TextDecoder().decode(await b.arrayBuffer())); } catch { continue; }
+      const days = ["ready", "failed", "expired", "replaced"].includes(String(v.status)) ? 90 : 5 * 365.25;
+      const at = Date.parse(String(v.createdAt ?? ""));
+      if (!Number.isFinite(at) || at + days * 86400e3 >= now) continue;
+      await src.delete(o.key);
+      await src.delete(`orders-m/${v.mid}/${v.orderId}`);
+      n++;
+    }
+    oc = r.truncated ? r.cursor : undefined;
+  } while (oc);
   // 무료 체험 사용 기록은 마지막으로 바뀐 지 1년이 지나면 지운다 (파일을 고칠 때마다 올린 시각이 새로 찍힌다)
   let cursor: string | undefined;
   do {

@@ -1,10 +1,11 @@
 /**
  * 맞춤 공고 메일 (src/lib/mailing.ts, scripts/mail/daily.ts, .github/workflows/mail.yml).
  *
- * - ?mailing=list  : 메일을 받을 회원 목록. 관리자 비밀번호에서 만든 키(X-Mail-Key)가 있어야 답한다 (메일 작업만 부른다).
+ * - ?mailing=list  : 메일을 받을 회원 목록. 작업 키(X-Mail-Key, security.ts jobKey)가 있어야 답한다 (메일 작업만 부른다).
  *                    수신 동의(agreeMail)한 회원. 이메일·사업자번호(낙찰 유사 공고용)·회원명·사업자명·설정과 수신 거부 주소만 돌려준다
  * - ?mailoff=회원ID.서명 : 메일 아래 '수신 거부' 링크. 열면 확인 화면, 버튼(POST)을 누르면 로그인 없이 그 회원의 수신 동의만 끈다 (동의 철회 시각을 남김)
  */
+import { jobKey, sameText } from "./security";
 import { mailOffSig, memberId, MEMBER_ID, type AccountEnv } from "./account";
 import type { AdminBucket } from "./admin";
 import { parseKeywords } from "../../src/lib/keywords";
@@ -13,8 +14,6 @@ import { cleanIndustries, cleanRegions } from "../../src/lib/mailPrefs";
 type Json = (body: unknown, status?: number, extra?: Record<string, string>) => Response;
 type Rec = Record<string, unknown> & { id?: string; bizno?: string; email?: string; status?: string; auth?: { email?: string } };
 
-const enc = new TextEncoder();
-const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const noStore = { "Cache-Control": "no-store" };
 
@@ -24,12 +23,7 @@ async function readJson(bucket: AdminBucket, key: string): Promise<Rec | null> {
   try { return JSON.parse(new TextDecoder().decode(await o.arrayBuffer())) as Rec; } catch { return null; }
 }
 
-/** 메일 작업 키 = sha256("bidmate-mail:" + 관리자 비밀번호). alerts.yml 의 health 키와 같은 방식 */
-async function mailKey(env: { ADMIN_PASSWORD?: string }): Promise<string> {
-  return env.ADMIN_PASSWORD ? hex(await crypto.subtle.digest("SHA-256", enc.encode(`bidmate-mail:${env.ADMIN_PASSWORD}`))) : "";
-}
-
-export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASSWORD?: string }, json: Json): Promise<Response> {
+export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASSWORD?: string; MEMBER_KEY?: string }, json: Json): Promise<Response> {
   const url = new URL(req.url);
   const sp = url.searchParams;
   const bucket = env.AWARDS as unknown as AdminBucket | undefined;
@@ -38,10 +32,10 @@ export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASS
   if (sp.has("mailoff")) {
     const [id, sig] = (sp.get("mailoff") ?? "").split(".");
     const page = (msg: string, status = 200, form = false) => new Response(
-      `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>비드매트릭스 메일 수신 거부</title></head><body style="font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:#F6F5F1;color:#0E1B2C;padding:48px 16px;text-align:center"><div style="max-width:420px;margin:0 auto;background:#fff;border:1px solid #E3E8EF;border-radius:16px;padding:28px"><p style="font-size:18px;font-weight:800;margin:0">비드매트릭스</p><p style="font-size:15px;line-height:1.7;margin:16px 0 0">${msg}</p>${form ? `<form method="post" style="margin:20px 0 0"><button type="submit" style="background:#0E1B2C;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:15px;font-weight:700;cursor:pointer">수신 거부</button></form>` : ""}<p style="margin:20px 0 0"><a href="${(env as { SITE_URL?: string }).SITE_URL ?? "https://nparkup.github.io/vidding"}/account/mail" style="color:#0FA37F;font-weight:700">맞춤 공고 메일 설정</a></p></div></body></html>`,
+      `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>비드매트릭스 메일 수신 거부</title></head><body style="font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:#F6F5F1;color:#0E1B2C;padding:48px 16px;text-align:center"><div style="max-width:420px;margin:0 auto;background:#fff;border:1px solid #E3E8EF;border-radius:16px;padding:28px"><p style="font-size:18px;font-weight:800;margin:0">비드매트릭스</p><p style="font-size:15px;line-height:1.7;margin:16px 0 0">${msg}</p>${form ? `<form method="post" style="margin:20px 0 0"><button type="submit" style="background:#0E1B2C;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:15px;font-weight:700;cursor:pointer">수신 거부</button></form>` : ""}<p style="margin:20px 0 0"><a href="${(env as { SITE_URL?: string }).SITE_URL ?? "https://bidmatrix.co.kr"}/account/mail" style="color:#0FA37F;font-weight:700">맞춤 공고 메일 설정</a></p></div></body></html>`,
       { status, headers: { "Content-Type": "text/html; charset=utf-8", ...noStore } },
     );
-    if (!id || !MEMBER_ID.test(id) || !sig || sig !== (await mailOffSig(env, bucket, id))) return page("수신 거부 주소가 올바르지 않습니다. 마이페이지에서 메일 수신을 끌 수 있습니다.", 400);
+    if (!id || !MEMBER_ID.test(id) || !sig || !sameText(sig, await mailOffSig(env, bucket, id))) return page("수신 거부 주소가 올바르지 않습니다. 마이페이지에서 메일 수신을 끌 수 있습니다.", 400);
     const key = `members/${id}.json`;
     const rec = await readJson(bucket, key);
     if (!rec) return page("이미 탈퇴했거나 없는 회원입니다.", 404);
@@ -57,8 +51,8 @@ export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASS
   }
 
   // ?mailing=list
-  const want = await mailKey(env);
-  if (!want || req.headers.get("X-Mail-Key") !== want) return json({ error: "권한이 없습니다." }, 403, noStore);
+  const want = await jobKey(env, "mail");
+  if (!sameText(want, req.headers.get("X-Mail-Key") ?? "")) return json({ error: "권한이 없습니다." }, 403, noStore);
   const keys: string[] = [];
   let cursor: string | undefined;
   do {

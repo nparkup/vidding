@@ -30,7 +30,7 @@ async function get(url, tries = 4) {
 }
 
 async function main() {
-const strip = (s) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+const strip = (s) => (s ?? "").split("<").map((x, i) => (i ? x.slice(x.indexOf(">") + 1) : x)).join("").replace(/\s+/g, " ").trim();
 const out = {};
 const files = [...new Set(Object.values(sources))];
 const meta = {};
@@ -67,8 +67,9 @@ for (const [agency, file] of Object.entries(sources)) {
   }
   try {
     const r = await get(m.thumb);
+    // SVG 는 안에 스크립트를 넣을 수 있어 받지 않는다 (공용의 축소본은 SVG 도 PNG 로 온다)
     const type = r.headers.get("content-type") ?? "";
-    const ext = type.includes("png") ? "png" : type.includes("jpeg") ? "jpg" : type.includes("gif") ? "gif" : type.includes("webp") ? "webp" : type.includes("svg") ? "svg" : null;
+    const ext = type.includes("png") ? "png" : type.includes("jpeg") ? "jpg" : type.includes("gif") ? "gif" : type.includes("webp") ? "webp" : null;
     if (!ext) throw new Error("알 수 없는 형식 " + type);
     const name = `${hash}.${ext}`;
     writeFileSync(new URL(name, OUT_DIR), Buffer.from(await r.arrayBuffer()));

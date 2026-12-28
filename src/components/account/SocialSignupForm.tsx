@@ -12,7 +12,7 @@ import { useSiteConfig } from "@/lib/siteConfig";
 import { savedAdminToken, useIsAdmin } from "@/lib/adminSession";
 
 export interface SocialProfileView { provider: Provider; email: string; name: string; phone: string }
-type Session = { token: string; exp: number; member: AccountMember };
+type Session = { token: string; exp: number; member: AccountMember; cookie?: boolean };
 
 /**
  * 간편 로그인으로 처음 온 계정의 가입 정보. 사업자 기준 서비스라 사업자명·사업자등록번호·연락처·개인정보 동의는 꼭 받는다.

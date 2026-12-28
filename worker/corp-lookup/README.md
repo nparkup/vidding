@@ -57,7 +57,19 @@ Worker는 그 기간을 7일 단위로 다시 쪼개 조달청 낙찰정보서�
 ## 회원 개인정보 암호화 (sealed.ts)
 
 - 저장소 Secrets `MEMBER_KEY`(16자 이상 임의 문자열)를 넣으면 corp-worker.yml 이 Worker 비밀값으로 넣는다. 잃어버리면 회원 자료를 풀 수 없으니 따로 보관한다.
-- `members/`·`billing/`·`withdraw/`·`retain/`·`mybox/`, `config/auth-key.json`, `config/admin-totp.json` 을 AES-256-GCM(파일 경로를 AAD로)으로 암호화해 쓴다. 다른 자료는 그대로다.
+- `members/`·`billing/`·`withdraw/`·`retain/`·`mybox/`·`bizcorp/`·`oauth/`·`orders/`, `config/auth-key.json`, `config/admin-totp.json` 을 AES-256-GCM(파일 경로를 AAD로)으로 암호화해 쓴다. 다른 자료는 그대로다.
 - 예전 평문 파일은 매시 25분 예약 작업(또는 관리자 화면 백업 카드의 '지금 암호화')이 암호화한다. 백업은 암호화된 그대로 복사한다.
 - 키를 바꿀 때는 예전 키를 `MEMBER_KEY_OLD` 에 함께 넣는다. 없이 바꾸면 배포 단계가 멈춘다.
 - 키 없이 암호화된 파일을 읽으면 오류를 낸다(빈 회원으로 보고 다시 가입받지 않게). 관리자 2단계 인증이 풀리지 않으면 R2 에서 `config/admin-totp.json` 을 지우면 꺼진다.
+
+## 공격 방어 (2026-12-28 보안 점검)
+
+- 비밀번호·인증 코드 시도: `security.ts takeTry`. 회원마다 15분에 5번(찾아낸 회원 ID 기준), 관리자 인증 코드는 확인표마다 5번·전체 1시간 50번. 관리자 아이디·비밀번호 단계는 잠그지 않는다(사용자 결정).
+- 하루 한도: `takeDaily`. 회원 조회 2,000·새 판독 300(`AI_MEMBER_DAILY`)·저장 2,000·예측 저장 300, 비회원 공공데이터 조회 합계 20,000(`ANON_DATA_DAILY`), 판독 전체 1,500.
+- 관리자 토큰은 로그인한 브라우저의 HttpOnly 쿠키(`__Host-bm_a`)와 짝이 맞아야 통한다. 간편 로그인도 시작한 브라우저(`__Host-bm_o`)에서만 끝낼 수 있다.
+- 사이트 화면의 보안 정책(CSP)은 `scripts/csp.mjs` 가 빌드 뒤에 넣는다. 새 외부 스크립트·서버를 쓰면 그 목록에 더한다.
+
+## 로봇 자동 차단
+
+- 숨은 함정 주소, 자동 조종 브라우저, 가짜 검색 로봇, 크롬 흉내, 오래 이어진 과다 요청을 찾으면 IP를 7일(다시 걸리면 30일) 막는다 (`botguard.ts`). 관리자 화면 > 접속 차단에서 보고 푼다.
+- 저장소 Secrets `CF_FIREWALL_TOKEN`(선택, bidmatrix.co.kr 존의 Zone 읽기·Firewall Services 편집)을 넣고 corp-worker.yml 을 돌리면 Cloudflare 앞단에서도 막는다.

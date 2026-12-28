@@ -118,15 +118,15 @@ jobs:
           echo "DATA_GO_KR_SERVICE_KEY: 있음"
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         with:
           node-version: 20
           cache: npm
       # Worker가 Anthropic SDK(@anthropic-ai/sdk)를 함께 묶는다
-      - run: npm ci
+      - run: npm ci --ignore-scripts
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
       # 회원·결제 백업 버킷(backup.ts). 없으면 만들고, 만들 권한이 없으면 백업 바인딩만 빼고 배포한다 (배포가 멈추지 않게)
       - name: 백업 버킷 확인
@@ -151,6 +151,17 @@ jobs:
           open(p, "w").write(s)
           PY
           fi
+      # 회원·결제 자료가 든 버킷이 인터넷에 열려 있으면(r2.dev 공개 주소·사용자 도메인) 바로 알 수 있게 배포를 멈춘다
+      - name: 회원 자료 버킷이 비공개인지 확인
+        if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+        run: |
+          for b in bidmate-awards bidmate-backup; do
+            u="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$b/domains"
+            m=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$u/managed" | jq -r 'if .success then (.result.enabled|tostring) else "unknown" end' || echo unknown)
+            c=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$u/custom" | jq -r 'if .success then ([.result.domains[]?|select(.enabled)]|length|tostring) else "unknown" end' || echo unknown)
+            echo "$b: 공개 주소 $m, 연결된 도메인 $c"
+            if [ "$m" = "true" ] || { [ "$c" != "0" ] && [ "$c" != "unknown" ]; }; then echo "::error::$b 버킷이 인터넷에 공개되어 있습니다. Cloudflare 대시보드 R2 > $b > Settings 에서 Public access 를 꺼 주세요."; exit 1; fi
+          done
       - name: Worker 배포
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
@@ -286,6 +297,15 @@ jobs:
         run: |
           if [ -z "$ADMIN_GITHUB_TOKEN" ]; then echo "ADMIN_GITHUB_TOKEN 없음: 공개 API로 읽습니다"; exit 0; fi
           printf '%s' "$ADMIN_GITHUB_TOKEN" | npx --yes wrangler@4.40.0 secret put GITHUB_TOKEN
+      # 선택: 자동 차단한 로봇 IP를 Cloudflare 앞단에서도 막는다 (botguard.ts). 권한은 bidmatrix.co.kr 존의 Zone 읽기·Firewall Services 편집만
+      - name: 방화벽 토큰을 Worker 비밀값으로 저장
+        if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+        working-directory: worker/corp-lookup
+        env:
+          CF_FIREWALL_TOKEN: ${{ secrets.CF_FIREWALL_TOKEN }}
+        run: |
+          if [ -z "$CF_FIREWALL_TOKEN" ]; then echo "CF_FIREWALL_TOKEN 없음: 로봇 자동 차단은 조회 서버와 사이트 화면에서만 합니다"; exit 0; fi
+          printf '%s' "$CF_FIREWALL_TOKEN" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put CF_FIREWALL_TOKEN
       - name: 수집 예약 토큰을 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup

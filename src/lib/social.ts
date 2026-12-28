@@ -32,7 +32,8 @@ export function useSocialProviders(): Provider[] | null {
 const siteBase = () => `${window.location.origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}`;
 
 /** 제공자 로그인 화면으로 이동. link = 로그인한 회원 계정에 연결 (마이페이지) */
-export async function startSocial(p: Provider, mode: "login" | "link", next = ""): Promise<void> {
-  const r = await accountCall<{ url: string }>("oauth-start", { p, mode, back: siteBase(), next });
+export async function startSocial(p: Provider, mode: "login" | "link", next = "", consent = false): Promise<void> {
+  // consent: 가입 화면에서 누른 경우. 이미 동의한 계정도 제공자 정보 제공 동의 화면을 다시 보여 준다
+  const r = await accountCall<{ url: string }>("oauth-start", { p, mode, back: siteBase(), next, ...(consent ? { consent: true } : {}) });
   window.location.href = r.url;
 }

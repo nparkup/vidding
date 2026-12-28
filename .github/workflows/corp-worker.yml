@@ -118,15 +118,15 @@ jobs:
           echo "DATA_GO_KR_SERVICE_KEY: 있음"
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         with:
           node-version: 20
           cache: npm
       # Worker가 Anthropic SDK(@anthropic-ai/sdk)를 함께 묶는다
-      - run: npm ci
+      - run: npm ci --ignore-scripts
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
       # 회원·결제 백업 버킷(backup.ts). 없으면 만들고, 만들 권한이 없으면 백업 바인딩만 빼고 배포한다 (배포가 멈추지 않게)
       - name: 백업 버킷 확인

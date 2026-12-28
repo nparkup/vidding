@@ -23,7 +23,7 @@ export interface BBucket {
 }
 
 /** 중요한 순서. 앞쪽부터 담는다 */
-const PREFIXES = ["members/", "billing/", "retain/", "withdraw/", "auth/email/", "usage/", "mybox/", "config/site.json", "config/admin.json", "trial/"];
+const PREFIXES = ["members/", "billing/", "retain/", "withdraw/", "auth/email/", "auth/social/", "bizmove/", "orders/", "orders-m/", "usage/", "usage-a/", "mybox/", "bizcorp/", "config/site.json", "config/admin.json", "trial/", "trial-a/"];
 const MAX_OBJECTS = 800;
 
 const kst = (t = Date.now()) => new Date(t + 9 * 3600e3).toISOString();

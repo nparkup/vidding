@@ -111,12 +111,12 @@ jobs:
       # 이 공고들의 참가 예상 기업을 로그에 찍는다 (LIKELY_CASE 줄, 사용자 확인 사례)
       LIKELY_CASES: R26BK01872791,R26BK01839142,R26BK01838632
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: R2 권한 확인
         run: npx tsx scripts/awards/collect.ts check
       - name: 개찰 순위
@@ -129,7 +129,7 @@ jobs:
       # 받은 원자료를 실행 사이에 보관해 R2에서 다시 내려받지 않는다 (없어도 R2에서 받아 온다)
       - name: 원자료 캐시 복원
         if: github.event_name != 'pull_request' && env.MODE != 'check' && env.MODE != 'rank' && env.MODE != 'corpind'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/awards
           key: awards-raw-${{ github.run_id }}
@@ -144,7 +144,7 @@ jobs:
         run: npx tsx scripts/awards/collect.ts ${{ (inputs.mode == 'raw' || inputs.mode == 'index') && inputs.mode || '' }}
       - name: 원자료 캐시 저장
         if: always() && github.event_name != 'pull_request' && env.MODE != 'check' && env.MODE != 'rank' && env.MODE != 'corpind'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/awards
           key: awards-raw-${{ github.run_id }}

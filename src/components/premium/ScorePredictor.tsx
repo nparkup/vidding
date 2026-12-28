@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { CloseDdayBadge } from "@/components/Badges";
 import { readDocument, UnsupportedDocError } from "@/lib/docText";
 import {
-  CREDIT_GRADES, DEFAULT_COMPANY, PROPOSAL_STEPS, proposalPct, applyScoreOverrides, findCreditGrade, kindOf, levelNeedOf, predict, templateSheet, yearsSince,
+  CREDIT_GRADES, DEFAULT_COMPANY, EMPTY_COMPANY, type CompanyFactKey, PROPOSAL_STEPS, proposalPct, applyScoreOverrides, findCreditGrade, kindOf, levelNeedOf, predict, templateSheet, yearsSince,
   type CompanyInput, type CreditGrade, type EvalItem, type EvalSheet, type ScoreBand, type ItemKind,
 } from "@/lib/evalscore";
 import { adoptable, bidSheet, coarseSheet, TECH_GRADES } from "@/lib/criteria";
@@ -46,7 +46,7 @@ import { PerfCapCard } from "./PerfCapCard";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
 import { useAccount } from "@/lib/account";
-import { applyCorpEdit, type BizProfile } from "@/lib/bizProfile";
+import { applyCorpEdit, withoutSampleValues, type BizProfile } from "@/lib/bizProfile";
 import { readMember } from "@/lib/member";
 import { TrialIntro, TrialLocked, TrialNote } from "./TrialGate";
 import { PredictSummary, StepBar, type SummaryTile, type Tone } from "./PredictSummary";
@@ -295,7 +295,7 @@ export interface CompanyStore {
 }
 
 export function useCompanyStore(): CompanyStore {
-  const [co, setCo] = useState<CompanyInput>(DEFAULT_COMPANY);
+  const [co, setCo] = useState<CompanyInput>(EMPTY_COMPANY);
   const [auto, setAuto] = useState<AutoFacts>({});
   const [perfEok, setPerfEok] = useState("");
   const [manualPerf, setManualPerf] = useState(0);
@@ -311,6 +311,7 @@ export function useCompanyStore(): CompanyStore {
       years: facts.years ? Number(facts.years.value) : prev.years,
       employees: facts.employees ? Number(facts.employees.value) : prev.employees,
       equityRatio: facts.equityRatio ? Number(facts.equityRatio.value) : prev.equityRatio,
+      unset: withoutUnset(prev.unset, [facts.years && "years", facts.employees && "employees"]),
     }));
     setFilledFor(c.bizno);
     return facts;
@@ -318,11 +319,20 @@ export function useCompanyStore(): CompanyStore {
   return { co, setCo, auto, setAuto, perfEok, setPerfEok, manualPerf, setManualPerf, creditMsg, setCreditMsg, filledFor, fill };
 }
 
+/** 값이 정해진 칸을 '아직 모름' 목록에서 뺀다 */
+function withoutUnset(unset: CompanyFactKey[] | undefined, keys: (CompanyFactKey | false | undefined | null | 0 | "")[]): CompanyFactKey[] | undefined {
+  if (!unset?.length) return unset;
+  const next = unset.filter((k) => !keys.includes(k));
+  return next.length ? next : undefined;
+}
+
 /** 마이페이지 사업자정보설정에 저장한 값으로 덮어 쓴다 (기업 조회로 자동 값을 채운 뒤에 부른다) */
-export function applyBizProfile(store: CompanyStore, p: BizProfile | null | undefined) {
-  if (!p) return;
+export function applyBizProfile(store: CompanyStore, p0: BizProfile | null | undefined) {
+  if (!p0) return;
+  const p = withoutSampleValues(p0);
   store.setCo((c) => ({
     ...c,
+    unset: withoutUnset(c.unset, [p.years !== null && "years", p.employees !== null && "employees", p.techStaff !== null && "techStaff", !!p.creditGrade && "creditGrade"]),
     ...(p.years !== null ? { years: p.years } : {}),
     ...(p.employees !== null ? { employees: p.employees } : {}),
     ...(p.techStaff !== null ? { techStaff: p.techStaff } : {}),
@@ -337,12 +347,14 @@ export function applyBizProfile(store: CompanyStore, p: BizProfile | null | unde
 /** 지금 입력 값을 저장할 모양으로. 업력·종업원 수는 자동 값과 같으면 저장하지 않는다 */
 export function bizProfileOf(store: CompanyStore): BizProfile {
   const { co, auto } = store;
+  // 아직 넣지 않은 칸은 저장하지 않는다 (예시 값이 회사 값처럼 저장되지 않게)
+  const no = (k: CompanyFactKey) => !!co.unset?.includes(k);
   return {
-    years: auto.years && Number(auto.years.value) === co.years ? null : co.years,
-    employees: auto.employees && Number(auto.employees.value) === co.employees ? null : co.employees,
-    techStaff: co.techStaff,
+    years: no("years") || (auto.years && Number(auto.years.value) === co.years) ? null : co.years,
+    employees: no("employees") || (auto.employees && Number(auto.employees.value) === co.employees) ? null : co.employees,
+    techStaff: no("techStaff") ? null : co.techStaff,
     perfEok: store.perfEok,
-    creditGrade: co.creditGrade,
+    creditGrade: no("creditGrade") ? null : co.creditGrade,
     smallFirm: co.smallFirm,
     trustItems: [...(co.trustItems ?? [])],
   };
@@ -355,12 +367,17 @@ type BizUpdate = Pick<PredMine, "co" | "perfEok" | "manualPerf" | "patentOff" | 
  * 저장한 예측 입력값(m)을 사업자정보설정(p) 값으로 바꾼 결과. 바뀌는 값이 없으면 null.
  * applyBizProfile 과 같은 칸만 바꾼다: 업력·종업원 수(저장 안 했으면 지금 자동 값)·기술인력·신용등급·소기업 여부·신뢰도 가감점·직접 추가 실적·특허
  */
-function bizUpdateOf(m: PredMine, p: BizProfile, auto: AutoFacts): BizUpdate | null {
+function bizUpdateOf(m: PredMine, p0: BizProfile, auto: AutoFacts): BizUpdate | null {
+  const p = withoutSampleValues(p0);
   const autoNum = (f?: AutoFact) => (f && Number.isFinite(Number(f.value)) ? Number(f.value) : null);
   const co: CompanyInput = {
     ...m.co,
     years: p.years ?? autoNum(auto.years) ?? m.co.years,
     employees: p.employees ?? autoNum(auto.employees) ?? m.co.employees,
+    unset: withoutUnset(m.co.unset, [
+      (p.years ?? autoNum(auto.years)) !== null && "years", (p.employees ?? autoNum(auto.employees)) !== null && "employees",
+      p.techStaff !== null && "techStaff", !!p.creditGrade && "creditGrade",
+    ]),
     ...(p.techStaff !== null ? { techStaff: p.techStaff } : {}),
     ...(p.creditGrade ? { creditGrade: p.creditGrade as CreditGrade | "없음" } : {}),
     ...(p.smallFirm !== null ? { smallFirm: p.smallFirm } : {}),
@@ -1088,7 +1105,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
       .slice(0, 5);
   }, [bids]);
 
-  const set = <K extends keyof CompanyInput>(k: K, v: CompanyInput[K]) => setCo((c) => ({ ...c, [k]: v }));
+  const set = <K extends keyof CompanyInput>(k: K, v: CompanyInput[K]) => setCo((c) => ({ ...c, [k]: v, unset: withoutUnset(c.unset, [k as CompanyFactKey]) }));
 
 
   async function lookup(input = bizno) {
@@ -1919,24 +1936,27 @@ const VERDICT_TITLE: Record<Verdict, string> = {
 /** 공고와 관계없이 쓰는 업체 값 (업력·종업원 수·기술인력·실적·신용평가등급·창업기업). 나라장터 흐름은 공고를 고르기 전 1단계에서도 보여 준다 */
 export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLabel }: { store: CompanyStore; corp?: CorpLookup | null; perfAuto: boolean; credit: boolean; smallFirm: boolean; /** 실적 칸 이름 (마이페이지 사업자정보설정은 "실적 (억원)") */ perfLabel?: string }) {
   const { co, setCo, auto, perfEok, setPerfEok, setManualPerf, creditMsg } = store;
-  const set = <K extends keyof CompanyInput>(k: K, v: CompanyInput[K]) => setCo((c) => ({ ...c, [k]: v }));
+  const set = <K extends keyof CompanyInput>(k: K, v: CompanyInput[K]) => setCo((c) => ({ ...c, [k]: v, unset: withoutUnset(c.unset, [k as CompanyFactKey]) }));
+  const blank = (k: CompanyFactKey) => !!co.unset?.includes(k);
+  const clear = (k: CompanyFactKey) => setCo((c) => ({ ...c, unset: [...new Set([...(c.unset ?? []), k])] }));
   return (
     <>
     <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">
-      값마다 출처를 표시합니다. <b className="text-mint-700">자동</b>은 공공데이터로 1차로 채운 값, <b className="text-ink">수정됨</b>은 고객이 증빙 서류 기준으로 고친 값, <b className="text-ink">직접 입력</b>은 공공데이터에 없어 고객이 넣는 값입니다.<br />심사에서는 증빙 서류 값이 기준입니다.
+      값마다 출처를 표시합니다. <b className="text-mint-700">자동</b>은 공공데이터로 1차로 채운 값, <b className="text-ink">수정됨</b>은 고객이 증빙 서류 기준으로 고친 값, <b className="text-ink">직접 입력</b>은 공공데이터에 없어 고객이 넣는 값, <b className="text-ink">입력 필요</b>는 아직 넣지 않아 그 값을 쓰는 평가 항목을 계산하지 않은 칸입니다.<br />심사에서는 증빙 서류 값이 기준입니다.
     </p>
-    <Num label="업력 (년)" value={co.years} onChange={(v) => set("years", v)} tag={<FactTag auto={auto.years} current={co.years} onReset={(v) => set("years", Number(v))} />} hint={EVIDENCE.years} />
-    <Num label="종업원 수 (명)" value={co.employees} onChange={(v) => set("employees", v)} tag={<FactTag auto={auto.employees} current={co.employees} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
-    <Num label="분야 기술인력 (명)" value={co.techStaff} onChange={(v) => set("techStaff", v)} tag={<FactTag />} hint={EVIDENCE.techStaff} />
+    <Num label="업력 (년)" value={blank("years") ? null : co.years} onChange={(v) => set("years", v)} onClear={() => clear("years")} tag={<FactTag auto={auto.years} current={co.years} blank={blank("years")} onReset={(v) => set("years", Number(v))} />} hint={EVIDENCE.years} />
+    <Num label="종업원 수 (명)" value={blank("employees") ? null : co.employees} onChange={(v) => set("employees", v)} onClear={() => clear("employees")} tag={<FactTag auto={auto.employees} current={co.employees} blank={blank("employees")} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
+    <Num label="분야 기술인력 (명)" value={blank("techStaff") ? null : co.techStaff} onChange={(v) => set("techStaff", v)} onClear={() => clear("techStaff")} tag={<FactTag blank={blank("techStaff")} />} hint={EVIDENCE.techStaff} />
     <div>
       <span className="label flex flex-wrap items-center gap-1.5">{perfLabel ?? (perfAuto ? "직접 추가 실적 (억원)" : "유사 실적 합계 (억원)")} <FactTag /></span>
       <input className="input" inputMode="decimal" placeholder="예: 6.5" value={perfEok} onChange={(e) => { setPerfEok(e.target.value); setManualPerf(Math.round((Number(e.target.value) || 0) * 1e8)); }} />
       <p className="mt-1 text-xs text-ink-500">{perfAuto ? "자동 조회에 없는 실적: 수의계약·민간·하도급, 조회 기간 이전 실적. " : ""}증빙: {EVIDENCE.perf}</p>
     </div>
     {credit && <div className="sm:col-span-2">
-      <span className="label flex flex-wrap items-center gap-1.5">신용평가등급 <FactTag auto={auto.creditGrade} current={co.creditGrade} onReset={(v) => set("creditGrade", v as CreditGrade)} /></span>
+      <span className="label flex flex-wrap items-center gap-1.5">신용평가등급 <FactTag auto={auto.creditGrade} current={co.creditGrade} blank={blank("creditGrade")} onReset={(v) => set("creditGrade", v as CreditGrade)} /></span>
       <div className="flex flex-wrap items-center gap-2">
-        <select className="input w-auto" value={co.creditGrade} onChange={(e) => set("creditGrade", e.target.value as CreditGrade | "없음")}>
+        <select className="input w-auto" value={blank("creditGrade") ? "" : co.creditGrade} onChange={(e) => (e.target.value ? set("creditGrade", e.target.value as CreditGrade | "없음") : clear("creditGrade"))}>
+          <option value="">선택하세요</option>
           {CREDIT_GRADES.map((g) => <option key={g}>{g}</option>)}
           <option value="없음">없음 (미제출)</option>
         </select>
@@ -1992,7 +2012,7 @@ async function readCreditFile(store: CompanyStore, files: FileList | null) {
     const d = await readDocument(f);
     const g = findCreditGrade(d.text);
     if (g) {
-      store.setCo((c) => ({ ...c, creditGrade: g }));
+      store.setCo((c) => ({ ...c, creditGrade: g, unset: withoutUnset(c.unset, ["creditGrade"]) }));
       store.setAuto((a) => ({ ...a, creditGrade: { value: g, from: `서류 '${f.name}'` } }));
       store.setCreditMsg(`${f.name}에서 신용평가등급 ${g}를 확인했습니다.`);
     }
@@ -2280,18 +2300,20 @@ function Step({ n, title }: { n: number | string; title: string }) {
   );
 }
 
-function Num({ label, value, onChange, hint, tag }: { label: string; value: number; onChange: (v: number) => void; hint?: string; tag?: React.ReactNode }) {
+/** 숫자 칸. value 가 null 이면 아직 넣지 않은 칸(빈 칸), onClear 가 있으면 칸을 비울 때 그 상태로 돌린다 */
+function Num({ label, value, onChange, onClear, hint, tag }: { label: string; value: number | null; onChange: (v: number) => void; onClear?: () => void; hint?: string; tag?: React.ReactNode }) {
   return (
     <div className="min-w-0">
       <span className="label flex flex-wrap items-center gap-1.5">{label}{tag}</span>
-      <input className="input" type="number" min={0} value={value} onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))} />
+      <input className="input" type="number" min={0} placeholder={value === null ? "증빙 서류 값 입력" : undefined} value={value ?? ""} onChange={(e) => (e.target.value === "" && onClear ? onClear() : onChange(Math.max(0, Number(e.target.value) || 0)))} />
       {hint && <p className="mt-1 text-xs text-ink-500">{tag ? "증빙: " : ""}{hint}</p>}
     </div>
   );
 }
 
 /** 값의 출처 표시: 공공데이터 자동 / 고객 수정 / 직접 입력 */
-function FactTag({ auto, current, onReset }: { auto?: AutoFact; current?: number | string; onReset?: (v: number | string) => void }) {
+function FactTag({ auto, current, blank, onReset }: { auto?: AutoFact; current?: number | string; blank?: boolean; onReset?: (v: number | string) => void }) {
+  if (blank && !auto) return <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-ink">입력 필요</span>;
   if (!auto) return <span className="rounded-md bg-ink-50 px-1.5 py-0.5 text-[11px] font-semibold text-ink-500">직접 입력</span>;
   if (String(auto.value) === String(current)) {
     return <span className="rounded-md bg-mint-50 px-1.5 py-0.5 text-[11px] font-semibold text-mint-700" title={auto.from}>자동 · {auto.from}</span>;

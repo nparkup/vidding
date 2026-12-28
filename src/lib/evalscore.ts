@@ -786,8 +786,19 @@ export function proposalLabel(p: number | Level | undefined): string {
   return t ? `${v}%(${t})` : `${Math.round(v)}%`;
 }
 
+/** 공공데이터로 확인되지 않아 고객이 넣어야 하는 회사 값 */
+export type CompanyFactKey = "years" | "employees" | "techStaff" | "creditGrade";
+export const COMPANY_FACT_LABEL: Record<CompanyFactKey, string> = { years: "업력", employees: "종업원 수", techStaff: "분야 기술인력", creditGrade: "신용평가등급" };
+/** 목적격 조사를 붙인 이름 */
+const FACT_OBJ: Record<CompanyFactKey, string> = { years: "업력을", employees: "종업원 수를", techStaff: "분야 기술인력을", creditGrade: "신용평가등급을" };
+
 export interface CompanyInput {
   corpName?: string;
+  /**
+   * 아직 값을 모르는 칸 (공공데이터에 없고 고객도 넣지 않음). 이 칸을 쓰는 항목은 점수를 지어내지 않고 '확인 필요'로 둔다.
+   * 예시 값(업력 7년 등)이 실제 회사 값처럼 보이던 문제(2026-12-28) 이후 고객 회사 입력은 모두 이 상태로 시작한다
+   */
+  unset?: CompanyFactKey[];
   bizno?: string;
   /** 개업일 기준 업력(년) */
   years: number;
@@ -850,6 +861,28 @@ export const DEFAULT_COMPANY: CompanyInput = {
   bidRate: 88,
   rivalRate: 86,
 };
+
+/** 고객 회사 입력의 시작 값: 업력·종업원 수·기술인력·신용평가등급은 비워 두고 조회·입력으로 채운다 */
+export const EMPTY_COMPANY: CompanyInput = {
+  ...DEFAULT_COMPANY,
+  years: 0,
+  employees: 0,
+  techStaff: 0,
+  creditGrade: "없음",
+  unset: ["years", "employees", "techStaff", "creditGrade"],
+};
+
+/** 항목이 쓰는 회사 값 가운데 아직 모르는 것 */
+function unsetFactOf(it: EvalItem, c: CompanyInput): CompanyFactKey | undefined {
+  if (!c.unset?.length || !(it.max > 0)) return undefined;
+  const k: CompanyFactKey | undefined = it.kind === "years" ? "years"
+    : it.kind === "staff" ? "techStaff"
+    : it.kind === "credit" || it.lookup?.of === "credit" ? "creditGrade"
+    : undefined;
+  if (!k || !c.unset.includes(k)) return undefined;
+  if (k === "creditGrade" && it.smallFirmFull && c.smallFirm) return undefined;
+  return k;
+}
 
 export interface PredictedItem extends EvalItem {
   score: number;
@@ -1081,6 +1114,9 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
       const s0 = round2(points);
       return { ...it, score: s0, ratio: it.max > 0 ? s0 / it.max : 0, reason: `${what} → ${how}`, lost: round2(it.max - s0), patentCount: n };
     }
+    // 업력·기술인력·신용평가등급을 아직 모르면 예시 값으로 점수를 내지 않는다
+    const need = unsetFactOf(it, c);
+    if (need) return { ...it, score: 0, ratio: 0, lost: 0, unknown: true, reason: `${FACT_OBJ[need]} 입력하면 계산합니다. 공공데이터로 확인되지 않는 값입니다` };
     // 기준표 등급표 (신용평가등급, 기술등급)
     if (it.lookup && it.max > 0) {
       const pts = it.lookup.points;
@@ -1268,7 +1304,12 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
   }
 
   const tips: string[] = [];
-  for (const u of items.filter((i) => i.unknown)) tips.push(`${u.label}(${u.max}점)은 기초금액이 없는 공고라 계산하지 못했습니다. 공고서의 실적 평가 기준을 확인하면 점수를 정할 수 있습니다.`);
+  for (const u of items.filter((i) => i.unknown)) {
+    const need = unsetFactOf(u, c);
+    tips.push(need
+      ? `${u.label}(${u.max}점)은 ${FACT_OBJ[need]} 아직 넣지 않아 계산하지 않았습니다. 입찰 기업 정보에 증빙 서류 값을 넣어 주세요.`
+      : `${u.label}(${u.max}점)은 기초금액이 없는 공고라 계산하지 못했습니다. 공고서의 실적 평가 기준을 확인하면 점수를 정할 수 있습니다.`);
+  }
   const losers = [...items].filter((i) => i.kind !== "price" && i.lost > 0).sort((a, b) => b.lost - a.lost).slice(0, 3);
   for (const l of losers) {
     const up = l.bands && l.bands[0].unit === "%" ? [...l.bands].sort((a, b) => a.min - b.min).find((b) => b.points > l.score && b.min > 0) : undefined;
@@ -1284,7 +1325,7 @@ export function predict(sheet: EvalSheet, bid: Pick<Bid, "baseAmount" | "lowerLi
   }
   const lwlt = sheet.lowerLimit ?? bid.lowerLimitRate;
   if (sheet.pass?.kind === "total" && rateWindow) tips.push(`통과 가능한 투찰률은 예정가격의 ${rateWindow.low}% ~ ${rateWindow.high}% 입니다.${lwlt ? ` 낙찰하한율 ${lwlt}%보다 낮게 쓰면 탈락합니다.` : ""}`);
-  if (sheet.pass?.kind === "total" && !rateWindow && priceItem && !passed) tips.push("가격 만점을 받아도 통과 점수에 못 미칩니다. 실적·신용 항목을 먼저 보완해야 합니다.");
+  if (sheet.pass?.kind === "total" && !rateWindow && priceItem && passed === false) tips.push("가격 만점을 받아도 통과 점수에 못 미칩니다. 실적·신용 항목을 먼저 보완해야 합니다.");
 
   return { sheet, items, total, max, pending, techScore, techMax, passed, passLabel, gap, rateWindow, tips, trust };
 }

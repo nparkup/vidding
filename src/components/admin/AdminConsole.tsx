@@ -12,6 +12,7 @@ import { SystemTab } from "./SystemTab";
 import { IpBlockTab } from "./IpBlockTab";
 import { ScrollRow } from "@/components/ScrollRow";
 import { TotpCard } from "./TotpCard";
+import { QrCode } from "./QrCode";
 import { BackupCard } from "./BackupCard";
 
 /** 이 시간 동안 화면 조작이 없으면 자동으로 로그아웃한다 */
@@ -39,6 +40,8 @@ export function AdminConsole({ api }: { api: string }) {
   const [id, setId] = useState("");
   const [pw, setPw] = useState("");
   const [code, setCode] = useState("");
+  /** 비밀번호를 맞힌 뒤의 2단계: code = 인증 앱 6자리 넣기, setup = 처음 한 번 인증 앱 등록 */
+  const [step2, setStep2] = useState<{ kind: "code" | "setup"; ticket: string; secret?: string; uri?: string } | null>(null);
   const [token, setToken] = useState("");
   const [authed, setAuthed] = useState(false);
   const [members, setMembers] = useState<Member[] | null>(null);
@@ -51,6 +54,7 @@ export function AdminConsole({ api }: { api: string }) {
   const call = useMemo(() => makeCall(api, token), [api, token]);
 
   const logout = useCallback((why = "") => {
+    setStep2(null);
     try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch { /* 무시 */ }
     setAuthed(false);
     setMembers(null);
@@ -86,16 +90,30 @@ export function AdminConsole({ api }: { api: string }) {
     }
   }, [api, logout]);
 
+  /** 1단계(아이디·비밀번호)와 2단계(인증 앱 6자리) 모두 같은 주소로 보낸다 (worker/corp-lookup/admin.ts login) */
   async function login() {
     if (!api) { setMsg("중계 서버 주소가 없어 로그인할 수 없습니다."); return; }
     setBusy(true);
     setMsg("");
     try {
-      const r = await fetch(`${api}?admin=login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, password: pw, code }) });
-      const j = (await r.json().catch(() => ({}))) as { token?: string; error?: string };
-      if (!r.ok || !j.token) { setMsg(j.error ?? `로그인하지 못했습니다 (${r.status})`); return; }
+      const body = step2 ? { ticket: step2.ticket, code } : { id, password: pw };
+      const r = await fetch(`${api}?admin=login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = (await r.json().catch(() => ({}))) as { token?: string; error?: string; step?: "code" | "setup"; ticket?: string; secret?: string; uri?: string; restart?: boolean };
+      if (r.ok && j.step && j.ticket) {
+        setPw("");
+        setCode("");
+        setStep2({ kind: j.step, ticket: j.ticket, secret: j.secret, uri: j.uri });
+        return;
+      }
+      if (!r.ok || !j.token) {
+        if (j.restart) { setStep2(null); setCode(""); }
+        else if (step2) setCode("");
+        setMsg(j.error ?? `로그인하지 못했습니다 (${r.status})`);
+        return;
+      }
       setPw("");
       setCode("");
+      setStep2(null);
       setToken(j.token);
       // 사이트의 다른 화면(새 탭 포함)에서도 관리자로 알아보도록 localStorage 에도 둔다 (lib/adminSession.ts: 공고 예측 한도 없음)
       try { sessionStorage.setItem(TOKEN_KEY, j.token); localStorage.setItem(TOKEN_KEY, j.token); } catch { /* 무시 */ }
@@ -106,6 +124,8 @@ export function AdminConsole({ api }: { api: string }) {
       setBusy(false);
     }
   }
+
+  const restart = () => { setStep2(null); setCode(""); setMsg(""); };
 
   useEffect(() => {
     let saved = "";
@@ -157,19 +177,47 @@ export function AdminConsole({ api }: { api: string }) {
 
       {!authed ? (
         <main className="container-x py-8">
-          <form className="card mx-auto max-w-sm p-6" onSubmit={(e) => { e.preventDefault(); if (id && pw) login(); }}>
-            <h1 className="text-xl font-extrabold">관리자 로그인</h1>
-            <p className="mt-1 text-sm text-ink-500">관리자 페이지는 로그인한 뒤에 이용할 수 있습니다.</p>
-            <label className="label mt-5" htmlFor="admin-id">아이디</label>
-            <input id="admin-id" autoComplete="username" className="input" value={id} onChange={(e) => setId(e.target.value)} />
-            <label className="label mt-3" htmlFor="admin-pw">비밀번호</label>
-            <input id="admin-pw" type="password" autoComplete="current-password" className="input" value={pw} onChange={(e) => setPw(e.target.value)} />
-            <label className="label mt-3" htmlFor="admin-code">인증 코드 <span className="font-normal text-ink-400">(2단계 인증을 켠 경우)</span></label>
-            <input id="admin-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6자리" className="input" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-            {msg && <p className="mt-3 rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg}</p>}
-            <button className="btn-primary mt-5 w-full" disabled={busy || !id || !pw}>{busy ? "확인 중…" : "로그인"}</button>
-            <p className="mt-3 text-xs text-ink-400">로그인은 최대 12시간, 30분 동안 사용하지 않으면 자동으로 끝납니다.</p>
-          </form>
+          {!step2 ? (
+            <form className="card mx-auto max-w-sm p-6" onSubmit={(e) => { e.preventDefault(); if (id && pw) login(); }}>
+              <h1 className="text-xl font-extrabold">관리자 로그인</h1>
+              <p className="mt-1 text-sm text-ink-500">아이디·비밀번호를 확인한 뒤 2차 인증을 진행합니다.</p>
+              <label className="label mt-5" htmlFor="admin-id">아이디</label>
+              <input id="admin-id" autoComplete="username" className="input" value={id} onChange={(e) => setId(e.target.value)} />
+              <label className="label mt-3" htmlFor="admin-pw">비밀번호</label>
+              <input id="admin-pw" type="password" autoComplete="current-password" className="input" value={pw} onChange={(e) => setPw(e.target.value)} />
+              {msg && <p className="mt-3 rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg}</p>}
+              <button className="btn-primary mt-5 w-full" disabled={busy || !id || !pw}>{busy ? "확인 중…" : "다음"}</button>
+              <p className="mt-3 text-xs text-ink-400">로그인은 최대 12시간, 30분 동안 사용하지 않으면 자동으로 끝납니다.</p>
+            </form>
+          ) : (
+            <form className={`card mx-auto p-6 ${step2.kind === "setup" ? "max-w-md" : "max-w-sm"}`} onSubmit={(e) => { e.preventDefault(); if (code.length === 6) login(); }}>
+              <h1 className="text-xl font-extrabold">{step2.kind === "setup" ? "2차 인증 등록" : "2차 인증"}</h1>
+              {step2.kind === "setup" ? (
+                <div className="mt-3 space-y-3 text-sm">
+                  <p className="text-ink-500">관리자 페이지는 2차 인증을 마쳐야 들어갈 수 있습니다. 처음 한 번 휴대폰 인증 앱에 등록해 주세요.</p>
+                  <p>1. 인증 앱(Google Authenticator, Microsoft Authenticator, 네이버 앱 등)에서 <b>QR 코드 스캔</b>을 고르고 아래 QR 코드를 비춰 주세요.</p>
+                  {step2.uri && <QrCode value={step2.uri} label="2차 인증 등록 QR 코드" />}
+                  {step2.secret && (
+                    <>
+                      <p>QR 코드를 쓸 수 없으면 앱에서 <b>설정 키 입력</b>을 고르고 아래 키를 넣어 주세요.</p>
+                      <p className="break-all rounded-xl bg-paper px-3 py-2 font-mono text-base font-bold tracking-wider">{step2.secret.replace(/(.{4})/g, "$1 ").trim()}</p>
+                    </>
+                  )}
+                  {step2.uri && <a href={step2.uri} className="inline-block font-semibold text-mint-600 underline">인증 앱에 바로 추가</a>}
+                  <p>2. 앱에 나온 6자리 숫자를 넣어 주세요.</p>
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-ink-500">휴대폰 인증 앱에 나온 6자리 숫자를 넣어 주세요.</p>
+              )}
+              <label className="label mt-4" htmlFor="admin-code">인증 코드</label>
+              <input id="admin-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6자리" className="input text-center font-mono text-lg tracking-[0.4em]"
+                value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+              {msg && <p className="mt-3 rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg}</p>}
+              <button className="btn-primary mt-5 w-full" disabled={busy || code.length !== 6}>{busy ? "확인 중…" : step2.kind === "setup" ? "등록하고 로그인" : "로그인"}</button>
+              <button type="button" onClick={restart} className="btn-ghost mt-2 w-full">처음으로</button>
+              <p className="mt-3 text-xs text-ink-400">5분 안에 넣어 주세요. 시간이 지나면 아이디·비밀번호부터 다시 넣습니다.</p>
+            </form>
+          )}
         </main>
       ) : (
         <div className="container-x py-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">

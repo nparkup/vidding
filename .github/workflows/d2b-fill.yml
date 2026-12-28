@@ -30,16 +30,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       # 지정한 캐시(저장 때 경로가 .cache/d2b)를 먼저 받아 옆으로 옮겨 둔다
       - name: 지정한 캐시 복원
         if: github.event.inputs.extra_key != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/d2b
           key: ${{ github.event.inputs.extra_key }}
@@ -47,13 +47,13 @@ jobs:
         run: mv .cache/d2b .cache/d2b-extra || true
       # Pages 빌드 캐시(d2b-)와 이 워크플로 캐시(d2bfill-)를 모두 받아 합친다 (나중 저장이 앞 것을 덮지 않게)
       - name: 국방전자조달 캐시 복원 (Pages)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/d2b
           key: d2b-${{ github.run_id }}
           restore-keys: d2b-
       - name: 국방전자조달 캐시 복원 (순위 채우기)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/d2b-fill
           key: d2bfill-${{ github.run_id }}
@@ -73,7 +73,7 @@ jobs:
         run: rm -rf .cache/d2b-fill && mv .cache/d2b .cache/d2b-fill
       - if: always()
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/d2b-fill
           key: d2bfill-${{ github.run_id }}

@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { ADMIN_COOKIE, adminPassword, sessionToken } from "@/lib/auth";
+import { ADMIN_COOKIE, adminPassword, sameText, sessionToken } from "@/lib/auth";
 import {
   addReport, getClient, getInquiry, setInquiryStatus, syncBids, toggleWatch, updateSettings, upsertClient,
 } from "@/lib/store";
@@ -14,17 +14,17 @@ import { REGIONS, CATEGORIES, type ClientProfile, type Inquiry, type License, ty
 
 async function guard() {
   const c = await cookies();
-  if (c.get(ADMIN_COOKIE)?.value !== (await sessionToken())) redirect("/admin/login");
+  if (!sameText(c.get(ADMIN_COOKIE)?.value ?? "", await sessionToken())) redirect("/admin/login");
 }
 
 export async function login(form: FormData) {
   const pw = String(form.get("password") ?? "");
   const next = String(form.get("next") ?? "/admin");
-  if (pw !== adminPassword()) redirect(`/admin/login?error=1&next=${encodeURIComponent(next)}`);
+  if (!sameText(pw, adminPassword())) redirect(`/admin/login?error=1&next=${encodeURIComponent(next)}`);
   (await cookies()).set(ADMIN_COOKIE, await sessionToken(), {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 12,
   });
-  redirect(next.startsWith("/admin") ? next : "/admin");
+  redirect(/^\/admin(?:[/?#]|$)/.test(next) ? next : "/admin");
 }
 
 export async function logout() {

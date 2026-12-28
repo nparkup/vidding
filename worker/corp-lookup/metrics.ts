@@ -48,6 +48,7 @@ export class Metrics {
     this.sql.exec(`CREATE INDEX IF NOT EXISTS log_ts ON log (ts)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS audit (ts INTEGER, action TEXT, detail TEXT, ip TEXT)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS salt (day TEXT PRIMARY KEY, v TEXT)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS tries (key TEXT PRIMARY KEY, n INTEGER, until INTEGER)`);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -87,12 +88,34 @@ export class Metrics {
       const cur = Number(this.sql.exec(`SELECT n FROM hits WHERE day = ? AND kind = 'quota' AND key = ?`, day, key).toArray()[0]?.n ?? 0);
       if (cur >= limit) {
         // 한도에 처음 걸린 때만 따로 센다 (관리자 화면에서 '한도 초과 회원'으로 본다)
-        if (cur === limit) this.sql.exec(`INSERT INTO hits (day, kind, key, n) VALUES (?, 'quota_over', ?, 1) ON CONFLICT (day, kind, key) DO UPDATE SET n = n + 1`, day, key);
-        this.sql.exec(`UPDATE hits SET n = n + 1 WHERE day = ? AND kind = 'quota' AND key = ?`, day, key);
+        // 그 뒤로는 아무것도 쓰지 않는다: 넘은 요청을 계속 보내 저장소 하루 쓰기 한도를 바닥내지 못하게
+        if (cur === limit) {
+          this.sql.exec(`INSERT INTO hits (day, kind, key, n) VALUES (?, 'quota_over', ?, 1) ON CONFLICT (day, kind, key) DO UPDATE SET n = n + 1`, day, key);
+          this.sql.exec(`UPDATE hits SET n = n + 1 WHERE day = ? AND kind = 'quota' AND key = ?`, day, key);
+        }
         return out({ ok: false, n: cur });
       }
       this.sql.exec(`INSERT INTO hits (day, kind, key, n) VALUES (?, 'quota', ?, 1) ON CONFLICT (day, kind, key) DO UPDATE SET n = n + 1`, day, key);
       return out({ ok: true, n: cur + 1 });
+    }
+    if (req.method === "POST" && url.pathname === "/try") {
+      // 비밀번호·인증 코드 시도 횟수 (security.ts takeTry). 확인하기 '전에' 한 번을 먼저 쓰므로 동시에 여러 번 보내도 max 번까지만 확인된다
+      const b = (await req.json()) as { key?: string; max?: number; ms?: number; clear?: boolean };
+      const key = String(b.key ?? "").slice(0, 120);
+      const now = Date.now();
+      if (!key) return out({ ok: true });
+      if (b.clear) { this.sql.exec(`DELETE FROM tries WHERE key = ?`, key); return out({ ok: true }); }
+      const max = Math.max(1, Number(b.max) || 1);
+      const until = now + Math.max(1000, Number(b.ms) || 1000);
+      const cur = this.sql.exec(`SELECT n, until FROM tries WHERE key = ?`, key).toArray()[0];
+      const live = !!cur && Number(cur.until) > now;
+      const n = live ? Number(cur!.n) : 0;
+      if (n >= max) return out({ ok: false });
+      // 마지막 한 번을 쓰면 그때부터 다시 ms 동안 잠근다
+      const next = n + 1;
+      this.sql.exec(`INSERT INTO tries (key, n, until) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET n = excluded.n, until = excluded.until`, key, next, live && next < max ? Number(cur!.until) : until);
+      if (Math.random() < 0.02) this.sql.exec(`DELETE FROM tries WHERE until < ?`, now);
+      return out({ ok: true });
     }
     if (url.pathname === "/seen") {
       return out({ rows: this.sql.exec(`SELECT bizno, last, n FROM seen`).toArray() });

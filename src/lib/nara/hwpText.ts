@@ -11,6 +11,22 @@ import CFB from "cfb";
  * 근거: 한글과컴퓨터 "한글 문서 파일 형식 5.0" 공개 문서.
  */
 
+/** 본문 한 구역의 풀린 크기 한도 (압축 폭탄 대비) */
+const SECTION_MAX = 60_000_000;
+
+/** 풀린 크기가 cap 을 넘으면 멈춘다. maxOutputLength 를 모르는 환경(중계 서버의 zlib 호환층)이면 풀고 나서 크기를 본다 */
+export function inflateCapped(raw: Buffer, cap: number): Buffer {
+  let data: Buffer;
+  try {
+    data = inflateRawSync(raw, { maxOutputLength: cap });
+  } catch (e) {
+    if ((e as { code?: string }).code === "ERR_BUFFER_TOO_LARGE" || e instanceof RangeError) throw new Error("압축 항목이 너무 큼");
+    data = inflateRawSync(raw);
+  }
+  if (data.length > cap) throw new Error("압축 항목이 너무 큼");
+  return data;
+}
+
 const TAG_PARA_TEXT = 67;
 const TAG_LIST_HEADER = 72;
 const TAG_TABLE = 77;
@@ -139,7 +155,7 @@ export function hwpText(buf: Buffer): HwpResult {
     const raw = stream(cfb, `/BodyText/Section${n}`);
     if (!raw) break;
     let data: Buffer;
-    try { data = compressed ? inflateRawSync(raw) : raw; } catch { continue; }
+    try { data = compressed ? inflateCapped(raw, SECTION_MAX) : raw; } catch { continue; }
     lines.push(...sectionLines(records(data)));
   }
   if (!lines.length) {

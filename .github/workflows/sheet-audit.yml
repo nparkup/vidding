@@ -28,12 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: AI 배점표 판독 시험
         if: inputs.ids != ''
         env:
@@ -55,8 +55,10 @@ jobs:
         if: inputs.zip == '' && (inputs.days != '' || inputs.ids == '')
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
-        run: npx tsx --conditions=react-server scripts/score/sheet-audit.ts "${{ inputs.days || '20261112,20261113,20261116,20261117' }}" "${{ inputs.per || '8' }}"
-      - uses: actions/upload-artifact@v4
+          DAYS: ${{ inputs.days || '20261112,20261113,20261116,20261117' }}
+          PER: ${{ inputs.per || '8' }}
+        run: npx tsx --conditions=react-server scripts/score/sheet-audit.ts "$DAYS" "$PER"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: inputs.zip == '' && (inputs.days != '' || inputs.ids == '')
         with:
           name: sheet-audit

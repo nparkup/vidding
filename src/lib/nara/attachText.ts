@@ -1,6 +1,5 @@
-import { inflateRawSync } from "zlib";
 import type { BidAttachment } from "../types";
-import { hwpText } from "./hwpText";
+import { hwpText, inflateCapped } from "./hwpText";
 
 /**
  * 공고 첨부파일 내려받기와 본문 텍스트 추출. 빌드(docExtract.ts)와 중계 서버(worker/corp-lookup ?aisheet=)가 함께 쓴다.
@@ -98,11 +97,41 @@ export function dropRepeatedPreSpec(text: string, stems: Set<string>): { name: s
   return { name, text: body };
 }
 
+const ATTACH_MAX = 30_000_000;
+/** 넘겨주기는 같은 도메인(뒤 세 마디, 예: *.g2b.go.kr) 안에서만 따라간다. 엉뚱한 곳·내부 주소로 보내는 응답은 받지 않는다 */
+export function safeRedirect(from: URL, to: URL): boolean {
+  if (to.protocol !== "https:" && to.protocol !== "http:") return false;
+  const site = (h: string) => h.toLowerCase().split(".").slice(-3).join(".");
+  return from.hostname === to.hostname || (/[a-z]/i.test(to.hostname) && !to.hostname.startsWith("[") && site(from.hostname) === site(to.hostname));
+}
+
 export async function download(url: string, timeoutMs: number): Promise<Buffer | null> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { "User-Agent": "Mozilla/5.0 (bid-analysis build)" } });
-  if (!res.ok) return null;
-  const buf = Buffer.from(await res.arrayBuffer());
-  return buf.length > 0 && buf.length < 30_000_000 ? buf : null;
+  const signal = AbortSignal.timeout(timeoutMs);
+  let at = new URL(url);
+  let res: Response;
+  for (let hop = 0; ; hop++) {
+    res = await fetch(at, { signal, redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 (bid-analysis build)" } });
+    const to = res.status >= 300 && res.status < 400 ? res.headers.get("Location") : null;
+    if (!to) break;
+    await res.body?.cancel().catch(() => undefined);
+    const next = new URL(to, at);
+    if (hop >= 4 || !safeRedirect(at, next)) return null;
+    at = next;
+  }
+  if (!res.ok || !res.body) return null;
+  if (Number(res.headers.get("Content-Length") ?? 0) >= ATTACH_MAX) { await res.body.cancel().catch(() => undefined); return null; }
+  // 다 받기 전에 크기를 보며 끊는다 (끝없이 보내는 응답에 메모리가 차지 않게)
+  const rd = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n >= ATTACH_MAX) { await rd.cancel().catch(() => undefined); return null; }
+    parts.push(value);
+  }
+  return n > 0 ? Buffer.concat(parts, n) : null;
 }
 
 /** Cloudflare Worker(중계 서버)에서 도는지. 그곳은 pdf.js 원본이 돌지 않아 서버리스용 묶음(unpdf)을 쓴다 */
@@ -158,19 +187,6 @@ function entryName(raw: Buffer, flags: number, extra: Buffer): string {
   // 해독기가 없으면 바이트를 그대로 16진수로 (같은 이름 가리기는 그대로 맞고, 확장자는 ASCII라 남는다)
   const dot = raw.lastIndexOf(0x2e);
   return dot >= 0 && raw.subarray(dot).every((c) => c < 0x80) ? `${raw.subarray(0, dot).toString("hex")}${raw.subarray(dot).toString("latin1")}` : raw.toString("hex");
-}
-
-/** 풀린 크기가 cap 을 넘으면 멈춘다. maxOutputLength 를 모르는 환경(중계 서버의 zlib 호환층)이면 풀고 나서 크기를 본다 */
-function inflateCapped(raw: Buffer, cap: number): Buffer {
-  let data: Buffer;
-  try {
-    data = inflateRawSync(raw, { maxOutputLength: cap });
-  } catch (e) {
-    if ((e as { code?: string }).code === "ERR_BUFFER_TOO_LARGE" || e instanceof RangeError) throw new Error("압축 항목이 너무 큼");
-    data = inflateRawSync(raw);
-  }
-  if (data.length > cap) throw new Error("압축 항목이 너무 큼");
-  return data;
 }
 
 /** ZIP 항목 (HWPX·DOCX·XLSX·ZIP 공통). ZIP64 머리와 확장 필드도 읽는다 */

@@ -18,6 +18,7 @@
  * - members/{회원 ID}.json 의 social { naver: { sub, at, email } … }. 간편 가입 회원은 auth.pw 가 없다 (비밀번호는 마이페이지에서 정할 수 있다)
  */
 import type { AdminBucket } from "./admin";
+import { sameText } from "./security";
 
 export type Provider = "naver" | "kakao" | "google";
 export const PROVIDERS: Provider[] = ["naver", "kakao", "google"];
@@ -39,10 +40,27 @@ export interface OAuthEnv {
 }
 
 export interface SocialProfile { p: Provider; sub: string; email: string; name: string; phone: string }
-export interface OAuthState { p: Provider; mode: "login" | "link"; id?: string; back: string; next: string; exp: number }
+export interface OAuthState { p: Provider; mode: "login" | "link"; id?: string; back: string; next: string; exp: number; b?: string }
 /** 가입 화면에서 시작하면 이미 동의한 계정도 제공자 정보 제공 동의 화면을 다시 보여 준다 (네이버 auth_type=reprompt, 구글 prompt=consent. 카카오는 다시 묻는 방법이 없어 새 항목만 묻는다) */
 export type ConsentMode = boolean;
-export type OAuthCode = { kind: "session"; id: string; p: Provider; exp: number } | ({ kind: "new"; exp: number } & SocialProfile);
+export type OAuthCode = ({ kind: "session"; id: string; p: Provider; exp: number } | ({ kind: "new"; exp: number } & SocialProfile)) & { b?: string };
+
+/**
+ * 간편 로그인을 시작한 브라우저 표시. 시작할 때 HttpOnly 쿠키(무작위 값)를 주고 그 해시를 state·코드의 b 에 적는다.
+ * 돌아올 때(콜백)와 코드를 쓸 때 같은 브라우저인지 확인한다. 이 확인이 없으면 공격자가 자기 연결 주소를 회원에게 열게 해서
+ * 회원의 카카오·네이버·구글 계정을 공격자 회원에 연결하거나, 회원을 공격자 계정으로 로그인시킬 수 있다
+ */
+export const OAUTH_COOKIE = "__Host-bm_o";
+export const oauthCookieOf = (req: Request) => new RegExp(`(?:^|;\\s*)${OAUTH_COOKIE}=([0-9a-f]{48})(?:;|$)`).exec(req.headers.get("Cookie") ?? "")?.[1] ?? "";
+export const oauthCookie = (v: string) => `${OAUTH_COOKIE}=${v}; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax`;
+export const bindHash = async (v: string) => (v ? hex(await crypto.subtle.digest("SHA-256", enc.encode(`bidmate-oauth-bind:${v}`))) : "");
+/** 이 서버가 사이트 도메인(COOKIE_SITE) 아래에 있으면 브라우저 확인이 꼭 있어야 한다 (표시 없이 시작한 것도 거절) */
+export async function sameBrowser(req: Request, env: { COOKIE_SITE?: string }, b: string | undefined): Promise<boolean> {
+  const site = (env.COOKIE_SITE ?? "").trim().toLowerCase();
+  const host = new URL(req.url).hostname;
+  if (!b) return !site || !(host === site || host.endsWith(`.${site}`));
+  return sameText(b, await bindHash(oauthCookieOf(req)));
+}
 
 const STATE_MS = 10 * 60_000;
 const CODE_MS = 15 * 60_000;
@@ -68,11 +86,11 @@ export const validId = (s: unknown): s is string => typeof s === "string" && ID.
 
 /** 돌아올 사이트 주소: 허용한 사이트(ALLOWED_ORIGINS)만. 아니면 SITE_URL */
 export function safeBack(env: OAuthEnv, back: unknown): string {
-  const site = (env.SITE_URL ?? "https://nparkup.github.io/vidding").replace(/\/$/, "");
+  const site = (env.SITE_URL ?? "https://bidmatrix.co.kr").replace(/\/$/, "");
   if (typeof back !== "string" || back.length > 200) return site;
   try {
     const u = new URL(back);
-    const allowed = (env.ALLOWED_ORIGINS ?? "https://nparkup.github.io").split(",").map((s) => s.trim()).filter(Boolean);
+    const allowed = (env.ALLOWED_ORIGINS ?? "https://bidmatrix.co.kr").split(",").map((s) => s.trim()).filter(Boolean);
     if (!allowed.includes(u.origin) || !/^\/[\w\-/]*$/.test(u.pathname)) return site;
     return `${u.origin}${u.pathname}`.replace(/\/$/, "");
   } catch { return site; }

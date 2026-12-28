@@ -39,10 +39,15 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESC, images: [OG_IMAGE.url] },
 };
 
+/** 다른 사이트가 이 화면을 투명한 틀(iframe)에 넣고 클릭을 가로채지 못하게: 틀 안에서 열리면 내용을 감추고 원래 주소로 빠져나온다 */
+const frameGuard = `if(self!==top){document.documentElement.style.display="none";try{top.location=self.location.href}catch(e){}}`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
       <head>
+        <meta name="referrer" content="strict-origin-when-cross-origin" />
+        <script dangerouslySetInnerHTML={{ __html: frameGuard }} />
         {/* 새로고침하면 고른 조건·조회 결과를 처음 상태로 (src/lib/resetOnReload.ts) */}
         <script dangerouslySetInnerHTML={{ __html: resetOnReloadScript }} />
       </head>

@@ -96,10 +96,10 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
     let hasPassword: boolean | undefined;
     try {
       if (!SIGNUP_API) throw new Error("off");
-      const j = await accountCall<{ status: "ok" | "exists"; hasPassword?: boolean; token?: string; exp?: number; member?: AccountMember }>("signup", { ...body, password, turnstile: token, ...(adminTest ? { adminToken: savedAdminToken() } : {}) });
+      const j = await accountCall<{ status: "ok" | "exists"; hasPassword?: boolean; token?: string; exp?: number; cookie?: boolean; member?: AccountMember }>("signup", { ...body, password, turnstile: token, ...(adminTest ? { adminToken: savedAdminToken() } : {}) });
       status = j.status;
       hasPassword = j.hasPassword;
-      if (j.status === "ok" && j.token && j.exp && j.member) saveSession({ token: j.token, exp: j.exp, member: j.member });
+      if (j.status === "ok" && (j.token || j.cookie) && j.exp && j.member) saveSession({ token: j.token ?? "", exp: j.exp, member: j.member, cookie: j.cookie });
     } catch (err) {
       // 입력이 잘못됐거나 이미 쓰는 이메일이면 고치게 한다. 서버에 닿지 못하면 이 브라우저로 체험은 시작한다
       const st = (err as { status?: number }).status;

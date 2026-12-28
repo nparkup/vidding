@@ -1,6 +1,6 @@
 import "server-only";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "fs";
-import { dirname } from "path";
+import { writeFileSync } from "fs";
+import { readJsonCache, writeJsonCache } from "../net/cacheFile";
 import { call } from "./client";
 import type { BidQual, IndustryLaw } from "../eligibility";
 
@@ -81,15 +81,14 @@ export function writeIndustryCodes(t: IndustryLawTable): number {
 }
 
 export async function fetchIndustryLaws(): Promise<IndustryLawTable> {
-  try {
-    if (existsSync(CACHE) && Date.now() - statSync(CACHE).mtimeMs < 20 * 3600e3) return JSON.parse(readFileSync(CACHE, "utf8"));
-  } catch { /* 캐시가 깨졌으면 새로 받는다 */ }
+  const hit = readJsonCache<IndustryLawTable>(CACHE, 20 * 3600e3);
+  if (hit) return hit;
   const first = await call(PATH, OP, { numOfRows: String(ROWS), pageNo: "1" });
   const items = [...first.items] as Item[];
   for (let p = 2; p <= Math.ceil(first.total / ROWS); p++) items.push(...((await call(PATH, OP, { numOfRows: String(ROWS), pageNo: String(p) })).items as Item[]));
   const table = buildLawTable(items);
   if (Object.keys(table.laws).length < 500) throw new Error(`업종이 ${Object.keys(table.laws).length}개뿐입니다`);
-  try { mkdirSync(dirname(CACHE), { recursive: true }); writeFileSync(CACHE, JSON.stringify(table)); } catch { /* 캐시는 없어도 된다 */ }
+  try { writeJsonCache(CACHE, table); } catch { /* 캐시는 없어도 된다 */ }
   return table;
 }
 

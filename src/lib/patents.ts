@@ -46,7 +46,13 @@ const KIPRIS = "http://plus.kipris.or.kr";
 const tag = (xml: string, name: string) => xml.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]?.replace(/<!\[CDATA\[|\]\]>/g, "").trim() ?? "";
 const blocks = (xml: string, name: string) => [...xml.matchAll(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "g"))].map((m) => m[1]);
 const ymd = (s: string) => (/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : /^\d{4}[.-]\d{2}[.-]\d{2}/.test(s) ? s.slice(0, 10).replace(/\./g, "-") : undefined);
-const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/<[^>]+>/g, "").trim();
+/** 태그를 지운다. 겹쳐 쓴 태그(<<b>script>)가 한 번 지운 뒤 다시 태그가 되지 않게 더 지울 것이 없을 때까지 되풀이한다 */
+function stripTags(s: string): string {
+  let prev: string;
+  do { prev = s; s = s.replace(/<[^>]*>/g, ""); } while (s !== prev);
+  return s;
+}
+const decode = (s: string) => stripTags(s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")).trim();
 
 /** KIPRIS 응답의 오류 문구 (인증키 오류·한도 초과 등). 정상이면 빈 문자열 */
 function kiprisError(xml: string): string {

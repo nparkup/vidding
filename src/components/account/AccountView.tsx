@@ -196,7 +196,7 @@ function BiznoChange({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setMsg("");
     try {
-      const r = await accountCall<{ token: string; exp: number; member: AccountMember }>("bizno", { bizno: digits, password: pw });
+      const r = await accountCall<{ token: string; exp: number; member: AccountMember; cookie?: boolean }>("bizno", { bizno: digits, password: pw });
       saveSession(r);
       onClose();
     } catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
@@ -233,7 +233,7 @@ function PasswordForm({ hasPw }: { hasPw: boolean }) {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await accountCall<{ token: string; exp: number; member: AccountMember }>("password", { current: f.get("current"), next: f.get("next") });
+      const r = await accountCall<{ token: string; exp: number; member: AccountMember; cookie?: boolean }>("password", { current: f.get("current"), next: f.get("next") });
       saveSession(r);
       form.reset();
       setMsg({ ok: true, t: hasPw ? "비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해야 합니다." : "비밀번호를 정했습니다. 이제 이메일과 비밀번호로도 로그인할 수 있습니다." });

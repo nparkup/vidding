@@ -1,7 +1,8 @@
 import "server-only";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, readdirSync, rmSync } from "fs";
 import { join } from "path";
 import { call, COLLECT_DAYS, mapLimit, recentDays } from "./client";
+import { readJsonCache, writeJsonCache } from "../net/cacheFile";
 import { NARA_APIS } from "./endpoints";
 import type { BidQual } from "../eligibility";
 
@@ -53,14 +54,12 @@ async function collectRows(op: string, days: string[], cacheDir?: string): Promi
   await mapLimit(days.map((d, i) => ({ d, fresh: i < FRESH_DAYS })), 4, async ({ d, fresh }) => {
     const file = cacheDir ? join(cacheDir, `${op}-${d}.json`) : "";
     let items: Item[] | undefined;
-    if (file && !fresh && existsSync(file)) {
-      try { items = JSON.parse(readFileSync(file, "utf8")); } catch { items = undefined; }
-    }
+    if (file && !fresh) items = readJsonCache<Item[]>(file);
     if (!items) {
       try {
         items = (await fetchDay(op, d)).map(slim);
         fetched++;
-        if (file && !fresh) writeFileSync(file, JSON.stringify(items));
+        if (file && !fresh) writeJsonCache(file, items);
       } catch {
         failedDays.add(d);
         return;

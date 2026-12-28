@@ -9,7 +9,7 @@ async function main() {
   console.log("bids", items.length);
   const listItems = new Map<string, { item: Record<string, string | undefined>; day: string }>();
   const attachments = await fetchAttachmentsBulk(new Set(items.map((b) => b.id)), 4, (id, item, day) => { listItems.set(id, { item, day }); });
-  const r = await fetchQualBulk(listItems, { days: 4, cacheDir: "/tmp/claude-0/qualcache" });
+  const r = await fetchQualBulk(listItems, { days: 4, cacheDir: ".cache/fixture-qual" });
   for (const b of items) { const v = usableLwlt(r.quals[b.id]?.basis?.lwlt); if (v !== undefined) b.lowerLimitRate = v; }
   const preSpecs = await fetchPreSpecs(14);
   writeFileSync("data/fixture.json", JSON.stringify({ items, attachments, quals: r.quals, preSpecs, syncedAt: new Date().toISOString(), source: "g2b" }));

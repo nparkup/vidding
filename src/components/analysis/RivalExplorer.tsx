@@ -45,6 +45,17 @@ function loadSavedSrc(src: Src): Saved[] {
 function saveSrc(src: Src, list: Saved[]) {
   try { localStorage.setItem(`${KEYS.rival}.${src}`, JSON.stringify(list.slice(0, 20).map((x) => ({ bizno: x.bizno, name: x.name })))); } catch { /* 저장 못 해도 화면은 그대로 */ }
 }
+/** 업체별 낙찰 이력 (중계 서버) */
+async function fetchAwards(no: string): Promise<AwardLookup> {
+  const n = normalizeBizno(no);
+  if (!validBizno(n)) throw new Error("사업자등록번호 10자리를 확인해 주세요.");
+  if (!API) throw new Error("이 미리보기에서는 낙찰 조회를 쓸 수 없습니다.");
+  const r = await fetch(`${API}?${new URLSearchParams({ awards: n })}`);
+  const j = (await r.json()) as AwardLookup & { error?: string };
+  if (!r.ok || j.error) throw new Error(j.error ?? "조회 실패");
+  if (!j.ready) throw new Error("낙찰 저장소를 다시 만드는 중입니다. 잠시 뒤 다시 시도해 주세요.");
+  return j;
+}
 /** 사업자번호 표시 (다른 출처 id 는 그대로 숨긴다) */
 const fmtNo = (src: Src, n: string) => (src === "g2b" ? n.replace(/(\d{3})(\d{2})(\d{5})/, "$1-$2-$3") : "");
 const corpKeyOf = (src: Src, id: string) => (isOther(src) ? `corp:${src}.${id}` : corpUseKey(id));
@@ -62,7 +73,7 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => {
-    if (fixed) { setInput(fixed.bizno); look(fixed.bizno, fixed.name); return; }
+    if (fixed) { lookFixed(fixed.bizno); return; }
     const l = other ? loadSavedSrc(src) : loadSaved(mode);
     setSaved(l);
     // 우리 회사는 지난번 번호로 바로 조회한다
@@ -91,18 +102,19 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
   }
   const go = (no: string, hint?: string) => (other ? lookSrc(no, hint) : look(no, hint));
 
+  /** 마이페이지 우리 회사 진단: 회원 사업자번호로 조회만 하고 이 브라우저에는 아무것도 남기지 않는다 */
+  async function lookFixed(no: string) {
+    setErr(""); setLoading(true); setData(null);
+    try { setData(await fetchAwards(no)); } catch (e) { setErr(e instanceof Error ? e.message : "조회 실패"); } finally { setLoading(false); }
+  }
+
   async function look(no: string, hint?: string) {
     const n = normalizeBizno(no);
     if (!validBizno(n)) { setErr("사업자등록번호 10자리를 확인해 주세요."); return; }
-    if (!API) { setErr("이 미리보기에서는 낙찰 조회를 쓸 수 없습니다."); return; }
     setErr(""); setLoading(true); setBizno(n); setData(null);
     try {
-      const r = await fetch(`${API}?${new URLSearchParams({ awards: n })}`);
-      const j = (await r.json()) as AwardLookup & { error?: string };
-      if (!r.ok || j.error) throw new Error(j.error ?? "조회 실패");
-      if (!j.ready) throw new Error("낙찰 저장소를 다시 만드는 중입니다. 잠시 뒤 다시 시도해 주세요.");
+      const j = await fetchAwards(n);
       setData(j);
-      if (fixed) return;
       // 낙찰 기록이 없으면 고른 이름이나 전에 저장한 이름을 그대로 둔다
       const name = (j.wins[0] ? winnerName(j.wins) : "") || hint || loadSaved(mode).find((s) => s.bizno === n)?.name || "";
       const next = [{ bizno: n, name }, ...loadSaved(mode).filter((s) => s.bizno !== n)];
@@ -139,8 +151,8 @@ export function RivalExplorer({ mode = "rival", fixed }: { mode?: Mode; fixed?: 
         {err && <p className="card p-6 text-sm text-coral">{err}</p>}
         {loading && <p className="card p-6 text-sm text-ink-400">10년치 낙찰을 찾는 중…</p>}
         {data && (
-          <AnalysisGate k={corpUseKey(bizno)} title={fixed.name || winnerName(data.wins) || undefined}>
-            <RivalDetail wins={data.wins} bizno={bizno} from={data.meta?.from} mine onPick={pick} />
+          <AnalysisGate k={corpUseKey(normalizeBizno(fixed.bizno))} title={fixed.name || winnerName(data.wins) || undefined}>
+            <RivalDetail wins={data.wins} bizno={normalizeBizno(fixed.bizno)} from={data.meta?.from} mine onPick={pick} />
           </AnalysisGate>
         )}
       </div>

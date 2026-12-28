@@ -16,7 +16,7 @@ import { join } from "path";
 const SCRIPT_HOSTS = ["https://challenges.cloudflare.com", "https://cdn.portone.io", "https://*.portone.io", "https://*.iamport.co", "https://*.iamport.kr", "https://t1.kakaocdn.net", "https://static.cloudflareinsights.com"];
 const CONNECT_HOSTS = ["https://*.portone.io", "https://*.iamport.co", "https://*.iamport.kr", "https://*.kakao.com", "https://challenges.cloudflare.com", "https://cloudflareinsights.com"];
 
-const INLINE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+const INLINE = /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi;
 
 /** 페이지 하나의 정책. api 는 중계 서버 주소 */
 export function policyOf(html, api = "") {

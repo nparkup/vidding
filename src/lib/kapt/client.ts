@@ -1,22 +1,17 @@
 import "server-only";
 import { aptNoticeMonths, isSideDeal, type AptBid, type AptCategory, type AptPrior } from "../apt";
 import { aptTitleSim, type AptPriceRecord } from "../aptPrice";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { mapLimit } from "../nara/client";
+import { insideDir, readJsonCache, writeJsonCache } from "../net/cacheFile";
 import { BUILD_WAITS_MS, gatewayTransient, jitter, sleep } from "../net/retry";
 
 /** 빌드 사이에 남기는 캐시 (.github/workflows/pages.yml 이 복원·저장). 지난 연도 낙찰과 단지별 수의계약을 다시 묻지 않으려고 둔다 */
 const CACHE = ".cache/apt";
 function readCache<T>(name: string, maxAgeMs: number): T | undefined {
-  const file = join(CACHE, name);
-  try {
-    if (!existsSync(file) || Date.now() - statSync(file).mtimeMs > maxAgeMs) return undefined;
-    return JSON.parse(readFileSync(file, "utf8")) as T;
-  } catch { return undefined; }
+  try { return readJsonCache<T>(insideDir(CACHE, name), maxAgeMs); } catch { return undefined; }
 }
 function writeCache(name: string, v: unknown) {
-  try { mkdirSync(join(CACHE, name, ".."), { recursive: true }); writeFileSync(join(CACHE, name), JSON.stringify(v)); } catch { /* 캐시는 없어도 된다 */ }
+  try { writeJsonCache(insideDir(CACHE, name), v); } catch { /* 캐시는 없어도 된다 */ }
 }
 const DAY = 86_400_000;
 

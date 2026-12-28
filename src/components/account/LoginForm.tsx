@@ -9,7 +9,7 @@ import { SocialButtons } from "@/components/account/SocialButtons";
 import { SocialSignupForm, type SocialProfileView } from "@/components/account/SocialSignupForm";
 import { PROVIDER_NAME } from "@/lib/social";
 
-type Session = { token: string; exp: number; member: AccountMember };
+type Session = { token: string; exp: number; member: AccountMember; cookie?: boolean };
 /** 간편 로그인에서 돌아온 뒤 상태 (?social=코드) */
 type SocialStep =
   | { kind: "loading" }
@@ -41,7 +41,7 @@ export function LoginForm({ email }: { email: string }) {
     setSocial({ kind: "loading" });
     accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" } & Partial<SocialProfileView>>("oauth-redeem", { code })
       .then((r) => {
-        if (r.token && r.exp && r.member) { saveSession(r as Session); router.push(go); return; }
+        if ((r.token || r.cookie) && r.exp && r.member) { saveSession(r as Session); router.push(go); return; }
         const prof: SocialProfileView = { provider: r.provider!, email: r.email ?? "", name: r.name ?? "", phone: r.phone ?? "" };
         const who = PROVIDER_NAME[prof.provider] ?? "간편 로그인";
         if (r.need === "signup") { setSocial({ kind: "signup", code, prof }); return; }

@@ -26,7 +26,8 @@
 import { flushApiCounts } from "../apiCounter";
 import { createHash } from "crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import { dirname } from "path";
+import { insideDir } from "../../src/lib/net/cacheFile";
 import { gunzipSync, gzipSync } from "zlib";
 import {
   AWARD_OPS, AWARD_YEARS, BIZ_OF_OP, FRGN_OP, NOTICE_LEAD_WEEKS, OPS, RANK_TOP, RANK_V, SHARD_COLS, addDays, awardStartWeek, iso, kstNow, mondayOf, rateMethodOf,
@@ -248,7 +249,7 @@ function lotRows(rows: [string, string, string, string][]): unknown[][] {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const gz = (o: unknown) => gzipSync(Buffer.from(JSON.stringify(o)), { level: 9 });
 const sha = (b: Buffer) => createHash("sha1").update(b).digest("hex");
-const local = (key: string) => join(WORK, key);
+const local = (key: string) => insideDir(WORK, key);
 const fmtGB = (b: number) => `${(b / 1e9).toFixed(2)}GB`;
 
 let manifest: Manifest = { v: 1, raw: {}, files: {} };

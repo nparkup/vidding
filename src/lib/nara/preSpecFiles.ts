@@ -1,7 +1,8 @@
 import "server-only";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, readdirSync, rmSync } from "fs";
 import { join } from "path";
 import { call, mapLimit, recentDays } from "./client";
+import { readJsonCache, writeJsonCache } from "../net/cacheFile";
 import type { BidAttachment } from "../types";
 
 /**
@@ -43,14 +44,12 @@ export async function fetchPreSpecFileIndex(opts: { days?: number; cacheDir?: st
   await mapLimit(jobs, 4, async ({ d, op, fresh }) => {
     const file = opts.cacheDir ? join(opts.cacheDir, `${op}-${d}.json`) : "";
     let rows: Row[] | undefined;
-    if (file && !fresh && existsSync(file)) {
-      try { rows = JSON.parse(readFileSync(file, "utf8")); } catch { rows = undefined; }
-    }
+    if (file && !fresh) rows = readJsonCache<Row[]>(file);
     if (!rows) {
       try {
         rows = await fetchDay(op, d);
         fetched++;
-        if (file && !fresh) writeFileSync(file, JSON.stringify(rows));
+        if (file && !fresh) writeJsonCache(file, rows);
       } catch {
         failed++;
         return;

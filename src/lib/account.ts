@@ -2,13 +2,15 @@
 
 /**
  * 회원 로그인 (중계 서버 worker/corp-lookup/account.ts, ?account=).
- * - 로그인하면 30일 토큰을 이 브라우저(localStorage bm-auth.v1)에 둔다. bidmate. 접두어가 아니어서 새로고침 초기화에 지워지지 않는다.
+ * - 로그인 토큰은 서버가 준 HttpOnly 쿠키에만 있다. 이 브라우저(localStorage bm-auth.v1)에는 '로그인함' 표시와 만료 시각만 둔다.
+ *   토큰·사업자번호·회사명은 브라우저 저장소에 적지 않는다 (새로고침하면 서버에서 다시 받는다). 쿠키를 못 쓰는 환경은 토큰을 메모리에만 둔다 (sessionToken.ts)
  * - 비밀번호는 서버로만 보내고 브라우저에 저장하지 않는다.
- * - 로그인하면 사업자번호를 bm-member.v1 에도 적어(member.ts) 기존 화면(입찰점수 예측의 사업자번호 칸)이 그대로 쓰게 한다.
+ * - 로그인하면 사업자번호를 화면 메모리에도 적어(member.ts) 기존 화면(입찰점수 예측의 사업자번호 칸)이 그대로 쓰게 한다.
  * - 정적 배포(GitHub Pages)에서만 동작한다. 중계 서버 주소가 없으면 로그인 화면이 안내만 보여 준다.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { MEMBER_KEY, saveMember } from "./member";
+import { clearMember, MEMBER_KEY, saveMember } from "./member";
+import { memoryToken, setMemoryToken } from "./sessionToken";
 import { loadMyBox, MYBOX_EVENT, MYBOX_KEY, type MyBoxItem } from "./mybox";
 import type { PaidPlanId, WithdrawInfo } from "./usagePeriod";
 import type { BizProfile } from "./bizProfile";
@@ -87,8 +89,12 @@ export type Usage =
   | { mode: "paid"; plan: PaidPlanId; quota: number | null; base?: number | null; custom?: boolean; admin?: boolean; period: { from: string; to: string }; end: string; used: UseEntry[]; count?: number }
   | { mode: "trial"; quota: number | null; base?: number | null; custom?: boolean; admin?: boolean; used: UseEntry[]; count?: number };
 
-/** cookie = 토큰을 서버가 HttpOnly 쿠키로 들고 있어 token 은 빈 값 (사이트와 서버가 같은 도메인일 때, worker account.ts cookieMode) */
-interface Saved { token: string; exp: number; bizno: string; company: string; cookie?: boolean }
+/** 로그인 표시. cookie = 토큰을 서버가 HttpOnly 쿠키로 들고 있다 (사이트와 서버가 같은 도메인일 때, worker account.ts cookieMode) */
+interface Saved { exp: number; cookie: boolean }
+/** 쿠키 로그인 표시를 두는 기간. 서버 토큰 기간(30일)과 같게 두며, 실제 만료는 서버가 판단한다 */
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+/** 쿠키를 못 쓰는 환경의 로그인 (토큰과 함께 이 화면 메모리에만) */
+let memSession: Saved | null = null;
 
 /** 사업자등록번호 변경 가능 여부: 유료 이용권 이용 중(paid)이고 이번 달(한국 날짜)에 바꾸지 않았을 때만 */
 export interface BiznoChangeInfo { paid: boolean; usedThisMonth: boolean; nextFrom: string | null }
@@ -108,14 +114,16 @@ const listeners = new Set<() => void>();
 
 function set(s: AccountState) {
   state = s;
+  if (s.status === "in" && s.bizno) saveMember({ bizno: s.bizno, company: s.company, at: Date.now() });
+  if (s.status === "out") clearMember();
   listeners.forEach((l) => l());
   try { window.dispatchEvent(new Event(EVENT)); } catch { /* 서버 렌더링 */ }
 }
 
 function readSaved(): Saved | null {
   try {
-    const j = JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as Saved | null;
-    const ok = j && typeof j.token === "string" && (j.token || j.cookie) && j.exp > Date.now() ? j : null;
+    const j = memSession ?? (JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as Saved | null);
+    const ok = j && (j.cookie === true || j === memSession) && j.exp > Date.now() ? j : null;
     if (ok && idleOver()) { endSession(ok, true); return null; }
     // 브라우저를 닫았다가 다시 열었다 (세션 쿠키가 없다)
     if (ok && !aliveOn()) { endSession(ok, false); return null; }
@@ -133,7 +141,7 @@ function idleOver(): boolean {
 }
 function touchActive(force = false) {
   try {
-    if (!localStorage.getItem(AUTH_KEY)) return;
+    if (!memSession && !localStorage.getItem(AUTH_KEY)) return;
     if (idleOver()) { readSaved(); return; }
     const now = Date.now();
     // 너무 자주 쓰지 않는다 (15초에 한 번)
@@ -141,7 +149,7 @@ function touchActive(force = false) {
   } catch { /* 무시 */ }
 }
 
-export const authToken = () => readSaved()?.token ?? "";
+export const authToken = () => (readSaved() ? memoryToken() : "");
 /** 로그인되어 있는지 (쿠키 로그인이면 토큰 값은 없다) */
 export const hasSession = () => !!readSaved();
 
@@ -167,12 +175,33 @@ export async function accountCall<T = Record<string, unknown>>(action: string, b
   return j;
 }
 
-/** 로그인·가입·비밀번호 변경이 돌려준 토큰을 저장한다 */
+/**
+ * 예전 버전이 브라우저 저장소에 남긴 토큰·사업자번호·회사명을 지운다.
+ * 쿠키 로그인은 로그인 표시만 남겨 유지하고, 토큰을 저장해 쓰던 로그인은 끝낸다 (다시 로그인하면 쿠키로 바뀐다).
+ */
+function dropOldStorage() {
+  try {
+    localStorage.removeItem(MEMBER_KEY);
+    const j = JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as Record<string, unknown> | null;
+    if (!j || !("token" in j || "bizno" in j || "company" in j)) return;
+    if (j.cookie === true && !j.token) localStorage.setItem(AUTH_KEY, JSON.stringify({ exp: Number(j.exp) || 0, cookie: true } satisfies Saved));
+    else localStorage.removeItem(AUTH_KEY);
+  } catch { try { localStorage.removeItem(AUTH_KEY); } catch { /* 무시 */ } }
+}
+
+/** 로그인·가입·비밀번호 변경 뒤 로그인 상태로 바꾼다. 받은 토큰·회원 정보는 브라우저 저장소에 적지 않는다 */
 export function saveSession(r: { token: string; exp: number; member: AccountMember; cookie?: boolean }) {
   setAlive(true);
   try { localStorage.setItem(IDLE_KEY, String(Date.now())); sessionStorage.removeItem(IDLE_NOTICE_KEY); localStorage.removeItem(IDLE_OUT_AT); } catch { /* 무시 */ }
-  try { localStorage.setItem(AUTH_KEY, JSON.stringify({ token: r.cookie ? "" : r.token, exp: r.exp, bizno: r.member.bizno, company: r.member.company, ...(r.cookie ? { cookie: true } : {}) } satisfies Saved)); } catch { /* 저장 못 하면 이 화면에서만 로그인 */ }
-  saveMember({ bizno: r.member.bizno, company: r.member.company, at: Date.now() });
+  if (r.cookie) {
+    memSession = null;
+    setMemoryToken("");
+    try { localStorage.setItem(AUTH_KEY, JSON.stringify({ exp: Date.now() + SESSION_MS, cookie: true } satisfies Saved)); } catch { /* 저장 못 하면 이 화면에서만 로그인 */ }
+  } else {
+    memSession = { exp: r.exp, cookie: false };
+    setMemoryToken(r.token);
+    try { localStorage.removeItem(AUTH_KEY); } catch { /* 무시 */ }
+  }
   set({ status: "in", bizno: r.member.bizno, company: r.member.company, member: r.member });
   refreshAccount();
   pullMyBox(true);
@@ -187,6 +216,9 @@ function endSession(saved: Saved | null, idle: boolean) {
   // 쿠키 로그인이면 서버가 쿠키를 지운다
   if (saved?.cookie && ACCOUNT_API) { try { void fetch(`${ACCOUNT_API}?account=logout`, { method: "POST", credentials: "include", keepalive: true }).catch(() => undefined); } catch { /* 무시 */ } }
   try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(MYBOX_SYNC_KEY); localStorage.removeItem(IDLE_KEY); localStorage.removeItem(MEMBER_KEY); } catch { /* 무시 */ }
+  memSession = null;
+  setMemoryToken("");
+  clearMember();
   setAlive(false);
   if (idle) { try { localStorage.setItem(IDLE_OUT_AT, String(Date.now())); } catch { /* 무시 */ } showIdleNotice(); }
   // 즐겨찾기는 계정 것이므로 로그아웃하면 이 브라우저에서도 지운다 (다시 로그인하면 서버에서 받는다)
@@ -210,9 +242,13 @@ export async function refreshAccount() {
     const j = await accountCall<{ member: AccountMember; usage: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo; pass?: PassInfo | null }>("me");
     set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage, usageAnalysis: j.usageAnalysis, biznoChange: j.biznoChange, pass: j.pass ?? null });
   } catch {
-    // 연결이 안 되면 저장된 정보로 로그인 상태만 둔다
+    // 연결이 안 되면 로그인 상태만 둔다 (회원 정보는 브라우저에 적어 두지 않아 비어 있다)
     const s = readSaved();
-    if (s && state.status !== "in") set({ status: "in", bizno: s.bizno, company: s.company });
+    if (s && state.status !== "in") {
+      set({ status: "in", bizno: "", company: "" });
+      // 잠깐 끊긴 것이면 다시 받아 회원 정보를 채운다
+      setTimeout(refreshAccount, 5_000);
+    }
     else if (!s) set({ status: "out" });
   }
 }
@@ -220,13 +256,14 @@ export async function refreshAccount() {
 function start() {
   if (started || typeof window === "undefined") return;
   started = true;
+  dropOldStorage();
   window.addEventListener(MYBOX_EVENT, onMyBoxChange);
   window.addEventListener("pagehide", flushMyBox);
   watchIdle();
-  window.addEventListener("storage", (e) => { if (e.key === AUTH_KEY) { const s = readSaved(); set(s ? { status: "in", bizno: s.bizno, company: s.company } : { status: "out" }); } });
+  window.addEventListener("storage", (e) => { if (e.key === AUTH_KEY) { if (!readSaved()) { set({ status: "out" }); return; } if (state.status !== "in") set(LOADING); refreshAccount(); } });
   const saved = readSaved();
   if (!saved) { set({ status: "out" }); return; }
-  set({ status: "in", bizno: saved.bizno, company: saved.company });
+  // 회원 정보를 서버에서 받을 때까지 loading 으로 둔다
   refreshAccount();
   pullMyBox(false);
 }
@@ -235,7 +272,7 @@ function start() {
 function watchIdle() {
   const onUse = () => touchActive();
   for (const ev of ["pointerdown", "keydown", "scroll", "wheel", "touchstart", "mousemove"]) window.addEventListener(ev, onUse, { passive: true, capture: true });
-  const check = () => { if (localStorage.getItem(AUTH_KEY) && idleOver()) readSaved(); };
+  const check = () => { if ((memSession || localStorage.getItem(AUTH_KEY)) && idleOver()) readSaved(); };
   setInterval(check, 30_000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
   window.addEventListener("focus", check);

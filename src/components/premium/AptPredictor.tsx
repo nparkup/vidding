@@ -17,6 +17,7 @@ import { ResetButton, StepTitle } from "./StepNo";
 import { LoadingBar } from "./LoadingBar";
 import { syncTrialServer, type TrialEntry } from "@/lib/trial";
 import { useUsage } from "@/lib/usage";
+import { useAccount } from "@/lib/account";
 import { readMember } from "@/lib/member";
 import { TrialIntro, TrialLocked, TrialNote } from "./TrialGate";
 import { PredictSummary, StepBar, type SummaryTile } from "./PredictSummary";
@@ -58,6 +59,7 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
   const [data, setData] = useState<AptBidsFile | null>(null);
   const [error, setError] = useState(false);
   const [query, setQuery] = useState("");
+  const acc = useAccount();
   const [picked, setPicked] = useState<string | null>(flow ? flow.bidNo : sp.get("apt"));
   // 직전 계약을 직접 넣는 칸 (자료가 없거나 다른 계약과 비교하고 싶을 때)
   const [manualAmount, setManualAmount] = useState("");
@@ -111,7 +113,7 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
     const m = readMember();
     if (TRIAL_API && m && trialKey && trial?.status === "ok" && !trial.server && !trial.off) syncTrialServer(TRIAL_API, m.bizno, trialKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trialKey]);
+  }, [trialKey, acc.status === "in" ? acc.bizno : ""]);
   const pickTrial = (e: TrialEntry) => {
     const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
     const [src, ...rest] = e.k.split(":");

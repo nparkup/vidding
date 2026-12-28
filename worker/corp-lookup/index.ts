@@ -66,7 +66,7 @@ import { purgeOAuth } from "./oauth";
 import { handlePayWebhook } from "./payments";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
 export { Metrics } from "./metrics";
-import { purgeRetained, runBackup, type BBucket } from "./backup";
+import { purgeRetained, exportAudit, runBackup, type BBucket } from "./backup";
 import { netKey, overLimit, readBodyCapped, sameText, takeAiBudget, takeDaily, withSecurityHeaders, type RateLimiter, jobKey } from "./security";
 import { keyringOf, readSealState, sealBucket, sealExisting, type Keyring } from "./sealed";
 import { purgePredictions, type PredBucket } from "./predsave";
@@ -298,6 +298,9 @@ export default {
       await purgePredictions(raw as unknown as PredBucket).catch(() => undefined);
       // 회원·결제 자료를 별도 버킷에 백업 (backup.ts). 암호화된 파일은 암호화된 그대로 복사한다. 보존 기간이 지난 기록 정리는 매달 1일
       await runBackup(raw as unknown as BBucket, env.BACKUP, env.BACKUP_KEY).catch(() => undefined);
+      // 어제 관리자 접속기록 사본 (backup.ts exportAudit)
+      const ns = env.METRICS;
+      if (ns) await exportAudit(async (from, to) => ((await (await metricsStub(ns).fetch(`https://metrics/audit?from=${from}&to=${to}&limit=10000`)).json()) as { rows: unknown[] }).rows, env.BACKUP as unknown as BBucket, env.BACKUP_KEY).catch(() => "");
       if (new Date(Date.now() + 9 * 3600e3).getUTCDate() === 1) await purgeRetained(bucket as unknown as BBucket).catch(() => 0);
     })());
   },
@@ -659,6 +662,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}|${e.k}`));
         return { k: `x:${Array.from(new Uint8Array(h).slice(0, 8), (x) => x.toString(16).padStart(2, "0")).join("")}`, t: e.t, title: "다른 기기에서 분석한 공고" };
       }));
+      // 회원의 사업자번호면 그 회원으로 로그인했을 때만 이용 정지·개별 한도·사용 시각을 준다 (사업자번호는 공개된 값이라 누구나 넣을 수 있다)
+      if (member && String((await memberOfReq(req, env))?.bizno ?? "") !== bizno) return json({ used: used.filter((e) => mine.has(e.k)).map((e) => ({ k: e.k, t: e.t })), limit: (await readSiteConfig(env.AWARDS)).trialLimit }, 200, { "Cache-Control": "no-store" });
       return json({ used: shown, limit: TRIAL_LIMIT, ...(suspended ? { suspended: true } : {}) }, 200, { "Cache-Control": "no-store" });
     }
     if (sp.has("find")) {
@@ -867,7 +872,7 @@ async function flushMetrics(req: Request, res: Response, ms: number, err: string
   const cf = (req as unknown as { cf?: { country?: string } }).cf;
   const body: RecBody = {
     hits,
-    seen: bizno && route !== "admin:members" ? [bizno] : [],
+    seen: bizno && route !== "admin:members" && !req.headers.has("X-Mail-Key") ? [bizno] : [],
     // 페이지 조회 신호는 요청 기록에 남기지 않는다 (너무 많다)
     logs: route === "pv" && res.status < 500 ? [] : [{ ts: Date.now(), route, status: res.status, ms, ip: truncIp(req.headers.get("CF-Connecting-IP") ?? ""), country: cf?.country ?? "", msg: err }],
   };

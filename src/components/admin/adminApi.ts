@@ -120,8 +120,10 @@ export const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 
 /** 엑셀에서 한글이 깨지지 않게 BOM을 붙여 CSV를 내려받는다 */
 export function downloadCsv(name: string, head: string[], rows: (string | number)[][]) {
-  const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const body = [head, ...rows].map((r) => r.map((v) => esc(String(v ?? ""))).join(",")).join("\r\n");
+  // 회원이 적은 값이 = + - @ 로 시작하면 엑셀이 수식으로 실행하므로 앞에 ' 를 붙여 글자로만 열리게 한다
+  const safe = (v: string | number) => (typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v ?? ""));
+  const esc = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const body = [head, ...rows].map((r) => r.map((v) => esc(safe(v))).join(",")).join("\r\n");
   const blob = new Blob(["﻿" + body], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);

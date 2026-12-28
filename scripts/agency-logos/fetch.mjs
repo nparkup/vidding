@@ -30,7 +30,7 @@ async function get(url, tries = 4) {
 }
 
 async function main() {
-const strip = (s) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+const strip = (s) => (s ?? "").split("<").map((x, i) => (i ? x.slice(x.indexOf(">") + 1) : x)).join("").replace(/\s+/g, " ").trim();
 const out = {};
 const files = [...new Set(Object.values(sources))];
 const meta = {};

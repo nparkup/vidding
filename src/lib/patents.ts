@@ -46,7 +46,7 @@ const KIPRIS = "http://plus.kipris.or.kr";
 const tag = (xml: string, name: string) => xml.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]?.replace(/<!\[CDATA\[|\]\]>/g, "").trim() ?? "";
 const blocks = (xml: string, name: string) => [...xml.matchAll(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "g"))].map((m) => m[1]);
 const ymd = (s: string) => (/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : /^\d{4}[.-]\d{2}[.-]\d{2}/.test(s) ? s.slice(0, 10).replace(/\./g, "-") : undefined);
-const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/<[^>]+>/g, "").trim();
+const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").split("<").map((x, i) => (i ? x.slice(x.indexOf(">") + 1) : x)).join("").trim();
 
 /** KIPRIS 응답의 오류 문구 (인증키 오류·한도 초과 등). 정상이면 빈 문자열 */
 function kiprisError(xml: string): string {

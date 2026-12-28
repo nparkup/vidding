@@ -33,7 +33,7 @@
  *
  * R2 저장 위치: members/{사업자번호}.json, trial/{사업자번호}.json, billing/{사업자번호}.json
  */
-import { metricsStub, truncIp, type AuditRow, type MetricsNs } from "./metrics";
+import { metricsStub, type AuditRow, type MetricsNs } from "./metrics";
 import { actions, apiUsage, storage } from "./ops";
 import { listBackups, runBackup, verifyBackup, type BBucket } from "./backup";
 import { readSealState, sealExisting, type Keyring } from "./sealed";
@@ -124,10 +124,11 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
   // 예전 화면 주소(?adminlogin, ?members)도 받는다
   const action = sp.get("admin") ?? (sp.has("adminlogin") ? "login" : sp.has("delete") ? "member-delete" : "members");
   const noStore = { "Cache-Control": "no-store" };
-  const ip = truncIp(req.headers.get("CF-Connecting-IP") ?? "");
+  // 접속기록은 접속지를 알아볼 수 있어야 해서 전체 IP를 남긴다 (안전성 확보조치 기준 접속기록, ISMS-P 2.9.4)
+  const ip = req.headers.get("CF-Connecting-IP") ?? "";
   const audit = (action2: string, detail: string) => {
     if (!env.METRICS) return;
-    const row: AuditRow = { ts: Date.now(), action: action2, detail, ip };
+    const row: AuditRow = { ts: Date.now(), action: action2, detail, ip, who: /^login-(fail|locked)$/.test(action2) ? "" : env.ADMIN_ID };
     ctx.waitUntil(metricsStub(env.METRICS).fetch("https://metrics/rec", { method: "POST", body: JSON.stringify({ audit: [row] }) }).catch(() => undefined));
   };
   if (!env.AWARDS) return json({ error: "off" }, 503);
@@ -222,6 +223,11 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     return json({ step: "setup", ticket: await signTicket("setup", env, totp), ...totpSetup(totp.secret, env) }, 200, noStore);
   }
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (action === "logout") {
+    // 토큰은 쿠키와 짝이라 쿠키를 지우면 남은 토큰도 이 브라우저에서 쓸 수 없다
+    if (await checkAdmin(token, env, bucket, req)) audit("logout", "로그아웃");
+    return json({ status: "ok" }, 200, { ...noStore, "Set-Cookie": `${ADMIN_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict` });
+  }
   if (!(await checkAdmin(token, env, bucket, req))) return json({ error: "로그인이 필요합니다." }, 401, noStore);
 
   const bizno = sp.get("bizno") ?? sp.get("delete") ?? "";
@@ -231,8 +237,9 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
   switch (action) {
     case "members": {
       if (post) break;
-      audit("members-view", "회원 목록 조회");
-      return json(await listMembers(bucket, env, await readSiteConfig(bucket)), 200, noStore);
+      const all = await listMembers(bucket, env, await readSiteConfig(bucket));
+      audit("members-view", `회원 목록 조회 ${all.members.length}명`);
+      return json(all, 200, noStore);
     }
     case "member": {
       if (!post || !needBizno()) break;
@@ -398,6 +405,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
         } while (cursor);
         preds.sort((a, z) => (z.savedAt ?? "").localeCompare(a.savedAt ?? ""));
         const [predict, analysis] = await Promise.all([read("predict"), read("analysis")]);
+        audit("usage-view", `${bizno} 이용내역 조회`);
         return json({ predict, analysis, preds, current: lim.tier !== "trial" && lim.period ? lim.period.from : null }, 200, noStore);
       }
       let b: Record<string, unknown> = {};
@@ -476,7 +484,10 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     }
     case "billing": {
       if (!needBizno()) break;
-      if (!post) return json({ billing: (await readJson(bucket, `billing/${bizno}.json`)) ?? null }, 200, noStore);
+      if (!post) {
+        audit("billing-view", `${bizno} 결제 기록 조회`);
+        return json({ billing: (await readJson(bucket, `billing/${bizno}.json`)) ?? null }, 200, noStore);
+      }
       let b: Record<string, unknown> = {};
       try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
       const rec = cleanBilling(b);
@@ -595,10 +606,17 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     case "hits":
     case "logs":
     case "audit": {
+      if (post && action === "audit") {
+        // 접속기록 정기 점검을 마쳤다는 기록 (ISMS-P 2.9.5). 점검한 날과 의견이 접속기록에 함께 남는다
+        let b: Record<string, unknown> = {};
+        try { b = (await req.json()) as Record<string, unknown>; } catch { /* 의견 없음 */ }
+        audit("log-review", s(b.note, 200) || "이상 없음");
+        return json({ status: "ok" }, 200, noStore);
+      }
       if (post) break;
       if (!env.METRICS) return json({ error: "지표 저장소가 아직 없습니다." }, 503);
       const q = new URLSearchParams();
-      for (const k of ["days", "kinds", "limit", "errors"]) { const v = sp.get(k); if (v) q.set(k, v); }
+      for (const k of ["days", "kinds", "limit", "errors", "from", "to"]) { const v = sp.get(k); if (v) q.set(k, v); }
       const r = await metricsStub(env.METRICS).fetch(`https://metrics/${action}?${q}`);
       return json(await r.json(), r.status, noStore);
     }

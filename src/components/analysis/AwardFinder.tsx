@@ -58,11 +58,13 @@ function G2bAwardFinder() {
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [metaErr, setMetaErr] = useState("");
   const run = useRef(0);
 
   useEffect(() => {
     if (!findReady()) { setMeta(null); return; }
-    loadMeta().then(setMeta).catch(() => setMeta(null));
+    // 로그인하지 않았으면 서버가 401을 돌려준다: '자료 준비 중' 대신 로그인 안내를 보인다
+    loadMeta().then(setMeta).catch((e: Error) => { setMetaErr(e.message || ""); setMeta(null); });
   }, []);
 
   // 주소에 조건이 있으면 (상세에서 돌아왔을 때) 바로 찾는다
@@ -129,9 +131,11 @@ function G2bAwardFinder() {
 
   if (meta === undefined) return <div className="container-x py-8"><div className="card h-40 animate-pulse" /></div>;
   if (meta === null) {
+    const member = metaErr.includes("로그인");
     return (
       <div className="container-x py-8">
-        <div className="card p-6 text-sm text-ink-500">낙찰 공고 검색 자료를 준비하고 있습니다. 매일 아침 낙찰 자료를 모은 뒤 만들어지니 잠시 뒤 다시 들러 주세요.</div>
+        {member && <MemberOnlyNotice what="낙찰 공고 찾기는" className="mb-4" />}
+        <div className="card p-6 text-sm text-ink-500">{member ? "로그인하면 나라장터 10년치 낙찰·유찰 공고를 찾을 수 있습니다." : metaErr && !metaErr.includes("받지 못") ? metaErr : "낙찰 공고 검색 자료를 준비하고 있습니다. 매일 아침 낙찰 자료를 모은 뒤 만들어지니 잠시 뒤 다시 들러 주세요."}</div>
       </div>
     );
   }

@@ -138,17 +138,21 @@ export function UsageCard({ usage, list = true, kind = "predict" }: { usage?: Us
 
 function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
   const [f, setF] = useState({ name: m.name, phone: m.phone, email: m.email });
+  const [pw, setPw] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [bizOpen, setBizOpen] = useState(false);
   useEffect(() => { setF({ name: m.name, phone: m.phone, email: m.email }); }, [m]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  // 로그인 이메일을 바꿀 때만 지금 비밀번호를 한 번 더 받는다 (간편 가입으로 비밀번호가 없으면 받지 않는다)
+  const askPw = m.login?.hasPassword !== false && f.email.trim().toLowerCase() !== (m.login?.email ?? m.email ?? "").toLowerCase();
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
     try {
-      await accountCall("me", f);
+      await accountCall("me", askPw ? { ...f, password: pw } : f);
+      setPw("");
       await refreshAccount();
       setMsg({ ok: true, t: "저장했습니다." });
     } catch (err) { setMsg({ ok: false, t: (err as Error).message }); } finally { setBusy(false); }
@@ -172,6 +176,7 @@ function ProfileForm({ m, bc }: { m: AccountMember; bc?: BiznoChangeInfo }) {
         <div><label className="label" htmlFor="a-name">회원명</label><input id="a-name" className="input" required maxLength={40} value={f.name} onChange={set("name")} /></div>
         <div><label className="label" htmlFor="a-phone">연락처</label><input id="a-phone" className="input" required maxLength={30} value={f.phone} onChange={set("phone")} /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-email">이메일</label><input id="a-email" type="email" className="input" required maxLength={120} value={f.email} onChange={set("email")} /></div>
+        {askPw && <div className="sm:col-span-2"><label className="label" htmlFor="a-email-pw">지금 비밀번호 <span className="font-normal text-ink-300">(이메일을 바꿀 때 확인)</span></label><input id="a-email-pw" type="password" autoComplete="current-password" className="input" required maxLength={100} value={pw} onChange={(e) => setPw(e.target.value)} /></div>}
         <p className="text-sm text-ink-500 sm:col-span-2">관심 키워드·관심 업종과 메일 수신 여부는 <Link href="/account/mail" className="font-semibold text-mint-600 hover:underline">맞춤 공고 메일</Link>에서 정합니다.</p>
       </div>
       {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}

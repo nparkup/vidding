@@ -77,7 +77,7 @@ async function census(ids: string[]) {
   for (const no of ids) {
     const f = await findNotice(no);
     console.log(`\n=== ${no} 입찰공고정보서비스 필드`);
-    if (f) for (const [k, v] of Object.entries(f.it)) if (v && !k.startsWith("ntceSpec") && !k.includes("Url")) console.log(`  ${k}: ${String(v).slice(0, 120)}`);
+    if (f) for (const [k, v] of Object.entries(f.it)) if (v && !/^(?:ntceSpec|.*Url)/.test(k)) console.log(`  ${k}: ${String(v).slice(0, 120)}`);
     const d = f?.it.bidNtceDt?.slice(0, 10).replace(/-/g, "");
     if (d) {
       const q = new URLSearchParams({ type: "json", numOfRows: "999", pageNo: "1", bidNtceBgnDt: `${d}0000`, bidNtceEndDt: `${d}2359` });

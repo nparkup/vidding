@@ -30,9 +30,7 @@ async function get(url, tries = 4) {
 }
 
 async function main() {
-// 겹쳐 쓴 태그가 지운 뒤 다시 태그가 되지 않게 더 지울 것이 없을 때까지 되풀이한다
-const stripTags = (s) => { let prev; do { prev = s; s = s.replace(/<[^>]*>/g, ""); } while (s !== prev); return s; };
-const strip = (s) => stripTags(s ?? "").replace(/\s+/g, " ").trim();
+const strip = (s) => (s ?? "").split("<").map((x, i) => (i ? x.slice(x.indexOf(">") + 1) : x)).join("").replace(/\s+/g, " ").trim();
 const out = {};
 const files = [...new Set(Object.values(sources))];
 const meta = {};

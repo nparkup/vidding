@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Logo } from "@/components/Logo";
 import { AuthError, makeCall, type Member, type Withdrawn, memberKey } from "./adminApi";
 import { MembersTab } from "./MembersTab";
@@ -53,7 +53,12 @@ export function AdminConsole({ api }: { api: string }) {
 
   const call = useMemo(() => makeCall(api, token), [api, token]);
 
+  // logout 이 토큰 바뀔 때마다 새로 만들어지면 회원 목록을 두 번 불러오므로 ref 로 본다
+  const callRef = useRef(call);
+  useEffect(() => { callRef.current = call; }, [call]);
   const logout = useCallback((why = "") => {
+    // 서버의 로그인 쿠키도 지워 남은 토큰을 쓸 수 없게 한다
+    callRef.current("logout", { body: {} }).catch(() => undefined);
     setStep2(null);
     try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch { /* 무시 */ }
     setAuthed(false);

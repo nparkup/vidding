@@ -20,6 +20,7 @@
  * - POST member-usage&bizno=  : 이용내역 한 줄 추가·고치기·지우기 { kind: predict|analysis, scope: trial|YYYY-MM-DD, op: add|edit|remove, k, title?, f?, t? }
  * - POST pred-delete&bizno=   : 저장된 입찰점수 예측 결과 하나 지우기 { k }
  * - GET/POST ipblock          : 접속 차단 IP 목록 (ipblock.ts) { rules: [{ ip, memo }] } 전체 저장
+ * - GET bots / POST bots { ip } : 자동 차단한 로봇 IP 목록 / 차단 풀기 (botguard.ts)
  * - GET  billing&bizno=       : 결제 기록 / POST billing&bizno= : 결제 기록 저장 (결제 대행사 연동 전이라 손으로 적는다)
  * - GET  hits&days=&kinds=    : 날짜별 집계 (요청·API·페이지 조회 등, metrics.ts)
  * - GET  logs[&errors=1]      : 최근 요청 기록
@@ -38,6 +39,7 @@ import { listBackups, runBackup, verifyBackup, type BBucket } from "./backup";
 import { readSealState, sealExisting, type Keyring } from "./sealed";
 import { adminFail, adminFailClear, adminLocked, newTotpSecret, readTotp, takeTry, totpOk, totpStep, writeTotp, type AdminTotp } from "./security";
 import { IPBLOCK_MAX, matchRule, readIpRules, writeIpRules } from "./ipblock";
+import { botRows, freeBot, syncZone, ipKeyOf } from "./botguard";
 import { USAGE_DIR, USE_KEY, uniqUse, type UseEntry } from "./account";
 import type { UsageKind } from "../../src/lib/usagePeriod";
 import { adminMember, cancelWithdraw, createMemberByAdmin, finishWithdraw, issueTempPassword, processDueWithdrawals, moveEmail, normEmail, memberLimit, memberId, MEMBER_ID, type MemberAuth } from "./account";
@@ -79,6 +81,7 @@ export interface AdminEnv {
   METRICS?: MetricsNs;
   /** 사이트 도메인 (account.ts cookieMode 와 같은 값) */
   COOKIE_SITE?: string;
+  CF_FIREWALL_TOKEN?: string;
   /** GitHub Actions 상태 조회용 (선택, 읽기 전용 토큰). 없으면 공개 API */
   GITHUB_TOKEN?: string;
   BACKUP?: BBucket;
@@ -144,6 +147,8 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     const issue = async (totp: AdminTotp | null, how: string) => {
       await adminFailClear(bucket, fullIp);
       audit("login", how);
+      // 관리자가 로그인한 곳은 로봇 자동 차단에서 30일 동안 뺀다 (botguard.ts)
+      if (env.METRICS && fullIp) ctx.waitUntil(freeBot(env.METRICS, ipKeyOf(req), "admin").catch(() => undefined));
       const exp = Date.now() + ADMIN_SESSION_MS;
       const mark = sameSiteReq(req, env) ? hex(crypto.getRandomValues(new Uint8Array(24)).buffer) : "";
       const cookie: Record<string, string> = mark ? { "Set-Cookie": `${ADMIN_COOKIE}=${mark}; Path=/; Max-Age=${ADMIN_SESSION_MS / 1000}; Secure; HttpOnly; SameSite=Strict` } : {};
@@ -454,6 +459,20 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       const removed = before.filter((x) => !r.rules.some((y) => y.ip === x.ip)).map((x) => x.ip);
       audit("ipblock", `차단 ${r.rules.length}개${added.length ? ` · 추가 ${added.slice(0, 5).join(" ")}` : ""}${removed.length ? ` · 해제 ${removed.slice(0, 5).join(" ")}` : ""}`);
       return json({ status: "ok", rules: r.rules, myIp: fullIp, mine: matchRule(fullIp, r.rules)?.ip ?? null, max: IPBLOCK_MAX }, 200, noStore);
+    }
+    case "bots": {
+      // 자동 차단한 로봇 IP (botguard.ts). GET 목록, POST { ip } 차단 풀기
+      if (!env.METRICS) return json({ error: "off" }, 503, noStore);
+      if (post) {
+        let b: Record<string, unknown> = {};
+        try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
+        const target = s(b.ip, 60);
+        if (!(await botRows(env.METRICS)).some((r) => r.ip === target)) return json({ error: "목록에 없는 IP입니다." }, 404, noStore);
+        await freeBot(env.METRICS, target);
+        await syncZone(env.METRICS, env).catch(() => undefined);
+        audit("bot-free", `로봇 자동 차단 해제 ${target}`);
+      }
+      return json({ rows: await botRows(env.METRICS), zone: !!env.CF_FIREWALL_TOKEN, now: Date.now() }, 200, noStore);
     }
     case "billing": {
       if (!needBizno()) break;

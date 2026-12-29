@@ -45,7 +45,7 @@ interface Done {
 }
 
 /**
- * 무료 체험 회원가입 폼. 가입하면 입찰공고 3건을 입찰점수 예측(src/lib/trial.ts)으로 무료 분석할 수 있다.
+ * 무료 체험 회원가입 폼. 가입하면 입찰공고 5건(관리자 설정)을 입찰점수 예측(src/lib/trial.ts)으로 무료 분석할 수 있다.
  * - 정적 배포(GitHub Pages): 중계 서버에 가입 정보를 저장하고(같은 사업자번호로 여러 명 가입 가능, 회원 ID마다 따로), 이 브라우저에 사업자번호를 적어 둔다.
  *   맞춤 공고 조건을 넣었으면 브라우저에서 바로 참가 가능 공고를 계산한다.
  * - 서버 배포: action(서버 액션)으로 접수 저장
@@ -71,6 +71,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
     if (!s("company")) { setMsg("사업자명을 입력해 주세요."); return; }
     const bizno = normalizeBizno(s("bizno"));
     if (!validBizno(bizno)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
+    if (!f.get("agreeTerms")) { setMsg("이용약관에 동의해 주세요."); return; }
     if (!f.get("agreePrivacy")) { setMsg("개인정보 수집·이용에 동의해 주세요."); return; }
     const password = String(f.get("password") ?? "");
     if (SIGNUP_API) {
@@ -90,7 +91,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
     const body = {
       company: s("company"), bizno, name: s("contactName"), email: s("email"), phone: s("phone"),
       licenses, regions, size: s("size"), keywords: s("keywords"),
-      agreePrivacy: true, agreeMail: !!f.get("agreeMail"), plan: plan ?? "",
+      agreeTerms: true, agreePrivacy: true, agreeMail: !!f.get("agreeMail"), plan: plan ?? "",
     };
     let status: Done["status"] = "local";
     let hasPassword: boolean | undefined;
@@ -218,7 +219,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
                 </>
               )}
             </div>
-            <p className="text-xs text-ink-400">무료 체험 3건은 사업자등록번호 하나에 한 번 드립니다.</p>
+            <p className="text-xs text-ink-400">무료 체험 <TrialN />건은 사업자등록번호 하나에 한 번 드립니다.</p>
           </fieldset>
 
           <details className={`group ${section}`}>
@@ -261,13 +262,17 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
           <fieldset className={section}>
             <legend className="sr-only">약관 동의</legend>
             <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="agreeTerms" value="1" required className="mt-1" />
+              <span><b>[필수]</b> <Link href="/terms" target="_blank" className="font-semibold text-mint-600 underline">이용약관</Link>에 동의합니다.</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" name="agreePrivacy" value="1" required className="mt-1" />
               <span><b>[필수]</b> 개인정보 수집·이용에 동의합니다.</span>
             </label>
             <details className="rounded-xl bg-paper px-4 py-3 text-xs leading-relaxed text-ink-500">
               <summary className="cursor-pointer font-semibold text-ink-700">수집 항목과 이용 목적 보기</summary>
               <ul className="mt-2 list-disc space-y-1 pl-4">
-                <li>수집 항목: 회사명, 사업자등록번호, 회원명, 이메일, 연락처, 입력하신 맞춤 공고 조건, 비밀번호(복원할 수 없는 암호화 값으로만 저장)</li>
+                <li>수집 항목: 회사명, 사업자등록번호, 회원명, 이메일, 연락처, 입력하신 맞춤 공고 조건, 비밀번호(암호화해 저장)</li>
                 <li>이용 목적: 회원 확인과 로그인, 무료 체험·이용권 사용 건수 확인, 이용 안내와 요금제 상담</li>
                 <li>보유 기간: 회원 탈퇴 때까지. 탈퇴는 로그인 후 마이페이지 회원정보에서 직접 하실 수 있고, 탈퇴하면 바로 지웁니다(남은 이용권이 있으면 이용권이 끝난 다음 날 지우도록 고를 수 있습니다).</li>
                 <li>자료는 해외 클라우드(Cloudflare, 미국)에 저장됩니다. 탈퇴 후에도 결제 기록은 법에 따라 5년 보관합니다.</li>

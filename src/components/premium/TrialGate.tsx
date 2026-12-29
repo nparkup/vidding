@@ -72,7 +72,7 @@ export function TrialIntro() {
   );
 }
 
-/** 무료 체험 3건(또는 이용권 한 달 건수)을 다 쓴 뒤 새 공고를 고르면 분석 대신 보여 준다 */
+/** 무료 체험 건수(또는 이용권 한 달 건수)을 다 쓴 뒤 새 공고를 고르면 분석 대신 보여 준다 */
 export function TrialLocked({ used, onPick, state }: { used: TrialEntry[]; onPick: (e: TrialEntry) => void; state?: UsageState | null }) {
   const TRIAL_LIMIT = useSiteConfig().trialLimit;
   const acc = useAccount();

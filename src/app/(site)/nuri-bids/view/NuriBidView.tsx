@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { BidNotFound } from "@/components/BidNotFound";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NuriBidDetailView } from "@/components/NuriBidDetailView";
@@ -32,11 +32,5 @@ export function NuriBidView() {
 }
 
 function Message({ text }: { text: string }) {
-  return (
-    <div className="container-x py-20 text-center">
-      <p className="text-3xl font-extrabold tracking-tight">공고를 찾을 수 없습니다.</p>
-      <p className="mt-3 text-ink-500">{text}</p>
-      <Link href="/nuri-bids" className="btn-primary mt-8">누리장터 공고 목록으로</Link>
-    </div>
-  );
+  return <BidNotFound text={text} listHref="/nuri-bids" listLabel="누리장터 입찰 공고 목록으로" origin={{ href: "https://nuri.g2b.go.kr", label: "누리장터에서 공고 보기" }} />;
 }

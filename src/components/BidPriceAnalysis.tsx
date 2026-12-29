@@ -336,7 +336,11 @@ function Field({ label, suffix, children }: { label: string; suffix: string; chi
 
 const W = 360, H = 170, PL = 44, PR = 8, PT = 8, PB = 22;
 
-export function TrendChart({ st, samples }: { st: AssessStats; samples: [string, number, number, number][] }) {
+/** dark: 어두운 남색 바탕용 색 (메인 비드아틀라스 섹션의 화면 예시) */
+export function TrendChart({ st, samples, dark = false }: { st: AssessStats; samples: [string, number, number, number][]; dark?: boolean }) {
+  const col = dark
+    ? { zero: "#6A768F", grid: "rgba(255,255,255,0.10)", label: "#97A1B7", dot: "#4C95EC", dotStroke: "#001647", line: "#FED500" }
+    : { zero: "#97A1B7", grid: "#E2E7F1", label: "#6A768F", dot: "#4C95EC", dotStroke: "#fff", line: "#1A55A6" };
   const xs = samples.filter((s) => s[1] >= st.range[0] - 0.005 && s[1] <= st.range[1] + 0.005).slice().reverse();
   const [lo, hi] = st.range;
   const x = (i: number) => PL + (xs.length <= 1 ? 0 : (i / (xs.length - 1)) * (W - PL - PR));
@@ -348,19 +352,19 @@ export function TrendChart({ st, samples }: { st: AssessStats; samples: [string,
     <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 h-auto w-full" role="img" aria-label="사정율 흐름">
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={PL} x2={W - PR} y1={y(t)} y2={y(t)} stroke={t === 100 ? "#97A1B7" : "#E2E7F1"} strokeDasharray={t === 100 ? "3 3" : undefined} />
-          <text x={PL - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#6A768F">{t.toFixed(1)}</text>
+          <line x1={PL} x2={W - PR} y1={y(t)} y2={y(t)} stroke={t === 100 ? col.zero : col.grid} strokeDasharray={t === 100 ? "3 3" : undefined} />
+          <text x={PL - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill={col.label}>{t.toFixed(1)}</text>
         </g>
       ))}
-      <text x={PL} y={H - 6} fontSize="10" fill="#6A768F">{xs[0]?.[0].slice(0, 7)}</text>
-      <text x={W - PR} y={H - 6} textAnchor="end" fontSize="10" fill="#6A768F">{xs[xs.length - 1]?.[0].slice(0, 7)}</text>
+      <text x={PL} y={H - 6} fontSize="10" fill={col.label}>{xs[0]?.[0].slice(0, 7)}</text>
+      <text x={W - PR} y={H - 6} textAnchor="end" fontSize="10" fill={col.label}>{xs[xs.length - 1]?.[0].slice(0, 7)}</text>
       {xs.map((s, i) => (
-        <circle key={i} cx={x(i)} cy={y(s[1])} r={3} fill="#4C95EC" stroke="#fff" strokeWidth={1}>
+        <circle key={i} cx={x(i)} cy={y(s[1])} r={3} fill={col.dot} stroke={col.dotStroke} strokeWidth={1}>
           <title>{`${s[0]} · 사정율 ${s[1].toFixed(3)}%${s[2] ? ` · 낙찰자 ${s[2].toFixed(3)}%` : ""}`}</title>
         </circle>
       ))}
-      <polyline points={ma.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none" stroke="#1A55A6" strokeWidth={2} />
-      <text x={W - PR} y={PT + 10} textAnchor="end" fontSize="10" fill="#1A55A6">선: 최근 10건 평균</text>
+      <polyline points={ma.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none" stroke={col.line} strokeWidth={2} />
+      <text x={W - PR} y={PT + 10} textAnchor="end" fontSize="10" fill={col.line}>선: 최근 10건 평균</text>
     </svg>
   );
 }

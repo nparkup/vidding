@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollRow } from "@/components/ScrollRow";
+import { useMyboxOn } from "@/lib/useMyboxOn";
 import { openWelcomeGuide } from "@/components/WelcomeGuide";
 import { BuyCallout } from "@/components/checkout/BuyNudge";
 import { MyBox } from "@/components/MyBox";
@@ -21,7 +22,8 @@ export const MYPAGE_MENU = [
   { href: "/account/usage", label: "이용권 이용내역" },
   { href: "/account/predictions", label: "입찰점수예측 이용내역" },
   { href: "/account/analysis", label: "입찰분석 이용내역" },
-  { href: "/account/favorites", label: "즐겨찾기" },
+  // 내 공고 보관함: 2026-12-30 입찰 분석 메뉴에서 마이페이지로 옮김 (관리자 설정 '내 공고 보관함'을 끄면 숨김)
+  { href: "/account/favorites", label: "내 공고 보관함" },
   { href: "/account/mail", label: "맞춤 공고 메일" },
   { href: "/account", label: "회원정보" },
 ];
@@ -31,10 +33,12 @@ const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 /** 넓은 화면은 왼쪽 세로 메뉴, 휴대폰은 위쪽 가로 탭 */
 export function MyPageNav() {
   const path = clean(usePathname() ?? "");
+  const myboxOn = useMyboxOn();
+  const menu = MYPAGE_MENU.filter((t) => myboxOn || t.href !== "/account/favorites");
   return (
     <>
       <ScrollRow as="nav" active={path} className="flex gap-1 lg:hidden" aria-label="마이페이지">
-        {MYPAGE_MENU.map((t) => {
+        {menu.map((t) => {
           const on = path === t.href;
           return (
             <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold ${on ? "border-ink bg-ink text-white" : "border-ink-100 bg-white text-ink-500 hover:text-ink"}`}>
@@ -46,7 +50,7 @@ export function MyPageNav() {
       </ScrollRow>
       <nav aria-label="마이페이지" className="hidden lg:block">
         <ul className="overflow-hidden rounded-2xl border border-ink-100 bg-white">
-          {MYPAGE_MENU.map((t) => {
+          {menu.map((t) => {
             const on = path === t.href;
             return (
               <li key={t.href} className="border-b border-ink-100 last:border-b-0">

@@ -10,6 +10,7 @@ import { normalizeBizno, validBizno } from "@/lib/corpLookup";
 import { SessionsCard } from "@/components/account/SessionsCard";
 import { SocialLinksCard } from "@/components/account/SocialLinksCard";
 import { PW_HINT, pwProblem } from "@/lib/password";
+import { OPERATOR } from "@/lib/privacy";
 
 const bizFmt = (n: string) => `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`;
 const day = (d: string) => `${d.slice(0, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
@@ -350,6 +351,7 @@ function WithdrawCard({ m, usage, onDone }: { m: AccountMember; usage?: Usage; o
                   지금 바로 지웁니다. 남은 이용 기간({day(today)} ~ {day(last)}, {daysBetween(today, last)}일)은 사라지며 환불되지 않습니다.
                 </Choice>
               </div>
+              <p className="mt-2 text-xs text-ink-400">결제 후 7일 안에 그 이용권으로 공고 예측·입찰 분석을 한 건도 쓰지 않았다면, 탈퇴하기 전에 {OPERATOR.email}로 환불을 요청해 주세요 (<Link href="/terms#a9" className="underline">이용약관 제9조</Link>).</p>
             </fieldset>
           )}
           <WithdrawForm hasPw={hasPw} pick={pick} hasPass={hasPass} last={last} today={today} pw={pw} setPw={setPw} reason={reason} setReason={setReason} ok={ok} setOk={setOk} busy={busy} onSubmit={submit} onClose={() => { setOpen(false); setOk(false); setPw(""); }} />

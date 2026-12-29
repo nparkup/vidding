@@ -8,6 +8,7 @@
  * 관심공고(공고 보관함, ClientProfile.watchlist)는 차수가 바뀌면 공고 id 가 달라지므로 공고번호(no)로 맞춘다.
  *
  * 누리장터(src/lib/nara/nuri.ts)도 나라장터처럼 차수가 올라간 행이 "변경공고"·"취소공고"로 올라와 같은 방식으로 비교한다.
+ * 국방전자조달(src/lib/nara/d2b.ts d2bChanges)은 공고 차수(pblancOdr)가 올라간 행이 공고 구분 "정정공고"·"연기공고"·"취소공고"로 올라와 같은 방식으로 비교한다.
  * 공동주택 K-apt(src/lib/kapt/changes.ts)는 차수가 없고 정정이 새 공고번호의 "수정공고"로 올라오므로,
  * 공고명에 수정·정정 표시가 있는 공고를 같은 단지·같은 분야의 앞선 공고와 맞춰 비교하고,
  * 같은 공고번호의 내용이 지난 빌드와 달라진 것도 정정으로 남긴다.
@@ -20,8 +21,9 @@ export const CHANGE_DAYS = 14;
 export type ChangeField = "금액" | "입찰 마감" | "개찰" | "참가 지역" | "투찰 가능 업종" | "낙찰방법" | "공고명" | "현장설명" | "서류 마감" | "계약방법";
 
 /** 정정·취소 공고의 출처. 없으면 나라장터 */
-export type ChangeSource = "나라장터" | "누리장터" | "공동주택";
-export const CHANGE_SOURCES: ChangeSource[] = ["나라장터", "누리장터", "공동주택"];
+export type ChangeSource = "나라장터" | "공동주택" | "누리장터" | "국방전자조달";
+/** 공고 찾기 메뉴와 같은 순서 */
+export const CHANGE_SOURCES: ChangeSource[] = ["나라장터", "공동주택", "누리장터", "국방전자조달"];
 export const changeSource = (c: { source?: ChangeSource }): ChangeSource => c.source ?? "나라장터";
 
 export interface FieldChange {

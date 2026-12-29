@@ -4,6 +4,9 @@
 import { PLANS } from "./plans";
 import { TRIAL_ANALYSIS, TRIAL_LIMIT } from "./trialLimit";
 
+/** 무료 체험 기본 건수를 바꿀 때 올린다. 관리자가 예전 기본값(3건)으로 저장해 둔 설정도 새 기본값(5건)을 따르게 한다 */
+const TRIAL_REV = 2;
+
 export interface SiteConfig {
   banner: { on: boolean; text: string; link: string; linkLabel: string; tone: "info" | "warn"; from: string; to: string };
   /** 월간 이용권 금액(VAT 포함)과 한 달 공고 예측·입찰 분석 건수 */
@@ -12,6 +15,8 @@ export interface SiteConfig {
   trialLimit: number;
   /** 무료 체험 입찰 분석 건수 (누적) */
   trialAnalysis: number;
+  /** 무료 체험 건수 기본값이 바뀐 판. 이보다 앞서 저장된 설정의 체험 건수는 버리고 새 기본값을 쓴다 (2 = 5건, 2026-12-30) */
+  trialRev?: number;
   /** mybox: 내 공고 보관함. signupOpen: 신규 회원가입(이메일·간편) 받기 — 꺼져 있으면 서버가 가입을 거절하고 가입 화면은 안내만 보인다 (기본 꺼짐, 사용자 지시 2026-12-13) */
   features: { mybox: boolean; signupOpen: boolean };
   updatedAt?: string;
@@ -27,6 +32,7 @@ export const DEFAULT_CONFIG: SiteConfig = {
   },
   trialLimit: TRIAL_LIMIT,
   trialAnalysis: TRIAL_ANALYSIS,
+  trialRev: TRIAL_REV,
   features: { mybox: false, signupOpen: false },
 };
 
@@ -42,6 +48,7 @@ export function normalizeConfig(raw: unknown): SiteConfig {
   const link = str(b.link, 300);
   // 입찰 분석 건수가 생기기 전(2026-12-02)에 저장된 설정은 공고 예측 건수도 새 기본값(라이트 50·스탠다드 100)을 쓴다
   const fresh = !!r.pricing && "liteAnalysis" in r.pricing;
+  const trialFresh = Number(r.trialRev) >= TRIAL_REV;
   return {
     banner: {
       on: b.on === true, text: str(b.text, 200), link: /^(https:\/\/|\/)/.test(link) ? link : "", linkLabel: str(b.linkLabel, 30),
@@ -56,8 +63,10 @@ export function normalizeConfig(raw: unknown): SiteConfig {
       liteAnalysis: num(r.pricing?.liteAnalysis, d.pricing.liteAnalysis, 1, 100_000),
       standardAnalysis: num(r.pricing?.standardAnalysis, d.pricing.standardAnalysis, 1, 100_000),
     },
-    trialLimit: num(r.trialLimit, d.trialLimit, 0, 50),
-    trialAnalysis: num(r.trialAnalysis, d.trialAnalysis, 0, 50),
+    // 체험 건수를 5건으로 올리기(2026-12-30) 전에 저장된 설정은 새 기본값을 쓰고, 그 뒤 관리자가 저장한 값은 그대로 따른다
+    trialLimit: trialFresh ? num(r.trialLimit, d.trialLimit, 0, 50) : d.trialLimit,
+    trialAnalysis: trialFresh ? num(r.trialAnalysis, d.trialAnalysis, 0, 50) : d.trialAnalysis,
+    trialRev: TRIAL_REV,
     features: { mybox: r.features?.mybox === true, signupOpen: r.features?.signupOpen === true },
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : undefined,
   };

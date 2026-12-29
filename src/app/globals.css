@@ -7,6 +7,8 @@
   html { -webkit-font-smoothing: antialiased; }
   body { @apply bg-white text-ink font-sans; word-break: keep-all; overflow-wrap: break-word; overflow-x: clip; }
   ::selection { @apply bg-mint-100; }
+  /* 로그인해 둔 브라우저에서 새로고침 직후 회원 정보를 받는 동안 로그인·무료 체험 버튼 자리를 비워 둔다 (layout.tsx authHint) */
+  html[data-auth="1"] .auth-pending { visibility: hidden; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; }
   }

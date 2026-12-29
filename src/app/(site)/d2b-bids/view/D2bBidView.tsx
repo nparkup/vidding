@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import { BidNotFound } from "@/components/BidNotFound";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { D2bBidDetailView } from "@/components/D2bBidDetailView";
-import { d2bPredId, type D2bBidsFile } from "@/lib/d2b";
+import { D2B_HOME, d2bPredId, type D2bBidsFile } from "@/lib/d2b";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { BidViewFallback } from "../../bids/view/BidView";
 
@@ -33,11 +33,5 @@ export function D2bBidView() {
 }
 
 function Message({ text }: { text: string }) {
-  return (
-    <div className="container-x py-20 text-center">
-      <p className="text-3xl font-extrabold tracking-tight">공고를 찾을 수 없습니다.</p>
-      <p className="mt-3 text-ink-500">{text}</p>
-      <Link href="/d2b-bids" className="btn-primary mt-8">국방전자조달 공고 목록으로</Link>
-    </div>
-  );
+  return <BidNotFound text={text} listHref="/d2b-bids" listLabel="국방전자조달 입찰 공고 목록으로" origin={{ href: D2B_HOME, label: "국방전자조달에서 공고 보기" }} />;
 }

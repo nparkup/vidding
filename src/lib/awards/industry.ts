@@ -7,6 +7,8 @@
  */
 import { CATEGORIES, type ServiceCategory } from "../types";
 import { quantile, type AgencyRow } from "./analysis";
+import { agencyCut, cutStats, type CutStats } from "./agencyCut";
+import { ASSESS_MAX } from "./assess";
 import { RECENT_YEARS, STORE_WINNERS, agencySummary, isVagueAgency, recentFrom, topWinners, type AgencySummary } from "./agency";
 
 export interface IndustrySummary extends Omit<AgencySummary, "v"> {
@@ -117,7 +119,13 @@ export interface IndustryPeriodData {
   agencies: [string, number, number][];
   /** agencies 기관마다 낙찰받은 업체 */
   agencyWinners: Record<string, { firms: number; top: FirmStat[] }>;
+  /**
+   * 이 기간으로 다시 센 단독 참가 비율·업무·계약방법별 낙찰률·소재지·추첨 번호·사정율 표본 (발주처 분석 cutStats와 같은 계산, 2026-12-29부터).
+   * 없으면(예전 파일) 화면은 업종 요약(최근 기간) 값을 그 기간 표시로 보여 준다
+   */
+  stats?: IndustryPeriodStats;
 }
+export type IndustryPeriodStats = Pick<CutStats, "single" | "groups" | "extra" | "assess">;
 /** 업종 하나의 기간별 자료 (R2 stats/industry-period/{id}.json.gz). list는 검색용 모든 발주기관 (/industry-period/{id}-{기간}-ag.json) */
 export interface IndustryPeriodFile { v: 1; builtAt: string; name: string; periods: Record<IndustryPeriod, IndustryPeriodData & { list: IndustryAgencyRow[]; firmList?: FirmStat[] }> }
 
@@ -145,6 +153,12 @@ const VAGUE = "\u0000vague";
 /** 업종 하나의 기간별 낙찰 업체·발주기관. rows·ags는 industrySummary와 같다 */
 export function industryPeriods(name: ServiceCategory, rows: AgencyRow[], ags: string[], today: string): IndustryPeriodFile {
   const from4 = recentFrom(today);
+  // 기간별 업무·계약방법·사정율·소재지 통계 (발주처 분석과 같은 계산). 사정율 표본은 화면 최대 수만 남긴다
+  const cut = agencyCut(rows);
+  const statsOf = (period: string): IndustryPeriodStats => {
+    const { single, groups, extra, assess } = cutStats(cut, -1, period, today);
+    return { single: Math.round(single * 1000) / 1000, groups, extra, assess: assess && { ...assess, samples: assess.samples.slice(0, ASSESS_MAX) } };
+  };
   // 연도 → 기관 → 집계, 그리고 최근 RECENT_YEARS년 → 기관 → 집계
   const byYear = new Map<string, Map<string, Acc>>();
   const recent = new Map<string, Acc>();
@@ -181,7 +195,7 @@ export function industryPeriods(name: ServiceCategory, rows: AgencyRow[], ags: s
     for (const [a, v] of sorted.slice(0, AGENCY_TOP)) agencyWinners[a] = { firms: v.w.size, top: topWinners(topFirms(v.w, v.w.size), AGENCY_WINNERS) };
     return {
       period, n, amount: Math.round(amount), firms: firmsAll.size, agencyCount: sorted.length,
-      winners: topWinners(topFirms(firmsAll, firmsAll.size), STORE_WINNERS), agencies, agencyWinners,
+      winners: topWinners(topFirms(firmsAll, firmsAll.size), STORE_WINNERS), agencies, agencyWinners, stats: statsOf(period),
       firmList: topWinners(topFirms(firmsAll, firmsAll.size), FIRM_LIST),
       list: sorted.map(([a, v]) => [a, v.n, Math.round(v.amt), v.w.size, topFirms(v.w, SEARCH_WINNERS)] as IndustryAgencyRow),
     };

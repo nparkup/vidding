@@ -537,7 +537,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (savedCommon?.bid) return savedCommon.bid;
     return bidId ? findBidById(bids, bidId) : undefined;
   }, [bids, bidId, savedCommon]);
-  // 무료 체험: 공개 경쟁 공고를 고르면 1건 차감(이미 분석한 공고는 그대로). 3건을 넘으면 분석을 열지 않는다
+  // 무료 체험: 공개 경쟁 공고를 고르면 1건 차감(이미 분석한 공고는 그대로). 체험 건수를 넘으면 분석을 열지 않는다
   // 저장한 결과를 다시 보는 것은 새로 세지 않는다 (저장 결과를 확인한 뒤에 센다)
   const trialKey = pickedBid && methodProfile(pickedBid).open && savedReady && !savedPred ? `${SRC}:${pickedBid.id}` : null;
   const trial = useUsage(trialKey, pickedBid?.title);
@@ -1226,7 +1226,7 @@ null
     );
   }
 
-  // 무료 체험 3건을 다 쓴 뒤 새 공고를 고른 경우
+  // 무료 체험 건수를 다 쓴 뒤 새 공고를 고른 경우
   if (trialLocked && pickedBid && trial) {
     return (
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
@@ -1310,8 +1310,8 @@ null
               ["평가 기준", "공고 첨부에서 읽은 평가항목·배점과 통과 기준"],
               ["참가자격", "사업자번호로 공고의 업종·지역 제한과 대조"],
               ["예상 평가점수", "항목별 점수와 통과 여부, 점수를 올릴 수 있는 곳"],
-              ["투찰률", "통과 가능한 투찰률과 그 금액, 과거 낙찰자 투찰률"],
-              NURI ? ["지난 개찰 결과", "같은 업무·낙찰방법 누리장터 공고의 개찰 1순위 투찰률과 참가 업체 수"] : D2B ? ["지난 개찰 결과", "같은 기관 국방전자조달 공고의 개찰 1순위 투찰률과 1~3위 업체"] : ["낙찰 결과 분석", "이 공고의 직전 낙찰·같은 사업·비슷한 공고의 낙찰 업체와 경쟁 강도"],
+              ["투찰금액", "통과 가능한 투찰금액과 투찰률, 과거 낙찰자 투찰금액"],
+              NURI ? ["낙찰 결과 분석", "같은 업무·낙찰방법 누리장터 공고의 개찰 1순위 투찰률과 참가 업체 수"] : D2B ? ["낙찰 결과 분석", "같은 기관 국방전자조달 공고의 개찰 1순위 투찰률과 1~3위 업체"] : ["낙찰 결과 분석", "이 공고의 직전 낙찰·같은 사업·비슷한 공고의 낙찰 업체와 경쟁 강도"],
               ["참가 예상 기업", "참가 예상 기업별 예상 평가점수와 투찰금액"],
             ].map(([t, d], n) => (
               <li key={t} className="flex gap-3">
@@ -1578,11 +1578,12 @@ null
       title="한눈에 보기"
       tiles={tiles}
       links={[
-        { href: "#score", label: "항목별 점수" },
-        { href: "#rate", label: "투찰률 조정" },
+        // 화면 순서대로: 2단계 평가표 → 3-1 낙찰 결과 분석 → 3-2 참가 예상 기업 → 3-3 투찰금액 → 예상 평가점수 (네 출처 같은 순서·이름)
         { href: "#sheet", label: "평가표" },
-        { href: "#award", label: PRIV ? "지난 개찰 결과" : "낙찰 결과 분석" },
+        { href: "#award", label: "낙찰 결과 분석" },
         ...(rivalsN ? [{ href: "#rivals", label: "참가 예상 기업" }] : []),
+        { href: "#rate", label: "투찰금액" },
+        { href: "#score", label: "예상 평가점수" },
       ]}
     >
       {/* 점수를 올릴 수 있는 곳: 예상 평가점수 타일 바로 아래, 같은 카드 안에서 보여 준다 (사용자 요청) */}
@@ -1946,9 +1947,9 @@ export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLa
     <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">
       값마다 출처를 표시합니다. <b className="text-mint-700">자동</b>은 공공데이터로 1차로 채운 값, <b className="text-ink">수정됨</b>은 고객이 증빙 서류 기준으로 고친 값, <b className="text-ink">직접 입력</b>은 공공데이터에 없어 고객이 넣는 값, <b className="text-ink">입력 필요</b>는 아직 넣지 않아 그 값을 쓰는 평가 항목을 계산하지 않은 칸입니다.<br />심사에서는 증빙 서류 값이 기준입니다.
     </p>
-    <Num label="업력 (년)" value={blank("years") ? null : co.years} onChange={(v) => set("years", v)} onClear={() => clear("years")} tag={<FactTag auto={auto.years} current={co.years} blank={blank("years")} onReset={(v) => set("years", Number(v))} />} hint={EVIDENCE.years} />
-    <Num label="종업원 수 (명)" value={blank("employees") ? null : co.employees} onChange={(v) => set("employees", v)} onClear={() => clear("employees")} tag={<FactTag auto={auto.employees} current={co.employees} blank={blank("employees")} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
-    <Num label="분야 기술인력 (명)" value={blank("techStaff") ? null : co.techStaff} onChange={(v) => set("techStaff", v)} onClear={() => clear("techStaff")} tag={<FactTag blank={blank("techStaff")} />} hint={EVIDENCE.techStaff} />
+    <Num label="업력 (년)" example="5" value={blank("years") ? null : co.years} onChange={(v) => set("years", v)} onClear={() => clear("years")} tag={<FactTag auto={auto.years} current={co.years} blank={blank("years")} onReset={(v) => set("years", Number(v))} />} hint={EVIDENCE.years} />
+    <Num label="종업원 수 (명)" example="12" value={blank("employees") ? null : co.employees} onChange={(v) => set("employees", v)} onClear={() => clear("employees")} tag={<FactTag auto={auto.employees} current={co.employees} blank={blank("employees")} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
+    <Num label="분야 기술인력 (명)" example="3" value={blank("techStaff") ? null : co.techStaff} onChange={(v) => set("techStaff", v)} onClear={() => clear("techStaff")} tag={<FactTag blank={blank("techStaff")} />} hint={EVIDENCE.techStaff} />
     <div>
       <span className="label flex flex-wrap items-center gap-1.5">{perfLabel ?? (perfAuto ? "직접 추가 실적 (억원)" : "유사 실적 합계 (억원)")} <FactTag /></span>
       <input className="input" inputMode="decimal" placeholder="예: 6.5" value={perfEok} onChange={(e) => { setPerfEok(e.target.value); setManualPerf(Math.round((Number(e.target.value) || 0) * 1e8)); }} />
@@ -2303,11 +2304,11 @@ function Step({ n, title }: { n: number | string; title: string }) {
 }
 
 /** 숫자 칸. value 가 null 이면 아직 넣지 않은 칸(빈 칸), onClear 가 있으면 칸을 비울 때 그 상태로 돌린다 */
-function Num({ label, value, onChange, onClear, hint, tag }: { label: string; value: number | null; onChange: (v: number) => void; onClear?: () => void; hint?: string; tag?: React.ReactNode }) {
+function Num({ label, value, onChange, onClear, hint, tag, example }: { label: string; value: number | null; onChange: (v: number) => void; onClear?: () => void; hint?: string; tag?: React.ReactNode; /** 빈 칸 안내 글자 (예: 5) */ example?: string }) {
   return (
     <div className="min-w-0">
       <span className="label flex flex-wrap items-center gap-1.5">{label}{tag}</span>
-      <input className="input" type="number" min={0} placeholder={value === null ? "증빙 서류 값 입력" : undefined} value={value ?? ""} onChange={(e) => (e.target.value === "" && onClear ? onClear() : onChange(Math.max(0, Number(e.target.value) || 0)))} />
+      <input className="input" type="number" min={0} placeholder={value === null ? (example ? `예: ${example}` : "값 입력") : undefined} value={value ?? ""} onChange={(e) => (e.target.value === "" && onClear ? onClear() : onChange(Math.max(0, Number(e.target.value) || 0)))} />
       {hint && <p className="mt-1 text-xs text-ink-500">{tag ? "증빙: " : ""}{hint}</p>}
     </div>
   );

@@ -6,7 +6,8 @@ import { RETAIN_YEARS, keepFromYmd } from "../retention";
 import { BUILD_WAITS_MS, gatewayTransient, jitter, sleep } from "../net/retry";
 import type { BizType } from "../types";
 import { RegionVotes, regionOfLimits, regionOfTel } from "../regionGuess";
-import { d2bAgencyKey, type D2bAssessRow, type D2bBid, type D2bBidsFile, type D2bContract, type D2bKind, type D2bResult } from "../d2b";
+import { CHANGE_DAYS, diffSnapshots, type ChangeSnapshot, type NoticeChange } from "../noticeChanges";
+import { D2B_HOME, d2bAgencyKey, d2bPredId, type D2bAssessRow, type D2bBid, type D2bBidsFile, type D2bContract, type D2bKind, type D2bResult } from "../d2b";
 
 /**
  * 국방전자조달(D2B) 수집. 공공데이터포털 방위사업청 군수품조달정보 서비스 (2026-12-13부터 다른 공공데이터포털 API와 같은 계정의 인증키 DATA_GO_KR_SERVICE_KEY 하나만 쓴다):
@@ -351,7 +352,59 @@ export async function d2bResults(
   return { results, rankDone, rankFail, left: Math.max(0, todo.length - rankDone), calls };
 }
 
-export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBidsFile; log: string; all: { results: D2bResult[]; contracts: D2bContract[]; agencyRegions: Record<string, string> } }> {
+/* ---------- 정정·취소 ---------- */
+
+/** 국방전자조달 공고 → 비교 항목 */
+function d2bSnap(b: D2bBid): ChangeSnapshot {
+  return { title: b.title, amount: b.base ?? b.budget, closeAt: b.closeAt, openAt: b.openAt, award: b.award, contract: b.contract };
+}
+
+/**
+ * 나라장터·누리장터와 같은 방식: 같은 공고(구분·공고번호·판단/공사번호)의 차수를 모아, 최근 CHANGE_DAYS 안에 올라온
+ * 정정공고·연기공고·취소공고를 바로 앞 차수와 비교한다. 앞 차수는 진행 중 목록과 지난 공고 목록(개찰일 기준 달별 캐시)에서 찾는다.
+ * live 는 지금 진행 중인 공고 (상세 화면 주소를 붙인다)
+ */
+export function d2bChanges(rows: D2bBid[], live: D2bBid[], now = Date.now()): NoticeChange[] {
+  const keyOf = (b: D2bBid) => `${b.kind}|${b.no}|${b.dcsNo ?? b.workNo ?? ""}`;
+  const byKey = new Map<string, Map<number, D2bBid>>();
+  for (const b of rows) {
+    const m = byKey.get(keyOf(b)) ?? byKey.set(keyOf(b), new Map()).get(keyOf(b))!;
+    const ord = Number(b.ord ?? 0) || 0;
+    if (!m.has(ord)) m.set(ord, b);
+  }
+  const liveBy = new Map(live.map((b) => [keyOf(b), b]));
+  const since = now - CHANGE_DAYS * 864e5;
+  const out: NoticeChange[] = [];
+  for (const [key, orders] of byKey) {
+    const ords = [...orders.keys()].sort((a, b) => a - b);
+    for (let i = 0; i < ords.length; i++) {
+      const b = orders.get(ords[i])!;
+      const st = b.state ?? "";
+      const kind = /취소/.test(st) ? "취소" : /정정|연기|변경/.test(st) ? "정정" : null;
+      if (!kind) continue;
+      const at = b.postedAt;
+      if (!at || new Date(at).getTime() < since) continue;
+      const prev = i > 0 ? orders.get(ords[i - 1]) : undefined;
+      const cur = liveBy.get(key);
+      out.push({
+        source: "국방전자조달", no: b.no, ord: b.ord ?? String(ords[i]), prevOrd: prev ? prev.ord ?? String(ords[i - 1]) : undefined, kind, at, title: b.title,
+        agency: b.agency, demandAgency: b.agency,
+        bizType: bizOf(b.kind),
+        category: b.category as NoticeChange["category"],
+        closeAt: b.closeAt,
+        baseAmount: b.base ?? b.budget ?? prev?.base ?? prev?.budget,
+        fields: kind === "정정" && prev ? diffSnapshots(d2bSnap(prev), d2bSnap(b)) : [],
+        href: kind === "정정" && cur ? `/d2b-bids/view?id=${encodeURIComponent(d2bPredId(cur))}` : undefined,
+        detailUrl: D2B_HOME,
+      });
+    }
+  }
+  // 같은 공고의 여러 품목·판단번호 행이 같은 정정을 여러 번 내지 않게 공고번호·차수로 한 번만
+  const seen = new Set<string>();
+  return out.sort((a, b) => b.at.localeCompare(a.at)).filter((c) => { const k = `${c.no}|${c.ord}|${c.kind}`; return !seen.has(k) && !!seen.add(k); });
+}
+
+export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBidsFile; log: string; all: { results: D2bResult[]; contracts: D2bContract[]; agencyRegions: Record<string, string> }; changes: NoticeChange[] }> {
   calls = 0;
   const now = Date.now();
   const today = kstYmd(now);
@@ -370,9 +423,12 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const raw: [Item, "국내" | "시설", boolean][] = [...dom.map((x) => [x, "국내", false] as const), ...fac.map((x) => [x, "시설", false] as const), ...plansD.map((x) => [x, "국내", true] as const), ...plansF.map((x) => [x, "시설", true] as const)].map((t) => [...t]) as [Item, "국내" | "시설", boolean][];
   const byId = new Map<string, D2bBid>();
   let dupG2b = 0, cancelled = 0;
+  /** 정정·취소 비교용: 취소·나라장터 겹침도 포함한 모든 차수 */
+  const allRows: D2bBid[] = [];
   for (const [x, side, plan] of raw) {
     const b = mapNotice(x, side, plan);
     if (!b) continue;
+    if (!(b.g2bNo && g2bIds.has(g2bKey(b.g2bNo)))) allRows.push(b);
     if (/취소/.test(b.state ?? "")) { cancelled++; continue; }
     if (b.g2bNo && g2bIds.has(g2bKey(b.g2bNo))) { dupG2b++; continue; }
     // 같은 공고의 여러 차수는 가장 큰 차수만
@@ -463,11 +519,19 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
 
   const from = months(HISTORY_MONTHS).at(-1)!.from;
   const file: D2bBidsFile = { builtAt: new Date().toISOString(), items, results: resultsOut, contracts: contractsOut, from: `${from.slice(0, 4)}-${from.slice(4, 6)}-${from.slice(6, 8)}`, dupG2b, assess: sa.assess, assessAll: sa.all };
+  // 정정·취소: 진행 중 목록 + 지난 공고 목록(앞 차수 찾기용)
+  let changes: NoticeChange[] = [];
+  try {
+    const past = [...pastD.map((x) => mapNotice(x, "국내", false)), ...pastF.map((x) => mapNotice(x, "시설", false))].filter((b): b is D2bBid => !!b && !(b.g2bNo && g2bIds.has(g2bKey(b.g2bNo))));
+    changes = d2bChanges([...allRows, ...past], items, now);
+  } catch (e) { warn.push(`정정·취소: ${e instanceof Error ? e.message : e}`); }
+  const states = new Map<string, number>();
+  for (const b of allRows) states.set(b.state ?? "(없음)", (states.get(b.state ?? "(없음)") ?? 0) + 1);
   const by = (k: D2bKind) => items.filter((b) => b.kind === k).length;
   const log = `국방전자조달: 진행 중 ${items.length.toLocaleString()}건 (물품 ${by("물품")}, 용역 ${by("용역")}, 시설공사 ${by("시설공사")}, 공개수의 ${by("공개수의")}; 나라장터와 겹쳐 뺀 ${dupG2b}건, 취소 ${cancelled}건), `
-    + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${left.toLocaleString()}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), ${sa.log}, 품목 호출 ${itemCalls}회, 상세 호출 ${detCalls}회(하한율 있는 공고 ${items.filter((b) => b.lowerLimit).length}), 전체 호출 ${calls}회`
+    + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${left.toLocaleString()}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), ${sa.log}, 품목 호출 ${itemCalls}회, 상세 호출 ${detCalls}회(하한율 있는 공고 ${items.filter((b) => b.lowerLimit).length}), 전체 호출 ${calls}회, 정정 ${changes.filter((c) => c.kind === "정정").length}건(앞 차수 비교 ${changes.filter((c) => c.prevOrd).length}건·바뀐 항목 ${changes.filter((c) => c.fields.length).length}건)·취소 ${changes.filter((c) => c.kind === "취소").length}건 [공고 구분 ${[...states].map(([k, n]) => `${k} ${n}`).join(", ")}]`
     + (warn.length ? `\n  국방전자조달 경고: ${warn.join(" / ")}` : "");
-  return { file, log, all: { results, contracts, agencyRegions } };
+  return { file, log, all: { results, contracts, agencyRegions }, changes };
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;

@@ -28,7 +28,7 @@
  * 토큰 서명 키는 Worker 비밀값 MEMBER_SECRET, 없으면 처음 쓸 때 R2 config/auth-key.json 에 무작위로 만들어 둔다 (R2는 공개되지 않는다).
  *
  * 회원 ID: 한 사업자번호의 첫 회원(예전 회원 모두)은 사업자번호 그대로, 같은 번호로 더 가입한 회원은 '사업자번호-8자리'(memberId).
- * 아래 {회원 ID} 파일은 회원마다 따로다. 무료 체험(trial/)도 회원 ID마다 3건 (사용자 결정 2026-11-30).
+ * 아래 {회원 ID} 파일은 회원마다 따로다. 무료 체험(trial/)도 회원 ID마다 체험 건수(기본 5건, 2026-12-30) (사용자 결정 2026-11-30).
  * 첫 회원의 trial/{사업자번호}.json 은 로그인 없이 쓰는 ?trial= 과 같은 파일.
  *
  * R2 저장 위치
@@ -55,6 +55,7 @@ import type { MetricsNs } from "./metrics";
 import { endMemberSessions, endSession, listSessions, MEMBER_IDLE_MS, openSession, sessionAlive } from "./sessions";
 import { weakPassword } from "./pwcheck";
 import { BILLING_RETAIN_YEARS, PRIVACY_VERSION } from "../../src/lib/privacy";
+import { TERMS_VERSION } from "../../src/lib/terms";
 import { pwProblem } from "../../src/lib/password";
 import { cleanBizProfile } from "../../src/lib/bizProfile";
 import { assessKey } from "../../src/lib/awards/assessShard";
@@ -693,7 +694,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     if (linked && (await readJson(bucket, `members/${linked}.json`))) return json({ error: `이 ${PROVIDER_NAME[c.p]} 계정으로 이미 가입되어 있습니다. 간편 로그인으로 로그인해 주세요.` }, 409, noStore);
     const mid = (await readJson(bucket, `members/${bizno}.json`)) ? await newMemberId(bucket, bizno) : bizno;
     if (!(await moveEmail(bucket, mid, undefined, email))) return json({ error: "이 이메일로 이미 가입한 회원이 있습니다. 그 계정으로 로그인한 뒤 마이페이지에서 간편 로그인을 연결해 주세요.", code: "taken" }, 409, noStore);
-    const consent = { privacy: { version: PRIVACY_VERSION, at: nowIso() }, mail: { on: m.agreeMail, at: nowIso() } };
+    const consent = { privacy: { version: PRIVACY_VERSION, at: nowIso() }, ...(body.agreeTerms === true ? { terms: { version: TERMS_VERSION, at: nowIso() } } : {}), mail: { on: m.agreeMail, at: nowIso() } };
     const rec: Rec = { ...(mid !== bizno ? { id: mid } : {}), ...m, consent, joinedAt: nowIso(), joinedVia: c.p, auth: { email, ver: newVer(), setAt: nowIso(), lastLogin: nowIso() } };
     await linkSocial(rec, mid, c);
     await putJson(bucket, `members/${mid}.json`, rec);
@@ -781,7 +782,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     const mid = cur ? await newMemberId(bucket, bizno) : bizno;
     if (!(await moveEmail(bucket, mid, undefined, email))) return json({ error: TAKEN, code: "taken" }, 409, noStore);
     // 동의 이력: 어느 판의 개인정보처리방침에 언제 동의했는지 (선택 동의인 메일 수신도 따로)
-    const consent = { privacy: { version: PRIVACY_VERSION, at: nowIso() }, mail: { on: m.agreeMail, at: nowIso() } };
+    const consent = { privacy: { version: PRIVACY_VERSION, at: nowIso() }, ...(body.agreeTerms === true ? { terms: { version: TERMS_VERSION, at: nowIso() } } : {}), mail: { on: m.agreeMail, at: nowIso() } };
     const rec: Rec = { ...(mid !== bizno ? { id: mid } : {}), ...m, consent, joinedAt: nowIso(), auth: { email, pw: await hashPassword(pw), ver: newVer(), setAt: nowIso(), lastLogin: nowIso() } };
     await putJson(bucket, `members/${mid}.json`, rec);
     return json({ status: "ok", ...(await issue(rec)) }, 200, noStore);

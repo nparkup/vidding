@@ -45,7 +45,8 @@ export function AwardDetailView() {
   const fail = readFail(sp);
   if (fail) return <FailDetail key={`${fail.no}-${fail.ord}`} f={fail} />;
   // 기관 없이 공고번호만: 낙찰 공고 찾기(/awards/find)에서 온 것
-  if (!sp.get("agency")) return <FindDetail key={sp.get("no") ?? ""} no={(sp.get("no") ?? "").replace(/[^0-9A-Za-z-]/g, "")} />;
+  // from=recent: 최근 낙찰 결과 카드의 '낙찰 상세 보기'에서 온 것 (돌아가기를 최근 낙찰 결과로)
+  if (!sp.get("agency")) return <FindDetail key={sp.get("no") ?? ""} no={(sp.get("no") ?? "").replace(/[^0-9A-Za-z-]/g, "")} fromRecent={sp.get("from") === "recent"} />;
   return <AwardDetail sp={sp} />;
 }
 
@@ -57,8 +58,9 @@ function useFindBack() {
 }
 
 /** 낙찰 공고 찾기의 상세: 공고번호로 찾기 색인에서 줄을 받아 낙찰 상세(또는 유찰 상세)로 */
-function FindDetail({ no }: { no: string }) {
-  const back = useFindBack();
+function FindDetail({ no, fromRecent }: { no: string; fromRecent?: boolean }) {
+  const findBack = useFindBack();
+  const back = fromRecent ? { href: "/awards", label: "최근 낙찰 결과로" } : findBack;
   const [r, setR] = useState<FindRow | null | undefined>();
   useEffect(() => {
     const n = asNoticeNo(no);
@@ -72,7 +74,7 @@ function FindDetail({ no }: { no: string }) {
     return (
       <div className="container-x py-10">
         <MemberOnlyNotice what="공고번호로 낙찰 정보 찾기는" className="mb-4" />
-        <p className="card p-6 text-sm text-ink-500">이 공고의 낙찰 정보를 찾지 못했습니다. 낙찰 공고 찾기에서 다시 골라 주세요.</p>
+        <p className="card p-6 text-sm text-ink-500">이 공고의 낙찰 정보를 찾지 못했습니다. {fromRecent ? "낙찰 정보는 매일 아침 모으니, 오늘 낙찰된 공고는 내일 다시 확인해 주세요." : "낙찰 공고 찾기에서 다시 골라 주세요."}</p>
         <Link href={back.href} className="btn-ghost mt-4">{back.label}</Link>
       </div>
     );

@@ -13,6 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnalysisGate, AnalysisUsageIntro } from "./AnalysisGate";
 import { AwardRow, awardViewHref } from "./AgencyExplorer";
+import { ChoiceButtons } from "@/components/ChoiceButtons";
 import { AgencyLogo } from "@/components/AgencyLogo";
 import { METHOD_NAME, type AgencyRow } from "@/lib/awards/analysis";
 import { agencyBackHref } from "@/lib/agencyReturn";
@@ -114,7 +115,7 @@ export function SrcAwardFinder({ src }: { src: OtherSrc }) {
     if (go && found) void search(c);
   };
 
-  if (meta === undefined) return <div className="container-x py-8"><div className="card h-40 animate-pulse" /></div>;
+  if (meta === undefined) return <div className="container-x py-10 text-sm text-ink-400">불러오는 중…</div>;
   if (meta === null) {
     return <div className="container-x py-8"><div className="card p-6 text-sm text-ink-500">{label} 낙찰 공고 검색 자료를 준비하고 있습니다. 다음 사이트 갱신 뒤 다시 들러 주세요.</div></div>;
   }
@@ -142,12 +143,7 @@ export function SrcAwardFinder({ src }: { src: OtherSrc }) {
             {PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           {!noFail && (
-            <div className="inline-flex overflow-hidden rounded-full border border-ink-100 text-sm" role="group" aria-label="결과 구분">
-              {RESULTS.map(([k, l]) => (
-                <button key={k} type="button" onClick={() => set("res", k, true)} aria-pressed={cond.res === k}
-                  className={`px-3.5 py-1.5 font-semibold ${cond.res === k ? "bg-mint text-white" : "bg-white text-ink-500"}`}>{l}</button>
-              ))}
-            </div>
+            <ChoiceButtons label="결과 구분" value={cond.res} onChange={(k) => set("res", k, true)} options={RESULTS} />
           )}
         </div>
       </form>
@@ -194,15 +190,18 @@ export function SrcAwardDetail({ src }: { src: OtherSrc }) {
   const agency = (sp.get("agency") ?? "").replace(/[^0-9a-z]/gi, "");
   const no = (sp.get("no") ?? "").replace(/[^0-9A-Za-z-]/g, "");
   const fromFind = sp.get("from") === "find";
+  // from=recent: 최근 낙찰 결과 카드의 '낙찰 상세 보기'에서 온 것
+  const fromRecent = sp.get("from") === "recent";
   const label = srcLabel(src);
   const [d, setD] = useState<{ name: string; row?: AgencyRow; en?: string[]; lw?: (LastWin | 0)[]; bd?: AptBidLine[]; fail?: [string, string, string, number] } | null | undefined>();
-  const [back, setBack] = useState({ href: fromFind ? `/awards/find?src=${src}` : `/analysis/agency?src=${src}&id=${agency}`, label: fromFind ? "낙찰 공고 찾기로" : "발주처 분석으로" });
+  const [back, setBack] = useState(fromRecent ? { href: `/awards?src=${src}`, label: "최근 낙찰 결과로" } : { href: fromFind ? `/awards/find?src=${src}` : `/analysis/agency?src=${src}&id=${agency}`, label: fromFind ? "낙찰 공고 찾기로" : "발주처 분석으로" });
   useEffect(() => {
+    if (fromRecent) return;
     try {
       if (fromFind) { const v = sessionStorage.getItem(FIND_RETURN); if (v?.startsWith("/awards/find")) setBack((b) => ({ ...b, href: v })); }
       else if (agency) setBack((b) => ({ ...b, href: agencyBackHref(agency).replace("/analysis/agency?", `/analysis/agency?src=${src}&`) }));
     } catch { /* 없으면 첫 화면 */ }
-  }, [fromFind, agency, src]);
+  }, [fromFind, fromRecent, agency, src]);
   useEffect(() => {
     if (!agency || !no) { setD(null); return; }
     let alive = true;

@@ -22,7 +22,7 @@ export function NuriRateCard({ stat, award, biz, from, baseAmount, amountLabel, 
   return (
     <section className="card min-w-0 p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <StepTitle n={step}>지난 개찰 결과</StepTitle>
+        <StepTitle n={step}>낙찰 결과 분석</StepTitle>
         <span className="chip">누리장터 민간낙찰정보{from ? ` · ${from}부터` : ""}</span>
       </div>
       <p className="mt-1 text-sm text-ink-500">누리장터 {biz ?? ""} · {award?.replace("에의한낙찰자결정", "") ?? "낙찰방법"} 공고의 개찰 1순위</p>

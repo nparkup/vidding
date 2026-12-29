@@ -195,11 +195,12 @@ export function CheckoutView() {
             <ul className="mt-3 space-y-1 text-xs leading-relaxed text-ink-500">
               <li>한 번 결제할 때 한 달씩 이용하며 자동으로 다시 결제되지 않습니다.</li>
               <li>{md(pv.end)}이 지나면 무료 체험으로 돌아가고, 그 전에 같은 이용권을 다시 사면 한 달이 이어서 연장됩니다.</li>
+              <li>결제 후 7일 안에 공고 예측·입찰 분석을 한 건도 쓰지 않았다면 전액 환불받을 수 있습니다. 한 건이라도 쓰면 청약 철회가 제한되고, 중도 해지 시 일할 환불은 없습니다.</li>
               <li>결제 영수증은 결제 후 화면과 마이페이지 이용권 구매내역에서 볼 수 있습니다.</li>
             </ul>
             <label className="mt-4 flex cursor-pointer gap-2.5 text-sm">
               <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#2372D9]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-              <span>주문 내용(이용권·이용 기간·금액)을 확인했으며 결제에 동의합니다. 해지·환불은 <Link href="/faq#pricing" className="underline">요금 FAQ</Link> 기준을 따릅니다.</span>
+              <span>주문 내용(이용권·이용 기간·금액)을 확인했으며 결제에 동의합니다. 청약 철회·환불은 <Link href="/terms#a9" target="_blank" className="underline">이용약관 제9조</Link>를 따릅니다.</span>
             </label>
             {info?.ready ? (
               <button type="button" onClick={pay} disabled={!agree || busy || !!info.suspended} className="btn-mint mt-5 w-full disabled:cursor-not-allowed disabled:opacity-50">

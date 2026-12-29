@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BidDetailView, type EndedBid } from "@/components/BidDetailView";
+import { BidNotFound } from "@/components/BidNotFound";
 import { bidNoOf, bidOrdOf, findBidById, g2bBidUrl } from "@/lib/findBid";
 import type { Bid } from "@/lib/types";
 import { useBids } from "@/lib/useBids";
@@ -57,16 +57,9 @@ function useEndedBid(id: string): { bid: Bid; ended: EndedBid } | null | "error"
   return r && r.id === id ? r.v : undefined;
 }
 
-function Message({ text, id, title = "공고를 찾을 수 없습니다." }: { text: string; id?: string; title?: string }) {
+function Message({ text, id, title }: { text: string; id?: string; title?: string }) {
   return (
-    <div className="container-x py-20 text-center">
-      <p className="text-3xl font-extrabold tracking-tight">{title}</p>
-      <p className="mt-3 text-ink-500">{text}</p>
-      <div className="mt-8 flex flex-wrap justify-center gap-2">
-        <Link href="/bids" className="btn-primary">공고 검색으로</Link>
-        {id && /^[A-Za-z0-9]{8,20}/.test(id) && <a href={g2bBidUrl(id)} target="_blank" rel="noreferrer" className="btn-ghost">나라장터에서 공고 보기</a>}
-      </div>
-    </div>
+    <BidNotFound title={title} text={text} listHref="/bids" listLabel="나라장터 입찰 공고 목록으로" origin={{ href: id && /^[A-Za-z0-9]{8,20}/.test(id) ? g2bBidUrl(id) : "https://www.g2b.go.kr", label: "나라장터에서 공고 보기" }} />
   );
 }
 

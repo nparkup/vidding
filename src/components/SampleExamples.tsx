@@ -142,7 +142,7 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
   const box = c("bg-ink text-white", "border border-white/10 bg-white/[0.06] text-white");
   return (
     <Example title="한눈에 보기" bare={bare} dark={dark}>
-      <p className="text-sm font-bold leading-snug">2026년 하수처리장 운영관리 용역</p>
+      <p className="text-sm font-bold leading-snug">OO시 하수처리장 운영관리 용역</p>
       <p className={`mt-0.5 text-xs ${c("text-ink-500", "text-ink-300")}`}>적격심사 · 낙찰하한율 {SAMPLE_LOWER}% · 기초금액 {won(SAMPLE_BASE)}</p>
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className={`min-w-0 rounded-xl p-3.5 ${box}`}>
@@ -160,7 +160,8 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
         {[
           ["이 공고의 직전 낙찰", won(SAMPLE_PRIOR)],
           ["예상 최저 경쟁 투찰금액", won(SAMPLE_LOW)],
-          ["참가 예상 기업", `${SAMPLE_LIKELY.length}곳`],
+          // likely면 아래 왼쪽 큰 숫자로 따로 보여 준다
+          ...(likely ? [] : [["참가 예상 기업", `${SAMPLE_LIKELY.length}곳`]]),
         ].map(([k, v]) => (
           <li key={k} className="flex flex-wrap justify-between gap-x-3 py-2">
             <span className={c("text-ink-500", "text-ink-300")}>{k}</span>
@@ -169,19 +170,26 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
         ))}
       </ul>
       {likely && (
-        <div className={`mt-2 rounded-xl border ${c("border-ink-100", "border-white/10")}`}>
-          <p className={`flex justify-between gap-3 border-b px-3 py-2 text-[11px] font-semibold ${c("border-ink-100 text-ink-400", "border-white/10 text-ink-300")}`}>
-            <span>예상 참가 기업</span>
-            <span>예상 투찰금액</span>
-          </p>
-          <ul className={`divide-y text-sm ${c("divide-ink-100", "divide-white/10")}`}>
-            {SAMPLE_LIKELY.map(([n, a]) => (
-              <li key={n} className="flex flex-wrap justify-between gap-x-3 px-3 py-2">
-                <span className="font-semibold">{n}</span>
-                <span className="font-bold tabular-nums">{won(a)}</span>
-              </li>
-            ))}
-          </ul>
+        // 왼쪽: 참가 예상 기업 수를 크게(사용자 요청 2026-12-29), 오른쪽: 세 곳과 예상 투찰금액. 좁은 화면은 위아래로
+        <div className={`mt-1 grid gap-3 border-t pt-3 sm:grid-cols-[minmax(96px,auto)_1fr] sm:items-stretch ${c("border-ink-100", "border-white/10")}`}>
+          <div className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 sm:flex-col sm:items-start sm:justify-center ${c("bg-ink text-white", "border border-white/10 bg-white/[0.06]")}`}>
+            <p className="text-xs font-semibold text-ink-300">참가 예상 기업</p>
+            <p className="font-extrabold leading-none text-gold"><span className="text-4xl tabular-nums sm:text-5xl">{SAMPLE_LIKELY.length}</span><span className="ml-0.5 text-lg">곳</span></p>
+          </div>
+          <div className={`min-w-0 rounded-xl border ${c("border-ink-100", "border-white/10")}`}>
+            <p className={`flex justify-between gap-3 border-b px-3 py-2 text-[11px] font-semibold ${c("border-ink-100 text-ink-400", "border-white/10 text-ink-300")}`}>
+              <span>예상 참가 기업</span>
+              <span>예상 투찰금액</span>
+            </p>
+            <ul className={`divide-y text-sm ${c("divide-ink-100", "divide-white/10")}`}>
+              {SAMPLE_LIKELY.map(([n, a]) => (
+                <li key={n} className="flex flex-wrap justify-between gap-x-3 px-3 py-2">
+                  <span className="font-semibold">{n}</span>
+                  <span className="font-bold tabular-nums">{won(a)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
     </Example>

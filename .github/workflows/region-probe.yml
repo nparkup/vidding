@@ -12,9 +12,12 @@ jobs:
         run: |
           enc() { python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1"; }
           KE=$(enc "$K")
+          G="https://apis.data.go.kr/1230000/ao/UsrInfoService02"
+          N=$(enc "국립보건연구원")
+          for op in getDminsttInfo02 getDmndInsttInfo02; do echo "=== g $op"; curl -s --retry 3 --retry-all-errors --max-time 60 -w " [HTTP %{http_code}]" "$G/$op?serviceKey=$KE&type=json&numOfRows=2&pageNo=1&dminsttNm=$N" | head -c 2500; echo; done
           D="https://apis.data.go.kr/1690000"
-          echo "=== d2b det"; curl -s --max-time 30 "$D/BidPblancInfoService/getDmstcCmpetBidPblancDetail?serviceKey=$KE&demandYear=2025&orntCode=LMR&dcsNo=49573&pblancNo=LMR0090&pblancOdr=1" | head -c 6000; echo
-          echo "=== d2b fac list"; curl -s --max-time 30 "$D/BidPblancInfoService/getFcltyCmpetBidPblancList?serviceKey=$KE&numOfRows=1&pageNo=1&opengDateBegin=20251201&opengDateEnd=20251207" | head -c 3000; echo
-          echo "=== nuri scs"; curl -s --max-time 30 "https://apis.data.go.kr/1230000/ao/PrvtScsbidInfoService/getPrvtScsbidListSttusServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512072359" | head -c 3000; echo
-          echo "=== nuri open"; curl -s --max-time 30 "https://apis.data.go.kr/1230000/ao/PrvtScsbidInfoService/getPrvtOpengResultListInfoServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512072359" | head -c 3000; echo
-          echo "=== nuri cntrct"; curl -s --max-time 30 "https://apis.data.go.kr/1230000/ao/PrvtCntrctInfoService/getPrvtCntrctInfoListServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512072359" | head -c 3000; echo
+          echo "=== d2b det"; curl -s --retry 3 --retry-all-errors --max-time 60 -w " [HTTP %{http_code}]" "$D/BidPblancInfoService/getDmstcCmpetBidPblancDetail?serviceKey=$KE&demandYear=2025&orntCode=LMR&dcsNo=49573&pblancNo=LMR0090&pblancOdr=1" | head -c 6000; echo
+          echo "=== d2b fac list"; curl -s --retry 3 --retry-all-errors --max-time 60 -w " [HTTP %{http_code}]" "$D/BidPblancInfoService/getFcltyCmpetBidPblancList?serviceKey=$KE&numOfRows=1&pageNo=1&opengDateBegin=20251201&opengDateEnd=20251207" | head -c 3000; echo
+          echo "=== nuri scs"; curl -s --retry 3 --retry-all-errors --max-time 60 -w " [HTTP %{http_code}]" "https://apis.data.go.kr/1230000/ao/PrvtScsbidInfoService/getPrvtScsbidListSttusServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512072359" | head -c 3000; echo
+          echo "=== nuri open"; curl -s --retry 3 --retry-all-errors --max-time 60 -w " [HTTP %{http_code}]" "https://apis.data.go.kr/1230000/ao/PrvtScsbidInfoService/getPrvtOpengResultListInfoServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512072359" | head -c 3000; echo
+          echo "=== nuri cntrct"; curl -s --retry 3 --retry-all-errors --max-time 60 -w " [HTTP %{http_code}]" "https://apis.data.go.kr/1230000/ao/PrvtCntrctInfoService/getPrvtCntrctInfoListServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512072359" | head -c 3000; echo

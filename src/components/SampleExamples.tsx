@@ -118,7 +118,12 @@ export function AtlasExample({ bare = false, trend, dark = false }: { bare?: boo
         {SAMPLE_TOP.map(([n, cnt, a]) => (
           <li key={n} className="flex flex-wrap justify-between gap-x-3 py-2">
             <span className="font-semibold">{n}</span>
-            <span className={`tabular-nums ${c("text-ink-500", "text-ink-300")}`}><span className="whitespace-nowrap">(누적 {cnt}건) 총 {won(a)}</span> <span className="whitespace-nowrap">| 평균 {won(Math.floor(a / cnt))}</span></span>
+            {/* 넓은 화면은 한 줄 '(누적 N건) 총 …원 | 평균 …원', 모바일은 세 줄 (사용자 지정 2026-12-29) */}
+            <span className={`flex flex-col tabular-nums sm:flex-row sm:flex-wrap sm:gap-x-1 ${c("text-ink-500", "text-ink-300")}`}>
+              <span className="whitespace-nowrap">(누적 {cnt}건)</span>
+              <span className="whitespace-nowrap">총 {won(a)}</span>
+              <span className="whitespace-nowrap"><span className="hidden sm:inline">| </span>평균 {won(Math.floor(a / cnt))}</span>
+            </span>
           </li>
         ))}
       </ul>

@@ -5,6 +5,7 @@ import { classify, mapLimit } from "./client";
 import { RETAIN_YEARS, keepFromYmd } from "../retention";
 import { BUILD_WAITS_MS, gatewayTransient, jitter, sleep } from "../net/retry";
 import type { BizType } from "../types";
+import { RegionVotes, regionOfLimits, regionOfTel } from "../regionGuess";
 import { CHANGE_DAYS, diffSnapshots, type ChangeSnapshot, type NoticeChange } from "../noticeChanges";
 import { D2B_HOME, d2bAgencyKey, d2bPredId, type D2bAssessRow, type D2bBid, type D2bBidsFile, type D2bContract, type D2bKind, type D2bResult } from "../d2b";
 
@@ -245,7 +246,7 @@ function mapContract(x: Item, side: "국내" | "시설"): D2bContract | null {
   };
 }
 
-type Detail = Pick<D2bBid, "lowerLimit" | "estPrice" | "assess" | "licenses" | "regions" | "award" | "budget">;
+type Detail = Pick<D2bBid, "lowerLimit" | "estPrice" | "assess" | "licenses" | "regions" | "award" | "budget" | "agencyRg">;
 /** "[1190] 전기안전관리대행사업자, [1234] …" → 이름 목록 */
 const bracketList = (s?: string) => (clean(s) ?? "").split(/,(?=\s*\[)|\s*\/\s*(?=\[)/).map((t) => t.replace(/^\s*\[[^\]]*\]\s*/, "").trim()).filter((t) => t && t !== "~");
 function detailOf(x: Item): Detail {
@@ -259,6 +260,8 @@ function detailOf(x: Item): Detail {
     regions: bracketList(pick(x, "areaLmttList")).slice(0, 20),
     award: clean(pick(x, "sucbidrDecsnMth", "scsbidrDcsnMth", "sucbidrDcsnMth")),
     budget: num(x.budgetAmount),
+    // 담당 전화(chargerCttpc)는 지역번호로 시·도만 남긴다 (발주처 분석 지역)
+    agencyRg: regionOfTel(x.chargerCttpc) ?? "",
   };
 }
 
@@ -401,7 +404,7 @@ export function d2bChanges(rows: D2bBid[], live: D2bBid[], now = Date.now()): No
   return out.sort((a, b) => b.at.localeCompare(a.at)).filter((c) => { const k = `${c.no}|${c.ord}|${c.kind}`; return !seen.has(k) && !!seen.add(k); });
 }
 
-export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBidsFile; log: string; all: { results: D2bResult[]; contracts: D2bContract[] }; changes: NoticeChange[] }> {
+export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBidsFile; log: string; all: { results: D2bResult[]; contracts: D2bContract[]; agencyRegions: Record<string, string> }; changes: NoticeChange[] }> {
   calls = 0;
   const now = Date.now();
   const today = kstYmd(now);
@@ -459,7 +462,8 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   for (const [x, side, plan] of raw) { if (plan) continue; const b = mapNotice(x, side, false); if (b) rawById.set(b.id, x); }
   let detCalls = 0;
   await mapLimit(items.filter((b) => b.kind !== "공개수의"), 6, async (b) => {
-    if (!(b.id in detMemo)) {
+    // 지역(agencyRg)이 생기기 전에 캐시한 상세는 한 번 다시 받는다 (상세 호출 한도 안에서)
+    if (!(b.id in detMemo) || (detMemo[b.id].agencyRg === undefined && Object.keys(detMemo[b.id]).length)) {
       const x = rawById.get(b.id);
       if (!x || detCalls >= DETAIL_BUDGET) return;
       detCalls++;
@@ -472,6 +476,13 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
     }
     Object.assign(b, detMemo[b.id]);
   });
+  // 발주기관 지역: 담당 전화 지역번호(3표)·한 시·도 지역제한(1표). 기관 위치는 잘 안 바뀌어 지난 빌드 값을 이어 쓴다
+  const rgFile = join(CACHE, "agency-region.json");
+  const agencyRegions = readJson<Record<string, string>>(rgFile) ?? {};
+  const votes = new RegionVotes();
+  for (const b of items) { votes.add(b.agency, b.agencyRg || undefined, 3); votes.add(b.agency, regionOfLimits(b.regions), 1); }
+  Object.assign(agencyRegions, votes.toRecord());
+  writeJson(rgFile, agencyRegions);
   const liveIds = new Set(items.map((b) => b.id));
   writeJson(detFile, Object.fromEntries(Object.entries(detMemo).filter(([k]) => liveIds.has(k))));
   writeJson(itemCache, Object.fromEntries(Object.entries(itemMemo).filter(([k]) => liveKeys.has(k))));
@@ -520,7 +531,7 @@ export async function fetchD2bBids(g2bIds: Set<string>): Promise<{ file: D2bBids
   const log = `국방전자조달: 진행 중 ${items.length.toLocaleString()}건 (물품 ${by("물품")}, 용역 ${by("용역")}, 시설공사 ${by("시설공사")}, 공개수의 ${by("공개수의")}; 나라장터와 겹쳐 뺀 ${dupG2b}건, 취소 ${cancelled}건), `
     + `개찰 결과 ${resultsAll.toLocaleString()}건(파일 ${resultsOut.length.toLocaleString()}) (순위 붙은 ${results.filter((r) => r.ranks.length).length.toLocaleString()}건, 이번에 받은 ${rankDone}건·실패 ${rankFail}건, 남은 ${left.toLocaleString()}건), 계약 ${contractsAll.toLocaleString()}건(파일 ${contractsOut.length.toLocaleString()}), ${sa.log}, 품목 호출 ${itemCalls}회, 상세 호출 ${detCalls}회(하한율 있는 공고 ${items.filter((b) => b.lowerLimit).length}), 전체 호출 ${calls}회, 정정 ${changes.filter((c) => c.kind === "정정").length}건(앞 차수 비교 ${changes.filter((c) => c.prevOrd).length}건·바뀐 항목 ${changes.filter((c) => c.fields.length).length}건)·취소 ${changes.filter((c) => c.kind === "취소").length}건 [공고 구분 ${[...states].map(([k, n]) => `${k} ${n}`).join(", ")}]`
     + (warn.length ? `\n  국방전자조달 경고: ${warn.join(" / ")}` : "");
-  return { file, log, all: { results, contracts }, changes };
+  return { file, log, all: { results, contracts, agencyRegions }, changes };
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;

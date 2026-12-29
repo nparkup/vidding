@@ -27,7 +27,7 @@ export interface SaRow {
   /** 발주기관 (공동주택은 단지명) */
   ag: string;
   agId: string;
-  /** 지역 (공동주택) */
+  /** 지역 시·도 (공동주택은 단지 지역, 국방전자조달·누리장터는 발주기관 지역 추정) */
   rg?: string;
   /** 업종 (나라장터 공고 검색과 같은 분류, 공동주택은 K-apt 분야) */
   cat: string;
@@ -321,7 +321,7 @@ export function saShard(id: string): number {
 /** 수요기관 한 곳 (/src-analysis/{src}-ag{n}.json 의 값) */
 export interface SaAgencyPack {
   name: string;
-  /** 지역 (공동주택) */
+  /** 지역 시·도 (공동주택은 단지 지역, 국방전자조달·누리장터는 발주기관 지역 추정) */
   rg?: string;
   /** 낙찰 줄 (나라장터 수요기관 색인 모양, src/lib/awards/analysis.ts AgencyRow) */
   rows: import("./awards/analysis").AgencyRow[];

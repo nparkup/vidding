@@ -57,6 +57,8 @@ export interface D2bBid {
   assess?: [number, number];
   licenses?: string[];
   regions?: string[];
+  /** 공고 담당 부서 전화 지역번호로 본 발주기관 시·도 ("" = 모름). 번호 자체는 저장하지 않는다 */
+  agencyRg?: string;
   /** 품목 (국내 품목명세서 앞 몇 줄) */
   items?: { name: string; qty?: string; unit?: string }[];
 }

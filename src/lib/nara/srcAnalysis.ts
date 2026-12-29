@@ -9,6 +9,7 @@ import type { D2bContract, D2bResult } from "../d2b";
 import type { NuriContract, NuriResult } from "../nuri";
 import type { AptAward, AptEntrants } from "../kapt/client";
 import { APT_REGIONS } from "../apt";
+import { agencyRegion } from "../agencyKind";
 import { corpKey, shortId, statsOf, type AptSaSummary, type SaContract, type SaCorpLite, type SaFile, type SaRank, type SaRow } from "../srcAnalysis";
 
 export interface SrcAnalysisData {
@@ -27,7 +28,8 @@ const EN_MAX = 25;
 /** 계약현황은 나라장터처럼 최근 기간만 */
 const CONTRACT_DAYS = 31;
 
-export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from: string): SaFile {
+/** regions: 발주기관 → 시·도 (발주처 분석 지역, 공고 상세 담당 전화·지역제한으로 추정) */
+export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from: string, regions: Record<string, string> = {}): SaFile {
   const biz = (k: string): BizType => (k === "시설공사" ? "공사" : k === "물품" ? "물품" : "용역");
   const rows: SaRow[] = results.map((r) => {
     const top = r.ranks[0];
@@ -38,6 +40,7 @@ export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from
       t: r.title,
       ag: r.agency,
       agId: shortId(r.agency),
+      rg: agencyRegion(r.agency) ?? regions[r.agency],
       cat: classify(r.title, "", biz(r.kind)),
       d: day(r.openedAt),
       m: r.award || r.contract || undefined,
@@ -58,7 +61,8 @@ export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from
   return { src: "d2b", builtAt: new Date().toISOString(), from, to: rows[0]?.d ?? kstToday(), rows, contracts: cs };
 }
 
-export function nuriAnalysis(results: NuriResult[], contracts: NuriContract[]): SaFile {
+/** regions: 발주기관 → 시·도 (발주처 분석 지역, 공고의 주소·지역제한으로 추정) */
+export function nuriAnalysis(results: NuriResult[], contracts: NuriContract[], regions: Record<string, string> = {}): SaFile {
   const biz = (b?: string): BizType => (b === "공사" ? "공사" : b === "물품" ? "물품" : "용역");
   const seen = new Set<string>();
   const rows: SaRow[] = [];
@@ -75,6 +79,7 @@ export function nuriAnalysis(results: NuriResult[], contracts: NuriContract[]): 
       t: r.title,
       ag: r.agency,
       agId: shortId(r.agency),
+      rg: agencyRegion(r.agency) ?? regions[r.agency],
       cat: classify(r.title, "", biz(r.biz)),
       d: day(r.openedAt),
       m: r.award,

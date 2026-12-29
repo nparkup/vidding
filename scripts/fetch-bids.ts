@@ -17,6 +17,8 @@ import { fetchAttachmentsBulk } from "../src/lib/nara/corp";
 import { extractSheetsForBids, textCacheKey } from "../src/lib/nara/docExtract";
 import { fetchPreSpecFileIndex, preSpecAttachments } from "../src/lib/nara/preSpecFiles";
 import { fetchQualBulk } from "../src/lib/nara/qualification";
+import { agencyRegion } from "../src/lib/agencyKind";
+import { g2bAgencyRegions } from "../src/lib/regionGuess";
 import { applyIndustryLaws, fetchIndustryLaws, writeIndustryCodes, type IndustryLawTable } from "../src/lib/nara/industryLaw";
 import { fetchNuriBids, rateStats as nuriRateStats } from "../src/lib/nara/nuri";
 import { extractNuriSheets } from "../src/lib/nara/nuriSheets";
@@ -373,7 +375,17 @@ async function main() {
   let agencies;
   try {
     agencies = await agencySummariesFromR2(items) ?? undefined;
-    if (agencies) console.log(`발주처 분석: 수요기관 ${Object.keys(agencies).length.toLocaleString()}곳`);
+    if (agencies) {
+      // 지역: 이름에 시·도가 없는 기관(중앙행정기관 소속·대학·공기업 등)도 지역이 나오게, 공고 원본으로 시·도를 추정해 붙인다
+      const rg = g2bAgencyRegions(items, listItems, quals);
+      let named = 0, guessed = 0;
+      for (const [name, s] of Object.entries(agencies)) {
+        const r = agencyRegion(name) ?? rg.best(name);
+        if (agencyRegion(name)) named++; else if (r) guessed++;
+        if (r) s.rg = r;
+      }
+      console.log(`발주처 분석: 수요기관 ${Object.keys(agencies).length.toLocaleString()}곳 (지역: 이름 ${named.toLocaleString()}·공고로 추정 ${guessed.toLocaleString()}·모름 ${(Object.keys(agencies).length - named - guessed).toLocaleString()})`);
+    }
   } catch (e) {
     console.warn("발주처 분석 건너뜀:", e instanceof Error ? e.message : e);
   }
@@ -410,7 +422,7 @@ async function main() {
     let nuriAll = r.all;
     try { const acc = await accumulateNuriResults(nuriBids, r.all); console.log(acc.log); nuriAll = acc.all; } catch (e) { console.warn("누리장터 개찰 누적 건너뜀:", e instanceof Error ? e.message : e); }
     try { srcScore.nuri = nuriScorecard(nuriAll, srcScore.window, nuriRateStats); console.log(srcScoreLog("누리장터", srcScore.nuri)); } catch (e) { console.warn("누리장터 성적표 건너뜀:", e instanceof Error ? e.message : e); }
-    try { srcAnalysis.nuri = nuriAnalysis(nuriAll, r.contracts); console.log(`입찰 분석(누리장터): 개찰 ${srcAnalysis.nuri.rows.length.toLocaleString()}건 (${srcAnalysis.nuri.from}~), 계약 ${srcAnalysis.nuri.contracts.length.toLocaleString()}건`); } catch (e) { console.warn("입찰 분석(누리장터) 건너뜀:", e instanceof Error ? e.message : e); }
+    try { srcAnalysis.nuri = nuriAnalysis(nuriAll, r.contracts, r.agencyRegions); console.log(`입찰 분석(누리장터): 개찰 ${srcAnalysis.nuri.rows.length.toLocaleString()}건 (${srcAnalysis.nuri.from}~), 계약 ${srcAnalysis.nuri.contracts.length.toLocaleString()}건`); } catch (e) { console.warn("입찰 분석(누리장터) 건너뜀:", e instanceof Error ? e.message : e); }
     // 규칙으로 쓸 수 있는 표를 못 읽은 공고는 배점표 판독 입력을 만든다 (나라장터와 같은 /ai-input/{공고번호-차수}.json, 공고번호 체계가 같아 겹치지 않는다)
     const sh = await extractNuriSheets(nuriBids.items, textCache, undefined, (bid, text) => ai.collect(bid, text, undefined), ai.collectVerify);
     nuriDocs = sh.docs;
@@ -428,7 +440,7 @@ async function main() {
     changes.push(...r.changes);
     console.log(r.log);
     try { srcScore.d2b = d2bScorecard(r.all.results, srcScore.window); console.log(srcScoreLog("국방전자조달", srcScore.d2b)); } catch (e) { console.warn("국방전자조달 성적표 건너뜀:", e instanceof Error ? e.message : e); }
-    try { srcAnalysis.d2b = d2bAnalysis(r.all.results, r.all.contracts, r.file.from ?? ""); console.log(`입찰 분석(국방전자조달): 개찰 ${srcAnalysis.d2b.rows.length.toLocaleString()}건, 계약 ${srcAnalysis.d2b.contracts.length.toLocaleString()}건`); } catch (e) { console.warn("입찰 분석(국방전자조달) 건너뜀:", e instanceof Error ? e.message : e); }
+    try { srcAnalysis.d2b = d2bAnalysis(r.all.results, r.all.contracts, r.file.from ?? "", r.all.agencyRegions); console.log(`입찰 분석(국방전자조달): 개찰 ${srcAnalysis.d2b.rows.length.toLocaleString()}건, 계약 ${srcAnalysis.d2b.contracts.length.toLocaleString()}건`); } catch (e) { console.warn("입찰 분석(국방전자조달) 건너뜀:", e instanceof Error ? e.message : e); }
   } catch (e) {
     console.warn("국방전자조달 건너뜀:", e instanceof Error ? e.message : e);
   }

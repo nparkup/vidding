@@ -44,6 +44,7 @@ export type RecentAwardRow = [
   /** 추첨된 예비가격 번호 (1부터), 모르면 [] */ drawn?: number[],
   /** 개찰 비고별 업체 수 [전체, 낙찰하한선 미달, 부적격, 그 밖], 모르면 0 */ notes?: [number, number, number, number] | 0,
   /** 공동주택 응찰 업체별 응찰금액 (K-apt 공개 화면에서 모은 공고만) */ bd?: import("./apt").AptBidLine[],
+  /** 다른 출처(공동주택·국방전자조달·누리장터)의 발주처 id: 낙찰 상세 /awards/view?src=&agency= 주소용 (공동주택은 단지코드) */ aid?: string,
 ];
 
 /** 유찰 공고 한 줄: [공고번호, 차수, 업무, 공고명, 수요기관, 개찰일, 참가업체 수, 유찰 사유(묶음), 개찰 결과 내용 원문, 재입찰 번호] */

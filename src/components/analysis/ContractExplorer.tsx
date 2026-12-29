@@ -29,6 +29,7 @@ export function ContractExplorer() {
   const [biz, setBiz] = useListState("contracts.biz", "");
   const [cat, setCat] = useListState("contracts.cat", "");
   const [min, setMin] = useListState("contracts.min", "");
+  const [max, setMax] = useListState("contracts.max", "");
   const [sort, setSort] = useListState<Sort>("contracts.sort", "new");
   const [limit, setLimit] = useListState("contracts.limit", 50);
 
@@ -46,9 +47,9 @@ export function ContractExplorer() {
     const words = q.trim().split(/\s+/).filter(Boolean);
     const cw = corp.trim();
     const cd = cw.replace(/\D/g, "");
-    const lo = Number(min) * 1e4 || 0;
+    const lo = Number(min) * 1e4 || 0, hi = Number(max) * 1e4 || Infinity;
     const xs = (list ?? []).filter((c) =>
-      (!biz || c.biz === biz) && (!cat || c.category === cat) && c.amount >= lo &&
+      (!biz || c.biz === biz) && (!cat || c.category === cat) && c.amount >= lo && c.amount <= hi &&
       (!cw || c.corps.some((k) => (cd.length === 10 ? k.bizNo === cd : k.name.includes(cw)))) &&
       words.every((w) => `${c.title} ${c.agency} ${c.demand}`.includes(w)));
     const by: Record<Sort, (a: Contract, b: Contract) => number> = {
@@ -57,7 +58,7 @@ export function ContractExplorer() {
       end: (a, b) => (a.end ?? "9").localeCompare(b.end ?? "9"),
     };
     return xs.sort(by[sort]);
-  }, [list, q, corp, biz, cat, min, sort]);
+  }, [list, q, corp, biz, cat, min, max, sort]);
   const total = useMemo(() => shown.reduce((s, c) => s + c.amount, 0), [shown]);
   // 업체로 찾았을 때 그 업체의 계약 요약
   const corpSummary = useMemo(() => {
@@ -91,13 +92,16 @@ export function ContractExplorer() {
             {cats.map((c) => <option key={c}>{c}</option>)}
           </select>
         </label>
-        <div className="col-span-2 flex flex-wrap items-center gap-3 lg:col-span-6">
-          <label className="flex items-center gap-2 text-sm">
-            <span className="shrink-0">금액</span>
-            <input className="input w-28 py-1.5" inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ""))} aria-label="금액 만원 이상" />
-            <span className="shrink-0">만원 이상</span>
-          </label>
-          <SortButtons className="ml-auto" value={sort} onChange={setSort} options={[["new", "최근 계약순"], ["amount", "금액 큰순"], ["end", "계약 끝나는 날 빠른순"]] as const} />
+        <label className="min-w-0">
+          <span className="label">계약금액 (만원 이상)</span>
+          <input className="input" inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ""))} />
+        </label>
+        <label className="min-w-0">
+          <span className="label">계약금액 (만원 이하)</span>
+          <input className="input" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ""))} />
+        </label>
+        <div className="col-span-2 flex flex-wrap items-center gap-2 lg:col-span-6">
+          <SortButtons value={sort} onChange={setSort} options={[["new", "최근 계약순"], ["amount", "금액 큰순"], ["end", "계약 끝나는 날 빠른순"]] as const} />
         </div>
       </div>
       <p className="mt-3 text-sm text-ink-500">
@@ -133,14 +137,15 @@ export function ContractExplorer() {
                 ))}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                {!other && <Link href={contractHref(c.no)} className="btn-mint btn-sm">계약 상세 보기</Link>}
-                <a href={src === "apt" ? aptDetailUrl(c.no) : other ? srcHome[src as OtherSrc] : contractUrl(c)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm text-ink-500">{srcLabel(src)} 원문</a>
+                {!other && <Link href={contractHref(c.no)} className="btn-primary btn-sm">계약 상세 보기</Link>}
+                <a href={src === "apt" ? aptDetailUrl(c.no) : other ? srcHome[src as OtherSrc] : contractUrl(c)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">{srcLabel(src)}에서 보기</a>
               </div>
             </li>
           );
         })}
       </ul>
       {shown.length > limit && <button type="button" onClick={() => setLimit((l) => l + 50)} className="btn-ghost mt-4 w-full">더 보기 ({(shown.length - limit).toLocaleString()}건 남음)</button>}
+      {list && !shown.length && <div className="card mt-3 p-6 text-sm text-ink-500">{list.length ? "조건에 맞는 계약이 없습니다. 금액 조건을 풀거나 검색어를 줄여 보세요." : "계약 자료를 아직 만들지 못했습니다. 다음 사이트 갱신(영업일 06:40·11:40·16:40) 뒤에 다시 확인해 주세요."}</div>}
       {other ? <p className="mt-6 text-xs leading-relaxed text-ink-400">{SRC_NOTE[src as OtherSrc]}<br />업체 이름을 누르면 그 업체의 계약만 모아 봅니다.</p> : <p className="mt-6 text-xs leading-relaxed text-ink-400">
         나라장터 계약정보에서 최근 2주 동안 등록된 일반·제한·지명경쟁 계약입니다.<br />수의계약은 뺐습니다.<br />장기계속계약은 이번 차수 금액을 계약금액으로 보여 줍니다.<br />업체 이름을 누르면 그 업체의 계약만 모아 봅니다.
       </p>}

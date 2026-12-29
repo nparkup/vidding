@@ -3,6 +3,7 @@
 import { AptBidList } from "./AptBidList";
 import Link from "next/link";
 import { AnalysisUsageIntro } from "./AnalysisGate";
+import { awardViewHref } from "./AgencyExplorer";
 import { useEffect, useMemo, useState } from "react";
 import { AwardsCharts } from "@/components/analysis/AwardsCharts";
 import { won } from "@/lib/format";
@@ -10,6 +11,7 @@ import { failHref } from "@/lib/awards/failLink";
 import { assessRate, methodGroup, priceRatio, type RecentAwardRow, type RecentAwardsFile, type RecentFailRow } from "@/lib/recentAwards";
 import { useListState, hasListState, useRestored } from "@/lib/useListState";
 import { SortButtons } from "@/components/SortButtons";
+import { ChoiceButtons } from "@/components/ChoiceButtons";
 import { useAnalysisSrc } from "./SourcePicker";
 import { isOther, srcHome, srcJson, srcLabel, type OtherSrc } from "@/lib/srcFiles";
 import { aptDetailUrl } from "@/lib/apt";
@@ -124,7 +126,7 @@ export function RecentAwardsExplorer() {
         <label className="min-w-0">
           <span className="label">업무</span>
           <select className="input" value={biz} onChange={(e) => setBiz(e.target.value)}>
-            <option value="">전체</option><option>공사</option><option>용역</option><option>물품</option>{!other && <option>외자</option>}
+            <option value="">전체</option><option>용역</option><option>공사</option><option>물품</option>{!other && <option>외자</option>}
           </select>
         </label>
         <label className="min-w-0">
@@ -143,12 +145,7 @@ export function RecentAwardsExplorer() {
         </label>
         <div className="col-span-2 flex flex-wrap items-center gap-2 lg:col-span-6">
           {data.fails && (
-            <div className="inline-flex overflow-hidden rounded-full border border-ink-100 text-sm" role="group" aria-label="결과 구분">
-              {([["award", "낙찰"], ["fail", "유찰"]] as const).map(([k, label]) => (
-                <button key={k} type="button" onClick={() => setView(k)} aria-pressed={view === k}
-                  className={`px-3.5 py-1.5 font-semibold ${view === k ? "bg-mint text-white" : "bg-white text-ink-500"}`}>{label}</button>
-              ))}
-            </div>
+            <ChoiceButtons label="결과 구분" value={view} onChange={setView} options={[["award", "낙찰"], ["fail", "유찰"]] as const} />
           )}
           {view === "award" && <>
           <select className="input w-auto py-1.5 text-sm" value={method} onChange={(e) => setMethod(e.target.value)} aria-label="계약방법">
@@ -275,7 +272,10 @@ function FailList({ src, rows, reasons, limit, more, opened, total, from, to }: 
 
 function AwardCard({ r, src }: { r: RecentAwardRow; src: Src }) {
   const other = isOther(src);
-  const [no, ord, biz, title, agency, date, bidders, winner, bizno, amount, rate, base, plnprc, method, lwlt, top, wrg, basis, prices, drawn, notes, bd] = r;
+  const [no, ord, biz, title, agency, date, bidders, winner, bizno, amount, rate, base, plnprc, method, lwlt, top, wrg, basis, prices, drawn, notes, bd, aid] = r;
+  // 낙찰 상세: 나라장터는 공고번호로(낙찰 공고 찾기 색인), 다른 출처는 발주처 id가 있을 때만
+  const full = `${no}${ord ? `-${ord}` : ""}`;
+  const detail = other ? (aid ? `${awardViewHref(src, aid, full)}&from=recent` : "") : `/awards/view?no=${encodeURIComponent(no)}&from=recent`;
   const ranked = top.filter((x) => x[0] > 0);
   const unranked = top.filter((x) => x[0] === 0);
   const scored = top.some((x) => (x[7] ?? 0) > 0 || (x[8] ?? 0) > 0);
@@ -298,7 +298,7 @@ function AwardCard({ r, src }: { r: RecentAwardRow; src: Src }) {
         <span className="chip">낙찰 {date}</span>
         {basis && <span className="chip">적격심사 기준 {basis}</span>}
       </div>
-      <h3 className="mt-2 font-bold leading-snug">{title}</h3>
+      <h3 className="mt-2 font-bold leading-snug">{detail ? <Link href={detail} className="hover:text-mint-700">{title}</Link> : title}</h3>
       <p className="mt-1 text-sm text-ink-500">{agency} · 공고번호 {no}{ord ? `-${ord}` : ""}</p>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
         {cells.map(([k, v, sub]) => (
@@ -353,6 +353,7 @@ function AwardCard({ r, src }: { r: RecentAwardRow; src: Src }) {
       </div>
       {prices && prices.length > 0 && <PriceDraw prices={prices} drawn={drawn ?? []} base={base} />}
       <div className="mt-3 flex flex-wrap gap-2">
+        {detail && <Link href={detail} className="btn-primary btn-sm">낙찰 상세 보기</Link>}
         {bizno && <Link href={other ? `/analysis/rival?src=${src}&cid=${bizno}` : `/analysis/rival?bizno=${bizno}`} className="btn-ghost btn-sm">이 업체 투찰 성향</Link>}
         <a href={src === "apt" ? aptDetailUrl(no) : other ? srcHome[src as OtherSrc] : g2bUrl(no, ord)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">{srcLabel(src)}에서 보기</a>
       </div>

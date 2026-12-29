@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import { BidNotFound } from "@/components/BidNotFound";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AptBidDetailView } from "@/components/AptBidDetailView";
-import type { AptBidsFile } from "@/lib/apt";
+import { aptDetailUrl, type AptBidsFile } from "@/lib/apt";
 import { loadSiteJson } from "@/lib/useSiteJson";
 import { BidViewFallback } from "../../bids/view/BidView";
 
@@ -25,18 +25,12 @@ export function AptBidView() {
     if (bid) document.title = `${bid.title} 공동주택 입찰공고 | 비드매트릭스`;
   }, [bid]);
 
-  if (error) return <Message text="공고를 불러오지 못했습니다. 잠시 후 새로고침해 주세요." />;
+  if (error) return <Message no={no} text="공고를 불러오지 못했습니다. 잠시 후 새로고침해 주세요." />;
   if (!data) return <BidViewFallback />;
-  if (!bid) return <Message text="마감되었거나 취소된 공고일 수 있습니다." />;
+  if (!bid) return <Message no={no} text="마감되었거나 취소된 공고일 수 있습니다." />;
   return <AptBidDetailView bid={bid} pricing={data.pricing} />;
 }
 
-function Message({ text }: { text: string }) {
-  return (
-    <div className="container-x py-20 text-center">
-      <p className="text-3xl font-extrabold tracking-tight">공고를 찾을 수 없습니다.</p>
-      <p className="mt-3 text-ink-500">{text}</p>
-      <Link href="/apt-bids" className="btn-primary mt-8">공동주택 입찰공고 목록으로</Link>
-    </div>
-  );
+function Message({ text, no }: { text: string; no: string }) {
+  return <BidNotFound text={text} listHref="/apt-bids" listLabel="공동주택 입찰 공고 목록으로" origin={{ href: no ? aptDetailUrl(no) : "https://www.k-apt.go.kr", label: "K-apt에서 공고 보기" }} />;
 }

@@ -16,6 +16,7 @@ import { closedLabel } from "@/lib/bidMethod";
 import { EXCLUDE_CLOSED_LABEL } from "@/lib/openBid";
 import type { ListVerdict } from "@/lib/listEligibility";
 import { SortButtons } from "@/components/SortButtons";
+import { MORE_STEP, MoreButton } from "@/components/MoreButton";
 import { useListState } from "@/lib/useListState";
 
 /**
@@ -27,7 +28,7 @@ export interface BidPicker {
   onPick: (b: Bid) => void;
 }
 
-const PAGE = 50;
+const PAGE = MORE_STEP;
 
 /** 정렬 기준. 기본은 최신 공고순, 적합도순은 내 조건(면허)을 넣었을 때만 고를 수 있다 */
 const SORTS = [
@@ -219,11 +220,7 @@ function Explorer({ bids: allBids, picker, hrefOf }: { bids: Bid[]; picker?: Bid
           })}
         {(shown ?? list).length === 0 && <div className="card p-10 text-center text-ink-500">{picker && !bids.length ? "조회한 기업이 참가할 수 있는 마감 전 공고가 없습니다." : "검색 조건에 맞는 공고가 없습니다."}</div>}
       </div>
-      {(shown ?? list).length > limit && (
-        <button type="button" onClick={() => setLimit(limit + PAGE)} className="btn-ghost mt-4 w-full">
-          더 보기 ({limit.toLocaleString()} / {(shown ?? list).length.toLocaleString()}건)
-        </button>
-      )}
+      <MoreButton shown={limit} total={(shown ?? list).length} onMore={() => setLimit(limit + PAGE)} />
     </>
   );
 }

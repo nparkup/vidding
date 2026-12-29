@@ -71,6 +71,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
     if (!s("company")) { setMsg("사업자명을 입력해 주세요."); return; }
     const bizno = normalizeBizno(s("bizno"));
     if (!validBizno(bizno)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
+    if (!f.get("agreeTerms")) { setMsg("이용약관에 동의해 주세요."); return; }
     if (!f.get("agreePrivacy")) { setMsg("개인정보 수집·이용에 동의해 주세요."); return; }
     const password = String(f.get("password") ?? "");
     if (SIGNUP_API) {
@@ -90,7 +91,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
     const body = {
       company: s("company"), bizno, name: s("contactName"), email: s("email"), phone: s("phone"),
       licenses, regions, size: s("size"), keywords: s("keywords"),
-      agreePrivacy: true, agreeMail: !!f.get("agreeMail"), plan: plan ?? "",
+      agreeTerms: true, agreePrivacy: true, agreeMail: !!f.get("agreeMail"), plan: plan ?? "",
     };
     let status: Done["status"] = "local";
     let hasPassword: boolean | undefined;
@@ -260,6 +261,10 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
 
           <fieldset className={section}>
             <legend className="sr-only">약관 동의</legend>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="agreeTerms" value="1" required className="mt-1" />
+              <span><b>[필수]</b> <Link href="/terms" target="_blank" className="font-semibold text-mint-600 underline">이용약관</Link>에 동의합니다.</span>
+            </label>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" name="agreePrivacy" value="1" required className="mt-1" />
               <span><b>[필수]</b> 개인정보 수집·이용에 동의합니다.</span>

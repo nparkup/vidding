@@ -34,13 +34,14 @@ export function SocialSignupForm({ code, prof, onDone, onCancel }: { code: strin
     const bizno = normalizeBizno(v("bizno"));
     if (!v("company")) { setMsg("사업자명을 입력해 주세요."); return; }
     if (!validBizno(bizno)) { setMsg("올바른 사업자등록번호가 아닙니다. 숫자 10자리를 다시 확인해 주세요."); return; }
+    if (!f.get("agreeTerms")) { setMsg("이용약관에 동의해 주세요."); return; }
     if (!f.get("agreePrivacy")) { setMsg("개인정보 수집·이용에 동의해 주세요."); return; }
     setMsg("");
     setBusy(true);
     try {
       const r = await accountCall<Session>("oauth-signup", {
         code, company: v("company"), bizno, name: v("contactName"), phone: v("phone"), email: v("email"),
-        agreePrivacy: true, agreeMail: !!f.get("agreeMail"),
+        agreeTerms: true, agreePrivacy: true, agreeMail: !!f.get("agreeMail"),
         ...(adminTest ? { adminToken: savedAdminToken() } : {}),
       });
       onDone(r);
@@ -69,6 +70,10 @@ export function SocialSignupForm({ code, prof, onDone, onCancel }: { code: strin
       <p className="text-xs text-ink-400">무료 체험 3건은 사업자등록번호 하나에 한 번 드립니다.</p>
       <fieldset className="space-y-4 border-t border-ink-100 pt-5">
         <legend className="sr-only">약관 동의</legend>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="agreeTerms" value="1" required className="mt-1" />
+          <span><b>[필수]</b> <Link href="/terms" target="_blank" className="font-semibold text-mint-600 underline">이용약관</Link>에 동의합니다.</span>
+        </label>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="agreePrivacy" value="1" required className="mt-1" />
           <span><b>[필수]</b> 개인정보 수집·이용에 동의합니다.</span>

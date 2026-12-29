@@ -9,6 +9,7 @@ import { SignupCompanyFields } from "@/components/account/SignupCompanyFields";
 import { ProviderMark } from "@/components/account/SocialButtons";
 import { SignupClosed } from "@/components/account/SignupClosed";
 import { useSiteConfig } from "@/lib/siteConfig";
+import { TrialN } from "@/components/Cfg";
 import { savedAdminToken, useIsAdmin } from "@/lib/adminSession";
 
 export interface SocialProfileView { provider: Provider; email: string; name: string; phone: string }
@@ -67,7 +68,7 @@ export function SocialSignupForm({ code, prof, onDone, onCancel }: { code: strin
         <div><label className="label" htmlFor="phone">연락처 *</label><input id="phone" name="phone" required maxLength={30} className="input" defaultValue={prof.phone} placeholder="010-0000-0000" /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="email">이메일 * <span className="font-normal text-ink-300">(안내 메일을 받을 주소)</span></label><input id="email" name="email" type="email" required maxLength={120} className="input" defaultValue={prof.email} /></div>
       </div>
-      <p className="text-xs text-ink-400">무료 체험 3건은 사업자등록번호 하나에 한 번 드립니다.</p>
+      <p className="text-xs text-ink-400">무료 체험 <TrialN />건은 사업자등록번호 하나에 한 번 드립니다.</p>
       <fieldset className="space-y-4 border-t border-ink-100 pt-5">
         <legend className="sr-only">약관 동의</legend>
         <label className="flex items-start gap-2 text-sm">

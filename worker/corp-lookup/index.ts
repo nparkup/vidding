@@ -625,7 +625,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       return json(c, 200, { "Cache-Control": "public, max-age=60" });
     }
     if (sp.has("trial")) {
-      // 무료 체험 사용 공고 (src/lib/trial.ts): 사업자번호마다 처음 분석한 공고 3건까지만 남긴다. 저장 값은 공고 키와 시각뿐
+      // 무료 체험 사용 공고 (src/lib/trial.ts): 사업자번호마다 처음 분석한 공고를 체험 건수까지만 남긴다. 저장 값은 공고 키와 시각뿐
       const bizno = sp.get("trial") ?? "";
       let TRIAL_LIMIT = (await readSiteConfig(env.AWARDS)).trialLimit;
       const keys = (sp.get("bids") ?? "").split(",").filter((k) => /^(nara|apt|nuri|d2b):[A-Za-z0-9._-]{1,60}$/.test(k)).slice(0, 6);

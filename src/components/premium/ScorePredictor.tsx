@@ -537,7 +537,7 @@ export function ScorePredictor({ source = "nara", flow }: { source?: "nara" | "n
     if (savedCommon?.bid) return savedCommon.bid;
     return bidId ? findBidById(bids, bidId) : undefined;
   }, [bids, bidId, savedCommon]);
-  // 무료 체험: 공개 경쟁 공고를 고르면 1건 차감(이미 분석한 공고는 그대로). 3건을 넘으면 분석을 열지 않는다
+  // 무료 체험: 공개 경쟁 공고를 고르면 1건 차감(이미 분석한 공고는 그대로). 체험 건수를 넘으면 분석을 열지 않는다
   // 저장한 결과를 다시 보는 것은 새로 세지 않는다 (저장 결과를 확인한 뒤에 센다)
   const trialKey = pickedBid && methodProfile(pickedBid).open && savedReady && !savedPred ? `${SRC}:${pickedBid.id}` : null;
   const trial = useUsage(trialKey, pickedBid?.title);
@@ -1226,7 +1226,7 @@ null
     );
   }
 
-  // 무료 체험 3건을 다 쓴 뒤 새 공고를 고른 경우
+  // 무료 체험 건수를 다 쓴 뒤 새 공고를 고른 경우
   if (trialLocked && pickedBid && trial) {
     return (
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">

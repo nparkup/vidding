@@ -539,8 +539,17 @@ function writeJsonStream(file: string, value: unknown, depth = 2) {
   }
 }
 
+/** 공공데이터포털 쪽 일시 장애로 보이는 실패 (오류 안내 화면 HTML·연결 끊김·5xx·게이트웨이 일시 오류). 키 오류·하루 한도 같은 영구 오류는 아니다 */
+function portalOutage(e: unknown): boolean {
+  if ((e as { fatal?: boolean })?.fatal) return false;
+  const msg = `${e instanceof Error ? e.message : e} ${(e as { cause?: { code?: string } })?.cause?.code ?? ""}`;
+  return /응답 파싱 실패|fetch failed|UND_ERR|ECONNRESET|ETIMEDOUT|HTTP 5\d\d|게이트웨이 오류|aborted|timeout/i.test(msg);
+}
+
 main().then(() => flushApiCounts("pages-build"), async (e) => {
   console.error("공고 수집 실패:", e instanceof Error ? e.message : e);
+  // 포털이 오류 화면을 돌려주거나 연결이 끊겨 실패하면, 워크플로가 몇 분 쉬었다 새 러너로 다시 돌린다 (pages.yml outage)
+  if (portalOutage(e) && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "outage=1\n");
   await flushApiCounts("pages-build");
   process.exit(1);
 });

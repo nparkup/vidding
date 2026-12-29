@@ -68,6 +68,8 @@ export function SiteHeader() {
   const company = acc.status === "in" ? acc.company : "";
   const router = useRouter();
   const loggedIn = acc.status === "in";
+  /** 회원 정보를 받는 중이면 로그인·무료 체험 버튼을 로그인해 둔 브라우저에선 감춰 둔다 (layout.tsx authHint, globals.css .auth-pending) */
+  const pending = acc.status === "loading" ? " auth-pending" : "";
   const nav = NAV.map((e) => ("items" in e ? { ...e, items: e.items.filter((i) => !i.mybox || myboxOn) } : e));
   const path = clean(usePathname() || "/");
   const [open, setOpen] = useState<string | null>(null);
@@ -201,10 +203,10 @@ export function SiteHeader() {
             </>
           ) : (
             <>
-              <Link href="/login" className="hidden whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold text-ink-500 transition hover:text-ink sm:inline-block">
+              <Link href="/login" className={`hidden whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold text-ink-500 transition hover:text-ink sm:inline-block${pending}`}>
                 로그인
               </Link>
-              <Link href="/apply" className="btn-mint btn-sm whitespace-nowrap sm:px-4">
+              <Link href="/apply" className={`btn-mint btn-sm whitespace-nowrap sm:px-4${pending}`}>
                 무료 체험
               </Link>
             </>
@@ -244,7 +246,7 @@ export function SiteHeader() {
                 </button>
               </div>
             ) : (
-              <Link href="/login" className="flex items-center justify-between rounded-xl bg-paper px-4 py-3 text-[15px] font-bold text-ink">
+              <Link href="/login" className={`flex items-center justify-between rounded-xl bg-paper px-4 py-3 text-[15px] font-bold text-ink${pending}`}>
                 <span>로그인</span>
                 <span className="min-w-0 truncate pl-3 text-xs font-medium text-ink-400">이메일 또는 사업자등록번호</span>
               </Link>

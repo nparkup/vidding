@@ -381,7 +381,8 @@ function plan(today: Date): { jobs: Job[]; awardWeeks: string[]; leadWeeks: stri
   return { jobs, awardWeeks, leadWeeks };
 }
 
-async function collect(jobs: Job[]): Promise<{ done: number; stopped?: string }> {
+async function collect(jobs: Job[]): Promise<{ done: number; stopped?: string; skipped: Job[] }> {
+  const skipped: Job[] = [];
   let next = 0;
   let done = 0;
   let stopped: string | undefined;
@@ -403,12 +404,13 @@ async function collect(jobs: Job[]): Promise<{ done: number; stopped?: string }>
         if (e instanceof QuotaStop) { stopped = e.message; break; }
         if ((e as { fatal?: boolean }).fatal) { stopped = (e as Error).message; break; }
         console.warn(`  건너뜀 ${j.key}: ${(e as Error).message}`);
+        skipped.push(j);
       }
       if (Date.now() - lastSave > 5 * 60_000) { lastSave = Date.now(); await saveManifest().catch(() => undefined); }
       await sleep(GAP_MS);
     }
   }));
-  return { done, stopped };
+  return { done, stopped, skipped };
 }
 
 /* ---------- 개찰 순위 1~5위 ---------- */
@@ -1878,6 +1880,15 @@ async function main() {
   try {
     const r = await collect(jobs);
     stopped = r.stopped;
+    // 공공데이터포털 일시 장애(오류 안내 화면·연결 끊김)로 건너뛴 파일은 5분 쉬었다 한 번 더 받는다 (2026-12-29: 14회 중 2회가 이번 주 파일을 모두 건너뛰고도 성공으로 끝남)
+    if (!stopped && r.skipped.length && Date.now() - started + 10 * 60_000 < MAX_MS) {
+      console.log(`건너뛴 ${r.skipped.length}개: 5분 뒤 다시 받기`);
+      await sleep(5 * 60_000);
+      const again = await collect(r.skipped);
+      stopped = again.stopped;
+      r.done += again.done;
+      if (again.skipped.length) console.warn(`다시 받기에도 못 받은 ${again.skipped.length}개는 다음 실행에서 받습니다`);
+    }
     console.log(`이번 실행: ${r.done}/${jobs.length}개 받음, 호출 ${calls}회${stopped ? `, 중단: ${stopped}` : ""}`);
   } finally {
     await saveManifest();

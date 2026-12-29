@@ -5,7 +5,7 @@
  * 조회 파라미터는 inqryDiv=1 + inqryBgnDt/inqryEndDt(YYYYMMDDHHmm). 필드 이름은 2026-11-20 실제 응답(용역·공사·물품)으로 확인했다.
  * 하루치가 수천 건(대부분 수의계약)이라, 지난 날짜는 .cache/contracts 에 두고 다음 빌드는 최근 이틀만 다시 받는다.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, classify, mapLimit, recentDays } from "./client";
 import type { BizType } from "../types";
@@ -129,15 +129,27 @@ export async function fetchContracts(days = CONTRACT_DAYS, now = new Date()): Pr
   mkdirSync(CACHE, { recursive: true });
   const fresh = new Set(recentDays(2, now));
   const jobs = recentDays(days, now).flatMap((d) => OPS.map(([op, biz]) => ({ d, op, biz })));
+  let failed = 0, failedLast = 0;
   const rows = await mapLimit(jobs, 4, async ({ d, op, biz }) => {
     const file = join(CACHE, `v${CACHE_VER}-${d}-${op}.json`);
     if (!fresh.has(d) && existsSync(file)) {
       try { return JSON.parse(readFileSync(file, "utf8")) as Contract[]; } catch { /* 깨진 캐시는 다시 받는다 */ }
     }
+    // 오늘·어제는 매번 새로 받되, 받은 결과를 last- 파일로 남겨 두고 포털 장애로 못 받은 때 그 결과를 쓴다 (빈 목록으로 줄어들지 않게)
+    const last = join(CACHE, `last-v${CACHE_VER}-${d}-${op}.json`);
     const got = await fetchDay(d, op, biz);
-    if (got && !fresh.has(d)) writeFileSync(file, JSON.stringify(got));
+    if (got) writeFileSync(fresh.has(d) ? last : file, JSON.stringify(got));
+    else if (existsSync(last)) {
+      try { failedLast++; return JSON.parse(readFileSync(last, "utf8")) as Contract[]; } catch { /* 깨진 파일은 버린다 */ }
+    } else failed++;
     return got ?? [];
   });
+  if (failedLast || failed) console.warn(`계약현황: 포털 장애로 못 받은 날·업무 ${failedLast + failed}개 (직전 결과로 채움 ${failedLast}개)`);
+  // 지난 last- 파일 정리 (오늘·어제 것만 남긴다)
+  for (const f of readdirSync(CACHE)) {
+    const m = /^last-v\d+-(\d{8})-/.exec(f);
+    if (m && !fresh.has(m[1])) rmSync(join(CACHE, f), { force: true });
+  }
   // 기간 안에 맺은 계약만 (오래전 계약의 변경 등록과 앞날짜 계약일은 뺀다). 같은 계약번호는 나중 등록분 하나만
   const dash = (d: string) => d.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3");
   const from = dash(recentDays(days, now).at(-1)!), to = dash(recentDays(1, now)[0]);

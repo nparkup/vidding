@@ -19,6 +19,12 @@ const SRC_NOTE: Record<OtherSrc, string> = {
 
 type Sort = "new" | "amount" | "end";
 
+/** 업무·분야·계약방법 칩: 같은 글자는 한 번만 */
+function chips(c: Contract): string[] {
+  const xs = [c.div && c.div !== c.biz ? `${c.biz} · ${c.div}` : c.biz, c.category, c.method, c.kind && c.kind !== "신규" ? c.kind : ""];
+  return [...new Set(xs.filter((x): x is string => !!x))];
+}
+
 /** 계약현황: 최근 2주 나라장터 경쟁 계약을 기관·업체·사업자번호로 찾는다 */
 export function ContractExplorer() {
   const src = useAnalysisSrc();
@@ -100,7 +106,7 @@ export function ContractExplorer() {
           <span className="label">계약금액 (만원 이하)</span>
           <input className="input" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ""))} />
         </label>
-        <div className="col-span-2 flex flex-wrap items-center gap-2 lg:col-span-6">
+        <div className="col-span-2 flex flex-wrap items-end gap-2 lg:col-span-4 lg:self-end lg:pb-1">
           <SortButtons value={sort} onChange={setSort} options={[["new", "최근 계약순"], ["amount", "금액 큰순"], ["end", "계약 끝나는 날 빠른순"]] as const} />
         </div>
       </div>
@@ -115,30 +121,29 @@ export function ContractExplorer() {
         {shown.slice(0, limit).map((c) => {
           const end = c.end;
           return (
-            <li key={c.no} className="card p-4 sm:p-5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="chip border-ink bg-ink text-white">계약 {c.date}</span>
-                <span className="chip">{c.biz}{c.div && c.div !== c.biz ? ` · ${c.div}` : ""}</span>
-                <span className="chip">{c.category}</span>
-                <span className="chip">{c.method}</span>
-                {c.kind && c.kind !== "신규" && <span className="chip">{c.kind}</span>}
-                {c.corps.length > 1 && <span className="chip">공동수급 {c.corps.length}개사</span>}
+            <li key={c.no} className="card grid min-w-0 grid-cols-1 gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-5 sm:p-5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="chip border-ink bg-ink text-white">계약 {c.date}</span>
+                  {chips(c).map((x) => <span key={x} className="chip">{x}</span>)}
+                  {c.corps.length > 1 && <span className="chip">공동수급 {c.corps.length}개사</span>}
+                </div>
+                <h3 className="mt-2 font-bold leading-snug [overflow-wrap:anywhere]">{other ? c.title : <Link href={contractHref(c.no)} className="hover:text-mint-700">{c.title}</Link>}</h3>
+                <p className="mt-1 text-sm text-ink-500 [overflow-wrap:anywhere]">
+                  {[c.demand === c.agency ? c.demand : `${c.demand} (계약 ${c.agency})`, `계약금액 ${won(c.amount)}`, c.total && c.total !== c.amount ? `총 ${won(c.total)}` : "", end ? `계약 끝 ${end}` : c.period ? `기간 ${c.period}` : ""].filter(Boolean).join(" · ")}
+                </p>
+                <p className="mt-0.5 text-sm">
+                  {c.corps.map((k, i) => (
+                    <span key={i} className="mr-3 inline-block">
+                      <button type="button" className="font-semibold underline decoration-ink-200 underline-offset-2 hover:text-mint-700" onClick={() => setCorp(k.bizNo ?? k.name)}>{k.name}</button>
+                      {k.share && c.corps.length > 1 ? <span className="text-ink-400"> {k.share}%</span> : null}
+                    </span>
+                  ))}
+                </p>
               </div>
-              <h3 className="mt-2 font-bold leading-snug [overflow-wrap:anywhere]">{other ? c.title : <Link href={contractHref(c.no)} className="hover:text-mint-700">{c.title}</Link>}</h3>
-              <p className="mt-1 text-sm text-ink-500 [overflow-wrap:anywhere]">
-                {[c.demand === c.agency ? c.demand : `${c.demand} (계약 ${c.agency})`, `계약금액 ${won(c.amount)}`, c.total ? `총 ${won(c.total)}` : "", end ? `계약 끝 ${end}` : c.period ? `기간 ${c.period}` : ""].filter(Boolean).join(" · ")}
-              </p>
-              <p className="mt-1 text-sm">
-                {c.corps.map((k, i) => (
-                  <span key={i} className="mr-3 inline-block">
-                    <button type="button" className="font-semibold underline decoration-ink-200 underline-offset-2 hover:text-mint-700" onClick={() => setCorp(k.bizNo ?? k.name)}>{k.name}</button>
-                    {k.share && c.corps.length > 1 ? <span className="text-ink-400"> {k.share}%</span> : null}
-                  </span>
-                ))}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {!other && <Link href={contractHref(c.no)} className="btn-primary btn-sm">계약 상세 보기</Link>}
-                <a href={src === "apt" ? aptDetailUrl(c.no) : other ? srcHome[src as OtherSrc] : contractUrl(c)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">{srcLabel(src)}에서 보기</a>
+              <div className="flex flex-wrap gap-2 sm:flex-col sm:items-stretch">
+                {!other && <Link href={contractHref(c.no)} className="btn-primary btn-sm whitespace-nowrap">계약 상세 보기</Link>}
+                <a href={src === "apt" ? aptDetailUrl(c.no) : other ? srcHome[src as OtherSrc] : contractUrl(c)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm whitespace-nowrap">{srcLabel(src)}에서 보기</a>
               </div>
             </li>
           );

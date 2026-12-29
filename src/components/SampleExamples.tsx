@@ -145,14 +145,8 @@ const SAMPLE_LIKELY: [string, number][] = [
   [SAMPLE_TOP[2][0], SAMPLE_LOW + 4_582_000],
 ];
 
-/** 메인 어두운 섹션 '참가 예상 기업' 강조 색 */
-const TONES = {
-  gold: { box: "bg-gold text-ink", table: "border-gold/50 bg-gold/10", head: "border-gold/30 bg-gold/15 text-gold", div: "divide-gold/20", amt: "text-gold" },
-  blue: { box: "bg-mint text-white", table: "border-mint-400/60 bg-mint/15", head: "border-mint-400/40 bg-mint/25 text-sky-300", div: "divide-mint-400/25", amt: "text-sky-300" },
-  sky: { box: "bg-sky text-ink", table: "border-sky/50 bg-sky/10", head: "border-sky/30 bg-sky/20 text-sky-300", div: "divide-sky/20", amt: "text-sky-300" },
-  white: { box: "bg-white text-ink", table: "border-white/40 bg-white/[0.08]", head: "border-white/25 bg-white/15 text-white", div: "divide-white/15", amt: "text-white" },
-};
-const TONE = TONES.blue;
+/** 메인 어두운 섹션 '참가 예상 기업' 강조 색: 흰 바탕·남색 글자 (사용자 선택 2026-12-29, 노랑·파랑·연파랑 비교 뒤) */
+const TONE = { box: "bg-white text-ink", table: "border-white/40 bg-white/[0.08]", head: "border-white/25 bg-white/15 text-white", div: "divide-white/15", amt: "text-white" };
 
 /** navyPrice: 추천 투찰금액 상자도 남색 바탕·노란 금액, likely: 참가 예상 기업 세 곳과 예상 투찰금액 (메인 히어로) */
 export function InsightExample({ bare = false, navyPrice = false, likely = false, dark = false }: { bare?: boolean; navyPrice?: boolean; likely?: boolean; dark?: boolean }) {

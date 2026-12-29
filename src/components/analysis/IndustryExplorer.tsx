@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BidRow } from "@/components/BidRow";
 import { CategoryTiles } from "@/components/CategoryTiles";
 import { DrawCard, FailCard, RegionCard } from "@/components/analysis/ExtraCards";
-import { AssessCard, GroupShare, MethodTable, PeriodChips, RankedLine, Tile, WinnersHead, WinnersList, WinnersSort, sortWinners, type WinnersBy } from "@/components/analysis/AgencyExplorer";
+import { AssessCard, GroupShare, MethodTable, PeriodChips, RankedLine, Tile, rangeText, WinnersHead, WinnersList, WinnersSort, sortWinners, type WinnersBy } from "@/components/analysis/AgencyExplorer";
 import { MoreButton, useMoreList } from "@/components/analysis/MoreList";
 import { ColumnChart } from "@/components/charts/ColumnChart";
 import { LineChart } from "@/components/charts/LineChart";
@@ -19,6 +19,7 @@ import { TOP_WINNERS, isVagueAgency } from "@/lib/awards/agency";
 import { AGENCY_KINDS, agencyKind, type AgencyKind } from "@/lib/agencyKind";
 import { AGENCY_TOP, RECENT, industryId, periodLabel, type FirmStat, type IndustryAgencyRow, type IndustryIndexRow, type IndustryPeriodData, type IndustrySummary } from "@/lib/awards/industry";
 import { won } from "@/lib/format";
+import { periodRange } from "@/lib/awards/agencyCut";
 import { useBids } from "@/lib/useBids";
 import { useAnalysisSrc } from "./SourcePicker";
 import { isOther, srcIndustry, srcJson, srcLabel, useSrcBids, type OtherSrc } from "@/lib/srcFiles";
@@ -145,42 +146,55 @@ export function IndustryExplorer() {
 export function IndustryDetail({ s, bids, agencyIds, embedded, hrefOf }: { s: IndustrySummary; bids: Bid[]; agencyIds: Map<string, string>; embedded?: boolean; hrefOf?: (b: Bid) => string }) {
   const src = useAnalysisSrc();
   const other = isOther(src);
-  const recent4 = s.groups.reduce((a, g) => a + g.n, 0);
   const [bidsN, setBidsN] = useState(12);
+  // 조회 기간: 발주처 분석처럼 맨 위에서 고르고 아래 모든 내용(유찰·재입찰, 지금 공고, 최근 낙찰 빼고)이 이 기간을 따른다
+  const p = usePeriodData(s);
+  const { period, data, today } = p;
+  const label = periodLabel(period);
+  const [from, to] = periodRange(period, today, `${s.years[0]?.[0] ?? 2016}-01-01`);
+  const rt = rangeText(from, to);
+  // 기간으로 다시 센 통계가 없는 예전 파일이면 업종 요약(최근 기간) 값을 그 기간 표시로 보여 준다
+  const st = data?.stats;
+  const view = st ? { groups: st.groups } : s;
+  const statLabel = st ? label : periodLabel(RECENT);
+  const y1 = Number(from.slice(0, 4)), y2 = Number(to.slice(0, 4));
+  const yearRows = s.years.filter(([y]) => y >= y1 && y <= y2);
   return (
     <div className="space-y-6">
+      <PeriodPicker s={s} p={p} />
+
       {!embedded && <section className="card p-6">
         <p className="text-xs font-semibold text-ink-400">{GROUP_OF[s.name]}</p>
         <h2 className="mt-0.5 text-2xl font-extrabold tracking-tight">{s.name}</h2>
-        <p className="mt-1 text-sm text-ink-500">{srcLabel(src)} 낙찰 {s.n.toLocaleString()}건 · {s.from} ~ {s.to}</p>
+        <p className="mt-1 text-sm text-ink-500">{rt} · {srcLabel(src)} 낙찰 {data ? data.n.toLocaleString() : "-"}건</p>
         <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Tile k={`${periodLabel(RECENT)} 낙찰`} v={`${recent4.toLocaleString()}건`} />
-          <Tile wide k={`${periodLabel(RECENT)} 낙찰금액`} v={won(s.groups.reduce((a, g) => a + g.amount, 0))} />
-          <Tile k="낙찰받은 업체" v={`${s.firms.toLocaleString()}곳`} sub={`${periodLabel(RECENT)}, 서로 다른 업체`} />
-          <Tile k="단독 참가 비율" v={`${Math.round(s.single * 100)}%`} sub="참가 1곳 낙찰" />
-          <Tile k="지금 공고" v={`${bids.length.toLocaleString()}건`} sub="마감 전" />
+          <Tile k="낙찰" v={data ? `${data.n.toLocaleString()}건` : "-"} sub={label} />
+          <Tile wide k="낙찰금액" v={data ? won(data.amount) : "-"} />
+          <Tile k="낙찰받은 업체" v={data ? `${data.firms.toLocaleString()}곳` : "-"} sub={data?.agencyCount ? `발주기관 ${data.agencyCount.toLocaleString()}곳` : "서로 다른 업체"} />
+          <Tile k="단독 참가 비율" v={`${Math.round((st ? st.single : s.single) * 100)}%`} sub={`참가 1곳 낙찰${st ? "" : `, ${statLabel}`}`} />
+          <Tile k="지금 공고" v={`${bids.length.toLocaleString()}건`} sub="기간과 무관, 마감 전" />
         </dl>
       </section>}
 
       <section className="card p-6">
         <h3 className="font-bold">연도별 낙찰</h3>
-        <YearChart years={s.years.slice(-10)} title="최근 10년" />
-        <GroupShare s={s} />
+        <YearChart years={yearRows.slice(-11)} title={rt} />
+        <GroupShare s={view} period={statLabel} />
       </section>
 
       <TrendCard s={s} />
 
-      <MethodTable s={s} />
+      <MethodTable s={view} period={statLabel} />
 
-      <PeriodSection s={s} agencyIds={agencyIds} />
+      <PeriodSection s={s} p={p} agencyIds={agencyIds} />
 
-      <AssessCard s={s} none={other ? `${srcLabel(src)}는 기초금액·예정가격을 공개하지 않아 사정율(예정가격 ÷ 기초금액)을 계산할 수 없습니다.` : undefined} />
+      <AssessCard s={st ? { assess: st.assess } : s} period={statLabel} none={other ? `${srcLabel(src)}는 기초금액·예정가격을 공개하지 않아 사정율(예정가격 ÷ 기초금액)을 계산할 수 없습니다.` : undefined} />
 
       <FailCard fail={s.fail} src={src} />
 
-      <RegionCard s={s} />
+      <RegionCard s={st?.extra ?? s} period={statLabel} />
 
-      <DrawCard s={s} />
+      <DrawCard s={st?.extra ?? s} period={statLabel} />
 
       {!embedded && bids.length > 0 && (
         <section className="card p-6">
@@ -247,53 +261,61 @@ function TrendCard({ s }: { s: IndustrySummary }) {
 }
 
 
-/** 기간(최근 기간·전체·연도별)을 골라 자주 낙찰받은 업체와 발주기관별 낙찰 업체를 함께 본다 */
-function PeriodSection({ s, agencyIds }: { s: IndustrySummary; agencyIds: Map<string, string> }) {
+type PeriodState = ReturnType<typeof usePeriodData>;
+
+/** 업종 하나의 조회 기간(최근 기간·전체·연도별)과 그 기간 자료 (/industry-period/{id}-{기간}.json) */
+function usePeriodData(s: IndustrySummary) {
   const src = useAnalysisSrc();
   const [period, setPeriod] = useState(RECENT);
-  const [by, setBy] = useState<WinnersBy>("count");
   const [d, setD] = useState<IndustryPeriodData | null | undefined>();
-  // 자주 낙찰받은 업체 더 보기·찾기용 긴 목록 (/industry-period/{id}-{기간}-firms.json): undefined 아직, null 불러오는 중
-  const [firms, setFirms] = useState<FirmStat[] | null | undefined>();
   const id = industryId(s.name);
+  const today = useMemo(() => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), []);
   useEffect(() => { setPeriod(RECENT); }, [s]);
   useEffect(() => {
     let alive = true;
-    setD(undefined); setFirms(undefined);
+    setD(undefined);
     periodJson<IndustryPeriodData>(src, id, period, "").then((x) => alive && setD(x && { ...x, agencies: x.agencies.filter(([a]) => !isVagueAgency(a)) })).catch(() => alive && setD(null));
     return () => { alive = false; };
   }, [id, period, src]);
-  const loadFirms = () => {
-    if (firms !== undefined) return;
-    setFirms(null);
-    periodJson<FirmStat[]>(src, id, period, "firms").then((l) => setFirms(l ?? [])).catch(() => setFirms([]));
-  };
   // 기간 자료가 아직 없으면 최근 기간은 업종 요약에 든 값으로 보여 준다
   const fallback: IndustryPeriodData | null = period === RECENT ? {
     period, n: s.groups.reduce((a, g) => a + g.n, 0), amount: s.groups.reduce((a, g) => a + g.amount, 0), firms: s.firms, agencyCount: 0,
     winners: s.winners.map(([n, c, a]) => [n, c, a, ""] as FirmStat), agencies: s.agencies.filter(([a]) => !isVagueAgency(a)), agencyWinners: s.agencyWinners ?? {},
   } : null;
   const data = d ?? (d === null ? fallback : undefined);
+  return { src, id, period, setPeriod, loaded: d, data, today };
+}
+
+/** 조회 기간 칩 (발주처 분석과 같은 자리·모양) */
+function PeriodPicker({ s, p }: { s: IndustrySummary; p: PeriodState }) {
+  const other = isOther(p.src);
   const years = s.years.map(([y]) => String(y)).reverse();
-  const opts = [RECENT, "all", ...years];
+  return (
+    <section className="card p-4 sm:p-5" aria-label="조회 기간 선택">
+      <p className="label">조회 기간</p>
+      <PeriodChips opts={[RECENT, "all", ...years]} value={p.period} onChange={p.setPeriod} />
+      <p className="mt-2 text-xs leading-relaxed text-ink-500">조회 기간은 낙찰일({other ? `${srcLabel(p.src)} 개찰일` : "나라장터 최종낙찰일, 없으면 개찰일"}) 기준입니다. 아래 내용이 이 기간으로 바뀝니다. 낙찰률·참가업체 추이는 최근 10년, 유찰·재입찰과 최근 낙찰은 {periodLabel(RECENT)} 그대로입니다.</p>
+      {p.data === undefined && <p className="mt-2 text-xs text-ink-400">불러오는 중…</p>}
+      {p.data === null && <p className="mt-2 text-xs text-ink-500">이 기간 자료는 다음 정기 갱신 뒤 채워집니다.</p>}
+    </section>
+  );
+}
+
+/** 고른 기간의 자주 낙찰받은 업체와 발주기관별 낙찰 업체 */
+function PeriodSection({ s, p, agencyIds }: { s: IndustrySummary; p: PeriodState; agencyIds: Map<string, string> }) {
+  const { src, id, period, loaded: d, data } = p;
+  const [by, setBy] = useState<WinnersBy>("count");
+  // 자주 낙찰받은 업체 더 보기·찾기용 긴 목록 (/industry-period/{id}-{기간}-firms.json): undefined 아직, null 불러오는 중
+  const [firms, setFirms] = useState<FirmStat[] | null | undefined>();
+  useEffect(() => { setFirms(undefined); }, [id, period, src]);
+  const loadFirms = () => {
+    if (firms !== undefined) return;
+    setFirms(null);
+    periodJson<FirmStat[]>(src, id, period, "firms").then((l) => setFirms(l ?? [])).catch(() => setFirms([]));
+  };
   const rows = firms && firms.length > (data?.winners.length ?? 0) ? firms : data?.winners ?? [];
   return (
     <>
-      <section className="card p-4 sm:p-5" aria-label="조회 기간">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-sm font-bold">조회 기간</p>
-          <p className="text-xs text-ink-500">아래 낙찰받은 업체 순위와 발주기관별 낙찰 업체가 이 기간으로 바뀝니다.</p>
-        </div>
-        <PeriodChips className="mt-3" opts={opts} value={period} onChange={setPeriod} />
-        {data && (
-          <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Tile k="낙찰" v={`${data.n.toLocaleString()}건`} sub={periodLabel(period)} />
-            <Tile wide k="낙찰금액" v={won(data.amount)} />
-            <Tile k="낙찰받은 업체" v={`${data.firms.toLocaleString()}곳`} sub={data.agencyCount ? `발주기관 ${data.agencyCount.toLocaleString()}곳` : undefined} />
-          </dl>
-        )}
-      </section>
-
       <section className="card p-6">
         <WinnersHead period={periodLabel(period)} by={by} setBy={setBy} />
         {data === undefined && <p className="mt-3 text-sm text-ink-400">불러오는 중…</p>}

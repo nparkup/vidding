@@ -1,0 +1,25 @@
+name: region-probe
+on:
+  push:
+    branches: [claude/project-thread-htiwu8]
+    paths: [.github/workflows/region-probe.yml]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          K: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: |
+          enc() { python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1"; }
+          KE=$(enc "$K")
+          N=$(enc "국립보건연구원")
+          G="https://apis.data.go.kr/1230000/ao/UsrInfoService02"
+          for op in getDminsttInfo02 getDmndInsttInfo02 getDminsttCdInfo02 getPrcrmntDminsttInfo02 getDminsttInfoList02; do
+            echo "=== $op"; curl -s --max-time 30 "$G/$op?serviceKey=$KE&type=json&numOfRows=2&pageNo=1&dminsttNm=$N" | head -c 1500; echo
+            curl -s --max-time 30 "$G/$op?serviceKey=$KE&type=json&numOfRows=2&pageNo=1&inqryDiv=1&inqryBgnDt=202501010000&inqryEndDt=202512312359" | head -c 1500; echo
+          done
+          echo "=== nuri bid"; curl -s --max-time 30 "https://apis.data.go.kr/1230000/ao/PrvtBidNtceService/getPrvtBidPblancListInfoServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512072359" | head -c 4000; echo
+          echo "=== nuri res"; curl -s --max-time 30 "https://apis.data.go.kr/1230000/ao/PrvtScsbidInfoService/getPrvtOpengResultListInfoServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512072359" | head -c 3000; echo
+          echo "=== d2b bid"; curl -s --max-time 30 "https://apis.data.go.kr/1690000/BidPblancInfoService/getDmstcCmpetBidPblancList?serviceKey=$KE&numOfRows=2&pageNo=1&opengDateBegin=20251201&opengDateEnd=20251207" | head -c 4000; echo
+          echo "=== d2b res"; curl -s --max-time 30 "https://apis.data.go.kr/1690000/BidResultInfoService/getDmstcCmpetBidResultList?serviceKey=$KE&numOfRows=2&pageNo=1&opengDateBegin=20251201&opengDateEnd=20251207" | head -c 3000; echo
+          echo "=== g2b bid"; curl -s --max-time 30 "https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServc02?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512012359" | head -c 5000; echo

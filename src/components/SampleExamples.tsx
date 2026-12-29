@@ -182,20 +182,21 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
       {likely && (
         // 왼쪽: 참가 예상 기업 수를 크게(사용자 요청 2026-12-29), 오른쪽: 세 곳과 예상 투찰금액. 좁은 화면은 위아래로
         <div className={`mt-1 grid gap-3 border-t pt-3 sm:grid-cols-[2fr_3fr] sm:items-stretch ${c("border-ink-100", "border-white/10")}`}>
-          <div className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 sm:flex-col sm:items-center sm:justify-center sm:text-center ${c("bg-ink text-white", "border border-white/10 bg-white/[0.06]")}`}>
-            <p className="text-base font-bold text-white sm:text-lg">참가 예상 기업</p>
-            <p className="font-extrabold leading-none text-gold"><span className="text-5xl tabular-nums sm:text-6xl">{SAMPLE_LIKELY.length}</span><span className="ml-1 text-2xl">곳</span></p>
+          <div className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 sm:flex-col sm:items-center sm:justify-center sm:text-center bg-gold text-ink`}>
+            {/* 눈에 띄게 노랑 바탕·남색 글자 (사용자 요청 2026-12-29) */}
+            <p className="text-base font-bold sm:text-lg">참가 예상 기업</p>
+            <p className="font-extrabold leading-none"><span className="text-5xl tabular-nums sm:text-6xl">{SAMPLE_LIKELY.length}</span><span className="ml-1 text-2xl">곳</span></p>
           </div>
-          <div className={`min-w-0 rounded-xl border ${c("border-ink-100", "border-white/10")}`}>
-            <p className={`flex justify-between gap-3 border-b px-3 py-2 text-[11px] font-semibold ${c("border-ink-100 text-ink-400", "border-white/10 text-ink-300")}`}>
+          <div className={`min-w-0 overflow-hidden rounded-xl border ${c("border-gold-600 bg-gold-50", "border-gold/50 bg-gold/10")}`}>
+            <p className={`flex justify-between gap-3 border-b px-3 py-2 text-[11px] font-bold ${c("border-gold-600/40 bg-gold-100 text-ink", "border-gold/30 bg-gold/15 text-gold")}`}>
               <span>예상 참가 기업</span>
               <span>예상 투찰금액</span>
             </p>
-            <ul className={`divide-y text-sm ${c("divide-ink-100", "divide-white/10")}`}>
+            <ul className={`divide-y text-sm ${c("divide-gold-600/30", "divide-gold/20")}`}>
               {SAMPLE_LIKELY.map(([n, a]) => (
                 <li key={n} className="flex flex-wrap justify-between gap-x-3 px-3 py-2">
                   <span className="font-semibold">{n}</span>
-                  <span className="font-bold tabular-nums">{won(a)}</span>
+                  <span className={`font-bold tabular-nums ${c("text-ink", "text-gold")}`}>{won(a)}</span>
                 </li>
               ))}
             </ul>

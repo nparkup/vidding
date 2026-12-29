@@ -57,7 +57,12 @@ const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 export function Example({ children, title, bare = false, dark = false }: { children: React.ReactNode; title: string; bare?: boolean; dark?: boolean }) {
   const card = (
     <div className={`h-full min-w-0 rounded-2xl p-4 sm:p-5 ${dark ? "border border-white/10 bg-ink-900 text-white" : "bg-white shadow-card"}`}>
-      <p className={`text-xs font-semibold ${dark ? "text-ink-300" : "text-ink-400"}`}>화면 예시 · {title}</p>
+      {dark ? (
+        // 메인 어두운 섹션: '화면 예시' 머리말 없이 제목만 크게 노랑으로 (사용자 요청 2026-12-29)
+        <p className="text-lg font-extrabold tracking-tight text-gold sm:text-xl">{title}</p>
+      ) : (
+        <p className="text-xs font-semibold text-ink-400">화면 예시 · {title}</p>
+      )}
       <div className="mt-3">{children}</div>
     </div>
   );
@@ -113,7 +118,12 @@ export function AtlasExample({ bare = false, trend, dark = false }: { bare?: boo
         {SAMPLE_TOP.map(([n, cnt, a]) => (
           <li key={n} className="flex flex-wrap justify-between gap-x-3 py-2">
             <span className="font-semibold">{n}</span>
-            <span className={`tabular-nums ${c("text-ink-500", "text-ink-300")}`}>{cnt}건 · {won(a)}</span>
+            {/* 넓은 화면은 한 줄 '(누적 N건) 총 …원 | 평균 …원', 모바일은 세 줄 (사용자 지정 2026-12-29) */}
+            <span className={`flex flex-col tabular-nums sm:flex-row sm:flex-wrap sm:gap-x-1 ${c("text-ink-500", "text-ink-300")}`}>
+              <span className="whitespace-nowrap">(누적 {cnt}건)</span>
+              <span className="whitespace-nowrap">총 {won(a)}</span>
+              <span className="whitespace-nowrap"><span className="hidden sm:inline">| </span>평균 {won(Math.floor(a / cnt))}</span>
+            </span>
           </li>
         ))}
       </ul>
@@ -135,14 +145,17 @@ const SAMPLE_LIKELY: [string, number][] = [
   [SAMPLE_TOP[2][0], SAMPLE_LOW + 4_582_000],
 ];
 
+/** 메인 어두운 섹션 '참가 예상 기업' 강조 색: 흰 바탕·남색 글자 (사용자 선택 2026-12-29, 노랑·파랑·연파랑 비교 뒤) */
+const TONE = { box: "bg-white text-ink", table: "border-white/40 bg-white/[0.08]", head: "border-white/25 bg-white/15 text-white", div: "divide-white/15", amt: "text-white" };
+
 /** navyPrice: 추천 투찰금액 상자도 남색 바탕·노란 금액, likely: 참가 예상 기업 세 곳과 예상 투찰금액 (메인 히어로) */
 export function InsightExample({ bare = false, navyPrice = false, likely = false, dark = false }: { bare?: boolean; navyPrice?: boolean; likely?: boolean; dark?: boolean }) {
   const c = (light: string, d: string) => (dark ? d : light);
   // 어두운 섹션에선 남색 상자가 바탕에 묻히므로 반투명 흰 상자 + 노란 숫자로 바꾼다
   const box = c("bg-ink text-white", "border border-white/10 bg-white/[0.06] text-white");
   return (
-    <Example title="한눈에 보기" bare={bare} dark={dark}>
-      <p className="text-sm font-bold leading-snug">2026년 하수처리장 운영관리 용역</p>
+    <Example title={dark ? "입찰공고 분석" : "한눈에 보기"} bare={bare} dark={dark}>
+      <p className="text-sm font-bold leading-snug">OO시 하수처리장 운영관리 용역</p>
       <p className={`mt-0.5 text-xs ${c("text-ink-500", "text-ink-300")}`}>적격심사 · 낙찰하한율 {SAMPLE_LOWER}% · 기초금액 {won(SAMPLE_BASE)}</p>
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className={`min-w-0 rounded-xl p-3.5 ${box}`}>
@@ -160,7 +173,8 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
         {[
           ["이 공고의 직전 낙찰", won(SAMPLE_PRIOR)],
           ["예상 최저 경쟁 투찰금액", won(SAMPLE_LOW)],
-          ["참가 예상 기업", `${SAMPLE_LIKELY.length}곳`],
+          // likely면 아래 왼쪽 큰 숫자로 따로 보여 준다
+          ...(likely ? [] : [["참가 예상 기업", `${SAMPLE_LIKELY.length}곳`]]),
         ].map(([k, v]) => (
           <li key={k} className="flex flex-wrap justify-between gap-x-3 py-2">
             <span className={c("text-ink-500", "text-ink-300")}>{k}</span>
@@ -169,19 +183,27 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
         ))}
       </ul>
       {likely && (
-        <div className={`mt-2 rounded-xl border ${c("border-ink-100", "border-white/10")}`}>
-          <p className={`flex justify-between gap-3 border-b px-3 py-2 text-[11px] font-semibold ${c("border-ink-100 text-ink-400", "border-white/10 text-ink-300")}`}>
-            <span>예상 참가 기업</span>
-            <span>예상 투찰금액</span>
-          </p>
-          <ul className={`divide-y text-sm ${c("divide-ink-100", "divide-white/10")}`}>
-            {SAMPLE_LIKELY.map(([n, a]) => (
-              <li key={n} className="flex flex-wrap justify-between gap-x-3 px-3 py-2">
-                <span className="font-semibold">{n}</span>
-                <span className="font-bold tabular-nums">{won(a)}</span>
-              </li>
-            ))}
-          </ul>
+        // 왼쪽: 참가 예상 기업 수를 크게(사용자 요청 2026-12-29), 오른쪽: 세 곳과 예상 투찰금액. 좁은 화면은 위아래로
+        <div className={`mt-1 grid gap-3 border-t pt-3 sm:grid-cols-[2fr_3fr] sm:items-stretch ${c("border-ink-100", "border-white/10")}`}>
+          <div className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 sm:flex-col sm:items-center sm:justify-center sm:text-center ${dark ? TONE.box : "bg-gold text-ink"}`}>
+            {/* 눈에 띄게 강조 (사용자 요청 2026-12-29) */}
+            <p className="text-base font-bold sm:text-lg">참가 예상 기업</p>
+            <p className="font-extrabold leading-none"><span className="text-5xl tabular-nums sm:text-6xl">{SAMPLE_LIKELY.length}</span><span className="ml-1 text-2xl">곳</span></p>
+          </div>
+          <div className={`min-w-0 overflow-hidden rounded-xl border ${c("border-gold-600 bg-gold-50", TONE.table)}`}>
+            <p className={`flex justify-between gap-3 border-b px-3 py-2 text-[11px] font-bold ${c("border-gold-600/40 bg-gold-100 text-ink", TONE.head)}`}>
+              <span>예상 참가 기업</span>
+              <span>예상 투찰금액</span>
+            </p>
+            <ul className={`divide-y text-sm ${c("divide-gold-600/30", TONE.div)}`}>
+              {SAMPLE_LIKELY.map(([n, a]) => (
+                <li key={n} className="flex flex-wrap justify-between gap-x-3 px-3 py-2">
+                  <span className="font-semibold">{n}</span>
+                  <span className={`font-bold tabular-nums ${c("text-ink", TONE.amt)}`}>{won(a)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
     </Example>

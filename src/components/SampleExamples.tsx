@@ -53,10 +53,11 @@ const SAMPLE_REC = Math.ceil((SAMPLE_PRICE * SAMPLE_REC_RATE) / 100 / 1000) * 10
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
-export function Example({ children, title, bare = false }: { children: React.ReactNode; title: string; bare?: boolean }) {
+/** dark: 어두운 남색 섹션(메인 비드아틀라스 분석) 안에 놓일 때의 색 */
+export function Example({ children, title, bare = false, dark = false }: { children: React.ReactNode; title: string; bare?: boolean; dark?: boolean }) {
   const card = (
-    <div className="h-full min-w-0 rounded-2xl bg-white p-4 shadow-card sm:p-5">
-      <p className="text-xs font-semibold text-ink-400">화면 예시 · {title}</p>
+    <div className={`h-full min-w-0 rounded-2xl p-4 sm:p-5 ${dark ? "border border-white/10 bg-ink-900 text-white" : "bg-white shadow-card"}`}>
+      <p className={`text-xs font-semibold ${dark ? "text-ink-300" : "text-ink-400"}`}>화면 예시 · {title}</p>
       <div className="mt-3">{children}</div>
     </div>
   );
@@ -65,20 +66,31 @@ export function Example({ children, title, bare = false }: { children: React.Rea
 }
 
 /** trend: 넣으면 사정율 분포 오른쪽에 함께 둔다 (메인 히어로) */
-export function AtlasExample({ bare = false, trend }: { bare?: boolean; trend?: React.ReactNode }) {
+export function AtlasExample({ bare = false, trend, dark = false }: { bare?: boolean; trend?: React.ReactNode; dark?: boolean }) {
   const max = SAMPLE_DIST[TOP_BIN];
+  const c = (light: string, d: string) => (dark ? d : light);
+  const bars = (
+    <>
+      <div className={`mt-2 flex h-24 items-end gap-1 border-b ${c("border-ink-100", "border-white/15")}`} aria-hidden>
+        {SAMPLE_DIST.map((v, i) => (
+          <div key={i} className={`flex-1 rounded-t ${i === TOP_BIN ? c("bg-ink", "bg-gold") : c("bg-mint-400/70", "bg-mint-400/80")}`} style={{ height: `${(v / max) * 100}%` }} />
+        ))}
+      </div>
+      <div className={`mt-1 flex justify-between text-[11px] tabular-nums ${c("text-ink-400", "text-ink-300")}`}><span>98%</span><span>100%</span><span>102%</span></div>
+    </>
+  );
   return (
-    <Example title="발주처 분석" bare={bare}>
+    <Example title="발주처 분석" bare={bare} dark={dark}>
       <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
         {["나라장터", "공동주택", "누리장터", "국방전자조달"].map((s, i) => (
-          <span key={s} className={`rounded-full px-2.5 py-1 ${i === 0 ? "bg-ink text-white" : "border border-ink-100 text-ink-500"}`}>{s}</span>
+          <span key={s} className={`rounded-full px-2.5 py-1 ${i === 0 ? c("bg-ink text-white", "bg-gold text-ink") : c("border border-ink-100 text-ink-500", "border border-white/15 text-ink-200")}`}>{s}</span>
         ))}
       </div>
       <p className="mt-4 text-sm font-bold">OO시 상하수도사업본부 · 최근 3년 낙찰 {SAMPLE_STATS.n}건</p>
       <div className="mt-3 grid grid-cols-3 gap-2 text-center">
         {[["평균 낙찰률", `${SAMPLE_WIN_RATE.toFixed(3)}%`], ["평균 참가", "3곳"], ["최다 낙찰", `${SAMPLE_TOP[0][1]}건`]].map(([k, v]) => (
-          <div key={k} className="min-w-0 rounded-xl bg-ink-50 px-1 py-2.5">
-            <p className="text-[11px] text-ink-500">{k}</p>
+          <div key={k} className={`min-w-0 rounded-xl px-1 py-2.5 ${c("bg-ink-50", "bg-white/[0.06]")}`}>
+            <p className={`text-[11px] ${c("text-ink-500", "text-ink-300")}`}>{k}</p>
             <p className="mt-0.5 text-sm font-extrabold tabular-nums">{v}</p>
           </div>
         ))}
@@ -86,32 +98,22 @@ export function AtlasExample({ bare = false, trend }: { bare?: boolean; trend?: 
       {trend ? (
         <div className="mt-4 grid items-end gap-4 sm:grid-cols-2">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-ink-500">사정율 분포 (98% ~ 102%)</p>
-            <div className="mt-2 flex h-24 items-end gap-1 border-b border-ink-100" aria-hidden>
-              {SAMPLE_DIST.map((v, i) => (
-                <div key={i} className={`flex-1 rounded-t ${i === TOP_BIN ? "bg-ink" : "bg-mint-400/70"}`} style={{ height: `${(v / max) * 100}%` }} />
-              ))}
-            </div>
-            <div className="mt-1 flex justify-between text-[11px] tabular-nums text-ink-400"><span>98%</span><span>100%</span><span>102%</span></div>
+            <p className={`text-xs font-semibold ${c("text-ink-500", "text-ink-300")}`}>사정율 분포 (98% ~ 102%)</p>
+            {bars}
           </div>
           <div className="min-w-0">{trend}</div>
         </div>
       ) : (
         <>
-        <p className="mt-4 text-xs font-semibold text-ink-500">사정율 분포 (98% ~ 102%)</p>
-        <div className="mt-2 flex h-24 items-end gap-1 border-b border-ink-100" aria-hidden>
-          {SAMPLE_DIST.map((v, i) => (
-            <div key={i} className={`flex-1 rounded-t ${i === TOP_BIN ? "bg-ink" : "bg-mint-400/70"}`} style={{ height: `${(v / max) * 100}%` }} />
-          ))}
-        </div>
-        <div className="mt-1 flex justify-between text-[11px] tabular-nums text-ink-400"><span>98%</span><span>100%</span><span>102%</span></div>
+        <p className={`mt-4 text-xs font-semibold ${c("text-ink-500", "text-ink-300")}`}>사정율 분포 (98% ~ 102%)</p>
+        {bars}
         </>
       )}
-      <ul className="mt-4 divide-y divide-ink-100 border-t border-ink-100 text-sm">
-        {SAMPLE_TOP.map(([n, c, a]) => (
+      <ul className={`mt-4 divide-y border-t text-sm ${c("divide-ink-100 border-ink-100", "divide-white/10 border-white/10")}`}>
+        {SAMPLE_TOP.map(([n, cnt, a]) => (
           <li key={n} className="flex flex-wrap justify-between gap-x-3 py-2">
             <span className="font-semibold">{n}</span>
-            <span className="tabular-nums text-ink-500">{c}건 · {won(a)}</span>
+            <span className={`tabular-nums ${c("text-ink-500", "text-ink-300")}`}>{cnt}건 · {won(a)}</span>
           </li>
         ))}
       </ul>
@@ -134,42 +136,45 @@ const SAMPLE_LIKELY: [string, number][] = [
 ];
 
 /** navyPrice: 추천 투찰금액 상자도 남색 바탕·노란 금액, likely: 참가 예상 기업 세 곳과 예상 투찰금액 (메인 히어로) */
-export function InsightExample({ bare = false, navyPrice = false, likely = false }: { bare?: boolean; navyPrice?: boolean; likely?: boolean }) {
+export function InsightExample({ bare = false, navyPrice = false, likely = false, dark = false }: { bare?: boolean; navyPrice?: boolean; likely?: boolean; dark?: boolean }) {
+  const c = (light: string, d: string) => (dark ? d : light);
+  // 어두운 섹션에선 남색 상자가 바탕에 묻히므로 반투명 흰 상자 + 노란 숫자로 바꾼다
+  const box = c("bg-ink text-white", "border border-white/10 bg-white/[0.06] text-white");
   return (
-    <Example title="한눈에 보기" bare={bare}>
+    <Example title="한눈에 보기" bare={bare} dark={dark}>
       <p className="text-sm font-bold leading-snug">2026년 하수처리장 운영관리 용역</p>
-      <p className="mt-0.5 text-xs text-ink-500">적격심사 · 낙찰하한율 {SAMPLE_LOWER}% · 기초금액 {won(SAMPLE_BASE)}</p>
+      <p className={`mt-0.5 text-xs ${c("text-ink-500", "text-ink-300")}`}>적격심사 · 낙찰하한율 {SAMPLE_LOWER}% · 기초금액 {won(SAMPLE_BASE)}</p>
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div className="min-w-0 rounded-xl bg-ink p-3.5 text-white">
+        <div className={`min-w-0 rounded-xl p-3.5 ${box}`}>
           <p className="text-[11px] text-ink-300">예상 평가점수</p>
           <p className="mt-0.5 text-2xl font-extrabold tabular-nums">95.4<span className="text-sm font-bold text-ink-300"> / 100점</span></p>
           <p className="mt-0.5 text-[11px] text-gold">통과 기준 95점 이상</p>
         </div>
-        <div className={`min-w-0 rounded-xl p-3.5 ${navyPrice ? "bg-ink text-white" : "bg-mint-50"}`}>
+        <div className={`min-w-0 rounded-xl p-3.5 ${navyPrice ? box : "bg-mint-50"}`}>
           <p className={`text-[11px] ${navyPrice ? "text-ink-300" : "text-ink-500"}`}>추천 투찰금액</p>
           <p className={`mt-0.5 font-extrabold tabular-nums ${navyPrice ? "whitespace-nowrap text-2xl text-gold lg:text-[length:clamp(18px,1.6vw,21px)]" : "text-base text-mint-700"}`}>{won(SAMPLE_REC)}</p>
           <p className={`mt-0.5 text-[11px] ${navyPrice ? "text-gold" : "text-ink-500"}`}><span className="whitespace-nowrap">예상 예정가격 {won(SAMPLE_PRICE)}</span> <span className="whitespace-nowrap">× 투찰률 {SAMPLE_REC_RATE.toFixed(3)}%</span></p>
         </div>
       </div>
-      <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100 text-sm">
+      <ul className={`mt-3 divide-y border-t text-sm ${c("divide-ink-100 border-ink-100", "divide-white/10 border-white/10")}`}>
         {[
           ["이 공고의 직전 낙찰", won(SAMPLE_PRIOR)],
           ["예상 최저 경쟁 투찰금액", won(SAMPLE_LOW)],
           ["참가 예상 기업", `${SAMPLE_LIKELY.length}곳`],
         ].map(([k, v]) => (
           <li key={k} className="flex flex-wrap justify-between gap-x-3 py-2">
-            <span className="text-ink-500">{k}</span>
+            <span className={c("text-ink-500", "text-ink-300")}>{k}</span>
             <span className="font-bold tabular-nums">{v}</span>
           </li>
         ))}
       </ul>
       {likely && (
-        <div className="mt-2 rounded-xl border border-ink-100">
-          <p className="flex justify-between gap-3 border-b border-ink-100 px-3 py-2 text-[11px] font-semibold text-ink-400">
+        <div className={`mt-2 rounded-xl border ${c("border-ink-100", "border-white/10")}`}>
+          <p className={`flex justify-between gap-3 border-b px-3 py-2 text-[11px] font-semibold ${c("border-ink-100 text-ink-400", "border-white/10 text-ink-300")}`}>
             <span>예상 참가 기업</span>
             <span>예상 투찰금액</span>
           </p>
-          <ul className="divide-y divide-ink-100 text-sm">
+          <ul className={`divide-y text-sm ${c("divide-ink-100", "divide-white/10")}`}>
             {SAMPLE_LIKELY.map(([n, a]) => (
               <li key={n} className="flex flex-wrap justify-between gap-x-3 px-3 py-2">
                 <span className="font-semibold">{n}</span>

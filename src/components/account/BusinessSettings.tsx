@@ -186,9 +186,12 @@ export function BusinessSettings() {
         {editing ? (
           <>
             <CorpEditForm v={editing} onChange={setEditing} />
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button type="button" disabled={busy} className="btn-primary btn-sm" onClick={() => void saveCorp(diffCorpEdit(corp, editing), "저장했습니다. 다시 조회해도 고친 값을 쓰고, 입찰점수 예측에도 이 값이 반영됩니다.")}>{busy ? "저장 중…" : "저장"}</button>
-              <button type="button" disabled={busy} className="btn-ghost btn-sm" onClick={() => setEditing(null)}>취소</button>
+            <div className="mt-5 flex flex-col items-center gap-2 border-t border-ink-100 pt-5">
+              {corpMsg && <p className={`text-center text-sm ${corpMsg.ok ? "text-mint-700" : "text-coral"}`}>{corpMsg.t}</p>}
+              <div className="flex w-full flex-col justify-center gap-2 sm:flex-row">
+                <button type="button" disabled={busy} className="btn-primary w-full sm:w-48" onClick={() => void saveCorp(diffCorpEdit(corp, editing), "저장했습니다. 다시 조회해도 고친 값을 쓰고, 입찰점수 예측에도 이 값이 반영됩니다.")}>{busy ? "저장 중…" : "저장"}</button>
+                <button type="button" disabled={busy} className="btn-ghost w-full sm:w-48" onClick={() => setEditing(null)}>취소</button>
+              </div>
             </div>
           </>
         ) : (
@@ -198,18 +201,23 @@ export function BusinessSettings() {
               // 조회한 기업 정보 상세 (사용자 요청 2026-12-08): 바깥 상자·접기 없이 모두 펼쳐 둔다. 입찰점수 예측은 여기 저장된 내용을 불러 쓴다
               <CorpPanel corp={shownCorp} edited={editedKeys(savedEdit)} />
             )}
-            {lookup.status !== "loading" && (
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <button type="button" className="btn-ghost btn-sm" onClick={startEdit}>직접 수정</button>
-                {savedEdit && corp && <button type="button" disabled={busy} className="text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => void saveCorp(undefined, "조회한 값으로 되돌렸습니다.")}>조회 값으로 되돌리기</button>}
-                {CORP_LOOKUP_ON && <button type="button" className="text-xs font-semibold text-ink-500 underline-offset-4 hover:text-ink hover:underline" onClick={() => { void run(bizno); void runPatents(bizno); }}>다시 조회</button>}
+            {corp && <p className="mt-3 text-xs text-ink-500">{lookup.status === "done" && lookup.savedAt ? `${savedDate({ ...corp, savedAt: lookup.savedAt })} 조회. ` : ""}입찰점수 예측은 다시 조회하지 않고 여기 저장된 기업 정보를 불러 씁니다. 저장한 지 30일이 지나면 예측할 때 새로 조회해 함께 바꿉니다.</p>}
+            {savedEdit && <p className="mt-2 text-xs text-ink-500">직접 고친 칸은 &lsquo;수정됨&rsquo;으로 표시합니다. 다시 조회해도 고친 값이 우선하며, 고치지 않은 칸은 조회할 때마다 최신 값을 씁니다.</p>}
+            {/* 버튼: 카드 아래 가운데, 넓게 (사용자 요청 2026-12-30, 입찰 기업 정보 저장 버튼과 같은 모양) */}
+            {(lookup.status !== "loading" || corpMsg) && (
+              <div className="mt-5 flex flex-col items-center gap-2 border-t border-ink-100 pt-5">
+                {corpMsg && <p className={`text-center text-sm ${corpMsg.ok ? "text-mint-700" : "text-coral"}`}>{corpMsg.t}</p>}
+                {lookup.status !== "loading" && (
+                  <div className="flex w-full flex-col justify-center gap-2 sm:flex-row">
+                    <button type="button" className="btn-primary w-full sm:w-48" onClick={startEdit}>직접 수정</button>
+                    {CORP_LOOKUP_ON && <button type="button" className="btn-ghost w-full sm:w-48" onClick={() => { void run(bizno); void runPatents(bizno); }}>다시 조회</button>}
+                    {savedEdit && corp && <button type="button" disabled={busy} className="btn-ghost w-full sm:w-48" onClick={() => void saveCorp(undefined, "조회한 값으로 되돌렸습니다.")}>조회 값으로 되돌리기</button>}
+                  </div>
+                )}
               </div>
             )}
           </>
         )}
-        {corpMsg && <p className={`mt-3 text-sm ${corpMsg.ok ? "text-mint-700" : "text-coral"}`}>{corpMsg.t}</p>}
-        {!editing && corp && <p className="mt-2 text-xs text-ink-500">{lookup.status === "done" && lookup.savedAt ? `${savedDate({ ...corp, savedAt: lookup.savedAt })} 조회. ` : ""}입찰점수 예측은 다시 조회하지 않고 여기 저장된 기업 정보를 불러 씁니다. 저장한 지 30일이 지나면 예측할 때 새로 조회해 함께 바꿉니다.</p>}
-        {!editing && savedEdit && <p className="mt-2 text-xs text-ink-500">직접 고친 칸은 &lsquo;수정됨&rsquo;으로 표시합니다. 다시 조회해도 고친 값이 우선하며, 고치지 않은 칸은 조회할 때마다 최신 값을 씁니다.</p>}
       </section>
 
       <section className="card p-5 sm:p-6">

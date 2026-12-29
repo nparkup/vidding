@@ -137,7 +137,7 @@ export function SettingsTab({ call, guard }: TabProps) {
         <p className="mt-1 text-sm text-ink-500">스위치를 누르면 바로 저장되고, 사이트에는 1~2분 안에 반영됩니다.</p>
         <ul className="mt-3 divide-y divide-ink-100 border-t border-ink-100">
           <li className="flex items-start justify-between gap-4 py-4 text-sm">
-            <span><b>내 공고 보관함</b><span className="mt-0.5 block text-ink-500">상단 메뉴의 &lsquo;내 공고 보관함&rsquo;, 공고의 &lsquo;즐겨찾기&rsquo; 버튼, 정정 알림의 &lsquo;관심공고만&rsquo;을 보입니다. 로그인 기능이 생기기 전에는 담은 공고가 그 브라우저에만 남습니다.</span></span>
+            <span><b>내 공고 보관함</b><span className="mt-0.5 block text-ink-500">마이페이지의 &lsquo;내 공고 보관함&rsquo;, 공고의 &lsquo;즐겨찾기&rsquo; 버튼, 정정 알림의 &lsquo;관심공고만&rsquo;을 보입니다. 로그인 기능이 생기기 전에는 담은 공고가 그 브라우저에만 남습니다.</span></span>
             <Switch label="내 공고 보관함" on={cfg.features.mybox} busy={featSaving === "mybox"} onChange={(v) => toggle("mybox", v)} />
           </li>
           <li className="flex items-start justify-between gap-4 py-4 text-sm">

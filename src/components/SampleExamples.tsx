@@ -171,10 +171,10 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
       </ul>
       {likely && (
         // 왼쪽: 참가 예상 기업 수를 크게(사용자 요청 2026-12-29), 오른쪽: 세 곳과 예상 투찰금액. 좁은 화면은 위아래로
-        <div className={`mt-1 grid gap-3 border-t pt-3 sm:grid-cols-[minmax(96px,auto)_1fr] sm:items-stretch ${c("border-ink-100", "border-white/10")}`}>
-          <div className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 sm:flex-col sm:items-start sm:justify-center ${c("bg-ink text-white", "border border-white/10 bg-white/[0.06]")}`}>
-            <p className="text-xs font-semibold text-ink-300">참가 예상 기업</p>
-            <p className="font-extrabold leading-none text-gold"><span className="text-4xl tabular-nums sm:text-5xl">{SAMPLE_LIKELY.length}</span><span className="ml-0.5 text-lg">곳</span></p>
+        <div className={`mt-1 grid gap-3 border-t pt-3 sm:grid-cols-[2fr_3fr] sm:items-stretch ${c("border-ink-100", "border-white/10")}`}>
+          <div className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 sm:flex-col sm:items-center sm:justify-center sm:text-center ${c("bg-ink text-white", "border border-white/10 bg-white/[0.06]")}`}>
+            <p className="text-base font-bold text-white sm:text-lg">참가 예상 기업</p>
+            <p className="font-extrabold leading-none text-gold"><span className="text-5xl tabular-nums sm:text-6xl">{SAMPLE_LIKELY.length}</span><span className="ml-1 text-2xl">곳</span></p>
           </div>
           <div className={`min-w-0 rounded-xl border ${c("border-ink-100", "border-white/10")}`}>
             <p className={`flex justify-between gap-3 border-b px-3 py-2 text-[11px] font-semibold ${c("border-ink-100 text-ink-400", "border-white/10 text-ink-300")}`}>

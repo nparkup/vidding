@@ -1946,9 +1946,9 @@ export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLa
     <p className="text-xs leading-relaxed text-ink-500 sm:col-span-3">
       값마다 출처를 표시합니다. <b className="text-mint-700">자동</b>은 공공데이터로 1차로 채운 값, <b className="text-ink">수정됨</b>은 고객이 증빙 서류 기준으로 고친 값, <b className="text-ink">직접 입력</b>은 공공데이터에 없어 고객이 넣는 값, <b className="text-ink">입력 필요</b>는 아직 넣지 않아 그 값을 쓰는 평가 항목을 계산하지 않은 칸입니다.<br />심사에서는 증빙 서류 값이 기준입니다.
     </p>
-    <Num label="업력 (년)" value={blank("years") ? null : co.years} onChange={(v) => set("years", v)} onClear={() => clear("years")} tag={<FactTag auto={auto.years} current={co.years} blank={blank("years")} onReset={(v) => set("years", Number(v))} />} hint={EVIDENCE.years} />
-    <Num label="종업원 수 (명)" value={blank("employees") ? null : co.employees} onChange={(v) => set("employees", v)} onClear={() => clear("employees")} tag={<FactTag auto={auto.employees} current={co.employees} blank={blank("employees")} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
-    <Num label="분야 기술인력 (명)" value={blank("techStaff") ? null : co.techStaff} onChange={(v) => set("techStaff", v)} onClear={() => clear("techStaff")} tag={<FactTag blank={blank("techStaff")} />} hint={EVIDENCE.techStaff} />
+    <Num label="업력 (년)" example="5" value={blank("years") ? null : co.years} onChange={(v) => set("years", v)} onClear={() => clear("years")} tag={<FactTag auto={auto.years} current={co.years} blank={blank("years")} onReset={(v) => set("years", Number(v))} />} hint={EVIDENCE.years} />
+    <Num label="종업원 수 (명)" example="12" value={blank("employees") ? null : co.employees} onChange={(v) => set("employees", v)} onClear={() => clear("employees")} tag={<FactTag auto={auto.employees} current={co.employees} blank={blank("employees")} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
+    <Num label="분야 기술인력 (명)" example="3" value={blank("techStaff") ? null : co.techStaff} onChange={(v) => set("techStaff", v)} onClear={() => clear("techStaff")} tag={<FactTag blank={blank("techStaff")} />} hint={EVIDENCE.techStaff} />
     <div>
       <span className="label flex flex-wrap items-center gap-1.5">{perfLabel ?? (perfAuto ? "직접 추가 실적 (억원)" : "유사 실적 합계 (억원)")} <FactTag /></span>
       <input className="input" inputMode="decimal" placeholder="예: 6.5" value={perfEok} onChange={(e) => { setPerfEok(e.target.value); setManualPerf(Math.round((Number(e.target.value) || 0) * 1e8)); }} />
@@ -2303,11 +2303,11 @@ function Step({ n, title }: { n: number | string; title: string }) {
 }
 
 /** 숫자 칸. value 가 null 이면 아직 넣지 않은 칸(빈 칸), onClear 가 있으면 칸을 비울 때 그 상태로 돌린다 */
-function Num({ label, value, onChange, onClear, hint, tag }: { label: string; value: number | null; onChange: (v: number) => void; onClear?: () => void; hint?: string; tag?: React.ReactNode }) {
+function Num({ label, value, onChange, onClear, hint, tag, example }: { label: string; value: number | null; onChange: (v: number) => void; onClear?: () => void; hint?: string; tag?: React.ReactNode; /** 빈 칸 안내 글자 (예: 5) */ example?: string }) {
   return (
     <div className="min-w-0">
       <span className="label flex flex-wrap items-center gap-1.5">{label}{tag}</span>
-      <input className="input" type="number" min={0} placeholder={value === null ? "증빙 서류 값 입력" : undefined} value={value ?? ""} onChange={(e) => (e.target.value === "" && onClear ? onClear() : onChange(Math.max(0, Number(e.target.value) || 0)))} />
+      <input className="input" type="number" min={0} placeholder={value === null ? (example ? `예: ${example}` : "값 입력") : undefined} value={value ?? ""} onChange={(e) => (e.target.value === "" && onClear ? onClear() : onChange(Math.max(0, Number(e.target.value) || 0)))} />
       {hint && <p className="mt-1 text-xs text-ink-500">{tag ? "증빙: " : ""}{hint}</p>}
     </div>
   );

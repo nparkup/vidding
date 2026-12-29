@@ -33,10 +33,10 @@ const MENUS: Record<EngineId, Menu[]> = {
     { t: "계약현황", href: "/contracts", d: "다른 기관의 계약 업체와 금액" },
   ],
   insight: [
-    { t: "나라장터 입찰 예측", href: "/premium", d: "예상 평가점수와 투찰금액" },
-    { t: "공동주택 입찰 예측", href: "/premium/apt", d: "아파트 관리·공사 공고의 예상 낙찰금액" },
-    { t: "누리장터 입찰 예측", href: "/premium/nuri", d: "누리장터 공고의 예상 평가점수" },
-    { t: "국방전자조달 입찰 예측", href: "/premium/d2b", d: "국방 공고의 예상 투찰금액" },
+    { t: "나라장터 입찰 예측", href: "/premium", d: "적격심사·협상 공고 예상 평가점수와 투찰금액" },
+    { t: "공동주택 입찰 예측", href: "/premium/apt", d: "아파트 청소·경비 공고 예상 낙찰금액과 투찰금액" },
+    { t: "누리장터 입찰 예측", href: "/premium/nuri", d: "민간 기업·조합 공고 예상 평가점수와 투찰금액" },
+    { t: "국방전자조달 입찰 예측", href: "/premium/d2b", d: "방위사업청·각 군 공고 예상 평가점수와 투찰금액" },
     { t: "예측 성적표", href: "/accuracy", d: "예측과 실제 결과 비교" },
   ],
 };

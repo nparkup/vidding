@@ -5,14 +5,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
 import { Logo } from "./Logo";
-import { useMyboxOn } from "@/lib/useMyboxOn";
 import { logout, useAccount } from "@/lib/account";
 import { hardGo } from "@/lib/hardGo";
 import { IdleLogoutNotice } from "./IdleLogoutNotice";
 import { WelcomeGuide } from "./WelcomeGuide";
 import { PasswordAgeNotice } from "./PasswordAgeNotice";
 
-type Item = { href: string; label: string; desc: string; /** 관리자 화면에서 공고 보관함을 켰을 때만 */ mybox?: boolean };
+type Item = { href: string; label: string; desc: string };
 type Entry = { label: string; href: string } | { label: string; items: Item[] };
 
 /** 상단 메뉴. 하위 화면이 많은 메뉴는 묶어서 펼침 메뉴로 보여 준다 */
@@ -40,7 +39,6 @@ export const NAV: Entry[] = [
       { href: "/analysis/rival", label: "경쟁사 투찰 성향", desc: "경쟁사 사정율·주요 발주처" },
       { href: "/prespecs", label: "사전규격 미리보기", desc: "본공고 전에 공개된 규격" },
       { href: "/contracts", label: "계약현황", desc: "최근 2주 계약업체·금액·기간" },
-      { href: "/mybox", label: "내 공고 보관함", desc: "담아 둔 관심공고와 제출서류", mybox: true },
     ],
   },
   {
@@ -63,14 +61,13 @@ const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 const isOn = (path: string, href: string) => (href === "/premium" ? path === href : href === "/awards" ? path === href || (path.startsWith("/awards/") && !path.startsWith("/awards/find")) : href === "/bids" ? path === "/bids" || path.startsWith("/bids/") : path === href || path.startsWith(`${href}/`));
 
 export function SiteHeader() {
-  const myboxOn = useMyboxOn();
   const acc = useAccount();
   const company = acc.status === "in" ? acc.company : "";
   const router = useRouter();
   const loggedIn = acc.status === "in";
   /** 회원 정보를 받는 중이면 로그인·무료 체험 버튼을 로그인해 둔 브라우저에선 감춰 둔다 (layout.tsx authHint, globals.css .auth-pending) */
   const pending = acc.status === "loading" ? " auth-pending" : "";
-  const nav = NAV.map((e) => ("items" in e ? { ...e, items: e.items.filter((i) => !i.mybox || myboxOn) } : e));
+  const nav = NAV;
   const path = clean(usePathname() || "/");
   const [open, setOpen] = useState<string | null>(null);
   const [mobile, setMobile] = useState(false);

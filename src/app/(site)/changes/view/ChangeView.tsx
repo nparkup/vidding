@@ -7,9 +7,11 @@ import { dateTime, won } from "@/lib/format";
 import { KEY_FIELDS, changeLabel, changeNo, changeSource, changeSummary, type ChangeSource, type NoticeChange } from "@/lib/noticeChanges";
 import { useNoticeChanges } from "@/lib/useSiteJson";
 import { BidViewFallback } from "../../bids/view/BidView";
+import { BackToList } from "@/components/BackToList";
+import { BidNotFound } from "@/components/BidNotFound";
 import { changeHref, liveHref } from "@/components/NoticeChangesList";
 
-const ORIGIN: Record<ChangeSource, string> = { 나라장터: "나라장터 원문 보기", 누리장터: "누리장터 원문 보기", 공동주택: "K-apt 원문 보기" };
+const ORIGIN: Record<ChangeSource, string> = { 나라장터: "나라장터 원문 보기", 누리장터: "누리장터 원문 보기", 공동주택: "K-apt 원문 보기", 국방전자조달: "국방전자조달 원문 보기" };
 
 /**
  * /changes/view?src=출처&no=공고번호&ord=차수 : 정정·취소 공고 한 건.
@@ -46,7 +48,7 @@ export function ChangeView() {
 
   return (
     <div className="container-x py-6 sm:py-8">
-      <Link href="/changes" className="text-sm font-semibold text-ink-500 hover:text-ink">정정·취소 공고 목록</Link>
+      <BackToList href="/changes" label="정정·취소 공고 목록으로" />
       <div className="mt-4 flex flex-wrap items-center gap-1.5">
         <span className={`chip font-bold ${c.kind === "취소" ? "border-coral/30 bg-coral-100/60 text-coral" : "border-amber/40 bg-amber-100/60 text-ink"}`}>{changeLabel(c)}</span>
         <span className="chip">{changeSource(c)}</span>
@@ -109,11 +111,5 @@ export function ChangeView() {
 }
 
 function Message({ text }: { text: string }) {
-  return (
-    <div className="container-x py-20 text-center">
-      <p className="text-3xl font-extrabold tracking-tight">공고를 찾을 수 없습니다.</p>
-      <p className="mt-3 text-ink-500">{text}</p>
-      <Link href="/changes" className="btn-primary mt-8">정정·취소 공고 목록으로</Link>
-    </div>
-  );
+  return <BidNotFound text={text} listHref="/changes" listLabel="정정·취소 공고 목록으로" />;
 }

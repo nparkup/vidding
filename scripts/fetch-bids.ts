@@ -425,6 +425,7 @@ async function main() {
   try {
     const r = await fetchD2bBids(new Set(items.map((b) => b.bidNtceNo.toUpperCase())));
     d2bBids = r.file;
+    changes.push(...r.changes);
     console.log(r.log);
     try { srcScore.d2b = d2bScorecard(r.all.results, srcScore.window); console.log(srcScoreLog("국방전자조달", srcScore.d2b)); } catch (e) { console.warn("국방전자조달 성적표 건너뜀:", e instanceof Error ? e.message : e); }
     try { srcAnalysis.d2b = d2bAnalysis(r.all.results, r.all.contracts, r.file.from ?? ""); console.log(`입찰 분석(국방전자조달): 개찰 ${srcAnalysis.d2b.rows.length.toLocaleString()}건, 계약 ${srcAnalysis.d2b.contracts.length.toLocaleString()}건`); } catch (e) { console.warn("입찰 분석(국방전자조달) 건너뜀:", e instanceof Error ? e.message : e); }

@@ -2,7 +2,7 @@ import { EngineName } from "@/components/EngineName";
 import type { Metadata } from "next";
 import { BidSourceTabs } from "@/components/BidSourceTabs";
 import { D2bBidsExplorer } from "@/components/D2bBidsExplorer";
-import { dateTime } from "@/lib/format";
+import { SyncPill } from "@/components/SyncPill";
 import { getAptBids, getBids, getD2bBids, getNuriBids } from "@/lib/store";
 
 export const metadata: Metadata = {
@@ -24,10 +24,7 @@ export default async function D2bBidsPage() {
         <div>
           <h1 className="text-4xl font-extrabold tracking-[-0.04em]"><EngineName id="finder" /> 공고 검색</h1>
         </div>
-        <p className="inline-flex items-center gap-2 self-start rounded-full border border-ink-100 bg-white px-3 py-1.5 text-xs text-ink-500 sm:self-auto">
-          <span className={`h-2 w-2 rounded-full ${data.items.length ? "bg-mint" : "bg-amber"}`} />
-          {data.items.length ? "방위사업청 국방전자조달 연동" : "자료 준비 중"} · 갱신 {dateTime(data.builtAt)}
-        </p>
+        <SyncPill ok={data.items.length > 0} label={data.items.length ? "방위사업청 국방전자조달 연동" : "자료 준비 중"} at={data.builtAt} className="sm:self-auto" />
       </div>
       <BidSourceTabs active="d2b" counts={{ g2b, apt, nuri, d2b: open }} />
       <D2bBidsExplorer />

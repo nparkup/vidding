@@ -108,7 +108,7 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
       bid={bid}
       src={{
         listHref: "/d2b-bids",
-        listLabel: "국방전자조달 공고 목록으로",
+        listLabel: "국방전자조달 입찰 공고 목록으로",
         originLabel: "국방전자조달",
         originHref: D2B_HOME,
         predictHref: open ? `/premium/d2b?bid=${encodeURIComponent(d2bPredId(b))}#predict` : null,

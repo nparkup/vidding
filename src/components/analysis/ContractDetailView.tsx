@@ -121,7 +121,7 @@ export function ContractDetailView({ contract: c, list }: { contract: Contract; 
         </div>
         <div className="flex flex-wrap gap-2">
           {mainCorp && <Link href={corpHref(mainCorp.bizNo ?? mainCorp.name)} className="btn-ghost btn-sm">이 업체 계약 모아보기</Link>}
-          <a href={contractUrl(c)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm text-ink-500">나라장터 원문</a>
+          <a href={contractUrl(c)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터에서 보기</a>
         </div>
       </header>
 
@@ -217,8 +217,8 @@ export function ContractDetailView({ contract: c, list }: { contract: Contract; 
                   <p className="mt-3 text-sm text-ink-500">최근 한 달 낙찰 결과에 이 공고가 없습니다.<br />낙찰이 한 달보다 오래됐거나 개찰 결과가 아직 공개되지 않았을 수 있습니다.</p>
                 )}
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {bidId && <Link href={bidHref(bidId)} className="btn-mint btn-sm">공고 분석 보기</Link>}
-                  <a href={g2bBidUrl(c.bidNo, award?.[1])} target="_blank" rel="noreferrer" className="btn-ghost btn-sm text-ink-500">나라장터 공고 원문</a>
+                  {bidId && <Link href={bidHref(bidId)} className="btn-primary btn-sm">공고 분석 보기</Link>}
+                  <a href={g2bBidUrl(c.bidNo, award?.[1])} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">나라장터에서 공고 보기</a>
                 </div>
               </>
             )}

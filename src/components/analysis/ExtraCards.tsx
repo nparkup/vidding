@@ -107,9 +107,9 @@ export function RegionCard({ s, period = "최근 3년" }: { s: Pick<AgencySummar
     <section className="card p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-bold">낙찰 업체 소재지 <span className="text-sm font-normal text-ink-400">{period}, 소재지를 아는 낙찰 {g.n.toLocaleString()}건</span></h3>
-        <div className="inline-flex overflow-hidden rounded-full border border-ink-100 text-xs" role="group" aria-label="소재지 단위">
+        <div className="flex shrink-0 gap-1.5" role="group" aria-label="소재지 단위">
           {([["sido", "시·도"], ["gu", "시·군·구"]] as const).map(([k, label]) => (
-            <button key={k} type="button" onClick={() => setBy(k)} aria-pressed={by === k} className={`px-3 py-1 font-semibold ${by === k ? "bg-mint text-white" : "bg-white text-ink-500"}`}>{label}</button>
+            <button key={k} type="button" onClick={() => setBy(k)} aria-pressed={by === k} className={`rounded-full border px-3 py-1 text-xs font-semibold ${by === k ? "border-ink bg-ink text-white" : "border-ink-100 bg-white text-ink-500 hover:text-ink"}`}>{label}</button>
           ))}
         </div>
       </div>

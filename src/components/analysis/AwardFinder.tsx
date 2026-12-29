@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnalysisUsageIntro } from "./AnalysisGate";
 import { AwardRow } from "./AgencyExplorer";
+import { ChoiceButtons } from "@/components/ChoiceButtons";
 import { METHOD_NAME } from "@/lib/awards/analysis";
 import { FIND_RETURN, monthOfId, parseQuery, type FindMeta, type FindQuery, type FindRow } from "@/lib/awards/find";
 import { candidates, collect, findReady, loadMeta } from "@/lib/awards/findClient";
@@ -129,7 +130,7 @@ function G2bAwardFinder() {
     if (go && found) void search(c);
   };
 
-  if (meta === undefined) return <div className="container-x py-8"><div className="card h-40 animate-pulse" /></div>;
+  if (meta === undefined) return <div className="container-x py-10 text-sm text-ink-400">불러오는 중…</div>;
   if (meta === null) {
     const member = metaErr.includes("로그인");
     return (
@@ -162,12 +163,7 @@ function G2bAwardFinder() {
           <select className="input w-auto py-1.5 text-sm" value={cond.per} onChange={(e) => set("per", e.target.value as Per, true)} aria-label="기간">
             {PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
-          <div className="inline-flex overflow-hidden rounded-full border border-ink-100 text-sm" role="group" aria-label="결과 구분">
-            {RESULTS.map(([k, l]) => (
-              <button key={k} type="button" onClick={() => set("res", k, true)} aria-pressed={cond.res === k}
-                className={`px-3.5 py-1.5 font-semibold ${cond.res === k ? "bg-mint text-white" : "bg-white text-ink-500"}`}>{l}</button>
-            ))}
-          </div>
+          <ChoiceButtons label="결과 구분" value={cond.res} onChange={(k) => set("res", k, true)} options={RESULTS} />
         </div>
       </form>
 

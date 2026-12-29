@@ -155,13 +155,14 @@ function G2bPreSpecExplorer() {
                 {p.files.map((seq) => (
                   <a key={seq} href={preSpecFileUrl(p.no, seq)} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">규격서 {seq}</a>
                 ))}
-                {linked.map((id) => <Link key={id} href={bidHref(id)} className="btn-mint btn-sm">본공고 분석 보기</Link>)}
+                {linked.map((id) => <Link key={id} href={bidHref(id)} className="btn-primary btn-sm">본공고 분석 보기</Link>)}
               </div>
             </li>
           );
         })}
       </ul>
       {shown.length > limit && <button type="button" onClick={() => setLimit((l) => l + 50)} className="btn-ghost mt-4 w-full">더 보기 ({(shown.length - limit).toLocaleString()}건 남음)</button>}
+      {list && !shown.length && <div className="card mt-3 p-6 text-sm text-ink-500">{list.length ? "조건에 맞는 사전규격이 없습니다. '의견 등록 마감 전만'을 풀거나 검색어를 줄여 보세요." : "사전규격 자료를 아직 만들지 못했습니다. 다음 사이트 갱신(영업일 06:40·11:40·16:40) 뒤에 다시 확인해 주세요."}</div>}
       <p className="mt-6 text-xs leading-relaxed text-ink-400">
         사전규격은 본공고 전에 규격서를 미리 공개하고 업체 의견을 받는 단계입니다.<br />금액과 내용은 본공고에서 바뀔 수 있습니다.<br />저장한 조건은 이 브라우저에만 남고, 맞춤공고 메일을 받는 고객은 같은 분야의 사전규격을 메일로도 받습니다.
       </p>

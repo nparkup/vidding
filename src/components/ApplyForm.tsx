@@ -45,7 +45,7 @@ interface Done {
 }
 
 /**
- * 무료 체험 회원가입 폼. 가입하면 입찰공고 3건을 입찰점수 예측(src/lib/trial.ts)으로 무료 분석할 수 있다.
+ * 무료 체험 회원가입 폼. 가입하면 입찰공고 5건(관리자 설정)을 입찰점수 예측(src/lib/trial.ts)으로 무료 분석할 수 있다.
  * - 정적 배포(GitHub Pages): 중계 서버에 가입 정보를 저장하고(같은 사업자번호로 여러 명 가입 가능, 회원 ID마다 따로), 이 브라우저에 사업자번호를 적어 둔다.
  *   맞춤 공고 조건을 넣었으면 브라우저에서 바로 참가 가능 공고를 계산한다.
  * - 서버 배포: action(서버 액션)으로 접수 저장
@@ -219,7 +219,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
                 </>
               )}
             </div>
-            <p className="text-xs text-ink-400">무료 체험 3건은 사업자등록번호 하나에 한 번 드립니다.</p>
+            <p className="text-xs text-ink-400">무료 체험 <TrialN />건은 사업자등록번호 하나에 한 번 드립니다.</p>
           </fieldset>
 
           <details className={`group ${section}`}>

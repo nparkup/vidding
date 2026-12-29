@@ -103,7 +103,7 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
     const b = (data?.items ?? []).find((x) => x.no === picked);
     return b && history?.[b.no] ? { ...b, history: history[b.no] } : b;
   }, [data, picked, history, savedCommon]);
-  // 무료 체험: 공고를 고르면 1건 차감 (나라장터 예측과 합쳐 3건, 이미 분석한 공고는 그대로). 저장한 결과를 다시 보는 것은 세지 않는다
+  // 무료 체험: 공고를 고르면 1건 차감 (나라장터 예측과 합쳐 체험 건수, 이미 분석한 공고는 그대로). 저장한 결과를 다시 보는 것은 세지 않는다
   const trialKey = pickedBid && savedReady && !savedPred ? `apt:${pickedBid.no}` : null;
   const trial = useUsage(trialKey, pickedBid ? `${pickedBid.apt} ${pickedBid.title}` : undefined);
   const trialLocked = !!pickedBid && trial?.status === "locked";
@@ -238,7 +238,7 @@ null
   if (!data) return <p className="card p-6 text-sm text-ink-300">공고 목록을 불러오는 중…</p>;
   if (!model) return <p className="card p-6 text-sm text-ink-500">공동주택 입찰 예측 자료가 아직 준비되지 않았습니다.<br />다음 갱신 뒤에 다시 확인해 주세요.</p>;
 
-  // 무료 체험 3건을 다 쓴 뒤 새 공고를 고른 경우
+  // 무료 체험 건수를 다 쓴 뒤 새 공고를 고른 경우
   if (trialLocked && pickedBid && trial) {
     return (
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">

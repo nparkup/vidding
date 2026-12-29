@@ -53,6 +53,8 @@ export interface NoteStat {
 export interface AgencySummary {
   v: 1;
   name: string;
+  /** 지역(시·도). 이름에 시·도가 없으면 공고 원본으로 추정 (src/lib/regionGuess.ts) */
+  rg?: string;
   builtAt: string;
   /** 낙찰일 범위 */
   from: string;

@@ -12,9 +12,8 @@ import { BidRow } from "@/components/BidRow";
 import { FeatureTabs } from "@/components/home/FeatureTabs";
 import { EngineTrio } from "@/components/home/EngineTrio";
 import type { EngineId } from "@/lib/engines";
-import { AssessMockup } from "@/components/home/AssessMockup";
 import { HeroStats } from "@/components/home/HeroStats";
-import { AnalysisEngine } from "@/components/home/AnalysisEngine";
+import { AnalysisEngine, AtlasEvalCards } from "@/components/home/AnalysisEngine";
 import { AgencyMark } from "@/components/home/AgencyMark";
 import { agencyLogoKey } from "@/lib/agencyLogos";
 import { MatchDemo } from "@/components/MatchDemo";
@@ -369,7 +368,10 @@ export default async function Home() {
 
           <div className="relative mx-auto mt-14 max-w-5xl sm:mt-16">
             <div className="pointer-events-none absolute -inset-x-10 bottom-8 top-10 rounded-[48px] bg-gradient-to-b from-mint/20 to-sky/10 blur-3xl" />
-            <div className="relative"><AssessMockup /></div>
+            {/* 평가 항목·평가 과정 카드 (2026-12-29 사용자 요청으로 아래 비드아틀라스 섹션의 제품 화면과 자리를 맞바꿈) */}
+            <div className="relative rounded-2xl border border-ink-100 bg-paper p-3 shadow-lift sm:rounded-3xl sm:p-5">
+              <AtlasEvalCards bid={featured} ev={featuredEval} total={bids.length} light />
+            </div>
           </div>
         </div>
       </section>
@@ -400,7 +402,7 @@ export default async function Home() {
       <EngineTrio />
 
       {/* 분석 엔진 (비드아틀라스) */}
-      <AnalysisEngine bid={featured} ev={featuredEval} total={bids.length} />
+      <AnalysisEngine />
 
       {/* 핵심 기능 — 번갈아 배치 */}
       <section className="container-x pt-28">

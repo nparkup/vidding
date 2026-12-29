@@ -5,9 +5,10 @@
  * inqryDiv=2 + orderBgnYm/orderEndYm 이 발주 예정 연월 조회다 (2026-11-20 실제 응답으로 확인).
  * 이미 공고가 연결된 계획(bidNtceNoList 있음)과 수의계약 계획은 뺀다: 앞은 공고 검색에 있고, 뒤는 대부분 참가할 수 없다.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { call, classify } from "./client";
+import { readJsonCache, writeJsonCache } from "../net/cacheFile";
 import type { BizType } from "../types";
 import type { OrderPlan } from "../orderPlans";
 
@@ -76,10 +77,11 @@ export async function fetchOrderPlans(months = PLAN_MONTHS, now = new Date()): P
       }
       const file = join(CACHE, `plans-${ym}-${op}.json`);
       let plans = items.map((it) => toOrderPlan(it as Record<string, string>, biz)).filter((x): x is OrderPlan => !!x);
-      if (ok) writeFileSync(file, JSON.stringify(plans));
-      else if (existsSync(file)) {
-        try { plans = JSON.parse(readFileSync(file, "utf8")) as OrderPlan[]; fallback++; } catch { lost++; }
-      } else lost++;
+      if (ok) writeJsonCache(file, plans);
+      else {
+        const prev = readJsonCache<OrderPlan[]>(file);
+        if (prev) { plans = prev; fallback++; } else lost++;
+      }
       for (const plan of plans) out.set(plan.no, plan);
     }
   }

@@ -5,7 +5,8 @@
  * 조회 파라미터는 inqryDiv=1 + inqryBgnDt/inqryEndDt(YYYYMMDDHHmm). 필드 이름은 2026-11-20 실제 응답(용역·공사·물품)으로 확인했다.
  * 하루치가 수천 건(대부분 수의계약)이라, 지난 날짜는 .cache/contracts 에 두고 다음 빌드는 최근 이틀만 다시 받는다.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { readJsonCache, writeJsonCache } from "../net/cacheFile";
 import { join } from "node:path";
 import { call, classify, mapLimit, recentDays } from "./client";
 import type { BizType } from "../types";
@@ -138,11 +139,11 @@ export async function fetchContracts(days = CONTRACT_DAYS, now = new Date()): Pr
     // 오늘·어제는 매번 새로 받되, 받은 결과를 last- 파일로 남겨 두고 포털 장애로 못 받은 때 그 결과를 쓴다 (빈 목록으로 줄어들지 않게)
     const last = join(CACHE, `last-v${CACHE_VER}-${d}-${op}.json`);
     const got = await fetchDay(d, op, biz);
-    if (got) writeFileSync(fresh.has(d) ? last : file, JSON.stringify(got));
-    else if (existsSync(last)) {
-      try { failedLast++; return JSON.parse(readFileSync(last, "utf8")) as Contract[]; } catch { /* 깨진 파일은 버린다 */ }
-    } else failed++;
-    return got ?? [];
+    if (got) { writeJsonCache(fresh.has(d) ? last : file, got); return got; }
+    const prev = readJsonCache<Contract[]>(last);
+    if (prev) { failedLast++; return prev; }
+    failed++;
+    return [];
   });
   if (failedLast || failed) console.warn(`계약현황: 포털 장애로 못 받은 날·업무 ${failedLast + failed}개 (직전 결과로 채움 ${failedLast}개)`);
   // 지난 last- 파일 정리 (오늘·어제 것만 남긴다)

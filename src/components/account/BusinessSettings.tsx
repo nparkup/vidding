@@ -234,9 +234,10 @@ export function BusinessSettings() {
               저장한 값은 나라장터·공동주택·누리장터·국방전자조달 입찰 예측에서 이 회사를 조회하면 자동으로 불러옵니다. 특허는 배점표에 특허 항목이 있는 공고에서 씁니다. 신뢰도 가감점 항목은 공고 화면에서 고치면 그 공고 예측에만 반영됩니다.<br />
               업력·종업원 수는 공공데이터 값과 다르게 고친 경우에만 저장하고, 고치지 않으면 예측할 때마다 최신 공공데이터 값을 씁니다.
             </p>
-            {msg && <p className={`mt-3 text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button type="button" onClick={save} disabled={busy} className="btn-primary btn-sm">{busy ? "저장 중…" : "저장"}</button>
+            {/* 저장 버튼: 카드 아래 가운데, 넓게 (사용자 요청 2026-12-29) */}
+            <div className="mt-5 flex flex-col items-center gap-2 border-t border-ink-100 pt-5">
+              {msg && <p className={`text-center text-sm ${msg.ok ? "text-mint-700" : "text-coral"}`}>{msg.t}</p>}
+              <button type="button" onClick={save} disabled={busy} className="btn-primary w-full sm:w-80">{busy ? "저장 중…" : "저장"}</button>
               {saved?.savedAt && <span className="text-xs text-ink-400">마지막 저장 {when(saved.savedAt)}</span>}
             </div>
           </>

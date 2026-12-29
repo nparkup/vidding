@@ -57,7 +57,12 @@ const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 export function Example({ children, title, bare = false, dark = false }: { children: React.ReactNode; title: string; bare?: boolean; dark?: boolean }) {
   const card = (
     <div className={`h-full min-w-0 rounded-2xl p-4 sm:p-5 ${dark ? "border border-white/10 bg-ink-900 text-white" : "bg-white shadow-card"}`}>
-      <p className={`text-xs font-semibold ${dark ? "text-ink-300" : "text-ink-400"}`}>화면 예시 · {title}</p>
+      {dark ? (
+        // 메인 어두운 섹션: '화면 예시' 머리말 없이 제목만 크게 노랑으로 (사용자 요청 2026-12-29)
+        <p className="text-lg font-extrabold tracking-tight text-gold sm:text-xl">{title}</p>
+      ) : (
+        <p className="text-xs font-semibold text-ink-400">화면 예시 · {title}</p>
+      )}
       <div className="mt-3">{children}</div>
     </div>
   );
@@ -141,7 +146,7 @@ export function InsightExample({ bare = false, navyPrice = false, likely = false
   // 어두운 섹션에선 남색 상자가 바탕에 묻히므로 반투명 흰 상자 + 노란 숫자로 바꾼다
   const box = c("bg-ink text-white", "border border-white/10 bg-white/[0.06] text-white");
   return (
-    <Example title="한눈에 보기" bare={bare} dark={dark}>
+    <Example title={dark ? "입찰공고 분석" : "한눈에 보기"} bare={bare} dark={dark}>
       <p className="text-sm font-bold leading-snug">OO시 하수처리장 운영관리 용역</p>
       <p className={`mt-0.5 text-xs ${c("text-ink-500", "text-ink-300")}`}>적격심사 · 낙찰하한율 {SAMPLE_LOWER}% · 기초금액 {won(SAMPLE_BASE)}</p>
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">

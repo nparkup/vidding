@@ -195,9 +195,11 @@ export default async function ServicePage() {
         <div className="mt-8 grid grid-cols-1 gap-3 lg:grid-cols-3">
           {(["finder", "atlas", "insight"] as EngineId[]).map((id, i) => (
             <a key={id} href={`#${id}`} className="card group flex min-w-0 flex-col p-6 transition hover:border-ink-300">
-              <span className="text-sm font-extrabold tabular-nums text-ink-300">0{i + 1}</span>
+              <p className="flex items-baseline gap-2.5 text-sm">
+                <span className="font-extrabold tabular-nums text-ink-300">0{i + 1}</span>
+                <span className="font-bold text-ink-700">{ENGINES[id].area}</span>
+              </p>
               <p className="mt-2 text-[28px] font-extrabold tracking-[-0.03em]"><EngineName id={id} /></p>
-              <p className="mt-1 text-sm font-bold text-ink-700">{ENGINES[id].area} · 메뉴 {MENUS[id].length}개</p>
               <p className="mt-3 flex-1 text-sm leading-relaxed text-ink-500">{ENGINES[id].tagline}.</p>
               <span className="mt-5 text-sm font-bold text-mint-600 group-hover:underline group-hover:underline-offset-4">자세히 보기</span>
             </a>

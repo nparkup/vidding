@@ -38,6 +38,8 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
     }
   }, []);
   const linked = m.social ?? {};
+  /** 간편 로그인은 하나만 연결 (이미 연결된 제공자가 있으면 다른 제공자의 '연결하기'를 숨긴다) */
+  const linkedOne = (Object.keys(linked) as Provider[]).find((p) => linked[p]);
   const shown = (list ?? []).concat((Object.keys(linked) as Provider[]).filter((p) => !list?.includes(p)));
   if (!shown.length) return null;
 
@@ -61,7 +63,7 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
   return (
     <section className="card p-5 sm:p-6">
       <p className="font-bold">간편 로그인 연결</p>
-      <p className="mt-1 text-xs text-ink-400">연결하면 이메일·비밀번호 없이 그 계정으로 로그인할 수 있습니다. 이름·휴대폰번호·이메일 중 두 가지가 회원정보와 맞으면 같은 계정으로 연결됩니다. 이미 간편 로그인을 하나 연결해 두었다면 다음 제공자부터는 자동으로, 비밀번호로만 가입했다면 처음 한 번은 비밀번호로 로그인해서 연결합니다.</p>
+      <p className="mt-1 text-xs text-ink-400">연결하면 이메일·비밀번호 없이 그 계정으로 로그인할 수 있습니다. 네이버·카카오·구글 중 하나만 연결할 수 있습니다. 다른 것으로 바꾸려면 지금 연결을 해제한 뒤 새로 연결해 주세요.</p>
       <ul className="mt-4 divide-y divide-ink-100 rounded-xl border border-ink-100">
         {shown.map((p) => {
           const v = linked[p];
@@ -76,6 +78,8 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
               </div>
               {v ? (
                 <button type="button" onClick={() => pick(p, false)} disabled={!!busy} className="btn-ghost btn-sm">{busy === p ? "해제하는 중…" : "연결 해제"}</button>
+              ) : linkedOne ? (
+                <span className="text-xs text-ink-400">{PROVIDER_NAME[linkedOne]} 연결을 해제하면 연결할 수 있습니다{hasPw ? "" : " (먼저 비밀번호를 정해 주세요)"}</span>
               ) : list?.includes(p) ? (
                 <button type="button" onClick={() => pick(p, true)} disabled={!!busy} className="btn-primary btn-sm">{busy === p ? "이동하는 중…" : "연결하기"}</button>
               ) : null}

@@ -39,7 +39,7 @@ export function LoginForm({ email }: { email: string }) {
     if (err) setMsg(err.slice(0, 200));
     if (!/^[0-9a-f]{48}$/.test(code)) return;
     setSocial({ kind: "loading" });
-    accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" | "choose"; linked?: string } & Partial<SocialProfileView>>("oauth-redeem", { code })
+    accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" | "choose" | "other"; linked?: string; has?: string } & Partial<SocialProfileView>>("oauth-redeem", { code })
       .then((r) => {
         if ((r.token || r.cookie) && r.exp && r.member) {
           saveSession(r as Session);
@@ -57,6 +57,11 @@ export function LoginForm({ email }: { email: string }) {
           return;
         }
         setSocial(null);
+        if (r.need === "other") {
+          const has = PROVIDER_NAME[r.has as keyof typeof PROVIDER_NAME] ?? "다른 간편 로그인";
+          setMsg(`이미 ${has}로 연결된 회원 계정이 있습니다. 간편 로그인은 하나만 쓸 수 있으니 ${has}로 로그인해 주세요. ${who}로 바꾸려면 ${has}로 로그인한 뒤 마이페이지 회원정보에서 ${has} 연결을 해제하고 ${who}를 연결해 주세요.`);
+          return;
+        }
         if (r.need === "choose") { setMsg(`이 ${who} 계정과 정보가 맞는 회원 계정이 여러 개 있어 자동으로 연결하지 않았습니다. 쓰시려는 계정으로 로그인한 뒤 마이페이지 회원정보에서 ${who} 계정을 연결해 주세요.`); return; }
         setMsg(`${prof.email} 이메일로 이미 가입한 회원이 있습니다. 그 계정으로 로그인한 뒤 마이페이지 회원정보에서 ${who} 계정을 연결해 주세요.`);
       })

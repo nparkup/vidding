@@ -274,7 +274,8 @@ function ExampleCard({ e }: { e: Scorecard["examples"][number] }) {
       <p className="text-xs text-ink-400">{dot(e.date)} 개찰 · {e.kind.split(" ")[0]}</p>
       <p className="mt-1 font-bold leading-snug">{e.title}</p>
       <p className="mt-0.5 text-xs text-ink-400">{e.agency}</p>
-      <div className="mt-5 space-y-3">
+      {/* 공고명·기관명 줄 수가 달라도 세 카드의 막대·차이 칸 높이가 같도록 아래에 붙인다 (사용자 요청 2026-12-30) */}
+      <div className="mt-auto space-y-3 pt-5">
         <AmountBar label="비드매트릭스 예측" v={e.predAmount} max={max} tone="bg-mint" />
         <AmountBar label="실제 낙찰금액" v={e.amount} max={max} tone="bg-ink" />
       </div>

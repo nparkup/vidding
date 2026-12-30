@@ -83,6 +83,8 @@ export function d2bToBid(b: D2bBid): Bid {
     cls: {},
     baseAmount: b.base ?? b.budget ?? b.estPrice ?? 0,
     contractMethod: method,
+    // 목록 카드·상세 칩에 보일 낙찰방법 (공개수의는 계산용 contractMethod 가 최저가라 이름을 따로 둔다)
+    methodLabel: b.kind === "공개수의" ? "공개수의협상" : undefined,
     awardRaw: b.kind === "공개수의" ? "공개수의협상" : b.award ?? (method === "적격심사" ? "적격심사제" : undefined),
     contractType: b.kind === "공개수의" ? "공개수의" : b.contract,
     lowerLimitRate: b.lowerLimit,

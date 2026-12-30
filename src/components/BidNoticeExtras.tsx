@@ -55,11 +55,11 @@ export function BidCriteriaCard({ bid, qual, notice }: { bid: Bid; qual?: BidQua
   return (
     <section className="card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">하한율·실적 기준</h2>
+        <h2 className="text-lg font-bold">평가 기준</h2>
         <Link href="/rates" className="text-xs font-semibold text-ink-500 hover:text-ink">기준표 전체</Link>
       </div>
       <p className="mt-1 text-sm text-ink-500 [overflow-wrap:anywhere]">
-        {kind === "모름" ? "적용 기준" : `${kind} 기준`}{basis?.method ? ` · ${basis.method.replace(/^적격심사제\s*-\s*/, "")}` : ""}
+        하한율·통과점수·실적 · {kind === "모름" ? "적용 기준" : `${kind} 기준`}{basis?.method ? ` · ${basis.method.replace(/^적격심사제\s*-\s*/, "")}` : ""}
       </p>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
         <div className="rounded-xl bg-paper p-3">

@@ -22,7 +22,7 @@ export function BidView() {
   const bid = listed ?? (live && live !== "error" ? live.bid : undefined);
 
   useEffect(() => {
-    if (bid) document.title = `${bid.title} 공고 분석 | 비드매트릭스`;
+    if (bid) document.title = `${bid.title} 나라장터 공고 | 비드매트릭스`;
   }, [bid]);
 
   if (error) return <Message text="공고를 불러오지 못했습니다. 잠시 후 새로고침해 주세요." />;

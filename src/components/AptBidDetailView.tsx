@@ -10,6 +10,7 @@ import { aptPeriods, contractMonths, forecastAptPrice, type AptPriceModel } from
 import { dateTime, won, wonFull } from "@/lib/format";
 import { SrcPriceAnalysis } from "@/components/SrcPriceAnalysis";
 import { AptNoticeText } from "@/components/AptNoticeText";
+import { aptClosedLabel } from "@/lib/openBid";
 
 /** 직전 계약과 비교해 예측하는 분야 (AptBidsExplorer·AptPricePredictor 와 같은 기준) */
 const COMPARABLE = new Set<string>(["청소", "경비", "소독", "승강기유지", "전기안전관리", "정화조·저수조", "주택관리(위탁)"]);
@@ -131,7 +132,8 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
         originHref: aptDetailUrl(b.no),
         origin2: b.link ? { label: `${b.system ?? "입찰 시스템"} 원문보기`, href: b.link } : undefined,
         predictHref,
-        predictLabel: "입찰가격 예측",
+        // 예측 버튼 자리는 네 출처 같게: 예측할 수 없는 공고(지명경쟁·금액을 예측하지 않는 업종)는 흐린 버튼과 까닭
+        predictOff: aptClosedLabel(b) ? `${aptClosedLabel(b)} 공고는 입찰점수 예측을 할 수 없습니다` : !comparable ? `${b.category} 공고는 단지마다 과업이 달라 금액을 예측하지 않습니다` : undefined,
         shareHref: aptBidHref(b.no),
         fav: favOfApt(b),
         chip: "공동주택",
@@ -168,21 +170,15 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
                     : "K-apt 공고 자료에는 평가 배점표가 없습니다. 낙찰 방법과 평가 기준은 공고서 원문에서 확인하세요."}
               </p>
             </section>
-            {b.content && (
-              <section className="card p-5">
-                <h2 className="text-lg font-bold">공고 내용</h2>
-                <AptNoticeText text={b.content} className="mt-4" />
-              </section>
-            )}
           </>
         ),
         timeline,
         guide: (
           <SrcPriceAnalysis
             seed={b.no}
-            title="낙찰금액 변화율 분석 · 입찰금액"
+            title="낙찰금액 변화율 분석 · 투찰금액"
             chip={rateFc ? `${rateFc.basis} 낙찰 ${rateFc.stat.n.toLocaleString()}건` : undefined}
-            intro={<>변화율은 다음 낙찰금액 ÷ 같은 단지 직전 계약금액입니다.<br />{rateFc ? `${rateFc.basis === "전체 분야" ? "공동주택 전체 분야 평균" : rateFc.basis}` : "같은 업종·낙찰방법"} 낙찰에서 직전 계약 뒤 낙찰금액이 얼마나 달라졌는지 보고, 그 값으로 입찰금액을 계산합니다.</>}
+            intro={<>변화율은 다음 낙찰금액 ÷ 같은 단지 직전 계약금액입니다.<br />{rateFc ? `${rateFc.basis === "전체 분야" ? "공동주택 전체 분야 평균" : rateFc.basis}` : "같은 업종·낙찰방법"} 낙찰에서 직전 계약 뒤 낙찰금액이 얼마나 달라졌는지 보고, 그 값으로 투찰금액을 계산합니다.</>}
             explain={{ title: "변화율이란?", items: [
               "변화율 = 이번 낙찰금액 ÷ 같은 단지·같은 업종의 직전 계약(낙찰 또는 수의계약)금액.",
               "K-apt 입찰결과에는 예정가격·기초금액이 없어 나라장터처럼 사정율·투찰률을 계산할 수 없습니다. 그래서 직전 계약 대비 변화율로 봅니다.",
@@ -193,7 +189,7 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
             samples={[]}
             quant={rateFc ? { low: rateFc.stat.low * 100, mid: rateFc.stat.median * 100, high: rateFc.stat.high * 100, n: rateFc.stat.n, lowLabel: "하위 10%", highLabel: "상위 10%" } : undefined}
             extraStat={rateFc?.check && rateFc.check.n > 0 ? { k: "예상 금액 10% 안", v: `${(rateFc.check.within10 * 100).toFixed(0)}%`, sub: `올해 낙찰 ${rateFc.check.n.toLocaleString()}건으로 확인` } : undefined}
-            empty={rateFc ? undefined : "공동주택 낙찰 변화율 자료를 불러오지 못해 입찰금액을 계산하지 않습니다."}
+            empty={rateFc ? undefined : "공동주택 낙찰 변화율 자료를 불러오지 못해 투찰금액을 계산하지 않습니다."}
             calc={{
               baseLabel: b.prior || !b.ref ? "직전 계약금액 (같은 단지)" : "기준 금액 (비슷한 단지 최근 낙찰)",
               base: b.prior?.amount ?? b.ref?.amount ?? 0,
@@ -220,7 +216,15 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
             footer={!b.prior && b.ref ? <RefBaseList r={b.ref} /> : undefined}
           />
         ),
-        extra: b.prior ? (
+        // 출처 전용 카드는 나라장터와 같은 순서를 지키려고 맨 끝 (공고 내용 → 같은 단지 직전 계약)
+        extra: <>
+          {b.content && (
+            <section className="card p-5">
+              <h2 className="text-lg font-bold">공고 내용</h2>
+              <AptNoticeText text={b.content} className="mt-4" />
+            </section>
+          )}
+          {b.prior ? (
           <section className="card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold">같은 단지 {priorLabel}</h2>
@@ -235,7 +239,8 @@ export function AptBidDetailView({ bid: b, pricing }: { bid: AptBid; pricing?: A
             </dl>
             <p className="mt-3 text-xs leading-relaxed text-ink-300">같은 단지·같은 업종의 최근 3개 연도 낙찰·수의계약 중 가장 최근 건입니다.</p>
           </section>
-        ) : null,
+          ) : null}
+        </>,
         files: { list: (b.files ?? []).map((f, i, all) => ({ name: b.fileNames?.[i] || `공고 첨부${all.length > 1 ? ` ${i + 1}` : ""}`, url: aptFileUrl(f), kind: "공고서" as const })), label: "K-apt" },
         docs: { groups, chip: docs.length ? "공고 구비서류 기준" : "기본 확인 항목" },
       }}

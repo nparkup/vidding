@@ -14,7 +14,7 @@ type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const bid = await getBid((await params).id);
-  return { title: bid ? `${bid.title} 공고 분석` : "공고 분석" };
+  return { title: bid ? `${bid.title} 나라장터 공고` : "나라장터 공고 상세" };
 }
 
 export default async function BidDetail({ params }: Props) {

@@ -7,10 +7,10 @@ import { plansOf, useSiteConfig } from "@/lib/siteConfig";
 
 const won = (n: number) => Math.round(n).toLocaleString("ko-KR");
 
-/** 무료 체험 카드에 적는 내용 (src/lib/trial.ts 정책: 나라장터+아파트 합산, 분석한 공고 재열람 무차감) */
+/** 무료 체험 카드에 적는 내용 (src/lib/trial.ts 정책: 네 출처 합산, 분석한 공고 재열람 무차감) */
 const FREE_FEATURES = [
-  "나라장터·공동주택 입찰공고 입찰점수 예측",
-  "배점표 판독과 낙찰 결과로 본 예측 포함",
+  "나라장터·공동주택·누리장터·국방전자조달 입찰공고 입찰점수 예측",
+  "배점표 판독과 낙찰 결과 분석 포함",
   "이미 분석한 공고는 다시 열어도 차감 없음",
   "입찰 분석 1건 = 기관·공고·낙찰 업체 조회 1건",
   "입찰공고 찾기 메뉴 이용",

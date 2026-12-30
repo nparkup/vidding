@@ -49,6 +49,8 @@ export interface DetailSource {
   originHref: string;
   /** 입찰점수 예측 주소 (null 이면 버튼 없음) */
   predictHref: string | null;
+  /** 이 공고를 예측할 수 없는 까닭. 주면 예측 버튼 자리에 흐린 버튼을 두고 까닭을 풍선 도움말로 보인다 (나라장터 마감 공고와 같은 모양) */
+  predictOff?: string;
   shareHref: string;
   /** 공고 상세에서 읽은 참가자격·평가 기준 값 */
   qual?: BidQual;
@@ -158,7 +160,7 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
             <CloseDdayBadge iso={bid.closeAt} />
             {src?.chip && <span className="chip">{src.chip}</span>}
             <span className="chip">{src?.bizChip ?? `${bid.bizType ?? "용역"} · ${bid.category}`}</span>
-            {(src?.methodChip ?? bid.contractMethod) && <span className="chip">{src?.methodChip ?? bid.contractMethod}</span>}
+            {(src?.methodChip ?? bid.methodLabel ?? bid.contractMethod) && <span className="chip">{src?.methodChip ?? bid.methodLabel ?? bid.contractMethod}</span>}
             {!profile.open && <span className="chip border-coral/30 bg-coral-100/60 text-coral">참가 불가</span>}
             <span className="chip">{src?.noLabel ?? `공고번호 ${bid.bidNtceNo}-${bid.bidNtceOrd}`}</span>
           </div>
@@ -180,9 +182,9 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
             {src ? src.agencyHref && <Link href={src.agencyHref} className="btn-ghost btn-sm">발주처 분석</Link> : !isVagueAgency(bid.demandAgency) && <Link href={`/analysis/agency?id=${agencyId(bid.demandAgency)}`} className="btn-ghost btn-sm">발주처 분석</Link>}
             {src ? src.industryHref && <Link href={src.industryHref} className="btn-ghost btn-sm">업종별 분석</Link> : <Link href={`/analysis/industry?cat=${encodeURIComponent(bid.category)}`} className="btn-ghost btn-sm">업종별 분석</Link>}
             {src?.actions}
-            {src && !src.predictHref ? null : closed ? (
-              <span className="btn-ghost btn-sm cursor-default text-ink-300" title="입찰점수 예측은 마감 전 공고만 할 수 있습니다">입찰점수 예측</span>
-            ) : (
+            {src?.predictOff || closed ? (
+              <span className="btn-ghost btn-sm cursor-default text-ink-300" title={src?.predictOff ?? "입찰점수 예측은 마감 전 공고만 할 수 있습니다"}>입찰점수 예측</span>
+            ) : src && !src.predictHref ? null : (
               <DetailCtaButtons predictHref={src?.predictHref ?? `/premium?bid=${encodeURIComponent(bid.id)}#predict`} predictLabel={src?.predictLabel} />
             )}
           </div>
@@ -229,7 +231,13 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
             </section>
           )}
 
-          {src?.criteria !== undefined ? src.criteria : <BidCriteriaCard bid={bid} qual={qual} notice={notice} />}
+          {/* 평가 기준: 네 출처 모두 같은 자리에 카드 하나. 적격심사·제한적최저가는 하한율·실적 기준표, 그 밖은 낙찰방법 안내 */}
+          {src?.criteria !== undefined ? src.criteria : bid.contractMethod === "적격심사" || bid.contractMethod === "제한적최저가" ? <BidCriteriaCard bid={bid} qual={qual} notice={notice} /> : (
+            <section className="card p-5">
+              <h2 className="text-lg font-bold">평가 기준</h2>
+              <p className="mt-1 text-sm leading-relaxed text-ink-500">{criteriaNote(bid, src?.originLabel ?? "나라장터")}</p>
+            </section>
+          )}
 
           {/* 일정 */}
           <section className="card p-5">
@@ -276,7 +284,7 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
 
           {/* 사정율 분석·투찰금액 (출처별 분석 카드 포함): 제출 서류 아래 (사용자 요청 2026-12-08, 모든 공고 공통). 투찰 가이드: 가격 경쟁 공고는 왼쪽 사정율 분석·투찰금액이 대신한다 */}
           {src?.guide !== undefined ? src.guide : showGuide && <section className="card p-5">
-            <h2 className="text-lg font-bold">투찰 금액 가이드</h2>
+            <h2 className="text-lg font-bold">투찰금액 가이드</h2>
             <p className="mt-1 text-sm text-ink-500">기초금액 × 예정가격 범위(±2%) × 낙찰하한율 {guide.rate.toFixed(3)}%</p>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink p-4 text-white">
               <div className="min-w-0">
@@ -297,4 +305,13 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
       </div>
     </div>
   );
+}
+
+/** 하한율·실적 기준표가 없는 공고의 평가 기준 안내 (낙찰방법별) */
+function criteriaNote(bid: Bid, origin: string): string {
+  const m = bid.contractMethod;
+  if (/공개수의/.test(bid.awardRaw ?? "")) return "견적서를 받아 협상으로 계약상대자를 정하는 공고라 평가 배점표가 없습니다. 견적 조건은 원문 공고에서 확인하세요.";
+  if (/협상|2단계|규격가격/.test(m)) return `${m} 공고입니다. 기술·제안서 평가 항목과 배점은 공고서·제안요청서에 있습니다. 입찰점수 예측에서 이 공고를 고르면 첨부의 평가표를 판독해 예상 점수를 계산합니다.`;
+  if (/최저가|수의/.test(m) || /공개수의/.test(bid.awardRaw ?? "")) return "가격으로 낙찰자를 정하는 공고라 평가 배점표가 없습니다. 참가자격은 공고서 원문에서 확인하세요.";
+  return `평가 기준은 ${origin} 공고서 원문에서 확인하세요.`;
 }

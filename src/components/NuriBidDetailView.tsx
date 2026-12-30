@@ -89,6 +89,8 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
         originLabel: "누리장터",
         originHref: NURI_HOME,
         predictHref,
+        // 예측 버튼 자리는 네 출처 같게: 배점표를 읽지 못한 공고는 예측 화면에서 고를 수 없으므로 흐린 버튼과 까닭
+        predictOff: b.sheet || b.aiSheet ? undefined : /최저가|최고가/.test(b.award ?? "") ? "가격으로 낙찰자를 정하는 공고라 평가점수를 예측하지 않습니다" : "첨부에서 평가 배점표를 읽은 공고만 입찰점수 예측을 할 수 있습니다",
         shareHref: nuriBidHref(b.no),
         fav: favOfNuri(b),
         chip: "누리장터",
@@ -115,13 +117,13 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
         points,
         criteria: b.sheet ? <SheetCard sheet={b.sheet} predictHref={predictHref} /> : b.aiSheet ? (
           <section className="card p-5">
-            <h2 className="text-lg font-bold">평가 배점표</h2>
+            <h2 className="text-lg font-bold">평가 기준</h2>
             <p className="mt-1 text-sm text-ink-500">첨부에 배점표가 있지만 표 모양이 복잡해 바로 읽지 못했습니다. 입찰점수 예측에서 이 공고를 고르면 배점표를 판독해 계산합니다.</p>
             <Link href={predictHref} className="btn-primary mt-4 w-full">배점표 판독하고 입찰점수 예측하기</Link>
           </section>
         ) : (
           <section className="card p-5">
-            <h2 className="text-lg font-bold">평가 배점표</h2>
+            <h2 className="text-lg font-bold">평가 기준</h2>
             <p className="mt-1 text-sm text-ink-500">{/최저가|최고가/.test(b.award ?? "") ? "가격으로 낙찰자를 정하는 공고라 평가 배점표가 없습니다." : "첨부에서 평가 배점표를 찾지 못했습니다. 누리장터 공고는 발주자가 정한 자체 기준을 쓰고 조달청 공식 기준표가 없어, 평가 기준은 공고서 원문에서 확인하세요."}</p>
           </section>
         ),
@@ -201,7 +203,7 @@ function SheetCard({ sheet: s, predictHref }: { sheet: NonNullable<NuriBid["shee
   return (
     <section className="card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">평가 배점표</h2>
+        <h2 className="text-lg font-bold">평가 기준</h2>
         <span className="chip">총 배점 합계 {pts(s.total)}</span>
       </div>
       <p className="mt-1 text-sm text-ink-500 [overflow-wrap:anywhere]">첨부 {s.file}에서 읽은 항목과 배점입니다.</p>

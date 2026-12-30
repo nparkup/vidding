@@ -10,8 +10,8 @@
  */
 
 export type Src = "g2b" | "apt" | "d2b" | "nuri";
-export const SOURCES: Src[] = ["g2b", "apt", "d2b", "nuri"];
-export const SRC_LABEL: Record<Src, string> = { g2b: "나라장터", apt: "공동주택", d2b: "국방전자조달", nuri: "누리장터" };
+export const SOURCES: Src[] = ["g2b", "apt", "nuri", "d2b"];
+export const SRC_LABEL: Record<Src, string> = { g2b: "나라장터", apt: "공동주택", nuri: "누리장터", d2b: "국방전자조달" };
 export const srcOf = (v: string | null | undefined): Src => (SOURCES.includes(v as Src) ? (v as Src) : "g2b");
 
 /** 개찰 순위 한 줄: 순위, 업체명, 사업자번호, 투찰금액, 투찰률 % */

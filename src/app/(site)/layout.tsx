@@ -4,6 +4,7 @@ import { SiteBanner } from "@/components/Cfg";
 import { PageReset } from "@/components/PageReset";
 import { PredLeaveGuard } from "@/components/PredLeaveGuard";
 import { BuyBar } from "@/components/checkout/BuyNudge";
+import { LegalModal } from "@/components/legal/LegalModal";
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -16,6 +17,7 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
       </main>
       <SiteFooter />
       <PredLeaveGuard />
+      <LegalModal />
     </>
   );
 }

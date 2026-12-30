@@ -231,9 +231,9 @@ export default async function Home() {
             <p className="text-sm font-bold">제출 서류</p>
             <span className="chip">{featured.contractMethod} 기준</span>
           </div>
-          <ul className="mt-4 space-y-2">
+          <ul className="mt-3 divide-y divide-ink-100">
             {docs.flatMap((g) => g.items).slice(0, 6).map((d, i) => (
-              <li key={d.name} className="flex items-center gap-3 rounded-xl border border-ink-100 px-3 py-2.5 text-sm">
+              <li key={d.name} className="flex items-center gap-3 py-2 text-sm">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ink-300" />
                 <span className="min-w-0 truncate whitespace-nowrap font-medium" title={d.name}>{d.name}</span>
                 {d.note && <span className="hidden min-w-0 flex-1 truncate whitespace-nowrap text-right text-xs text-ink-300 sm:block" title={d.note}>{d.note}</span>}

@@ -6,11 +6,13 @@ import { dirname, join } from "path";
 import { PageHero } from "@/components/PageHero";
 import { won } from "@/lib/format";
 import type { KindRow, Scorecard } from "@/lib/scorecard";
+/** 참가 예상 기업 적중을 따로 세는 '참가 업체가 적은 공고' 기준 (scripts/awards/scorecard.ts FEW_BIDDERS 와 같게) */
+const FEW_BIDDERS = 30;
 import type { SrcKindRow, SrcScore, SrcScorecard } from "@/lib/srcScorecard";
 
 export const metadata: Metadata = {
-  title: "예측 성적표",
-  description: "입찰점수 예측과 예상 낙찰금액을 실제 개찰 결과와 비교한 성적표. 지난 8주 나라장터 낙찰 공고 전체를 개찰 2주 전 자료만으로 다시 예측해 얼마나 맞았는지 공개합니다.",
+  title: "입찰 적중률",
+  description: "입찰점수 예측과 예상 낙찰금액이 실제 개찰 결과와 맞은 비율. 지난 8주 나라장터 낙찰 공고 전체를 개찰 2주 전 자료만으로 다시 예측해 얼마나 맞았는지 공개합니다.",
 };
 
 /** 배포 때 R2에서 받은 public/scorecard.json (scripts/awards/scorecardFile.ts). 없으면 준비 중 안내 */
@@ -37,13 +39,16 @@ const MIN_ROW = 30;
 /** 화면용 짧은 이름 */
 const label = (k: string) => k.replace("협상에 의한 계약", "협상");
 
-type Grade = "잘 맞음" | "보통" | "덜 맞음";
+type Grade = "잘 맞음" | "보통" | "덜 맞음" | "범위 정확";
 const gradeOf = (p: number): Grade => (p >= 80 ? "잘 맞음" : p >= 50 ? "보통" : "덜 맞음");
 const GRADE_STYLE: Record<Grade, string> = {
   "잘 맞음": "bg-mint-50 text-mint-700 ring-mint-100",
   "보통": "bg-ink-50 text-ink-700 ring-ink-100",
   "덜 맞음": "bg-coral-100 text-coral ring-coral-100",
+  "범위 정확": "bg-mint-50 text-mint-700 ring-mint-100",
 };
+/** '가운데 절반' 범위는 원래 100건 중 50건이 들어와야 맞다. 40~60건이면 범위를 정확히 잡은 것 */
+const rangeGrade = (p: number): Grade => (p >= 40 && p <= 60 ? "범위 정확" : p > 60 ? "잘 맞음" : "덜 맞음");
 
 export default function AccuracyPage() {
   const sc = load();
@@ -51,7 +56,7 @@ export default function AccuracyPage() {
   if (!sc) {
     return (
       <>
-        <PageHero title="예측 성적표" lead="입찰점수 예측과 예상 낙찰금액이 실제 개찰 결과와 얼마나 맞았는지 공개합니다." />
+        <PageHero title="입찰 적중률" lead="입찰점수 예측과 예상 낙찰금액이 실제 개찰 결과와 얼마나 맞았는지 공개합니다." />
         <div className="container-x mt-14"><p className="card p-7 text-ink-500">첫 집계를 준비하고 있습니다. 매주 월요일 아침에 지난 8주 결과로 새로 계산합니다.</p></div>
       </>
     );
@@ -70,6 +75,9 @@ export default function AccuracyPage() {
   const bandN = all.band?.n ?? 0, bandIn = all.band?.in ?? 0;
   const bid = per100(all.bidders.in, all.bidders.n);
   const likely = per100(all.likely.in, all.likely.n);
+  const few = all.likely.few && all.likely.few.n >= MIN_ROW ? all.likely.few : undefined;
+  const likelyRnd = all.likely.rnd !== undefined ? per100(all.likely.rnd, all.likely.n) : undefined;
+  const fewRows = kinds.filter((k) => k.likely.few && k.likely.few.n >= MIN_ROW).map((k) => ({ label: label(k.key), x: k.likely.few!.in, n: k.likely.few!.n }));
   const top1 = per100(sc.assess.top1, sc.assess.n);
   const rnd = sc.assess.n ? (sc.assess.base / sc.assess.n) * 100 : 0;
   const best = [...rowsOf((k) => ({ x: k.amount.in[1], n: k.amount.n }))].sort((a, b) => b.x / b.n - a.x / a.n);
@@ -77,8 +85,8 @@ export default function AccuracyPage() {
   return (
     <>
       <PageHero
-        title="예측 성적표"
-        lead="우리 예측이 실제 개찰 결과와 얼마나 맞았는지, 좋은 결과만 고르지 않고 그대로 공개합니다."
+        title="입찰 적중률"
+        lead="입찰 예측이 실제 개찰 결과와 얼마나 맞았는지, 좋은 결과만 고르지 않고 그대로 공개합니다."
       >
         <div className="mt-7 flex flex-wrap gap-2 text-sm">
           <span className="rounded-full border border-ink-100 bg-white px-4 py-2 font-semibold">개찰일 {dot(sc.window.from)} ~ {dot(sc.window.to)}</span>
@@ -99,17 +107,18 @@ export default function AccuracyPage() {
             <Headline big={table} grade={gradeOf(table)} title="입찰점수 평가 기준표">
               적격심사 공고 100건 중 <b>{table}건</b>은 평가 기준표의 낙찰하한율이 공고와 정확히 같았습니다.{pps && <> 조달청 기준 공고는 {per100(pps.matched, pps.compared)}건입니다.</>}
             </Headline>
-            <Headline big={rate1} grade={gradeOf(rate1)} title="낙찰률">
-              100건 중 <b>{rate1}건</b>은 예상 낙찰률이 실제와 <b>1%p 안</b>이었습니다.
+            <Headline big={pre1} grade={gradeOf(pre1)} title="예상 예정가격">
+              100건 중 <b>{pre1}건</b>은 예상 예정가격이 실제와 <b>기초금액의 1%p 안</b>이었습니다. 실제와 차이는 보통 {sc.pre.med.toFixed(2)}%p입니다.
             </Headline>
-            <Headline big={likely} grade={gradeOf(likely)} title="낙찰 업체">
-              실제 낙찰 업체가 우리가 꼽은 참가 예상 기업 안에 있었던 공고는 100건 중 <b>{likely}건</b>입니다. 아직 약한 부분입니다.
+            <Headline big={rate1} grade={gradeOf(rate1)} title="낙찰률">
+              100건 중 <b>{rate1}건</b>은 예상 낙찰률이 실제와 <b>1%p 안</b>이었습니다. 실제와 차이는 보통 {all.rate.med.toFixed(2)}%p입니다.
             </Headline>
           </div>
           <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-500">
             <li className="flex items-center gap-1.5"><GradeBadge grade="잘 맞음" /> 100건 중 80건 이상</li>
             <li className="flex items-center gap-1.5"><GradeBadge grade="보통" /> 50~79건</li>
             <li className="flex items-center gap-1.5"><GradeBadge grade="덜 맞음" /> 50건 미만</li>
+            <li className="flex items-center gap-1.5"><GradeBadge grade="범위 정확" /> 가운데 절반 범위에 40~60건</li>
           </ul>
         </section>
 
@@ -139,20 +148,20 @@ export default function AccuracyPage() {
             />
             {bandN > 0 && (
               <Item
-                q="추천 투찰률 범위 안에서 낙찰됐나요?" big={per100(bandIn, bandN)} basis="적격심사, 추천 범위 안에 실제 낙찰률"
-                note="적격심사 공고는 낙찰하한율에 과거 낙찰자가 더 써 낸 폭을 더해 낮게~높게 범위를 드립니다. 범위가 좁아 절반 가까이는 범위 밖에서 낙찰됩니다."
+                q="투찰률 '가운데 절반' 범위는 정확한가요?" big={per100(bandIn, bandN)} basis="적격심사, 가운데 절반 범위 안에 실제 낙찰률" fixed={rangeGrade(per100(bandIn, bandN))}
+                note={<>적격심사 공고는 낙찰하한율에 과거 낙찰자가 더 써 낸 폭을 더해, 과거 낙찰의 <b>가운데 절반</b>이 들어간 범위를 보여 드립니다. 가운데 절반이므로 범위를 정확히 잡았다면 100건 중 50건 안팎이 들어와야 합니다. 실제 {per100(bandIn, bandN)}건이 들어와 범위가 실제 낙찰 분포와 맞습니다.</>}
                 rows={rowsOf((k) => (k.band ? { x: k.band.in, n: k.band.n } : undefined))}
               />
             )}
             <Item
-              q="참가 업체 수는 얼마나 맞나요?" big={bid} basis="예상 범위(적게~많게) 안"
-              note={<>가운데 값과 실제 차이는 보통 {Math.round(all.bidders.med)}%입니다. 같은 사업 이력이 적은 공고는 크게 빗나갈 수 있습니다.</>}
+              q="참가 업체 수 범위는 정확한가요?" big={bid} basis="과거 참가 수의 가운데 절반 범위 안" fixed={rangeGrade(bid)}
+              note={<>예상 참가 수 범위(적게~많게)는 과거 같은 사업·비슷한 공고 참가 수의 가운데 절반입니다. 범위를 정확히 잡았다면 100건 중 50건 안팎이 들어와야 하고, 실제 {bid}건이 들어왔습니다. 가운데 값과 실제 차이는 보통 {Math.round(all.bidders.med)}%입니다.</>}
               rows={rowsOf((k) => ({ x: k.bidders.in, n: k.bidders.n }))}
             />
             <Item
-              q="낙찰 업체를 미리 꼽았나요?" big={likely} basis="참가 예상 기업 안에 실제 낙찰 업체"
-              note="참가 예상 기업은 과거 같은 사업의 낙찰·상위 업체로 꼽습니다. 처음 들어온 업체가 낙찰받는 일이 많아 아직 약한 부분입니다."
-              rows={rowsOf((k) => ({ x: k.likely.in, n: k.likely.n }))}
+              q="낙찰 업체를 미리 꼽았나요?" big={few ? per100(few.in, few.n) : likely} basis={few ? `참가 ${FEW_BIDDERS}곳 이하 공고, 참가 예상 기업 안에 실제 낙찰 업체` : "참가 예상 기업 안에 실제 낙찰 업체"}
+              note={<>참가 예상 기업(최대 8곳)은 과거 같은 사업·비슷한 공고의 낙찰·상위 업체와 등록 업종으로 꼽습니다.{few && <> 참가 업체가 {FEW_BIDDERS}곳 이하인 공고 {num(few.n)}건 기준입니다.</>} 전체 공고로는 100건 중 {likely}건인데, 수백 곳이 들어오는 적격심사 공사는 예정가격 추첨으로 낙찰자가 갈려 미리 꼽기 어렵기 때문입니다.{likelyRnd !== undefined && <> 참가 업체 중 같은 수를 아무나 골랐다면 100건 중 약 {likelyRnd}건이라, 무작위보다 {likelyRnd > 0 ? `${(likely / likelyRnd).toFixed(1)}배` : "많이"} 맞습니다.</>}</>}
+              rows={few ? fewRows : rowsOf((k) => ({ x: k.likely.in, n: k.likely.n }))}
             />
             <Item
               q="사정율 '낙찰이 많이 몰린 구간'은 맞나요?" big={top1} basis="1순위 구간 안에 실제 사정율"
@@ -285,7 +294,7 @@ function Headline({ big, grade, title, children }: { big: number; grade: Grade; 
   );
 }
 
-function Item({ q, big, basis, note, rows, fixed }: { q: string; big: number; basis: string; note: ReactNode; rows?: { label: string; x: number; n: number }[]; fixed?: "참고용" }) {
+function Item({ q, big, basis, note, rows, fixed }: { q: string; big: number; basis: string; note: ReactNode; rows?: { label: string; x: number; n: number }[]; fixed?: Grade | "참고용" }) {
   return (
     <article className="card flex min-w-0 flex-col p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">

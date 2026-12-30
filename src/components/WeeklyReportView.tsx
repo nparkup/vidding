@@ -312,7 +312,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
         )}
 
         {extras?.score && (
-          <Section no={no()} title="지난 8주 예측 성적표" engine="insight" desc={`${dot(extras.score.from)} ~ ${dot(extras.score.to)} 개찰한 나라장터 낙찰 공고 ${num(extras.score.n)}건을 개찰 2주 전 자료만으로 다시 예측해 실제 결과와 비교했습니다. 고르지 않고 기간 안 공고 전체를 셉니다.`}>
+          <Section no={no()} title="지난 8주 입찰 적중률" engine="insight" desc={`${dot(extras.score.from)} ~ ${dot(extras.score.to)} 개찰한 나라장터 낙찰 공고 ${num(extras.score.n)}건을 개찰 2주 전 자료만으로 다시 예측해 실제 결과와 비교했습니다. 고르지 않고 기간 안 공고 전체를 셉니다.`}>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {[
                 ["예상 낙찰금액 오차", `${extras.score.med.toFixed(2)}%`, "중앙값"],
@@ -327,7 +327,7 @@ export function WeeklyReportView({ client, bids, weekLabel, note, now = new Date
                 </div>
               ))}
             </div>
-            <MoreLink href="/accuracy">예측 성적표 자세히 보기</MoreLink>
+            <MoreLink href="/accuracy">입찰 적중률 자세히 보기</MoreLink>
           </Section>
         )}
 

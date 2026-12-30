@@ -22,8 +22,11 @@ export interface KindRow {
   band?: { n: number; in: number };
   /** 예상 참가업체 범위 안에 실제 참가 수가 든 건수, 가운데 값 상대 오차(%) 중앙값 */
   bidders: { n: number; in: number; med: number };
-  /** 참가 예상 기업 목록에 실제 낙찰업체가 있었던 건수 */
-  likely: { n: number; in: number };
+  /**
+   * 참가 예상 기업 목록에 실제 낙찰업체가 있었던 건수.
+   * rnd: 비교 기준(참가 업체 중 목록 수만큼 아무나 골랐을 때 기대 건수 합), few: 참가 업체 30곳 이하 공고만 (2026-12-30부터)
+   */
+  likely: { n: number; in: number; rnd?: number; few?: { n: number; in: number } };
 }
 
 export interface WeekRow {

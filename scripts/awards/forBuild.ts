@@ -394,7 +394,7 @@ export async function uploadAssessShards(analyses: Record<string, AwardAnalysis>
  * 개찰 전 예측 기록 (src/lib/awards/predLog.ts): 아직 개찰 전인 공고의 예측값을 공고일 파일에 남긴다.
  * 공고번호마다 처음 기록한 값만 둔다 (나중 배포에서 덮어쓰지 않는다). 공고 1만 건이면 하루 파일 몇백 KB.
  */
-export async function logPredictions(items: Bid[], analyses: Record<string, AwardAnalysis>): Promise<{ added: number; files: number }> {
+export async function logPredictions(items: Bid[], analyses: Record<string, AwardAnalysis>, baseOf: (b: Bid) => number | undefined = () => undefined): Promise<{ added: number; files: number }> {
   const now = new Date();
   const today = kstNow().toISOString().slice(0, 10);
   const byDay = new Map<string, Bid[]>();
@@ -410,10 +410,13 @@ export async function logPredictions(items: Bid[], analyses: Record<string, Awar
     const file: PredLogFile = gz ? (JSON.parse(gunzipSync(gz).toString("utf8")) as PredLogFile) : { v: 1, rows: {} };
     let n = 0;
     for (const b of bids) {
-      if (file.rows[b.bidNtceNo]) continue;
+      // 기초금액은 공고보다 늦게 공개되기도 한다: 처음 기록 때 없었으면 나중 배포에서 채운다 (예측값은 처음 것 그대로)
+      const base = baseOf(b) ?? 0;
+      const had = file.rows[b.bidNtceNo];
+      if (had) { if (!had[1] && base) { had[1] = base; n++; } continue; }
       const fc = forecast(analyses[b.id], b);
       if (!fc.winRate && !fc.likely?.length) continue;
-      const rec: PredRec = [today, b.baseAmount || 0, fc.pre?.value ?? 0, fc.winRate?.value ?? 0, fc.bidders?.q[1] ?? 0, (fc.likely ?? []).slice(0, 8).map((x) => x.name)];
+      const rec: PredRec = [today, base, fc.pre?.value ?? 0, fc.winRate?.value ?? 0, fc.bidders?.q[1] ?? 0, (fc.likely ?? []).slice(0, 8).map((x) => x.name)];
       file.rows[b.bidNtceNo] = rec;
       n++;
     }

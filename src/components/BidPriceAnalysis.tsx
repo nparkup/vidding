@@ -136,15 +136,19 @@ export function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRes
   const [ratioSet, setRatioSet] = useState<number | null>(null);
   const ratio = ratioSet ?? ratioDefault;
   const setRatio = (v: number) => setRatioSet(v);
-  const [lwlt, setLwlt] = useState(bid.lowerLimitRate ?? 0);
+  // 낙찰하한율이 없는 공고(규격가격동시입찰·최저가낙찰제 등): 예정가격 이하 최저가가 낙찰되므로 하한율을 묻지 않고
+  // 과거 낙찰률(낙찰금액 ÷ 예정가격) 가운데 값을 하한율 자리에 넣어 참고 금액을 계산한다
+  const noFloor = !(bid.lowerLimitRate && bid.lowerLimitRate > 0);
+  const past = noFloor ? pastWinRate(analysis, bid) : undefined;
+  const lwDefault = noFloor ? past?.value ?? 0 : bid.lowerLimitRate ?? 0;
+  const [lwlt, setLwlt] = useState(lwDefault);
   const [aVal, setAVal] = useState(aDefault);
-  useEffect(() => { setBase(baseDefault); setLwlt(bid.lowerLimitRate ?? 0); setAVal(aDefault); }, [baseDefault, bid.lowerLimitRate, aDefault]);
+  useEffect(() => { setBase(baseDefault); setLwlt(lwDefault); setAVal(aDefault); }, [baseDefault, lwDefault, aDefault]);
   useEffect(() => { setRatioSet(null); }, [ratioDefault]);
-  const dirty = ratioSet !== null && Math.abs(ratioSet - ratioDefault) > 0.0005 || base !== baseDefault || lwlt !== (bid.lowerLimitRate ?? 0) || aVal !== aDefault;
-  const resetAll = () => { setRatioSet(null); setBase(baseDefault); setLwlt(bid.lowerLimitRate ?? 0); setAVal(aDefault); };
-
-  // 최저가낙찰제(제한적최저가 제외)는 낙찰하한율 없이 예정가격 이하 최저 금액이 낙찰된다
-  const noFloor = !bid.lowerLimitRate && bid.contractMethod === "최저가";
+  const dirty = ratioSet !== null && Math.abs(ratioSet - ratioDefault) > 0.0005 || base !== baseDefault || lwlt !== lwDefault || aVal !== aDefault;
+  const resetAll = () => { setRatioSet(null); setBase(baseDefault); setLwlt(lwDefault); setAVal(aDefault); };
+  const usingPast = noFloor && !!past && Math.abs(lwlt - past.value) < 0.0005;
+  const rateName = noFloor ? "과거 낙찰률" : "하한율";
   const calc = lwlt > 0 && base > 0 ? bidAmount(base, ratio, lwlt, aVal) : undefined;
   const amountAt = (r: number) => (lwlt > 0 && base > 0 ? bidAmount(base, r, lwlt, aVal).amount : 0);
   // 예비가격 범위 끝(가장 높은 예정가격)에서도 하한 이상인 금액 = 어떤 예정가격이 뽑혀도 하한 미달이 안 되는 최소 금액
@@ -238,8 +242,8 @@ export function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRes
           <Field label={baseLabel} suffix="원">
             <input inputMode="numeric" value={base ? base.toLocaleString("ko-KR") : ""} onChange={(e) => setBase(Number(e.target.value.replace(/\D/g, "")) || 0)} className="calc-input" />
           </Field>
-          <Field label="낙찰하한율" suffix="%">
-            <input inputMode="decimal" value={lwlt || ""} onChange={(e) => setLwlt(Number(e.target.value) || 0)} className="calc-input" placeholder="공고문 확인" />
+          <Field label={noFloor ? "과거 낙찰률 (이 공고는 낙찰하한율 없음)" : "낙찰하한율"} suffix="%">
+            <input inputMode="decimal" value={lwlt || ""} onChange={(e) => setLwlt(Number(e.target.value) || 0)} className="calc-input" placeholder={noFloor ? "과거 낙찰률" : "공고문 확인"} />
           </Field>
           <Field label={`사정율 (예비가격 범위 ${pct(range[0], 0)} ~ ${pct(range[1], 0)})`} suffix="%">
             <input inputMode="decimal" value={ratio} step={0.001} type="number" onChange={(e) => setRatio(Number(e.target.value) || 0)} className="calc-input" />
@@ -255,18 +259,22 @@ export function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRes
             <p className="text-lg font-bold tabular-nums">{calc ? wonFull(calc.plan) : "-"}</p>
           </div>
           <div className="min-w-0 text-right sm:col-start-2">
-            <p className="text-xs text-ink-300">투찰금액 {aVal > 0 ? "((예정가격 − A값) × 하한율 + A값" : "(예정가격 × 하한율"}, 부가세 포함)</p>
-            <p className="text-2xl font-extrabold tabular-nums text-gold">{calc ? wonFull(calc.amount) : noFloor ? "하한율 없음" : "하한율을 넣어 주세요"}</p>
-            {!calc && (
-              <p className="mt-1 text-left text-xs leading-relaxed text-ink-300">
-                {noFloor
-                  ? "최저가낙찰제 공고라 나라장터에 낙찰하한율이 없습니다. 예정가격 이하에서 가장 낮은 금액이 낙찰됩니다. 공고문에 하한율이 따로 적혀 있으면 위에 넣으세요."
-                  : "나라장터 공고 정보에 낙찰하한율이 비어 있습니다. 공고문에서 확인해 넣으세요."}
-              </p>
-            )}
+            <p className="text-xs text-ink-300">{noFloor ? "참고 투찰금액" : "투찰금액"} {aVal > 0 ? `((예정가격 − A값) × ${rateName} + A값` : `(예정가격 × ${rateName}`}, 부가세 포함)</p>
+            <p className="text-2xl font-extrabold tabular-nums text-gold">{calc ? wonFull(calc.amount) : noFloor ? "과거 낙찰률을 넣어 주세요" : "하한율을 넣어 주세요"}</p>
           </div>
         </div>
-        {calc && safe > 0 && (
+        {noFloor && (
+          <p className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-xs leading-relaxed text-ink-200">
+            이 공고는 {bid.contractMethod === "규격가격동시입찰" ? "규격가격동시입찰(규격 적합 업체 중 예정가격 이하 최저가)" : bid.contractMethod === "최저가" ? "최저가낙찰제(예정가격 이하 최저가)" : `${bid.contractMethod} 방식`}이라 낙찰하한율이 없습니다.<br />
+            {past
+              ? <>하한율이 없어 과거 낙찰률을 기준으로 계산했습니다. 기준: <b className="text-white">{past.basis}</b> <b className="tabular-nums text-white">{pct(past.value)}</b>{past.wide && " (같은 기관·비슷한 공고 자료가 모자라 넓은 범위의 값이라 정확도가 낮습니다. 참고용으로만 보세요.)"}{!usingPast && " 지금은 직접 넣은 비율로 계산 중입니다."}<br />낙찰을 보장하는 금액이 아닌 참고 금액이며, 더 낮게 쓴 업체가 있으면 낙찰되지 않습니다.</>
+              : <>과거 낙찰률 자료도 없어 기준값을 채우지 못했습니다. 예정가격 대비 투찰할 비율을 직접 넣어 계산하세요.</>}
+          </p>
+        )}
+        {!noFloor && !calc && (
+          <p className="mt-1 text-xs leading-relaxed text-ink-300">나라장터 공고 정보에 낙찰하한율이 비어 있습니다. 공고문에서 확인해 넣으세요.</p>
+        )}
+        {calc && safe > 0 && !noFloor && (
           <div className="mt-3 grid gap-1 border-t border-white/15 pt-3 text-xs text-ink-300">
             {inRange.length > 0 && (
               <p className="tabular-nums">이 금액은 사정율이 {pct(ratio)} 이하로 뽑힐 때만 하한 이상입니다. 과거 {inRange.length}건 중 {passN}건({Math.round((passN / inRange.length) * 100)}%)이 그랬고, 나머지는 하한 미달입니다.</p>
@@ -294,6 +302,24 @@ export function PriceAnalysisBody({ bid, info, analysis, locked = false, wrapRes
       </>)}
     </section>
   );
+}
+
+/**
+ * 낙찰하한율이 없는 공고에 하한율 대신 쓸 과거 낙찰률(낙찰금액 ÷ 예정가격, %) 가운데 값.
+ * 좁은 묶음부터: 같은 기관 같은 방식(규격가격동시입찰, 10건 이상) → 비슷한 공고 묶음(5건 이상) → 같은 업무 같은 방식 전체(정확도 낮음, 참고용 표시) → 이 공고의 직전 낙찰
+ */
+export function pastWinRate(a: AwardAnalysis | null | undefined, bid: Pick<Bid, "contractMethod" | "bizType">): { value: number; basis: string; wide: boolean } | undefined {
+  if (!a) return undefined;
+  const ok = (v?: number) => v !== undefined && v > 50 && v <= 110;
+  const method = bid.contractMethod === "최저가" ? "최저가낙찰제" : bid.contractMethod;
+  const rb = a.rateBand;
+  const n = (v: number) => v.toLocaleString("ko-KR");
+  if (rb?.scope === "agency" && ok(rb.q[2])) return { value: r3(rb.q[2]), basis: `이 기관의 ${method} 최근 ${n(rb.n)}건 낙찰률 가운데 값`, wide: false };
+  const sr = a.similar?.stat.rate;
+  if (sr && sr.n >= 5 && ok(sr.q[2])) return { value: r3(sr.q[2]), basis: `비슷한 공고(${a.similar!.label}) ${n(sr.n)}건 낙찰률 가운데 값`, wide: false };
+  if (rb && ok(rb.q[2])) return { value: r3(rb.q[2]), basis: `${bid.bizType ?? ""} ${method} 전체 ${n(rb.n)}건 낙찰률 가운데 값`.trim(), wide: true };
+  if (a.prior && ok(a.prior.rate)) return { value: r3(a.prior.rate), basis: "이 공고의 직전 낙찰 낙찰률", wide: false };
+  return undefined;
 }
 
 /** 사정율이 무엇이고 어떻게 정해지는지 짧게 */

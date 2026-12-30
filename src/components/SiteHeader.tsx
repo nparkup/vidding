@@ -7,7 +7,6 @@ import { ChevronDown, Menu, X } from "lucide-react";
 import { Logo } from "./Logo";
 import { logout, useAccount } from "@/lib/account";
 import { hardGo } from "@/lib/hardGo";
-import { IdleLogoutNotice } from "./IdleLogoutNotice";
 import { WelcomeGuide } from "./WelcomeGuide";
 import { PasswordAgeNotice } from "./PasswordAgeNotice";
 
@@ -221,7 +220,6 @@ export function SiteHeader() {
         </div>
       </div>
     </header>
-    <IdleLogoutNotice />
     <WelcomeGuide />
     <PasswordAgeNotice />
 

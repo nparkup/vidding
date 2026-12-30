@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollRow } from "@/components/ScrollRow";
+import { Sentences } from "@/components/Sentences";
 import { useMyboxOn } from "@/lib/useMyboxOn";
 import { openWelcomeGuide } from "@/components/WelcomeGuide";
 import { BuyCallout } from "@/components/checkout/BuyNudge";
@@ -91,7 +92,7 @@ export function PageTitle({ title, lead }: { title: string; lead?: string }) {
   return (
     <div className="mb-5">
       <h2 className="text-xl font-extrabold sm:text-2xl lg:leading-9">{title}</h2>
-      {lead && <p className="mt-1 text-sm text-ink-500">{lead}</p>}
+      {lead && <p className="mt-1 text-sm text-ink-500"><Sentences>{lead}</Sentences></p>}
       <BuyCallout always className="mt-4" />
     </div>
   );

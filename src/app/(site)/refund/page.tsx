@@ -1,3 +1,4 @@
+import { SentenceBreak } from "@/components/Sentences";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHero } from "@/components/PageHero";
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "환불·취소 정책" };
 export default function RefundPage() {
   return (
     <>
-      <PageHero title="환불·취소 정책" lead={<>이용권 매월 정기결제의 결제·해지·환불 기준입니다. <Link href="/terms" className="underline">이용약관</Link> 제8조와 제9조의 내용입니다. 시행일 {termsDate()}</>} />
+      <PageHero title="환불·취소 정책" lead={<>이용권 매월 정기결제의 결제·해지·환불 기준입니다.<SentenceBreak /><Link href="/terms" className="underline">이용약관</Link> 제8조와 제9조의 내용입니다.<SentenceBreak />시행일 {termsDate()}</>} />
       <div className="container-x max-w-4xl py-6 sm:py-10">
         <TermsBody only={[8, 9]} />
         <section className="border-t border-ink-100 py-8">

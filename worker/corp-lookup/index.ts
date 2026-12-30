@@ -39,6 +39,7 @@
  *   (src/lib/awards/relate.ts). 결과는 R2 ai-relate/v{버전}/{공고}-{후보 해시}.json
  */
 import { handleMailing } from "./mailing";
+import { chargeDueSubs } from "./subscription";
 import { AWARDS_CRON, PAGES_CRON, dispatchCollect, dispatchRank } from "./dispatch";
 import { lookupCompany, normalizeBizno, validBizno } from "../../src/lib/corpLookup";
 import { lookupBid } from "../../src/lib/nara/bidLookup";
@@ -263,7 +264,7 @@ export default {
     return withSecurityHeaders(res);
   },
   /**
-   * 매일 0시 10분(한국, wrangler.toml crons): 남은 평문 회원 자료 암호화, 마지막 이용일이 지난 회원 탈퇴 예약 처리,
+   * 매일 0시 10분(한국, wrangler.toml crons): 남은 평문 회원 자료 암호화, 매월 정기결제 청구, 마지막 이용일이 지난 회원 탈퇴 예약 처리,
    * 마감 3개월이 지난 입찰점수 예측 저장 결과 삭제, 백업.
    * 매시 25분: 암호화가 덜 끝났을 때만(키를 새로 넣었거나 바꾼 직후) 이어서 암호화한다. 같은 사람 찾기 색인 채우기(identity.ts).
    */
@@ -295,6 +296,8 @@ export default {
     }
     ctx.waitUntil((async () => {
       if (ring.current && !(await readSealState(sealRaw, ring).catch(() => null))?.done) await sealExisting(sealRaw, ring).catch(() => undefined);
+      // 결제일이 된 매월 정기결제 청구·해지한 정기결제 끝내기 (subscription.ts). 탈퇴 처리보다 먼저(탈퇴 회원은 청구하지 않고 끝낸다)
+      await chargeDueSubs(bucket as unknown as Parameters<typeof chargeDueSubs>[0], env).then((r) => { if (r.charged || r.failed || r.ended) console.log(`정기결제 ${r.charged}건 결제, ${r.failed}건 실패, ${r.ended}건 해지 끝`); }, () => undefined);
       await processDueWithdrawals(bucket).catch(() => 0);
       // 쓰지 않고 남은 간편 로그인 임시 값 (oauth.ts)
       await purgeOAuth(bucket as unknown as Parameters<typeof purgeOAuth>[0]).catch(() => 0);

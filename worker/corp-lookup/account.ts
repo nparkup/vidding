@@ -22,6 +22,9 @@
  * - POST checkout : 주문 만들기 { plan } → 주문 번호(포트원 paymentId)·금액·주문명·상점 아이디·채널 키. 금액은 서버의 페이지 설정 값으로 정한다 (orders/{주문 번호}.json)
  * - POST confirm  : 결제 확인 { paymentId }. 포트원 결제 단건 조회로 '결제 완료(PAID)'이고 금액이 주문 금액과 같을 때만
  *                   결제 기록(billing/)을 이용 중으로 바꾸고 결제 내역에 적는다. 같은 주문을 다시 보내면 처리된 결과를 돌려준다
+ * - POST sub-start {plan, amount, agree, mode} → 포트원 카드 등록창 값(발급 번호·고객 ID). POST sub {billingKey} → 빌링키 확인 후 정기결제 시작(첫 달 청구) 또는 카드 교체.
+ *   POST sub-cancel·sub-resume·sub-plan {plan} : 해지(다음 결제부터)·해지 되돌리기·다음 결제부터 이용권 변경. 매월 청구는 예약 작업 (subscription.ts)
+ *   한 달씩 직접 구매(checkout POST·confirm)는 예전 주문 처리를 위해 남겨 두었고 화면은 정기결제만 쓴다 (사용자 결정 2026-12-30)
  *   결제대행사(나이스페이먼츠·NHN KCP 등)는 포트원 관리자 콘솔의 채널로 고른다. 대행사를 바꿔도 코드는 그대로이고 채널 키만 바꾼다
  *
  * 비밀번호는 PBKDF2-SHA256(10만 번, 사업자번호마다 다른 16바이트 salt)으로 만든 값만 저장한다. 원문은 어디에도 남기지 않는다.
@@ -62,6 +65,7 @@ import { assessKey } from "../../src/lib/awards/assessShard";
 import { cleanIndustries, cleanRegions } from "../../src/lib/mailPrefs";
 import { BUY_PLANS, ORDER_ID, isBuyPlan, purchasePlan, type BuyPlanId } from "../../src/lib/purchase";
 import { createOrder, orderKey, orderView, payReady, settleOrder, settlePending, type PayEnv } from "./payments";
+import { cancelSub, finishIssue, readSub, resumeSub, setNextPlan, startIssue, subView } from "./subscription";
 import { planName } from "../../src/lib/plans";
 import { deleteMemberPredictions, handlePred, PRED_MAX_BYTES, type PredBucket } from "./predsave";
 import {
@@ -897,7 +901,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       const biznoChange = { paid: u.mode === "paid", usedThisMonth: done, nextFrom: done ? nextMonthStart() : null };
       const b = await readJson<Record<string, unknown>>(bucket, `billing/${mid}.json`);
       const pass = b && b.plan ? { plan: String(b.plan), status: String(b.status ?? "none"), start: String(b.start ?? ""), end: String(b.end ?? "") } : null;
-      return json({ member: publicMember(rec), usage: usageView(u), usageAnalysis: usageView(ua), biznoChange, pass }, 200, noStore);
+      const sub = subView(await readSub(bucket, mid).catch(() => null));
+      return json({ member: publicMember(rec), usage: usageView(u), usageAnalysis: usageView(ua), biznoChange, pass, sub }, 200, noStore);
     }
     case "bizno": {
       // 유료 이용권 회원만 한 달에 한 번 사업자등록번호를 바꾼다 (사업자명은 그대로)
@@ -1010,11 +1015,15 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
         const next: Rec = { ...rec, withdraw: w };
         await putJson(bucket, key, next);
         await putJson(bucket, `withdraw/pending/${mid}.json`, { id: mid, bizno: String(rec.bizno), on: last });
+        // 탈퇴 예약이면 다음 정기결제는 하지 않는다 (이미 결제한 달은 끝까지 쓴다)
+        await cancelSub(bucket, env, mid).catch(() => null);
         return json({ status: "scheduled", member: publicMember(next) }, 200, noStore);
       }
       if (body.mode !== "now") return json({ error: "탈퇴 방식을 골라 주세요." }, 400);
       const prev = rec.withdraw as WithdrawInfo | undefined;
       const kakao = socialOf(rec).kakao?.sub;
+      // 정기결제를 끝내고 등록한 카드(빌링키)를 지운다
+      await cancelSub(bucket, env, mid, true).catch(() => null);
       await finishWithdraw(bucket, rec, "now", reason || prev?.reason, prev?.requestedAt);
       await endMemberSessions(env.METRICS, mid);
       if (kakao) await kakaoUnlink(env, kakao);
@@ -1097,7 +1106,61 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
         return { periods, trial };
       };
       const [p, a] = await Promise.all([read("predict"), read("analysis")]);
-      return json({ pass, periods: p.periods, trial: p.trial, analysis: a }, 200, noStore);
+      const sub = subView(await readSub(bucket, mid).catch(() => null));
+      return json({ pass, sub, periods: p.periods, trial: p.trial, analysis: a }, 200, noStore);
+    }
+    case "sub-start": {
+      // 매월 정기결제 시작·카드 바꾸기: 포트원 카드 등록창에 넘길 값 (subscription.ts). mode card = 카드만 바꾸기
+      if (!post) break;
+      if (!payReady(env)) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
+      if (rec.status === "suspended") return json({ error: "이용이 정지된 계정은 정기결제를 시작할 수 없습니다. 고객센터로 문의해 주세요." }, 403, noStore);
+      if (rec.withdraw) return json({ error: "탈퇴 예약 중에는 정기결제를 시작할 수 없습니다. 마이페이지 회원정보에서 탈퇴 예약을 취소해 주세요." }, 400, noStore);
+      const mode = body.mode === "card" ? "card" : "new";
+      const cur = await readSub(bucket, mid);
+      const live = cur && cur.status !== "ended" && cur.billingKey;
+      if (mode === "new" && live) return json({ error: "이미 정기결제를 이용하고 있습니다. 이용권 변경·해지는 마이페이지 이용권 구매내역에서 할 수 있습니다.", code: "has-sub" }, 409, noStore);
+      if (mode === "card" && !live) return json({ error: "이용 중인 정기결제가 없습니다." }, 400, noStore);
+      const plan = mode === "card" ? cur!.plan : body.plan;
+      if (!isBuyPlan(plan)) return json({ error: "이용권을 골라 주세요." }, 400);
+      if (mode === "new") {
+        const cfg = await readSiteConfig(bucket);
+        const price = plan === "lite" ? cfg.pricing.lite : cfg.pricing.standard;
+        if (body.amount !== undefined && Number(body.amount) !== price) return json({ error: "이용권 금액이 바뀌었습니다. 화면을 새로 열어 금액을 확인해 주세요.", code: "price-changed" }, 409, noStore);
+        if (body.agree !== true) return json({ error: "정기결제 이용 안내에 동의해 주세요." }, 400, noStore);
+      }
+      const r = await startIssue(bucket, env, mid, rec as Parameters<typeof startIssue>[3], plan, mode);
+      return json({ ...r, test: env.PORTONE_TEST === "1" }, 200, noStore);
+    }
+    case "sub": {
+      // GET: 정기결제 상태. POST { billingKey }: 카드 등록창이 돌려준 빌링키로 정기결제 시작(첫 달 결제) 또는 카드 교체
+      if (!post) return json({ sub: subView(await readSub(bucket, mid)) }, 200, noStore);
+      if (!env.PORTONE_API_SECRET) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
+      const billingKey = s(body.billingKey, 200);
+      if (!/^[\w-]{8,200}$/.test(billingKey)) return json({ error: "카드 등록 정보가 올바르지 않습니다." }, 400);
+      const r = await finishIssue(bucket, env, mid, rec as Parameters<typeof finishIssue>[3], billingKey);
+      if (!r.ok) return json({ error: r.error, code: r.code }, r.code === "busy" ? 409 : 400, noStore);
+      return json({ status: "ok", sub: r.sub, charged: r.charged ?? null }, 200, noStore);
+    }
+    case "sub-cancel": {
+      // 정기결제 해지: 다음 결제부터 멈춘다. 이미 결제한 달은 끝까지 이용 (사용자 결정 2026-11-23: 일할 환불 없음)
+      if (!post) break;
+      const sub = await cancelSub(bucket, env, mid);
+      return json({ status: "ok", sub: subView(sub) }, 200, noStore);
+    }
+    case "sub-resume": {
+      if (!post) break;
+      if (rec.withdraw) return json({ error: "탈퇴 예약 중에는 해지를 되돌릴 수 없습니다. 탈퇴 예약을 먼저 취소해 주세요." }, 400, noStore);
+      const sub = await resumeSub(bucket, mid);
+      if (!sub) return json({ error: "되돌릴 정기결제가 없습니다. 결제일이 지났으면 새로 시작해 주세요." }, 400, noStore);
+      return json({ status: "ok", sub: subView(sub) }, 200, noStore);
+    }
+    case "sub-plan": {
+      // 이용권 변경: 다음 결제일부터 새 이용권·금액
+      if (!post) break;
+      if (!isBuyPlan(body.plan)) return json({ error: "이용권을 골라 주세요." }, 400);
+      const sub = await setNextPlan(bucket, mid, body.plan);
+      if (!sub) return json({ error: "이용 중인 정기결제가 없습니다." }, 400, noStore);
+      return json({ status: "ok", sub: subView(sub) }, 200, noStore);
     }
     case "checkout": {
       const ready = payReady(env);
@@ -1111,7 +1174,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
         const plans = Object.fromEntries(BUY_PLANS.map((p) => [p, { price: prices[p], ...purchasePlan(billing, p, prices) }]));
         // 30분 안에 결제한 주문 (같은 이용권을 실수로 또 결제하지 않게 화면이 알린다)
         const recent = await recentDone(bucket, mid);
-        return json({ ready, test, plans, suspended: rec.status === "suspended", settled: settled.map((r) => orderView(r.order ?? {})), recent }, 200, noStore);
+        const sub = subView(await readSub(bucket, mid).catch(() => null));
+        return json({ ready, test, plans, sub, suspended: rec.status === "suspended", withdraw: !!rec.withdraw, settled: settled.map((r) => orderView(r.order ?? {})), recent }, 200, noStore);
       }
       if (!ready) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
       if (rec.status === "suspended") return json({ error: "이용이 정지된 계정은 이용권을 구매할 수 없습니다. 고객센터로 문의해 주세요." }, 403, noStore);

@@ -58,13 +58,13 @@ export function PricingCards() {
               <span className="ml-1 text-sm font-medium text-ink-400">/ 월</span>
             </p>
             <QuotaBox predict={c.quota ?? 0} analysis={c.analysis} month />
-            <p className="mt-2 text-xs text-ink-400">VAT 포함 · 약정 없음 · 낙찰 성공보수 없음</p>
+            <p className="mt-2 text-xs text-ink-400">VAT 포함 · 매월 정기결제 · 언제든 해지 · 낙찰 성공보수 없음</p>
             <ul className="mt-6 flex-1 space-y-3 border-t border-ink-100 pt-6 text-sm">
               {FEATURES.map((f) => (
                 <li key={f} className="flex gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-mint" strokeWidth={3} /><span className="whitespace-pre-line">{f}</span></li>
               ))}
             </ul>
-            <Link href={`/checkout?plan=${p.id}`} className="btn-mint mt-8">이용권 구매</Link>
+            <Link href={`/checkout?plan=${p.id}`} className="btn-mint mt-8">정기결제 신청</Link>
           </div>
         );
       })}

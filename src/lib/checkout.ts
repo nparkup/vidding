@@ -15,6 +15,9 @@ import type { BuyPlanId, PurchasePlan } from "./purchase";
 
 export interface CheckoutInfo {
   ready: boolean;
+  /** 이용 중인 매월 정기결제 (없으면 null) */
+  sub?: import("./account").SubInfo | null;
+  withdraw?: boolean;
   test: boolean;
   suspended?: boolean;
   plans: Record<BuyPlanId, PurchasePlan & { price: number }>;
@@ -22,6 +25,32 @@ export interface CheckoutInfo {
   settled?: SettledOrder[];
   /** 30분 안에 결제를 마친 이용권 (같은 결제 반복 방지 안내) */
   recent?: { plan: string; at: string; end: string } | null;
+}
+
+/** 정기결제 첫 결제 결과 (이용권을 쓰는 중이면 첫 결제는 다음 결제일이라 없다) */
+export interface SubCharge { amount: number; start: string; end: string; paymentId: string; method: string }
+
+/**
+ * 매월 정기결제 카드 등록 → 서버 확인(첫 달 결제). mode card = 카드만 바꾸기.
+ * PC는 결제창이 닫히면 결과가 오고, 휴대폰은 결제창이 /checkout/success?sub=1&billingKey= 로 돌려보낸다 (CheckoutSuccess 가 마무리).
+ * 결과: done(끝남, charged = 첫 결제) · moved(휴대폰, 다른 화면으로 이동) · 오류는 throw
+ */
+export async function registerCard(call: <T>(action: string, body?: Record<string, unknown>) => Promise<T>, opt: { plan?: BuyPlanId; amount?: number; mode: "new" | "card" }): Promise<{ state: "done"; charged: SubCharge | null } | { state: "moved" } | { state: "closed"; message: string }> {
+  const o = await call<{ storeId: string; channelKey: string; issueId: string; issueName: string; customer: Record<string, string> }>("sub-start", { plan: opt.plan, amount: opt.amount, agree: opt.mode === "new" ? true : undefined, mode: opt.mode });
+  const PortOne = await loadPortOne();
+  const r = await PortOne.requestIssueBillingKey({
+    storeId: o.storeId,
+    channelKey: o.channelKey,
+    billingKeyMethod: "CARD",
+    issueId: o.issueId,
+    issueName: o.issueName,
+    customer: o.customer,
+    redirectUrl: siteUrl(`/checkout/success?sub=${opt.mode}`),
+  });
+  if (!r) return { state: "moved" };
+  if (r.code || !r.billingKey) return { state: "closed", message: r.message || r.pgMessage || "카드 등록을 마치지 못했습니다. 금액은 청구되지 않았습니다." };
+  const j = await call<{ charged: SubCharge | null }>("sub", { billingKey: r.billingKey });
+  return { state: "done", charged: j.charged ?? null };
 }
 
 export interface SettledOrder { orderId: string; status: "done" | "refunded" | "refund-failed"; plan: string; amount: number; start?: string; end?: string; refundReason?: string }
@@ -34,7 +63,9 @@ const SDK = "https://cdn.portone.io/v2/browser-sdk.js";
 
 /** 결제창 결과 (PC). code 가 있으면 실패·취소 */
 export interface PayResult { paymentId?: string; txId?: string; code?: string; message?: string; pgMessage?: string }
-type PortOneSdk = { requestPayment: (o: Record<string, unknown>) => Promise<PayResult | undefined> };
+/** 카드 등록창 결과 (PC). code 가 있으면 실패·취소 */
+export interface IssueResult { billingKey?: string; code?: string; message?: string; pgMessage?: string }
+type PortOneSdk = { requestPayment: (o: Record<string, unknown>) => Promise<PayResult | undefined>; requestIssueBillingKey: (o: Record<string, unknown>) => Promise<IssueResult | undefined> };
 
 let loading: Promise<PortOneSdk> | null = null;
 /** 포트원 SDK 스크립트를 한 번만 불러온다 */
@@ -64,17 +95,21 @@ export const checkoutHref = (plan?: BuyPlanId) => (plan ? `/checkout?plan=${plan
  * - pass-ended: 산 이용권이 끝나 무료 체험으로 돌아옴
  * - pass-ending: 이용권 종료일이 7일 안
  * - quota-done: 이용권 이번 달 건수를 모두 씀
+ * - pay-failed: 매월 정기결제 결제일 청구 실패 (카드 변경 안내)
+ * 정기결제가 이용 중이면 이용권이 곧 끝난다는 안내는 하지 않는다 (자동으로 이어진다)
  */
-export type BuyReason = "trial-done" | "pass-ended" | "pass-ending" | "quota-done";
+export type BuyReason = "trial-done" | "pass-ended" | "pass-ending" | "quota-done" | "pay-failed";
 
 export function buyReason(acc: AccountState, today = kstToday()): { reason: BuyReason; end?: string; plan?: string } | null {
   if (acc.status !== "in" || !acc.usage) return null;
   const u = acc.usage;
   const a = acc.usageAnalysis;
   if (u.admin || acc.member?.status === "suspended") return null;
+  const sub = acc.sub;
+  if (sub?.status === "past_due") return { reason: "pay-failed", plan: sub.plan, end: sub.nextPay };
   const full = (x?: typeof u) => !!x && x.quota !== null && x.quota !== undefined && (x.count ?? x.used.length) >= x.quota;
   if (u.mode === "paid") {
-    if (u.end && u.end >= today && daysLeft(today, u.end) <= 7) return { reason: "pass-ending", end: u.end, plan: u.plan };
+    if (sub?.status !== "active" && u.end && u.end >= today && daysLeft(today, u.end) <= 7) return { reason: "pass-ending", end: u.end, plan: u.plan };
     if (full(u) || (a?.mode === "paid" && full(a))) return { reason: "quota-done", plan: u.plan };
     return null;
   }

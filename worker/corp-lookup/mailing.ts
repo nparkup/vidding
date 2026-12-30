@@ -3,9 +3,11 @@
  *
  * - ?mailing=list  : 메일을 받을 회원 목록. 작업 키(X-Mail-Key, security.ts jobKey)가 있어야 답한다 (메일 작업만 부른다).
  *                    수신 동의(agreeMail)한 회원. 이메일·사업자번호(낙찰 유사 공고용)·회원명·사업자명·설정과 수신 거부 주소만 돌려준다
+ * - ?mailing=billing : 매월 정기결제 결제 예정·결제 실패 안내 메일 대상 (작업 키 필요, scripts/mail/billing.ts). 수신 동의와 상관없는 거래 안내
  * - ?mailoff=회원ID.서명 : 메일 아래 '수신 거부' 링크. 열면 확인 화면, 버튼(POST)을 누르면 로그인 없이 그 회원의 수신 동의만 끈다 (동의 철회 시각을 남김)
  */
 import { jobKey, sameText } from "./security";
+import { billingMailTargets, markBillingMail } from "./subscription";
 import { mailOffSig, memberId, MEMBER_ID, type AccountEnv } from "./account";
 import type { AdminBucket } from "./admin";
 import { parseKeywords } from "../../src/lib/keywords";
@@ -53,6 +55,15 @@ export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASS
   // ?mailing=list
   const want = await jobKey(env, "mail");
   if (!sameText(want, req.headers.get("X-Mail-Key") ?? "")) return json({ error: "권한이 없습니다." }, 403, noStore);
+  // ?mailing=billing : 정기결제 안내 메일 대상(결제 예정·결제 실패). POST { id, type, for } 로 보냄 표시 (scripts/mail/billing.ts)
+  if (sp.get("mailing") === "billing") {
+    if (req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { id?: string; type?: string; for?: string };
+      if (!b.id || !MEMBER_ID.test(b.id) || (b.type !== "due" && b.type !== "failed") || !b.for || b.for.length > 40) return json({ error: "잘못된 요청" }, 400, noStore);
+      return json({ ok: await markBillingMail(bucket, b.id, b.type, b.for) }, 200, noStore);
+    }
+    return json({ targets: await billingMailTargets(bucket), at: new Date().toISOString() }, 200, noStore);
+  }
   const keys: string[] = [];
   let cursor: string | undefined;
   do {

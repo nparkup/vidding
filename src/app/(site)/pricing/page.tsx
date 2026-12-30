@@ -45,11 +45,11 @@ const cell = (v: Cell) => (v === true ? <span className="mx-auto grid h-6 w-6 pl
 export default function Pricing() {
   return (
     <>
-    <PageHero center title={<>비드<span className="text-mint-600">매트릭스</span>의 놀라운<br /><span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">입찰점수 예측</span>을 경험해보세요!</>} lead={<>가입하면 바로 공고 예측 <TrialN />건, 입찰 분석 <TrialN analysis />건을 무료로 써 볼 수 있습니다.<br />이후에는 필요한 공고 예측·입찰 분석 건수에 맞춰 월간 이용권을 고르세요.<br />VAT 포함 · 약정 없음 · 언제든 해지</>} />
+    <PageHero center title={<>비드<span className="text-mint-600">매트릭스</span>의 놀라운<br /><span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">입찰점수 예측</span>을 경험해보세요!</>} lead={<>가입하면 바로 공고 예측 <TrialN />건, 입찰 분석 <TrialN analysis />건을 무료로 써 볼 수 있습니다.<br />이후에는 필요한 공고 예측·입찰 분석 건수에 맞춰 이용권을 골라 매월 정기결제로 이용하세요.<br />VAT 포함 · 약정 없음 · 언제든 해지</>} />
     <div className="container-x">
       <div className="relative z-10 -mt-6">
         <PricingCards />
-        <p className="mt-3 text-center text-xs text-ink-400">두 이용권은 기능이 같고 한 달 공고 예측·입찰 분석 건수만 다릅니다.<br />한 번 결제하면 한 달 이용하고, 자동으로 다시 결제되지 않습니다. 무료 체험 없이 바로 구매해도 됩니다.</p>
+        <p className="mt-3 text-center text-xs text-ink-400">두 이용권은 기능이 같고 한 달 공고 예측·입찰 분석 건수만 다릅니다.<br />카드를 등록하면 해지할 때까지 매월 같은 날 자동 결제됩니다. 무료 체험 없이 바로 신청해도 됩니다.</p>
       </div>
 
       <h2 className="mt-20 text-2xl font-extrabold tracking-tight">기능 한눈에 비교</h2>
@@ -102,8 +102,8 @@ export default function Pricing() {
           <p className="mt-2 text-sm leading-relaxed text-ink-500">이용료 외에 낙찰 금액에 비례한 수수료를 받지 않습니다.<br />많이 낙찰받을수록 이득입니다.</p>
         </div>
         <div className="card p-7">
-          <p className="text-lg font-bold">약정 없는 월간 이용권</p>
-          <p className="mt-2 text-sm leading-relaxed text-ink-500">원하는 달까지만 쓰시면 됩니다.<br />한 달씩 구매하고 자동으로 다시 결제되지 않으며, 이미 결제한 기간은 끝까지 이용하실 수 있습니다.</p>
+          <p className="text-lg font-bold">약정 없는 매월 정기결제</p>
+          <p className="mt-2 text-sm leading-relaxed text-ink-500">원하는 달까지만 쓰시면 됩니다.<br />마이페이지에서 언제든 해지하면 다음 결제부터 청구되지 않고, 이미 결제한 기간은 끝까지 이용하실 수 있습니다.</p>
         </div>
       </div>
 

@@ -89,10 +89,16 @@ export interface BiznoChangeInfo { paid: boolean; usedThisMonth: boolean; nextFr
 /** 결제 기록의 이용권 (관리자 메모·결제 내역은 빼고). 끝난 이용권도 들어 있어 '이용권이 끝났습니다' 안내에 쓴다 */
 export interface PassInfo { plan: string; status: string; start: string; end: string }
 
+/**
+ * 매월 정기결제 상태 (중계 서버 subscription.ts subView). active = 이용 중, canceled = 해지함(결제한 달 끝까지 이용),
+ * past_due = 결제일 청구 실패(다시 시도 중). 정기결제가 없거나 끝났으면 null
+ */
+export interface SubInfo { status: "active" | "canceled" | "past_due"; plan: string; nextPlan: string | null; nextPay: string; card: string; fails: number; lastError: string; canceledAt: string }
+
 export type AccountState =
   | { status: "loading" }
   | { status: "out" }
-  | { status: "in"; bizno: string; company: string; member?: AccountMember; usage?: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo; pass?: PassInfo | null };
+  | { status: "in"; bizno: string; company: string; member?: AccountMember; usage?: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo; pass?: PassInfo | null; sub?: SubInfo | null };
 
 const LOADING: AccountState = { status: "loading" };
 let state: AccountState = LOADING;
@@ -237,8 +243,8 @@ export async function refreshAccount() {
   const saved = readSaved();
   if (!saved || !ACCOUNT_API) { if (state.status !== "out") set({ status: "out" }); return; }
   try {
-    const j = await accountCall<{ member: AccountMember; usage: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo; pass?: PassInfo | null }>("me");
-    set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage, usageAnalysis: j.usageAnalysis, biznoChange: j.biznoChange, pass: j.pass ?? null });
+    const j = await accountCall<{ member: AccountMember; usage: Usage; usageAnalysis?: Usage; biznoChange?: BiznoChangeInfo; pass?: PassInfo | null; sub?: SubInfo | null }>("me");
+    set({ status: "in", bizno: j.member.bizno, company: j.member.company, member: j.member, usage: j.usage, usageAnalysis: j.usageAnalysis, biznoChange: j.biznoChange, pass: j.pass ?? null, sub: j.sub ?? null });
   } catch {
     // 연결이 안 되면 로그인 상태만 둔다 (회원 정보는 브라우저에 적어 두지 않아 비어 있다)
     const s = readSaved();

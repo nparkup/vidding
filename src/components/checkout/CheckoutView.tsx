@@ -1,15 +1,17 @@
 "use client";
 
 /**
- * 이용권 구매 화면 (/checkout). 이용권 고르기 → 주문 내용 확인·동의 → 포트원 결제창(나이스페이먼츠·KCP 등 채널).
- * 결제가 끝나면 /checkout/success 에서 서버가 승인하고 이용권이 바로 이용 중이 된다 (src/lib/checkout.ts).
+ * 이용권 매월 정기결제 신청 화면 (/checkout, 사용자 결정 2026-12-30). 이용권 고르기 → 정기결제 내용 확인·동의 → 포트원 카드 등록창
+ * → 서버가 빌링키를 확인하고 첫 달을 결제(이용 중인 이용권이 있으면 그 이용권이 끝난 다음 날 첫 결제) → /checkout/success?sub=done
+ * 이후 매월 청구·해지·변경은 중계 서버 subscription.ts 와 마이페이지 이용권 구매내역(SubManage).
  */
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { accountCall, refreshAccount, useAccount, useAccountRefresh } from "@/lib/account";
-import { checkoutHref, dot, loadPortOne, md, siteUrl, type CheckoutInfo, type Order } from "@/lib/checkout";
-import { BUY_PLANS, isBuyPlan, type BuyPlanId } from "@/lib/purchase";
+import { checkoutHref, dot, md, registerCard, siteUrl, type CheckoutInfo } from "@/lib/checkout";
+import { BUY_PLANS, isBuyPlan, monthsLater, passEnd, type BuyPlanId } from "@/lib/purchase";
+import { kstToday, nextDay } from "@/lib/usagePeriod";
 import { PLANS, planName } from "@/lib/plans";
 import { plansOf, useSiteConfig } from "@/lib/siteConfig";
 
@@ -69,49 +71,34 @@ export function CheckoutView() {
   const pv = info?.plans[plan];
   const usage = acc.usage;
   const price = pv?.price ?? cfg.find((c) => c.id === plan)?.price ?? 0;
+  const sub = info?.sub ?? null;
+  // 이용 중인 이용권(예전 한 달 구매·관리자 지정)이 있으면 그 이용권이 끝난 다음 날 첫 결제, 없으면 오늘 첫 결제
+  const today = kstToday();
+  const firstPay = pv?.current?.end && pv.current.end >= today ? nextDay(pv.current.end) : today;
+  const payNow = firstPay === today;
+  const firstEnd = passEnd(firstPay, 1);
+  const secondPay = monthsLater(firstPay, 1);
 
-  async function pay() {
-    if (!pv || !info?.ready || !agree || busy || lock.current) return;
+  async function start() {
+    if (!pv || !info?.ready || !agree || busy || lock.current || sub) return;
     lock.current = true;
     setBusy(true);
     setMsg("");
     try {
-      // 화면에 보인 금액을 같이 보내 서버 금액과 다르면 결제창을 열지 않는다
-      const o = await accountCall<Order>("checkout", { plan, amount: price });
-      const PortOne = await loadPortOne();
-      const r = await PortOne.requestPayment({
-        storeId: o.storeId,
-        channelKey: o.channelKey,
-        paymentId: o.orderId,
-        orderName: o.orderName,
-        totalAmount: o.amount,
-        currency: "KRW",
-        payMethod: "CARD",
-        // 휴대폰 결제창은 결제 뒤 이 주소로 돌려보낸다 (paymentId, 실패면 code·message 를 붙여서)
-        redirectUrl: siteUrl("/checkout/success"),
-        customer: { ...(o.customerName ? { fullName: o.customerName } : {}), ...(o.customerEmail ? { email: o.customerEmail } : {}) },
-      });
-      // PC: 결제창이 닫히면 결과가 온다
-      if (!r) return;
-      if (r.code) {
-        setMsg(r.message || r.pgMessage || "결제가 완료되지 않았습니다. 금액은 청구되지 않았습니다.");
-        setTick((n) => n + 1);
-        return;
-      }
-      window.location.href = siteUrl(`/checkout/success?paymentId=${encodeURIComponent(r.paymentId || o.orderId)}`);
+      // 화면에 보인 금액을 같이 보내 서버 금액과 다르면 카드 등록창을 열지 않는다
+      const r = await registerCard(accountCall, { plan, amount: price, mode: "new" });
+      if (r.state === "moved") return;
+      if (r.state === "closed") { setMsg(r.message); setTick((n) => n + 1); return; }
+      refreshAccount();
+      window.location.href = siteUrl("/checkout/success?sub=done");
     } catch (e) {
-      setMsg((e as Error).message || "결제를 시작하지 못했습니다.");
+      setMsg((e as Error).message || "정기결제를 시작하지 못했습니다.");
+      setTick((n) => n + 1);
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }
-
-  const modeText = !pv ? "" : pv.mode === "extend"
-    ? `지금 쓰시는 ${planName(pv.plan)} 이용권을 한 달 연장합니다. 종료일이 ${dot(pv.current!.end)}에서 ${dot(pv.end)}로 바뀌고, 한 달 건수가 새로 시작하는 날짜는 그대로입니다.`
-    : pv.mode === "switch"
-      ? `${planName(pv.current!.plan)} 이용권을 ${planName(pv.plan)} 이용권으로 바꿉니다. 오늘부터 새 이용권 건수로 다시 시작합니다.${pv.bonusDays ? ` 이전 이용권의 남은 기간을 금액 비율로 바꿔 ${pv.bonusDays}일을 더해 드립니다.` : ""}`
-      : "결제하면 바로 이용권이 시작됩니다.";
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
@@ -125,11 +112,6 @@ export function CheckoutView() {
                 : <>이용권에 적용할 수 없는 결제가 있는데 자동 취소를 마치지 못했습니다. 고객센터로 알려 주시면 바로 환불해 드립니다.</>}
           </p>
         ))}
-        {info?.recent && (
-          <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-ink-700" role="status">
-            조금 전 {planName(info.recent.plan)} 이용권 결제가 완료되어 {dot(info.recent.end)}까지 이용하실 수 있습니다. 다시 결제하면 한 달이 더 추가되니, 같은 결제를 반복하지 않았는지 확인해 주세요.
-          </p>
-        )}
         <section className="card p-5 sm:p-6">
           <p className="text-xs font-semibold text-ink-500">지금 이용 중</p>
           {usage?.mode === "paid" ? (
@@ -165,7 +147,7 @@ export function CheckoutView() {
                     <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${on ? "border-mint bg-mint text-white" : "border-ink-200"}`}>{on && <Check className="h-3 w-3" strokeWidth={3} />}</span>
                   </span>
                   <span className="mt-1 block text-xs text-ink-500">{p.tagline}</span>
-                  <span className="mt-3 block text-2xl font-extrabold tabular-nums">{won(info?.plans[p.id as BuyPlanId]?.price ?? c.price)}<span className="ml-1 text-xs font-medium text-ink-400">/ 1개월</span></span>
+                  <span className="mt-3 block text-2xl font-extrabold tabular-nums">{won(info?.plans[p.id as BuyPlanId]?.price ?? c.price)}<span className="ml-1 text-xs font-medium text-ink-400">/ 월</span></span>
                   <span className="mt-2 block text-sm font-semibold text-mint-700">공고 예측 월 {(c.quota ?? 0).toLocaleString()}건 · 입찰 분석 월 {c.analysis.toLocaleString()}건</span>
                 </button>
               );
@@ -176,35 +158,48 @@ export function CheckoutView() {
       </div>
 
       <aside className="card h-fit min-w-0 p-5 sm:p-6">
-        <h2 className="text-lg font-extrabold">주문 내용</h2>
+        <h2 className="text-lg font-extrabold">정기결제 신청 내용</h2>
         {err ? (
           <p className="mt-3 text-sm text-coral">{err}</p>
         ) : !pv ? (
           <div className="mt-3 h-40 animate-pulse rounded-xl bg-ink-100/60" />
+        ) : sub ? (
+          <div className="mt-3 space-y-3 text-sm leading-relaxed text-ink-700">
+            <p>이미 <b>{planName(sub.plan)} 이용권 매월 정기결제</b>를 이용하고 있습니다.{sub.status === "canceled" ? ` 해지 신청을 해 두셔서 ${md(sub.nextPay)}부터는 결제되지 않습니다.` : sub.status === "past_due" ? " 지난 결제일에 카드 결제가 되지 않았습니다. 카드를 바꾸면 바로 다시 결제합니다." : ` 다음 결제일은 ${md(sub.nextPay)}입니다.`}</p>
+            <p className="text-ink-500">이용권 변경·카드 변경·해지는 마이페이지 이용권 구매내역에서 할 수 있습니다.</p>
+            <Link href="/account/purchases" className="btn-mint w-full">정기결제 관리</Link>
+          </div>
         ) : (
           <>
             <dl className="mt-4 space-y-2.5 text-sm">
-              <div className="flex justify-between gap-3"><dt className="text-ink-500">이용권</dt><dd className="font-semibold">{planName(plan)} 1개월</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-ink-500">구분</dt><dd className="font-semibold">{pv.mode === "extend" ? "연장" : pv.mode === "switch" ? "이용권 변경" : "새로 구매"}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-ink-500">이용 기간</dt><dd className="text-right font-semibold tabular-nums">{dot(pv.start)} ~ {dot(pv.end)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-ink-500">이용권</dt><dd className="font-semibold">{planName(plan)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-ink-500">결제 방식</dt><dd className="font-semibold">매월 정기결제(자동결제)</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-ink-500">결제 수단</dt><dd className="text-right font-semibold">신용·체크카드</dd></div>
-              <div className="flex items-baseline justify-between gap-3 border-t border-ink-100 pt-3"><dt className="font-bold">결제 금액</dt><dd className="text-2xl font-extrabold tabular-nums text-mint-700">{won(price)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-ink-500">첫 결제일</dt><dd className="text-right font-semibold tabular-nums">{payNow ? `오늘 (${dot(firstPay)})` : dot(firstPay)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-ink-500">첫 이용 기간</dt><dd className="text-right font-semibold tabular-nums">{dot(firstPay)} ~ {dot(firstEnd)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-ink-500">다음 결제일</dt><dd className="text-right font-semibold tabular-nums">{dot(secondPay)}부터 매월 {Number(firstPay.slice(8, 10))}일</dd></div>
+              <div className="flex items-baseline justify-between gap-3 border-t border-ink-100 pt-3"><dt className="font-bold">매월 결제 금액</dt><dd className="text-2xl font-extrabold tabular-nums text-mint-700">{won(price)}</dd></div>
             </dl>
             <p className="mt-1 text-right text-xs text-ink-400">VAT 포함</p>
-            <p className="mt-4 rounded-xl bg-paper px-3 py-2.5 text-xs leading-relaxed text-ink-600">{modeText}</p>
+            <p className="mt-4 rounded-xl bg-paper px-3 py-2.5 text-xs leading-relaxed text-ink-600">
+              {payNow
+                ? `카드를 등록하면 오늘 ${won(price)}이 결제되고 바로 이용권이 시작됩니다. 이후 해지할 때까지 매월 ${Number(firstPay.slice(8, 10))}일에 같은 카드로 자동 결제됩니다.`
+                : `지금 쓰시는 ${planName(pv.current!.plan)} 이용권이 ${dot(pv.current!.end)}까지 남아 있어 오늘은 카드만 등록하고 결제하지 않습니다. ${md(firstPay)}에 첫 결제가 되고 이후 매월 자동 결제됩니다.`}
+            </p>
             <ul className="mt-3 space-y-1 text-xs leading-relaxed text-ink-500">
-              <li>한 번 결제할 때 한 달씩 이용하며 자동으로 다시 결제되지 않습니다.</li>
-              <li>{md(pv.end)}이 지나면 무료 체험으로 돌아가고, 그 전에 같은 이용권을 다시 사면 한 달이 이어서 연장됩니다.</li>
-              <li>결제 후 7일 안에 공고 예측·입찰 분석을 한 건도 쓰지 않았다면 전액 환불받을 수 있습니다. 한 건이라도 쓰면 청약 철회가 제한되고, 중도 해지 시 일할 환불은 없습니다.</li>
-              <li>결제 영수증은 결제 후 화면과 마이페이지 이용권 구매내역에서 볼 수 있습니다.</li>
+              <li>해지할 때까지 매월 결제일에 등록한 카드로 {won(price)}(VAT 포함)이 자동 결제됩니다. 결제일 3일 전에 결제 예정 안내 메일을 보내 드립니다.</li>
+              <li>마이페이지 이용권 구매내역에서 언제든 해지할 수 있습니다. 해지하면 다음 결제부터 청구되지 않고, 이미 결제한 기간은 끝까지 이용합니다.</li>
+              <li>결제 후 7일 안에 공고 예측·입찰 분석을 한 건도 쓰지 않았다면 그 달 결제를 전액 환불받을 수 있습니다. 한 건이라도 쓰면 청약 철회가 제한되고, 중도 해지 시 일할 환불은 없습니다.</li>
+              <li>카드 결제가 되지 않으면 다음 날과 그다음 날 다시 시도하고, 그래도 안 되면 정기결제가 끝납니다. 결제가 안 된 동안은 무료 체험으로 이용됩니다.</li>
+              <li>이용권 변경은 다음 결제일부터 적용됩니다.</li>
             </ul>
             <label className="mt-4 flex cursor-pointer gap-2.5 text-sm">
               <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#2372D9]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-              <span>주문 내용(이용권·이용 기간·금액)을 확인했으며 결제에 동의합니다. 청약 철회·환불은 <Link href="/terms#a9" target="_blank" className="underline">이용약관 제9조</Link>를 따릅니다.</span>
+              <span>위 정기결제 내용(이용권·매월 결제일·금액·해지 방법)을 확인했으며, 해지할 때까지 매월 자동 결제되는 것에 동의합니다. 청약 철회·환불은 <Link href="/terms#a9" target="_blank" className="underline">이용약관 제9조</Link>와 <Link href="/refund" target="_blank" className="underline">환불·취소 정책</Link>을 따릅니다.</span>
             </label>
             {info?.ready ? (
-              <button type="button" onClick={pay} disabled={!agree || busy || !!info.suspended} className="btn-mint mt-5 w-full disabled:cursor-not-allowed disabled:opacity-50">
-                {busy ? "결제창을 여는 중…" : `${won(price)} 결제하기`}
+              <button type="button" onClick={start} disabled={!agree || busy || !!info.suspended || !!info.withdraw} className="btn-mint mt-5 w-full disabled:cursor-not-allowed disabled:opacity-50">
+                {busy ? "카드 등록창을 여는 중…" : payNow ? `카드 등록하고 ${won(price)} 결제` : "카드 등록하기"}
               </button>
             ) : (
               <>
@@ -212,10 +207,11 @@ export function CheckoutView() {
                 <p className="mt-2 text-xs text-ink-500">온라인 결제를 준비하고 있습니다. 지금 이용권이 필요하시면 고객센터로 문의해 주세요.</p>
               </>
             )}
-            {info?.suspended && <p className="mt-2 text-xs text-coral">이용이 정지된 계정은 이용권을 구매할 수 없습니다. 고객센터로 문의해 주세요.</p>}
-            {info?.test && <p className="mt-2 text-xs font-semibold text-amber-700">테스트 결제 모드입니다. 결제창에서 결제해도 실제 금액이 청구되지 않습니다.</p>}
+            {info?.suspended && <p className="mt-2 text-xs text-coral">이용이 정지된 계정은 정기결제를 시작할 수 없습니다. 고객센터로 문의해 주세요.</p>}
+            {info?.withdraw && <p className="mt-2 text-xs text-coral">탈퇴 예약 중에는 정기결제를 시작할 수 없습니다. 마이페이지 회원정보에서 탈퇴 예약을 취소해 주세요.</p>}
+            {info?.test && <p className="mt-2 text-xs font-semibold text-amber-700">테스트 결제 모드입니다. 카드를 등록해도 실제 금액이 청구되지 않습니다.</p>}
             {msg && <p className="mt-2 text-sm text-coral" role="alert">{msg}</p>}
-            <p className="mt-3 text-center text-[11px] text-ink-400">결제는 전자결제대행사 결제창에서 안전하게 진행되며, 카드 정보는 이 사이트에 저장되지 않습니다.</p>
+            <p className="mt-3 text-center text-[11px] text-ink-400">카드 등록은 전자결제대행사 창에서 진행되며, 카드 번호는 이 사이트에 저장되지 않습니다.</p>
           </>
         )}
       </aside>

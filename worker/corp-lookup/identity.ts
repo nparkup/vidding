@@ -7,6 +7,8 @@
  * - 비교 전에 공백·특수문자를 지우고, 영문 이름과 이메일은 대소문자를 가리지 않는다
  *   이메일은 '@' 앞뒤를 따로 정리한다 (지우면 ab@cd.com 과 abc@d.com 이 같아지므로 '@' 경계만 남긴다)
  *
+ * 자동 연결은 회원 쪽 이메일·휴대폰도 제공자가 확인한 값(예전에 간편 로그인을 연결할 때 받은 값)일 때만 한다 (verifiedOf).
+ * 비밀번호로만 가입해 확인된 값이 없는 회원은 조합이 맞아도 그 계정 비밀번호로 한 번 로그인해서 연결한다 (그 뒤로는 확인된 값이 생겨 자동).
  * 간편 로그인 쪽 값은 제공자가 확인한 값만 쓴다: 이메일은 제공자가 확인됨으로 알려 준 것(oauth.ts fetchProfile),
  * 휴대폰은 네이버·카카오가 본인 확인해 둔 번호. 세 조합 모두 이메일이나 휴대폰이 들어 있어 남의 이름만으로는 맞출 수 없다.
  *
@@ -54,12 +56,42 @@ export function combosOf(w: Who): string[] {
   return out;
 }
 
-/** 회원 기록의 이름·연락처·이메일(가입 이메일과 로그인 이메일) */
-export const whoOfMember = (rec: Record<string, unknown>): Who => ({
-  names: [rec.name],
-  phones: [rec.phone],
-  emails: [rec.email, (rec.auth as { email?: string } | undefined)?.email],
-});
+/**
+ * 제공자가 확인해 준 값: 간편 로그인을 연결할 때 받은 이메일·휴대폰 (rec.verified), 예전 연결 기록의 이메일(social.*.email).
+ * 회원이 직접 적은 이름·연락처·이메일은 확인되지 않은 값이라, 남의 정보로 먼저 가입해 둔 계정에 자동 연결되지 않게
+ * 자동 연결은 회원 쪽 이메일·휴대폰이 이 목록에 있을 때만 한다 (2026-12-30, 일반 가입이 열려 있어 넣은 방어)
+ */
+export function verifiedOf(rec: Record<string, unknown>): { emails: string[]; phones: string[] } {
+  const v = (rec.verified && typeof rec.verified === "object" ? rec.verified : {}) as { emails?: unknown; phones?: unknown };
+  const arr = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
+  const social = rec.social && typeof rec.social === "object" ? Object.values(rec.social as Record<string, { email?: string } | undefined>) : [];
+  return {
+    emails: [...new Set([...arr(v.emails), ...social.map((x) => x?.email ?? "")].map(matchEmail).filter(Boolean))],
+    phones: [...new Set(arr(v.phones).map(matchPhone).filter(Boolean))],
+  };
+}
+
+/** 간편 로그인 연결 때 제공자가 확인한 이메일·휴대폰을 회원 기록에 더한다 */
+export function addVerified(rec: Record<string, unknown>, email: unknown, phone: unknown): void {
+  const cur = verifiedOf(rec);
+  const e = matchEmail(email);
+  const p = matchPhone(phone);
+  rec.verified = {
+    emails: [...new Set([...cur.emails, e].filter(Boolean))].slice(-10),
+    phones: [...new Set([...cur.phones, p].filter(Boolean))].slice(-10),
+  };
+}
+
+/** 회원 기록의 이름·연락처·이메일(가입 이메일과 로그인 이메일, 확인된 값 포함). 색인과 후보 찾기에 쓴다 */
+export const whoOfMember = (rec: Record<string, unknown>): Who => {
+  const v = verifiedOf(rec);
+  return { names: [rec.name], phones: [rec.phone, ...v.phones], emails: [rec.email, (rec.auth as { email?: string } | undefined)?.email, ...v.emails] };
+};
+/** 자동 연결 판단용: 이메일·휴대폰은 제공자가 확인한 값만 */
+export const verifiedWho = (rec: Record<string, unknown>): Who => {
+  const v = verifiedOf(rec);
+  return { names: [rec.name], phones: v.phones, emails: v.emails };
+};
 
 /** 서버 비밀 키로 서명해 파일 이름을 만드는 함수 (account.ts 가 넘겨준다) */
 export type ComboSign = (token: string) => Promise<string>;
@@ -87,23 +119,24 @@ export async function indexCombos(bucket: AdminBucket, sign: ComboSign, id: stri
   return n;
 }
 
+export interface Match { id: string; /** 회원 쪽 이메일·휴대폰이 제공자가 확인한 값으로 맞음 → 자동 연결해도 됨 */ sure: boolean }
 /**
- * 간편 로그인 계정과 같은 사람으로 보이는 회원 ID 목록.
+ * 간편 로그인 계정과 같은 사람으로 보이는 회원 목록.
  * readMember 는 회원 기록(없거나 탈퇴했으면 null). 색인 후보마다 지금 기록으로 조합을 다시 계산해 맞는 것만 남긴다
  */
 export async function matchMembers(
   bucket: AdminBucket, sign: ComboSign, who: Who,
   readMember: (id: string) => Promise<Record<string, unknown> | null>,
-): Promise<string[]> {
+): Promise<Match[]> {
   const tokens = combosOf(who);
   if (!tokens.length) return [];
   const cand = new Set<string>();
   for (const t of tokens) for (const id of await readIds(bucket, await comboKey(sign, t))) cand.add(id);
   const want = new Set(tokens);
-  const hit: string[] = [];
+  const hit: Match[] = [];
   for (const id of [...cand].slice(0, 20)) {
     const rec = await readMember(id);
-    if (rec && combosOf(whoOfMember(rec)).some((t) => want.has(t))) hit.push(id);
+    if (rec && combosOf(whoOfMember(rec)).some((t) => want.has(t))) hit.push({ id, sure: combosOf(verifiedWho(rec)).some((t) => want.has(t)) });
   }
   return hit;
 }

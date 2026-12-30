@@ -68,7 +68,7 @@ import {
   authorizeUrl, bindHash, callbackUrl, codeKey, deleteSocialIndex, enabledProviders, fetchProfile, isProvider, kakaoUnlink, oauthCookie, oauthCookieOf, PROVIDER_NAME, randomId,
   redirect, safeBack, safeNext, sameBrowser, socialKey, socialOf, socialView, stateKey, validId, type OAuthCode, type OAuthEnv, type OAuthState, type SocialProfile,
 } from "./oauth";
-import { indexCombos, matchMembers, sweepCombos, type ComboSign } from "./identity";
+import { addVerified, indexCombos, matchMembers, sweepCombos, type ComboSign } from "./identity";
 
 export interface AccountEnv extends PayEnv, OAuthEnv {
   /**
@@ -630,7 +630,9 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     const cur = socialOf(rec)[prof.p];
     if (cur && cur.sub !== prof.sub) return `이미 다른 ${PROVIDER_NAME[prof.p]} 계정이 연결되어 있습니다. 마이페이지에서 연결을 해제한 뒤 다시 연결해 주세요.`;
     rec.social = { ...socialOf(rec), [prof.p]: { sub: prof.sub, at: nowIso(), ...(prof.email ? { email: normEmail(prof.email) } : {}) } };
+    addVerified(rec, prof.email, prof.phone);
     await putJson(bucket, sk, { id: mid });
+    await indexMember(env, bucket, mid, rec);
     return "";
   };
 
@@ -682,20 +684,22 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       if (await finishIfDue(bucket, r)) r = null;
       return r?.auth ? r : null;
     };
-    const hits = await matchMembers(bucket, comboSigner(env, bucket), { names: [c.name], phones: [c.phone], emails: [c.email] }, readLive).catch(() => [] as string[]);
-    if (hits.length === 1) {
-      const rec = await readLive(hits[0]);
+    const hits = await matchMembers(bucket, comboSigner(env, bucket), { names: [c.name], phones: [c.phone], emails: [c.email] }, readLive).catch(() => []);
+    if (hits.length === 1 && hits[0].sure) {
+      const hid = hits[0].id;
+      const rec = await readLive(hid);
       if (rec?.status === "suspended") return json({ error: "이용이 정지된 계정입니다. 고객센터로 문의해 주세요." }, 403, noStore);
-      if (rec && !(await linkSocial(rec, hits[0], c))) {
+      if (rec && !(await linkSocial(rec, hid, c))) {
         rec.auth!.lastLogin = nowIso();
-        await putJson(bucket, `members/${hits[0]}.json`, rec);
+        await putJson(bucket, `members/${hid}.json`, rec);
         await bucket.delete(codeKey(body.code));
         return json({ status: "ok", linked: c.p, ...(await issue(rec)) }, 200, noStore);
       }
     }
     if (hits.length) {
-      // 맞는 회원이 여럿이거나 그 회원에 같은 제공자의 다른 계정이 이미 연결돼 있으면 자동으로 정하지 않는다: 쓰려는 계정으로 로그인해서 직접 연결
-      const recs = await Promise.all(hits.map(readLive));
+      // 맞는 회원이 여럿이거나, 회원 쪽 값이 확인되지 않았거나(비밀번호로만 가입), 같은 제공자의 다른 계정이 이미 연결돼 있으면
+      // 자동으로 정하지 않는다: 그 계정으로 로그인하면서 직접 연결 (비밀번호 로그인 화면에 이 간편 로그인 코드를 붙여 연결)
+      const recs = await Promise.all(hits.map((h) => readLive(h.id)));
       return json({ need: recs.some((r) => r?.auth?.pw) ? "link" : "choose", ...prof }, 200, noStore);
     }
     // 조합이 안 맞고 이메일만 같은 회원이 있으면 비밀번호로 한 번 확인받고 연결한다 (이메일만 같다고 합치지 않는다)
@@ -1241,8 +1245,10 @@ export async function handleOAuthCallback(req: Request, env: AccountEnv): Promis
     const cur = socialOf(rec)[p];
     if (cur && cur.sub !== prof.sub) return fail(back, page, `이미 다른 ${PROVIDER_NAME[p]} 계정이 연결되어 있습니다. 연결을 해제한 뒤 다시 연결해 주세요.`);
     rec.social = { ...socialOf(rec), [p]: { sub: prof.sub, at: new Date().toISOString(), ...(prof.email ? { email: normEmail(prof.email) } : {}) } };
+    addVerified(rec, prof.email, prof.phone);
     await putJson(bucket, sk, { id: st.id });
     await putJson(bucket, `members/${st.id}.json`, rec);
+    await indexMember(env, bucket, st.id, rec);
     return redirect(`${back}/account?social=linked-${p}`);
   }
 

@@ -114,7 +114,7 @@ export function LoginForm({ email }: { email: string }) {
       </div>
       {social?.kind === "link" && (
         <p className="rounded-xl bg-mint-50 p-3 text-sm text-mint-700">
-          {social.prof.email} 이메일로 가입한 회원이 있습니다.<br />비밀번호로 한 번 로그인하면 {PROVIDER_NAME[social.prof.provider]} 계정이 연결되고, 다음부터는 {PROVIDER_NAME[social.prof.provider]}로 바로 로그인할 수 있습니다.
+          이 {PROVIDER_NAME[social.prof.provider]} 계정과 이름·휴대폰번호·이메일이 맞는 회원 계정이 있습니다.<br />비밀번호로 한 번 로그인하면 {PROVIDER_NAME[social.prof.provider]} 계정이 연결되고, 다음부터는 {PROVIDER_NAME[social.prof.provider]}로 바로 로그인할 수 있습니다.
         </p>
       )}
       {!ACCOUNT_API && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">로그인 서버에 연결할 수 없는 환경입니다.</p>}

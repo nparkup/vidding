@@ -61,7 +61,7 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
   return (
     <section className="card p-5 sm:p-6">
       <p className="font-bold">간편 로그인 연결</p>
-      <p className="mt-1 text-xs text-ink-400">연결하면 이메일·비밀번호 없이 그 계정으로 로그인할 수 있습니다. 이름·휴대폰번호·이메일 중 두 가지가 회원정보와 맞는 계정은 처음 로그인할 때 자동으로 연결되고, 맞지 않으면 여기서 직접 연결할 수 있습니다.</p>
+      <p className="mt-1 text-xs text-ink-400">연결하면 이메일·비밀번호 없이 그 계정으로 로그인할 수 있습니다. 이름·휴대폰번호·이메일 중 두 가지가 회원정보와 맞으면 같은 계정으로 연결됩니다. 이미 간편 로그인을 하나 연결해 두었다면 다음 제공자부터는 자동으로, 비밀번호로만 가입했다면 처음 한 번은 비밀번호로 로그인해서 연결합니다.</p>
       <ul className="mt-4 divide-y divide-ink-100 rounded-xl border border-ink-100">
         {shown.map((p) => {
           const v = linked[p];

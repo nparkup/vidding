@@ -60,7 +60,7 @@ const DIR_PATH = "/ao/UsrInfoService02";
 const DIR_OP = "getDminsttInfo02";
 const DIR_ROWS = 999;
 /** 수요기관 목록을 처음부터 거슬러 받는 해 */
-const DIR_FROM_YEAR = 2000;
+const DIR_FROM_YEAR = 1995;
 /** 지난 해 목록 캐시를 다시 받는 주기 (기관 주소가 바뀌는 일은 드물다) */
 const DIR_MAX_AGE_MS = 30 * 864e5;
 

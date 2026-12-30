@@ -5,13 +5,14 @@
 import type { Metadata } from "next";
 import { ApplyForm } from "@/components/ApplyForm";
 import { ApplyLayout } from "@/components/ApplyLayout";
+import { CONTACT_EMAIL } from "@/lib/privacy";
 
 export const metadata: Metadata = { title: "관리자 시험 가입", robots: { index: false, follow: false } };
 
 export default function ApplyTest() {
   return (
     <ApplyLayout>
-      <ApplyForm adminTest email={process.env.NEXT_PUBLIC_APPLY_EMAIL || "hello@bidmatrix.kr"} />
+      <ApplyForm adminTest email={CONTACT_EMAIL} />
     </ApplyLayout>
   );
 }

@@ -2,7 +2,10 @@
  * 개인정보처리방침 판 정보 (src/app/(site)/privacy/page.tsx).
  * 문구를 바꾸면 PRIVACY_VERSION 을 그날 날짜로 올린다. 회원가입 때 동의한 판이 members/{사업자번호}.json consent 에 남는다 (worker account.ts).
  */
-export const PRIVACY_VERSION = "2026-12-29";
+export const PRIVACY_VERSION = "2026-12-30";
+
+/** 고객·개인정보 문의 메일. 사이트 곳곳과 약관·처리방침이 이 값 하나를 쓴다 (예전 저장소 변수 APPLY_EMAIL 은 쓰지 않음) */
+export const CONTACT_EMAIL = "help@bidmatrix.co.kr";
 
 /** 운영자 정보(사업자 등록 정보). 푸터와 개인정보처리방침이 같이 쓴다. 비어 있는 값은 개인정보처리방침에 "기재 예정"으로 나온다 */
 export const OPERATOR = {
@@ -17,9 +20,9 @@ export const OPERATOR = {
   /** 통신판매업 신고번호 (비어 있으면 표시하지 않음) */
   mailOrder: "",
   /** 개인정보 보호책임자 성명·직책 */
-  officer: "",
+  officer: "박영환",
   /** 개인정보 문의 메일 */
-  email: process.env.NEXT_PUBLIC_APPLY_EMAIL || "hello@bidmatrix.kr",
+  email: CONTACT_EMAIL,
 };
 
 /** 결제 기록 법정 보존 기간 (전자상거래 등에서의 소비자보호에 관한 법률 시행령 제6조: 대금결제·재화 공급 기록 5년) */

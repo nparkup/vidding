@@ -3,7 +3,7 @@ name: 맞춤 공고 메일
 # 영업일 아침, 회원이 등록한 관심 키워드·관심 업종에 맞는 새 공고(나라장터·공동주택·누리장터)를 메일로 보낸다 (scripts/mail/daily.ts).
 # 첨부파일은 읽지 않고 공고 API 값 규칙으로만 고른다.
 # 필요한 저장소 Secrets: ADMIN_PASSWORD (중계 서버 회원 목록 키를 만든다), CLOUDFLARE_API_TOKEN·CLOUDFLARE_ACCOUNT_ID (중계 서버 주소 찾기, 저장소 변수 CORP_API_URL 이 있으면 그것)
-# 메일 발송 Secrets: SMTP_HOST, SMTP_PORT(기본 587, 465면 SSL), SMTP_USER, SMTP_PASS, MAIL_FROM(예: 비드매트릭스 <hello@bidmatrix.kr>)
+# 메일 발송 Secrets: SMTP_HOST, SMTP_PORT(기본 587, 465면 SSL), SMTP_USER, SMTP_PASS, MAIL_FROM(예: 비드매트릭스 <help@bidmatrix.co.kr>)
 #   SMTP_HOST 가 없으면 보내지 않고 대상 회원·건수만 기록한다
 # 지난 메일 때 본 공고 목록은 Actions 캐시(mail-seen-*)에 둔다. 캐시가 없으면 최근 하루 사이 공고만 보낸다
 # GitHub 정기 실행은 몇 시간씩 늦거나 빠지는 일이 잦아(2026-12-07·08 실측 5~9시간 지연) 여러 번 걸어 두고,

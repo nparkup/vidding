@@ -1,5 +1,5 @@
 # 비드매트릭스 보안 취약점 제보 / Security contact
-Contact: mailto:hello@bidmatrix.kr
+Contact: mailto:help@bidmatrix.co.kr
 Expires: 2027-12-27T00:00:00.000Z
 Preferred-Languages: ko, en
 Canonical: https://bidmatrix.co.kr/.well-known/security.txt

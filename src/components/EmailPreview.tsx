@@ -16,7 +16,7 @@ export function EmailPreview({ digest, compact = false }: { digest: Digest; comp
         <span className="ml-2 truncate">받은편지함 · 오전 7:00</span>
       </div>
       <div className="p-5 sm:p-6">
-        <p className="text-xs text-ink-300">보낸사람 <Brand tail="매트릭스" /> &lt;daily@bidmatrix.kr&gt;</p>
+        <p className="text-xs text-ink-300">보낸사람 <Brand tail="매트릭스" /> &lt;daily@bidmatrix.co.kr&gt;</p>
         <p className="mt-1 font-bold">[<Brand tail="매트릭스" />] {today} {client.company} 맞춤 공고 {recommended.length}건</p>
         <div className="mt-4 grid grid-cols-2 gap-2 text-center">
           <div className="rounded-xl bg-mint-50 p-3">

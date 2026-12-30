@@ -43,7 +43,7 @@ import { ADMIN_IDLE_MS, ADMIN_MID, endAllMemberSessions, endMemberSessions, endS
 import { botRows, freeBot, syncZone, ipKeyOf } from "./botguard";
 import { USAGE_DIR, USE_KEY, uniqUse, type UseEntry } from "./account";
 import type { UsageKind } from "../../src/lib/usagePeriod";
-import { adminMember, cancelWithdraw, createMemberByAdmin, finishWithdraw, issueTempPassword, processDueWithdrawals, moveEmail, normEmail, memberLimit, memberId, MEMBER_ID, type MemberAuth } from "./account";
+import { adminMember, cancelWithdraw, createMemberByAdmin, finishWithdraw, indexMember, issueTempPassword, processDueWithdrawals, moveEmail, normEmail, memberLimit, memberId, MEMBER_ID, type MemberAuth } from "./account";
 import { limitOf, MAX_QUOTA } from "../../src/lib/usagePeriod";
 import { DEFAULT_CONFIG, normalizeConfig, type SiteConfig } from "../../src/lib/siteConfigCore";
 
@@ -77,6 +77,8 @@ export interface AdminBucket {
 
 export interface AdminEnv {
   AWARDS?: AdminBucket;
+  /** 회원 토큰 서명 비밀값(선택, account.ts signKey). 같은 사람 찾기 색인 서명도 같은 키 */
+  MEMBER_SECRET?: string;
   ADMIN_ID?: string;
   ADMIN_PASSWORD?: string;
   METRICS?: MetricsNs;
@@ -267,6 +269,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
         next.auth = { ...auth, email: normEmail(String(next.email)) };
       }
       await putJson(bucket, `members/${bizno}.json`, next);
+      await indexMember(env, bucket, bizno, next);
       if (next.status === "suspended") await endMemberSessions(env.METRICS, bizno);
       audit("member-edit", `${bizno}${cur.status !== next.status ? ` 상태 ${next.status === "suspended" ? "이용 정지" : "정상"}` : ""}`);
       return json({ status: "ok", member: adminMember(next) }, 200, noStore);
@@ -301,6 +304,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       const no = memberId(rec);
       if (limit) { rec.limit = limit; await putJson(bucket, `members/${no}.json`, rec); }
       if (bill) await putJson(bucket, `billing/${no}.json`, { ...bill, updatedAt: at });
+      await indexMember(env, bucket, no, rec);
       const cfg = await readSiteConfig(bucket);
       const t = await readJson(bucket, `trial/${no}.json`);
       const trial = (t?.used as unknown[]) ?? [];

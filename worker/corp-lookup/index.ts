@@ -61,7 +61,7 @@ import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib
 import { handleAdmin, readSiteConfig } from "./admin";
 import { matchRule, readIpRules } from "./ipblock";
 import { TRAP_PATH, botBlocked, floodMinute, headerSign, reportBot, syncZone, trapSprung } from "./botguard";
-import { handleAccount, handleOAuthCallback, memberOfToken, memberId, processDueWithdrawals, tokenOf } from "./account";
+import { handleAccount, handleOAuthCallback, memberOfToken, memberId, processDueWithdrawals, sweepMemberCombos, tokenOf } from "./account";
 import { purgeOAuth } from "./oauth";
 import { handlePayWebhook } from "./payments";
 import { safeError } from "../../src/lib/safeError";
@@ -265,7 +265,7 @@ export default {
   /**
    * 매일 0시 10분(한국, wrangler.toml crons): 남은 평문 회원 자료 암호화, 마지막 이용일이 지난 회원 탈퇴 예약 처리,
    * 마감 3개월이 지난 입찰점수 예측 저장 결과 삭제, 백업.
-   * 매시 25분: 암호화가 덜 끝났을 때만(키를 새로 넣었거나 바꾼 직후) 이어서 암호화한다.
+   * 매시 25분: 암호화가 덜 끝났을 때만(키를 새로 넣었거나 바꾼 직후) 이어서 암호화한다. 같은 사람 찾기 색인 채우기(identity.ts).
    */
   async scheduled(ev: { cron?: string }, env0: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
     // 2시간마다 공고·낙찰 수집을 GitHub Actions 수동 실행으로 깨운다 (dispatch.ts)
@@ -284,6 +284,8 @@ export default {
     if (ev.cron === HOURLY_CRON) {
       // 기한이 지난 자동 차단을 Cloudflare 존에서 빼고, 넣지 못한 것을 다시 넣는다 (botguard.ts)
       ctx.waitUntil(syncZone(env.METRICS, env).catch(() => undefined));
+      // 같은 사람 찾기 색인(identity.ts)을 예전 회원까지 100명씩 채운다
+      ctx.waitUntil(sweepMemberCombos(env, bucket as unknown as Parameters<typeof sweepMemberCombos>[1]).then((r) => { if (r.added) console.log(`같은 사람 색인 ${r.seen}명 확인, ${r.added}개 추가`); }, () => undefined));
       if (!ring.current) return;
       ctx.waitUntil((async () => {
         const st = await readSealState(sealRaw, ring).catch(() => null);

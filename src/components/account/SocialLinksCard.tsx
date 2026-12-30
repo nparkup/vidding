@@ -27,9 +27,15 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
     const err = q.get("social_error");
     if (!linked && !err) return;
     window.history.replaceState(null, "", window.location.pathname);
-    const p = linked.replace(/^linked-/, "") as Provider;
+    const auto = linked.startsWith("auto-");
+    const p = linked.replace(/^(linked|auto)-/, "") as Provider;
     if (err) setMsg({ ok: false, t: err.slice(0, 200) });
-    else if (PROVIDER_NAME[p]) { setMsg({ ok: true, t: `${PROVIDER_NAME[p]} 계정을 연결했습니다. 다음부터 ${PROVIDER_NAME[p]}로 로그인할 수 있습니다.` }); refreshAccount(); }
+    else if (PROVIDER_NAME[p]) {
+      setMsg({ ok: true, t: auto
+        ? `${PROVIDER_NAME[p]} 계정의 이름·휴대폰번호·이메일이 이 회원정보와 맞아 같은 계정으로 연결했습니다. 다음부터 ${PROVIDER_NAME[p]}로 로그인해도 이 계정으로 들어옵니다.`
+        : `${PROVIDER_NAME[p]} 계정을 연결했습니다. 다음부터 ${PROVIDER_NAME[p]}로 로그인할 수 있습니다.` });
+      refreshAccount();
+    }
   }, []);
   const linked = m.social ?? {};
   const shown = (list ?? []).concat((Object.keys(linked) as Provider[]).filter((p) => !list?.includes(p)));
@@ -55,7 +61,7 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
   return (
     <section className="card p-5 sm:p-6">
       <p className="font-bold">간편 로그인 연결</p>
-      <p className="mt-1 text-xs text-ink-400">연결하면 이메일·비밀번호 없이 그 계정으로 로그인할 수 있습니다.</p>
+      <p className="mt-1 text-xs text-ink-400">연결하면 이메일·비밀번호 없이 그 계정으로 로그인할 수 있습니다. 이름·휴대폰번호·이메일 중 두 가지가 회원정보와 맞으면 같은 계정으로 연결됩니다. 이미 간편 로그인을 하나 연결해 두었다면 다음 제공자부터는 자동으로, 비밀번호로만 가입했다면 처음 한 번은 비밀번호로 로그인해서 연결합니다.</p>
       <ul className="mt-4 divide-y divide-ink-100 rounded-xl border border-ink-100">
         {shown.map((p) => {
           const v = linked[p];

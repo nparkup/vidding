@@ -39,9 +39,14 @@ export function LoginForm({ email }: { email: string }) {
     if (err) setMsg(err.slice(0, 200));
     if (!/^[0-9a-f]{48}$/.test(code)) return;
     setSocial({ kind: "loading" });
-    accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" } & Partial<SocialProfileView>>("oauth-redeem", { code })
+    accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" | "choose"; linked?: string } & Partial<SocialProfileView>>("oauth-redeem", { code })
       .then((r) => {
-        if ((r.token || r.cookie) && r.exp && r.member) { saveSession(r as Session); router.push(go); return; }
+        if ((r.token || r.cookie) && r.exp && r.member) {
+          saveSession(r as Session);
+          // 이름·휴대폰·이메일이 맞는 기존 회원에 자동으로 연결된 경우: 회원정보에서 연결된 간편 로그인을 바로 보여 준다
+          router.push(r.linked ? `/account?social=auto-${r.linked}` : go);
+          return;
+        }
         const prof: SocialProfileView = { provider: r.provider!, email: r.email ?? "", name: r.name ?? "", phone: r.phone ?? "" };
         const who = PROVIDER_NAME[prof.provider] ?? "간편 로그인";
         if (r.need === "signup") { setSocial({ kind: "signup", code, prof }); return; }
@@ -52,6 +57,7 @@ export function LoginForm({ email }: { email: string }) {
           return;
         }
         setSocial(null);
+        if (r.need === "choose") { setMsg(`이 ${who} 계정과 정보가 맞는 회원 계정이 여러 개 있어 자동으로 연결하지 않았습니다. 쓰시려는 계정으로 로그인한 뒤 마이페이지 회원정보에서 ${who} 계정을 연결해 주세요.`); return; }
         setMsg(`${prof.email} 이메일로 이미 가입한 회원이 있습니다. 그 계정으로 로그인한 뒤 마이페이지 회원정보에서 ${who} 계정을 연결해 주세요.`);
       })
       .catch((e) => { setSocial(null); setMsg((e as Error).message); });
@@ -108,7 +114,7 @@ export function LoginForm({ email }: { email: string }) {
       </div>
       {social?.kind === "link" && (
         <p className="rounded-xl bg-mint-50 p-3 text-sm text-mint-700">
-          {social.prof.email} 이메일로 가입한 회원이 있습니다.<br />비밀번호로 한 번 로그인하면 {PROVIDER_NAME[social.prof.provider]} 계정이 연결되고, 다음부터는 {PROVIDER_NAME[social.prof.provider]}로 바로 로그인할 수 있습니다.
+          이 {PROVIDER_NAME[social.prof.provider]} 계정과 이름·휴대폰번호·이메일이 맞는 회원 계정이 있습니다.<br />비밀번호로 한 번 로그인하면 {PROVIDER_NAME[social.prof.provider]} 계정이 연결되고, 다음부터는 {PROVIDER_NAME[social.prof.provider]}로 바로 로그인할 수 있습니다.
         </p>
       )}
       {!ACCOUNT_API && <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">로그인 서버에 연결할 수 없는 환경입니다.</p>}

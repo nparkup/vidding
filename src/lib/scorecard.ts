@@ -24,7 +24,7 @@ export interface KindRow {
   bidders: { n: number; in: number; med: number };
   /**
    * 참가 예상 기업 목록에 실제 낙찰업체가 있었던 건수.
-   * rnd: 비교 기준(참가 업체 중 목록 수만큼 아무나 골랐을 때 기대 건수 합), few: 참가 업체 30곳 이하 공고만 (2026-12-30부터)
+   * rnd: 참가 업체 중 목록 수만큼 아무나 골랐을 때 기대 건수 합(참가 업체를 미리 알아야 하는 값이라 화면 비교 기준으로 쓰지 않는다), few: 참가 업체 30곳 이하 공고만 (2026-12-30부터)
    */
   likely: { n: number; in: number; rnd?: number; few?: { n: number; in: number } };
 }

@@ -64,9 +64,9 @@ export function computeScorecard(
   window: { from: string; to: string },
 ): Scorecard {
   const range = { from: "", to: "" };
-  type Acc = { n: number; amt: number[]; rate: number[]; band: number; bandN: number; bidIn: number; bidN: number; bidErr: number[]; likely: number; likelyN: number; rnd: number; fewN: number; few: number };
+  type Acc = { n: number; amt: number[]; rate: number[]; band: number; bandN: number; bidIn: number; bidN: number; bidErr: number[]; likely: number; likelyN: number; rnd: number; fewN: number; few: number; topN: number; top: number };
   const accs = new Map<string, Acc>();
-  const acc = (k: string) => accs.get(k) ?? accs.set(k, { n: 0, amt: [], rate: [], band: 0, bandN: 0, bidIn: 0, bidN: 0, bidErr: [], likely: 0, likelyN: 0, rnd: 0, fewN: 0, few: 0 }).get(k)!;
+  const acc = (k: string) => accs.get(k) ?? accs.set(k, { n: 0, amt: [], rate: [], band: 0, bandN: 0, bidIn: 0, bidN: 0, bidErr: [], likely: 0, likelyN: 0, rnd: 0, fewN: 0, few: 0, topN: 0, top: 0 }).get(k)!;
   const weeks = new Map<string, number[]>();
   const pre: number[] = [];
   const assess = { n: 0, top1: 0, top3: 0, base: 0 };
@@ -127,7 +127,10 @@ export function computeScorecard(
       // 비교 기준: 참가 업체 중 목록 수만큼 아무나 골랐을 때 낙찰 업체가 들 확률 (참가 수를 알 때만)
       const rnd = r[10] > 0 ? Math.min(1, fc.likely.length / r[10]) : 0;
       const few = r[10] > 0 && r[10] <= FEW_BIDDERS;
-      for (const k of ks) { const x = acc(k); x.likelyN++; if (winnerLikely) x.likely++; x.rnd += rnd; if (few) { x.fewN++; if (winnerLikely) x.few++; } }
+      // 참가 적중: 개찰 1~5위(순위 자료가 있는 공고) 중 한 곳 이상이 목록에 있었는지 (낙찰자 포함)
+      const top = r[25] ?? [];
+      const topHit = top.length ? (winnerLikely || top.some((t) => fc.likely!.some((x) => corpKey(x.name) === corpKey(t[2])))) : undefined;
+      for (const k of ks) { const x = acc(k); x.likelyN++; if (winnerLikely) x.likely++; x.rnd += rnd; if (few) { x.fewN++; if (winnerLikely) x.few++; } if (topHit !== undefined) { x.topN++; if (topHit) x.top++; } }
     }
     // 예정가격 (기초금액 대비 %)
     if (fc.pre && base > 0 && r[21] > 0) {
@@ -181,7 +184,7 @@ export function computeScorecard(
       amount: { n: x.amt.length, med: med(x.amt), in: [amtIn(1), amtIn(3), amtIn(5)] },
       rate: { n: x.rate.length, med: med(x.rate), in: [x.rate.filter((e) => e <= 0.5).length, x.rate.filter((e) => e <= 1).length] },
       bidders: { n: x.bidN, in: x.bidIn, med: med(x.bidErr) },
-      likely: { n: x.likelyN, in: x.likely, rnd: r2(x.rnd), few: { n: x.fewN, in: x.few } },
+      likely: { n: x.likelyN, in: x.likely, rnd: r2(x.rnd), few: { n: x.fewN, in: x.few }, top: { n: x.topN, in: x.top } },
     };
     if (x.bandN) row.band = { n: x.bandN, in: x.band };
     return row;

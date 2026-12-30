@@ -34,16 +34,20 @@ const MIN_ROW = 30;
 /** 화면용 짧은 이름 */
 const label = (k: string) => k.replace("협상에 의한 계약", "협상");
 
-type Grade = "잘 맞음" | "보통" | "덜 맞음" | "범위 정확";
-const gradeOf = (p: number): Grade => (p >= 80 ? "잘 맞음" : p >= 50 ? "보통" : "덜 맞음");
+/**
+ * 등급 (사용자 요청 2026-12-30: '덜 맞음' 대신 성격을 알리는 이름). 숫자는 그대로 보여 주고,
+ * 50건 미만은 '참고용'으로 두되 카드에 왜 미리 맞히기 어려운지 한 줄을 붙인다.
+ */
+type Grade = "정밀" | "양호" | "참고용" | "범위 정확";
+const gradeOf = (p: number): Grade => (p >= 80 ? "정밀" : p >= 50 ? "양호" : "참고용");
 const GRADE_STYLE: Record<Grade, string> = {
-  "잘 맞음": "bg-mint-50 text-mint-700 ring-mint-100",
-  "보통": "bg-ink-50 text-ink-700 ring-ink-100",
-  "덜 맞음": "bg-coral-100 text-coral ring-coral-100",
+  "정밀": "bg-mint-50 text-mint-700 ring-mint-100",
+  "양호": "bg-ink-50 text-ink-700 ring-ink-100",
+  "참고용": "bg-ink-50 text-ink-500 ring-ink-100",
   "범위 정확": "bg-mint-50 text-mint-700 ring-mint-100",
 };
 /** '가운데 절반' 범위는 원래 100건 중 50건이 들어와야 맞다. 40~60건이면 범위를 정확히 잡은 것 */
-const rangeGrade = (p: number): Grade => (p >= 40 && p <= 60 ? "범위 정확" : p > 60 ? "잘 맞음" : "덜 맞음");
+const rangeGrade = (p: number): Grade => (p >= 40 && p <= 60 ? "범위 정확" : p > 60 ? "정밀" : "참고용");
 
 export default function AccuracyPage() {
   const sc = load();
@@ -71,6 +75,8 @@ export default function AccuracyPage() {
   const bid = per100(all.bidders.in, all.bidders.n);
   const likely = per100(all.likely.in, all.likely.n);
   const few = all.likely.few && all.likely.few.n >= MIN_ROW ? all.likely.few : undefined;
+  const top = all.likely.top && all.likely.top.n >= MIN_ROW ? all.likely.top : undefined;
+  const topRows = kinds.filter((k) => k.likely.top && k.likely.top.n >= MIN_ROW).map((k) => ({ label: label(k.key), x: k.likely.top!.in, n: k.likely.top!.n }));
   const fewRows = kinds.filter((k) => k.likely.few && k.likely.few.n >= MIN_ROW).map((k) => ({ label: label(k.key), x: k.likely.few!.in, n: k.likely.few!.n }));
   const top1 = per100(sc.assess.top1, sc.assess.n);
   const rnd = sc.assess.n ? (sc.assess.base / sc.assess.n) * 100 : 0;
@@ -109,9 +115,9 @@ export default function AccuracyPage() {
             </Headline>
           </div>
           <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-500">
-            <li className="flex items-center gap-1.5"><GradeBadge grade="잘 맞음" /> 100건 중 80건 이상</li>
-            <li className="flex items-center gap-1.5"><GradeBadge grade="보통" /> 50~79건</li>
-            <li className="flex items-center gap-1.5"><GradeBadge grade="덜 맞음" /> 50건 미만</li>
+            <li className="flex items-center gap-1.5"><GradeBadge grade="정밀" /> 100건 중 80건 이상</li>
+            <li className="flex items-center gap-1.5"><GradeBadge grade="양호" /> 50~79건</li>
+            <li className="flex items-center gap-1.5"><GradeBadge grade="참고용" /> 50건 미만, 추첨·자료 부족 등으로 미리 맞히기 어려운 값</li>
             <li className="flex items-center gap-1.5"><GradeBadge grade="범위 정확" /> 가운데 절반 범위에 40~60건</li>
           </ul>
         </section>
@@ -128,7 +134,7 @@ export default function AccuracyPage() {
             />
             <Item
               q="낙찰률은 얼마나 맞나요?" big={rate1} basis="실제 낙찰률과 1%p 안"
-              note={<>실제와 차이는 보통 <b>{all.rate.med.toFixed(2)}%p</b>입니다. 공사 적격심사처럼 하한율 근처에 몰리는 공고는 잘 맞고, 물품·협상 공고는 덜 맞습니다.</>}
+              note={<>실제와 차이는 보통 <b>{all.rate.med.toFixed(2)}%p</b>입니다. 적격심사는 낙찰이 하한율 근처에 몰려 잘 맞습니다. 최저가·규격가격동시·협상 공고는 하한율 없이 가격으로 겨뤄 낙찰률이 넓게 흩어지므로, 1%p 안 비율은 참고로 보세요.</>}
               rows={rowsOf((k) => ({ x: k.rate.in[1], n: k.rate.n }))}
             />
             <Item
@@ -153,9 +159,11 @@ export default function AccuracyPage() {
               rows={rowsOf((k) => ({ x: k.bidders.in, n: k.bidders.n }))}
             />
             <Item
-              q="낙찰 업체를 미리 꼽았나요?" big={few ? per100(few.in, few.n) : likely} basis={few ? `참가 ${FEW_BIDDERS}곳 이하 공고, 참가 예상 기업 안에 실제 낙찰 업체` : "참가 예상 기업 안에 실제 낙찰 업체"}
-              note={<>참가 예상 기업(최대 8곳)은 과거 같은 사업·비슷한 공고의 낙찰·상위 업체와 등록 업종으로 꼽습니다.{few && <> 참가 업체가 {FEW_BIDDERS}곳 이하인 공고 {num(few.n)}건 기준입니다.</>} 전체 공고로는 100건 중 {likely}건인데, 수백 곳이 들어오는 적격심사 공사는 예정가격 추첨으로 낙찰자가 갈려 미리 꼽기 어렵기 때문입니다.</>}
-              rows={few ? fewRows : rowsOf((k) => ({ x: k.likely.in, n: k.likely.n }))}
+              q={top ? "참가 예상 기업은 실제로 참가했나요?" : "낙찰 업체를 미리 꼽았나요?"}
+              big={top ? per100(top.in, top.n) : few ? per100(few.in, few.n) : likely}
+              basis={top ? "실제 개찰 1~5위 업체가 참가 예상 기업에 한 곳 이상" : few ? `참가 ${FEW_BIDDERS}곳 이하 공고, 참가 예상 기업 안에 실제 낙찰 업체` : "참가 예상 기업 안에 실제 낙찰 업체"}
+              note={<>참가 예상 기업(최대 8곳)은 과거 같은 사업·비슷한 공고의 낙찰·상위 업체와 등록 업종으로 꼽습니다.{top && <> 개찰 1~5위 자료가 있는 공고 {num(top.n)}건 기준입니다.</>} 그중 낙찰 업체까지 맞힌 공고는 {few ? <>참가 {FEW_BIDDERS}곳 이하 공고에서 100건 중 {per100(few.in, few.n)}건, </> : null}전체로는 100건 중 {likely}건입니다. 처음 들어온 업체가 낙찰받는 일이 많고, 수백 곳이 들어오는 적격심사 공사는 예정가격 추첨으로 낙찰자가 갈려 낙찰 업체 자체는 미리 꼽기 어렵습니다.</>}
+              rows={top ? topRows : few ? fewRows : rowsOf((k) => ({ x: k.likely.in, n: k.likely.n }))}
             />
             <Item
               q="사정율 '낙찰이 많이 몰린 구간'은 맞나요?" big={top1} basis="1순위 구간 안에 실제 사정율"
@@ -208,7 +216,7 @@ export default function AccuracyPage() {
                         <p className="mt-1 font-bold leading-snug">{e.title}</p>
                         <p className="mt-0.5 text-xs text-ink-400">{e.agency}</p>
                       </div>
-                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${ok ? GRADE_STYLE["잘 맞음"] : GRADE_STYLE["덜 맞음"]}`}>{d > 0 ? "+" : ""}{d.toFixed(2)}%</span>
+                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${ok ? GRADE_STYLE["정밀"] : GRADE_STYLE["참고용"]}`}>{d > 0 ? "+" : ""}{d.toFixed(2)}%</span>
                     </div>
                     <dl className="mt-4 space-y-2 border-t border-ink-100 pt-3 text-sm">
                       <Pair t="예상 낙찰금액" v={<b>{won(e.predAmount)}</b>} />
@@ -265,8 +273,8 @@ export default function AccuracyPage() {
   );
 }
 
-function GradeBadge({ grade }: { grade: Grade | "참고용" }) {
-  const cls = grade === "참고용" ? GRADE_STYLE["보통"] : GRADE_STYLE[grade];
+function GradeBadge({ grade }: { grade: Grade }) {
+  const cls = GRADE_STYLE[grade];
   return <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${cls}`}>{grade}</span>;
 }
 
@@ -288,7 +296,7 @@ function Headline({ big, grade, title, children }: { big: number; grade: Grade; 
   );
 }
 
-function Item({ q, big, basis, note, rows, fixed }: { q: string; big: number; basis: string; note: ReactNode; rows?: { label: string; x: number; n: number }[]; fixed?: Grade | "참고용" }) {
+function Item({ q, big, basis, note, rows, fixed }: { q: string; big: number; basis: string; note: ReactNode; rows?: { label: string; x: number; n: number }[]; fixed?: Grade }) {
   return (
     <article className="card flex min-w-0 flex-col p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">
@@ -325,7 +333,7 @@ function Bar({ label, x, n }: { label: string; x: number; n: number }) {
         <span className="shrink-0 whitespace-nowrap tabular-nums"><b>{p}건</b> <span className="text-xs text-ink-400">/ 100 · {num(n)}건 중</span></span>
       </div>
       <span className="relative mt-1.5 block h-2 overflow-hidden rounded-full bg-ink-50">
-        <span className={`absolute inset-y-0 left-0 rounded-full ${p >= 80 ? "bg-mint" : p >= 50 ? "bg-mint-400" : "bg-coral"}`} style={{ width: `${p}%` }} />
+        <span className={`absolute inset-y-0 left-0 rounded-full ${p >= 80 ? "bg-mint" : p >= 50 ? "bg-mint-400" : "bg-ink-300"}`} style={{ width: `${p}%` }} />
       </span>
     </li>
   );

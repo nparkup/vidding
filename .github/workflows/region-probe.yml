@@ -13,9 +13,7 @@ jobs:
         run: |
           KE=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$K")
           C="curl -s --retry 2 --retry-all-errors --max-time 40 -w [HTTP%{http_code}]"
-          B="https://apis.data.go.kr/1230000/ao/PrvtBidNtceService"
-          for q in "inqryDiv=2&bidNtceNo=R25BK01190371&inqryBgnDt=202512010000&inqryEndDt=202512072359" "inqryDiv=3&bidNtceNo=R25BK01190371" "inqryDiv=2&bidNtceNo=R25BK01190371&bidNtceOrd=000"; do echo "=== nuri $q"; $C "$B/getPrvtBidPblancListInfoServc?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&$q" | head -c 600; echo; done
+          set +e
           G="https://apis.data.go.kr/1230000/ao/UsrInfoService02/getDminsttInfo02"
-          for q in "inqryDiv=1&inqryBgnDt=200001010000&inqryEndDt=202612312359" "inqryDiv=1&inqryBgnDt=202001010000&inqryEndDt=202012312359" "inqryDiv=1&inqryBgnDt=202601010000&inqryEndDt=202612312359"; do echo "=== dm $q"; $C "$G?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&$q" | tr -d '\n' | grep -o '"totalCount":[^,}]*\|resultMsg":"[^"]*' ; echo; done
-          echo "=== dm 999 timing"; time ($C "$G?serviceKey=$KE&type=json&numOfRows=999&pageNo=1&inqryDiv=1&inqryBgnDt=202001010000&inqryEndDt=202012312359" | wc -c)
-          echo "=== dm names"; $C "$G?serviceKey=$KE&type=json&numOfRows=999&pageNo=1&inqryDiv=1&inqryBgnDt=200001010000&inqryEndDt=202612312359" | python3 -c 'import sys,json;d=json.load(sys.stdin)["response"]["body"];its=d["items"];print(d["totalCount"]);[print(i["dminsttNm"],"|",i["rgnNm"],"|",i["rgnCd"],"|",i["rgstDt"]) for i in its[:15]]'
+          for q in "inqryDiv=1&inqryBgnDt=200001010000&inqryEndDt=202612312359" "inqryDiv=1&inqryBgnDt=202001010000&inqryEndDt=202012312359" "inqryDiv=1&inqryBgnDt=202601010000&inqryEndDt=202612312359" "inqryDiv=1&inqryBgnDt=202612010000&inqryEndDt=202612282359"; do echo "=== dm $q"; $C "$G?serviceKey=$KE&type=json&numOfRows=1&pageNo=1&$q" | tr -d '\n' | head -c 300; echo; done
+          echo "=== dm names"; $C "$G?serviceKey=$KE&type=json&numOfRows=999&pageNo=1&inqryDiv=1&inqryBgnDt=200001010000&inqryEndDt=202612312359" > /tmp/d.json; head -c 300 /tmp/d.json; python3 -c 'import sys,json;d=json.load(open("/tmp/d.json"))["response"]["body"];its=d["items"];print(d["totalCount"]);[print(i["dminsttNm"],"|",i["rgnNm"],"|",i["rgnCd"],"|",i["rgstDt"],"|",i["chgDt"]) for i in its[:12]]'

@@ -88,6 +88,8 @@ async function settleLocked(bucket: AdminBucket, env: PayEnv, orderId: string, m
   const okey = orderKey(orderId);
   const order = await readJson(bucket, okey);
   if (!order || (mid && order.mid !== mid)) return { status: "missing" };
+  // 정기결제 청구(subscription.ts chargeSub)는 그쪽이 결제와 이용권을 함께 처리한다. 웹훅은 결과만 본다
+  if (order.kind === "sub") return { status: order.status === "done" ? "done" : order.status === "confirming" ? "busy" : "not-paid", order };
   if (order.status === "done") return { status: "done", order };
   if (order.status === "refunded") return { status: "refunded", order };
   if (order.status === "confirming" && Date.now() - Date.parse(String(order.at ?? "")) < LOCK_MS) return { status: "busy", order };
@@ -161,7 +163,7 @@ export async function settlePending(bucket: AdminBucket, env: PayEnv, mid: strin
   const out: SettleResult[] = [];
   for (const id of (await orderIdsOf(bucket, mid)).slice(0, 10)) {
     const o = await readJson(bucket, orderKey(id));
-    if (!o || !["ready", "confirming", "expired", "replaced"].includes(String(o.status))) continue;
+    if (!o || o.kind === "sub" || !["ready", "confirming", "expired", "replaced"].includes(String(o.status))) continue;
     if (Date.now() - Date.parse(String(o.createdAt ?? "")) > 24 * 3600_000) continue;
     const r = await settleOrder(bucket, env, id, mid);
     if (r.status === "done" || r.status === "refunded" || r.status === "refund-failed") out.push(r);
@@ -170,7 +172,7 @@ export async function settlePending(bucket: AdminBucket, env: PayEnv, mid: strin
 }
 
 /** 화면에 보내는 주문 (회원 ID·결제 키 같은 내부 값은 빼고) */
-export const orderView = (o: O) => ({ orderId: o.orderId, status: o.status, plan: o.plan, amount: o.amount, start: o.start, end: o.end, method: o.method, receipt: o.receipt, approvedAt: o.approvedAt, refundReason: o.refundReason, createdAt: o.createdAt });
+export const orderView = (o: O) => ({ orderId: o.orderId, kind: o.kind === "sub" ? "sub" : "once", status: o.status, plan: o.plan, amount: o.amount, start: o.start, end: o.end, method: o.method, receipt: o.receipt, approvedAt: o.approvedAt, refundReason: o.refundReason, createdAt: o.createdAt });
 
 /**
  * 포트원 웹훅. 본문은 믿지 않고 결제 번호만 꺼내 포트원 조회로 다시 확인한다 (위조된 웹훅이 와도 실제 결제가 없으면 아무 일도 없다).

@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { accountCall, refreshAccount, useAccount } from "@/lib/account";
+import { accountCall, refreshAccount, useAccount, type SubInfo } from "@/lib/account";
 import { dot, type ConfirmedOrder } from "@/lib/checkout";
 import { planName } from "@/lib/plans";
 
@@ -17,12 +17,23 @@ export function CheckoutSuccess() {
   const [order, setOrder] = useState<ConfirmedOrder | null>(null);
   const [err, setErr] = useState("");
   const [none, setNone] = useState(false);
+  const [sub, setSub] = useState<SubInfo | null | undefined>(undefined);
   const sent = useRef(false);
   const inside = acc.status === "in";
 
   useEffect(() => {
     if (!inside || sent.current) return;
     const q = new URLSearchParams(window.location.search);
+    // 매월 정기결제: PC는 신청 화면이 끝낸 뒤 ?sub=done, 휴대폰은 카드 등록창이 ?sub=new|card&billingKey= 로 돌려보낸다
+    if (q.has("sub")) {
+      if (q.get("code")) { setErr(q.get("message") || "카드 등록을 마치지 못했습니다. 금액은 청구되지 않았습니다."); return; }
+      sent.current = true;
+      const key = q.get("billingKey");
+      (key ? accountCall<{ sub: SubInfo | null }>("sub", { billingKey: key }) : accountCall<{ sub: SubInfo | null }>("sub"))
+        .then((j) => { setSub(j.sub ?? null); refreshAccount(); })
+        .catch((e: Error) => setErr(e.message));
+      return;
+    }
     const paymentId = q.get("paymentId");
     if (!paymentId) { setNone(true); return; }
     // 휴대폰 결제창이 실패·취소로 돌려보낸 경우
@@ -55,6 +66,32 @@ export function CheckoutSuccess() {
         <p>{err}</p>
         <p className="mt-2 text-ink-500">승인되지 않은 결제는 청구되지 않습니다. 카드 승인 문자를 받으셨는데 이용권이 보이지 않으면 고객센터로 문의해 주세요.</p>
         <Actions><Link href="/checkout" className="btn-primary">다시 구매하기</Link><Link href="/account/purchases" className="btn-ghost">이용권 구매내역</Link></Actions>
+      </Box>
+    );
+  }
+  if (sub === null) {
+    return (
+      <Box title="정기결제를 확인하지 못했습니다" tone="bad">
+        <p>이용 중인 정기결제가 없습니다. 카드 등록이나 첫 결제가 끝나지 않았다면 금액은 청구되지 않았습니다.</p>
+        <Actions><Link href="/checkout" className="btn-primary">다시 신청하기</Link><Link href="/account/purchases" className="btn-ghost">이용권 구매내역</Link></Actions>
+      </Box>
+    );
+  }
+  if (sub) {
+    const u = acc.status === "in" ? acc.usage : undefined;
+    return (
+      <Box title={`${planName(sub.plan)} 이용권 매월 정기결제가 시작되었습니다`} tone="good">
+        <dl className="mt-1 space-y-2">
+          <Row k="이용권" v={`${planName(sub.plan)} · 매월 자동결제`} />
+          {u?.mode === "paid" && u.end && <Row k="지금 이용권 종료일" v={dot(u.end)} />}
+          <Row k="다음 결제일" v={dot(sub.nextPay)} />
+          {sub.card && <Row k="결제 카드" v={sub.card} />}
+        </dl>
+        <p className="mt-4 text-xs text-ink-500">결제일 3일 전에 결제 예정 안내 메일을 보내 드립니다. 해지·이용권 변경·카드 변경은 마이페이지 이용권 구매내역에서 할 수 있습니다.</p>
+        <Actions>
+          <Link href="/premium" className="btn-mint">입찰점수 예측 시작</Link>
+          <Link href="/account/purchases" className="btn-ghost">정기결제 관리</Link>
+        </Actions>
       </Box>
     );
   }

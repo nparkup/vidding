@@ -16,18 +16,24 @@ import { kstToday } from "@/lib/usagePeriod";
 
 const OFF_KEY = "bm-buynudge.v1";
 
-function copy(r: { reason: BuyReason; end?: string; plan?: string }): { text: string; cta: string; href: string } {
+function copy(r: { reason: BuyReason; end?: string; plan?: string }, hasSub: boolean): { text: string; cta: string; href: string } {
   const p = r.plan ? planName(r.plan) : "";
   const same = isBuyPlan(r.plan) ? r.plan : undefined;
   switch (r.reason) {
     case "trial-done":
-      return { text: "무료 체험을 모두 사용했습니다. 이용권을 구매하면 공고 예측·입찰 분석을 매달 이어서 쓸 수 있습니다.", cta: "이용권 구매", href: checkoutHref() };
+      return { text: "무료 체험을 모두 사용했습니다. 이용권 정기결제를 신청하면 공고 예측·입찰 분석을 매달 이어서 쓸 수 있습니다.", cta: "정기결제 신청", href: checkoutHref() };
     case "pass-ended":
-      return { text: `${p} 이용권이 ${md(r.end!)}에 끝났습니다. 다시 구매하면 바로 이어서 쓸 수 있습니다.`, cta: "이용권 다시 구매", href: checkoutHref(same) };
+      return { text: `${p} 이용권이 ${md(r.end!)}에 끝났습니다. 정기결제를 신청하면 바로 이어서 쓸 수 있습니다.`, cta: "정기결제 신청", href: checkoutHref(same) };
     case "pass-ending":
-      return { text: `${p} 이용권이 ${md(r.end!)}에 끝납니다. 미리 연장하면 끊김 없이 이어집니다.`, cta: "한 달 연장", href: checkoutHref(same) };
+      return hasSub
+        ? { text: `정기결제를 해지하셔서 ${p} 이용권이 ${md(r.end!)}에 끝납니다. 해지를 취소하면 끊김 없이 이어집니다.`, cta: "해지 취소", href: "/account/purchases" }
+        : { text: `${p} 이용권이 ${md(r.end!)}에 끝납니다. 정기결제를 신청하면 끝나는 다음 날부터 매월 자동으로 이어집니다.`, cta: "정기결제 신청", href: checkoutHref(same) };
     case "quota-done":
-      return { text: `${p} 이용권의 이번 달 건수를 모두 사용했습니다. 건수가 많은 이용권으로 바꿀 수 있습니다.`, cta: "이용권 바꾸기", href: checkoutHref(r.plan === "lite" ? "standard" : same) };
+      return hasSub
+        ? { text: `${p} 이용권의 이번 달 건수를 모두 사용했습니다. 다음 결제일부터 건수가 많은 이용권으로 바꿀 수 있습니다.`, cta: "이용권 바꾸기", href: "/account/purchases" }
+        : { text: `${p} 이용권의 이번 달 건수를 모두 사용했습니다. 건수가 많은 이용권으로 정기결제를 신청할 수 있습니다.`, cta: "정기결제 신청", href: checkoutHref(r.plan === "lite" ? "standard" : same) };
+    case "pay-failed":
+      return { text: `${md(r.end!)} 이용권 정기결제가 카드 문제로 되지 않았습니다. 카드를 바꾸면 바로 다시 결제됩니다.`, cta: "카드 바꾸기", href: "/account/purchases" };
   }
 }
 
@@ -45,7 +51,7 @@ export function BuyBar() {
     try { setOff(localStorage.getItem(OFF_KEY) === tag); } catch { setOff(false); }
   }, [tag]);
   if (!r || off || HIDE.test(path)) return null;
-  const c = copy(r);
+  const c = copy(r, !!(acc.status === "in" && acc.sub));
   return (
     <div className="border-b border-mint-100 bg-mint-50 text-sm text-ink-700" role="status">
       <div className="container-x flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 py-2 text-center">
@@ -66,12 +72,12 @@ export function BuyCallout({ className = "", always = false }: { className?: str
     if (!always || acc.usage.mode === "paid") return null;
     return (
       <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink-100 bg-paper px-4 py-3 text-sm ${className}`}>
-        <span className="min-w-0 text-ink-700">지금은 무료 체험으로 이용 중입니다. 이용권을 구매하면 매달 공고 예측·입찰 분석 건수가 새로 채워집니다.</span>
-        <Link href={checkoutHref()} className="btn-mint btn-sm shrink-0">이용권 구매</Link>
+        <span className="min-w-0 text-ink-700">지금은 무료 체험으로 이용 중입니다. 이용권 정기결제를 신청하면 매달 공고 예측·입찰 분석 건수가 새로 채워집니다.</span>
+        <Link href={checkoutHref()} className="btn-mint btn-sm shrink-0">정기결제 신청</Link>
       </div>
     );
   }
-  const c = copy(r);
+  const c = copy(r, !!(acc.status === "in" && acc.sub));
   return (
     <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-mint-100 bg-mint-50 px-4 py-3 text-sm ${className}`}>
       <span className="min-w-0 font-semibold text-ink-700">{c.text}</span>

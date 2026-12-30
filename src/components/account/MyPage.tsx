@@ -7,9 +7,10 @@ import { ScrollRow } from "@/components/ScrollRow";
 import { useMyboxOn } from "@/lib/useMyboxOn";
 import { openWelcomeGuide } from "@/components/WelcomeGuide";
 import { BuyCallout } from "@/components/checkout/BuyNudge";
+import { SubManage } from "@/components/checkout/SubManage";
 import { MyBox } from "@/components/MyBox";
 import { UsageCard } from "@/components/account/AccountView";
-import { accountCall, useAccount, useAccountRefresh } from "@/lib/account";
+import { accountCall, useAccount, useAccountRefresh, type SubInfo } from "@/lib/account";
 import { planName } from "@/lib/plans";
 import { kstToday, periodOf } from "@/lib/usagePeriod";
 import { analysisHref, analysisLabel, analysisTarget } from "@/lib/analysisUsage";
@@ -101,6 +102,7 @@ export function PageTitle({ title, lead }: { title: string; lead?: string }) {
 /** f = 건수에서 빼지 않고 기록만 남긴 사용 (무료 체험 제한 해제 기간, 관리자 계정·관리자 로그인 브라우저) */
 interface HistEntry { k: string; t: number; title?: string; f?: 1 }
 interface History {
+  sub?: SubInfo | null;
   pass: { plan: string; status: string; start: string; end: string; payments: { date: string; kind: "pay" | "refund"; amount: number; method: string }[] } | null;
   periods: { from: string; used: HistEntry[] }[];
   trial: HistEntry[];
@@ -117,7 +119,7 @@ function useHistory() {
     if (!inside) return;
     let live = true;
     accountCall<History>("history")
-      .then((j) => { if (live) setH({ pass: j.pass ?? null, periods: j.periods ?? [], trial: j.trial ?? [], analysis: { periods: j.analysis?.periods ?? [], trial: j.analysis?.trial ?? [] } }); })
+      .then((j) => { if (live) setH({ sub: j.sub ?? null, pass: j.pass ?? null, periods: j.periods ?? [], trial: j.trial ?? [], analysis: { periods: j.analysis?.periods ?? [], trial: j.analysis?.trial ?? [] } }); })
       .catch((e: Error) => { if (live) setErr(e.message); });
     return () => { live = false; };
   }, [inside]);
@@ -155,23 +157,24 @@ function PurchaseInner() {
   const { h, err } = useHistory();
   if (!h) return <Loading err={err} />;
   const p = h.pass;
-  if (!p) {
+  if (!p && !h.sub) {
     return (
-      <Empty action={<><Link href="/checkout" className="btn-mint btn-sm">이용권 구매</Link><Link href="/pricing" className="btn-ghost btn-sm">요금제 보기</Link></>}>
-        아직 구매한 이용권이 없습니다. 지금은 무료 체험으로 이용 중입니다.<br />이용권을 구매하면 결제 즉시 시작되고, 매달 공고 예측·입찰 분석 건수가 새로 채워집니다.
+      <Empty action={<><Link href="/checkout" className="btn-mint btn-sm">정기결제 신청</Link><Link href="/pricing" className="btn-ghost btn-sm">요금제 보기</Link></>}>
+        아직 이용권이 없습니다. 지금은 무료 체험으로 이용 중입니다.<br />카드를 등록하면 바로 이용권이 시작되고 매월 자동 결제되며, 매달 공고 예측·입찰 분석 건수가 새로 채워집니다. 언제든 해지할 수 있습니다.
       </Empty>
     );
   }
+  if (!p) return <SubManage sub={h.sub ?? null} />;
   const pays = [...p.payments].sort((a, b) => b.date.localeCompare(a.date));
   const paid = pays.reduce((s, x) => s + (x.kind === "pay" ? x.amount : -x.amount), 0);
   return (
     <div className="space-y-5">
+      <SubManage sub={h.sub ?? null} />
       <section className="card p-5 sm:p-6">
         <p className="text-xs font-semibold text-ink-500">이용권</p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <p className="text-lg font-extrabold">{planName(p.plan)} 이용권</p>
           <span className={`chip ${p.status === "active" ? "border-mint bg-mint-50 text-mint-700" : ""}`}>{STATUS[p.status] ?? p.status}</span>
-          <Link href={p.plan === "lite" || p.plan === "standard" ? `/checkout?plan=${p.plan}` : "/checkout"} className="btn-mint btn-sm ml-auto">{p.status === "active" && (!p.end || p.end >= kday(Date.now())) ? "연장·변경" : "다시 구매"}</Link>
         </div>
         <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
           <div><dt className="text-xs text-ink-400">이용 시작일</dt><dd className="mt-0.5 font-semibold tabular-nums">{day(p.start) || "-"}</dd></div>

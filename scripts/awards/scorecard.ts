@@ -40,6 +40,8 @@ export function lwltTableOf(rows: ShardRow[], from: string, to: string): LwltTab
 export const CUTOFF_DAYS = 14;
 /** 되짚어 보는 기간 (주) */
 export const WINDOW_WEEKS = 8;
+/** 참가 예상 기업 적중을 따로 세는 '참가 업체가 적은 공고'의 기준 (이하) */
+export const FEW_BIDDERS = 30;
 /** 예 개수 */
 const EXAMPLES = 24;
 
@@ -62,9 +64,9 @@ export function computeScorecard(
   window: { from: string; to: string },
 ): Scorecard {
   const range = { from: "", to: "" };
-  type Acc = { n: number; amt: number[]; rate: number[]; band: number; bandN: number; bidIn: number; bidN: number; bidErr: number[]; likely: number; likelyN: number };
+  type Acc = { n: number; amt: number[]; rate: number[]; band: number; bandN: number; bidIn: number; bidN: number; bidErr: number[]; likely: number; likelyN: number; rnd: number; fewN: number; few: number };
   const accs = new Map<string, Acc>();
-  const acc = (k: string) => accs.get(k) ?? accs.set(k, { n: 0, amt: [], rate: [], band: 0, bandN: 0, bidIn: 0, bidN: 0, bidErr: [], likely: 0, likelyN: 0 }).get(k)!;
+  const acc = (k: string) => accs.get(k) ?? accs.set(k, { n: 0, amt: [], rate: [], band: 0, bandN: 0, bidIn: 0, bidN: 0, bidErr: [], likely: 0, likelyN: 0, rnd: 0, fewN: 0, few: 0 }).get(k)!;
   const weeks = new Map<string, number[]>();
   const pre: number[] = [];
   const assess = { n: 0, top1: 0, top3: 0, base: 0 };
@@ -122,7 +124,10 @@ export function computeScorecard(
     if (fc.likely?.length && r[1]) {
       const w = corpKey(r[1]);
       winnerLikely = fc.likely.some((x) => corpKey(x.name) === w);
-      for (const k of ks) { const x = acc(k); x.likelyN++; if (winnerLikely) x.likely++; }
+      // 비교 기준: 참가 업체 중 목록 수만큼 아무나 골랐을 때 낙찰 업체가 들 확률 (참가 수를 알 때만)
+      const rnd = r[10] > 0 ? Math.min(1, fc.likely.length / r[10]) : 0;
+      const few = r[10] > 0 && r[10] <= FEW_BIDDERS;
+      for (const k of ks) { const x = acc(k); x.likelyN++; if (winnerLikely) x.likely++; x.rnd += rnd; if (few) { x.fewN++; if (winnerLikely) x.few++; } }
     }
     // 예정가격 (기초금액 대비 %)
     if (fc.pre && base > 0 && r[21] > 0) {
@@ -176,7 +181,7 @@ export function computeScorecard(
       amount: { n: x.amt.length, med: med(x.amt), in: [amtIn(1), amtIn(3), amtIn(5)] },
       rate: { n: x.rate.length, med: med(x.rate), in: [x.rate.filter((e) => e <= 0.5).length, x.rate.filter((e) => e <= 1).length] },
       bidders: { n: x.bidN, in: x.bidIn, med: med(x.bidErr) },
-      likely: { n: x.likelyN, in: x.likely },
+      likely: { n: x.likelyN, in: x.likely, rnd: r2(x.rnd), few: { n: x.fewN, in: x.few } },
     };
     if (x.bandN) row.band = { n: x.bandN, in: x.band };
     return row;
@@ -209,8 +214,10 @@ export function liveScore(rows: ShardRow[], preds: Map<string, PredRec>, window:
     if (m === "O" || r[10] === 1 || !(r[8] > 50 && r[8] <= 110) || !(r[7] > 0)) continue;
     seen.add(r[2]);
     n++;
-    const [, pbase, pre, rate, , likely] = p;
-    const base = pbase || r[20];
+    const [, , pre, rate, , likely] = p;
+    // 기초금액은 개찰 전에 공고로 공개되는 값이라 낙찰 자료의 기초금액(r[20])으로 계산한다 (되짚어 보기와 같다).
+    // 기록의 금액(p[1])은 2026-12-30 전까지 배정예산·추정가격이 들어가 있어(추정가격은 부가세 별도) 쓰지 않는다
+    const base = r[20];
     if (rate && base > 0 && !(r[21] > 0 && r[21] < base * 0.5)) {
       const pred = base * ((pre || 100) / 100) * (rate / 100);
       amt.push((Math.abs(pred - r[7]) / r[7]) * 100);

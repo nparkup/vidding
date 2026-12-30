@@ -28,7 +28,7 @@ export default function NuriPredictPage() {
       <section id="predict" className="container-x scroll-mt-20 pt-12">
         <h2 className="h-section"><EngineName id="insight" />이 정밀하게 입찰 점수를 예측합니다</h2>
         <p className="lead mt-3 max-w-3xl">회원가입 때 등록한 기업으로 입찰 기업을 조회하고, 그 기업이 참가할 수 있는 누리장터 공고 중 하나를 고르면 참가자격, 낙찰 결과 분석, 예상 투찰금액, 예상 평가점수를 계산합니다. 첨부에서 평가 배점표를 읽은 공고만 고를 수 있고, 배점표가 없는 공고(최고가·최저가, 총회 의결 시공자 선정 등)는 예측 대상이 아닙니다.{TRIAL_LIMIT_ENABLED && <> 무료 체험으로 입찰공고 <TrialN />건까지 분석할 수 있습니다(다른 입찰 예측과 합산).</>}</p>
-        <p className="mt-2 text-sm text-ink-500">지난 공고로 예측해 실제 개찰 결과와 비교한 숫자는 <Link href="/accuracy" className="font-semibold text-mint-600 underline-offset-4 hover:underline">예측 성적표</Link>에 매주 공개합니다.</p>
+        <p className="mt-2 text-sm text-ink-500">지난 공고로 예측해 실제 개찰 결과와 비교한 숫자는 <Link href="/accuracy" className="font-semibold text-mint-600 underline-offset-4 hover:underline">입찰 적중률</Link>에 매주 공개합니다.</p>
         <div className="mt-8">
           <Suspense fallback={<p className="card p-6 text-sm text-ink-300">불러오는 중…</p>}>
             <NuriPredictFlow />

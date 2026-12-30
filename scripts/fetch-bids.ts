@@ -356,7 +356,7 @@ async function main() {
   // 개찰 전 예측 기록 (성적표가 나중에 실제 결과와 비교). 실패해도 배포는 계속
   if (analyses && process.env.CLOUDFLARE_API_TOKEN) {
     try {
-      const lg = await logPredictions(items, analyses);
+      const lg = await logPredictions(items, analyses, (b) => quals[b.id]?.info?.base);
       console.log(`개찰 전 예측 기록: 새 공고 ${lg.added}건 (파일 ${lg.files}개)`);
     } catch (e) {
       console.warn("개찰 전 예측 기록 건너뜀:", e instanceof Error ? e.message : e);

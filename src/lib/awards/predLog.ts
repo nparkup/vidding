@@ -6,7 +6,7 @@
  * 쓰기: scripts/awards/forBuild.ts logPredictions (배포 빌드), 읽기: scripts/awards/collect.ts 성적표 단계
  */
 
-/** [기록일, 기초금액, 예상 사정율(%) 0=없음, 예상 낙찰률(%) 0=없음, 예상 참가 수 0=없음, 참가 예상 기업명(최대 8)] */
+/** [기록일, 기초금액(공개 전이면 0, 2026-12-30 전 기록은 배정예산·추정가격이 섞임), 예상 사정율(%) 0=없음, 예상 낙찰률(%) 0=없음, 예상 참가 수 0=없음, 참가 예상 기업명(최대 8)] */
 export type PredRec = [day: string, base: number, pre: number, rate: number, bidders: number, likely: string[]];
 
 export interface PredLogFile {

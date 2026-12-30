@@ -169,7 +169,7 @@ function AccuracyNote({ bizType, contractMethod }: { bizType?: string; contractM
   return (
     <p className="mt-4 border-t border-ink-100 pt-3 text-xs text-ink-500">
       이 예측의 지난 적중률: {row.key} 공고 {row.n.toLocaleString()}건({row.from.slice(5).replace("-", ".")}~{row.to.slice(5).replace("-", ".")} 개찰) 중 <b className="text-ink">{p}%</b>가 예상 낙찰금액 ±3% 안에 들었습니다.{" "}
-      <a href={`${STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : ""}/accuracy`} className="text-mint-700 underline underline-offset-2">예측 성적표</a>
+      <a href={`${STATIC ? process.env.NEXT_PUBLIC_BASE_PATH ?? "" : ""}/accuracy`} className="text-mint-700 underline underline-offset-2">입찰 적중률 자세히</a>
     </p>
   );
 }

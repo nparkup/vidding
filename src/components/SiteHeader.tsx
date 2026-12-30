@@ -48,7 +48,7 @@ export const NAV: Entry[] = [
       { href: "/premium/apt", label: "공동주택 입찰 예측", desc: "아파트 청소·경비 공고 예상 낙찰금액과 투찰금액" },
       { href: "/premium/nuri", label: "누리장터 입찰 예측", desc: "민간 기업·조합 공고 예상 평가점수와 투찰금액" },
       { href: "/premium/d2b", label: "국방전자조달 입찰 예측", desc: "방위사업청·각 군 공고 예상 평가점수와 투찰금액" },
-      { href: "/accuracy", label: "예측 성적표", desc: "예측과 실제 개찰 결과 비교" },
+      { href: "/accuracy", label: "입찰 적중률", desc: "예측이 실제 개찰 결과와 맞은 비율" },
     ],
   },
   { label: "요금제", href: "/pricing" },

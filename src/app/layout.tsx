@@ -42,16 +42,25 @@ export const metadata: Metadata = {
 const BOT_TRAP = process.env.NEXT_PUBLIC_CORP_API ? `${process.env.NEXT_PUBLIC_CORP_API.replace(/\/+$/, "")}/archive/bid-list` : "";
 
 /** 다른 사이트가 이 화면을 투명한 틀(iframe)에 넣고 클릭을 가로채지 못하게: 틀 안에서 열리면 내용을 감추고 원래 주소로 빠져나온다 */
+/**
+ * 로그인해 둔 브라우저인지 React보다 먼저 표시한다 (html data-auth="1").
+ * 새로고침 직후 회원 정보를 서버에서 받는 동안 헤더에 '로그인·무료 체험'이 잠깐 보였다 사라지지 않게
+ * SiteHeader가 그 사이 버튼 자리를 비워 둔다. 조건은 src/lib/account.ts readSaved와 같게
+ * (저장된 토큰 cookie=true·만료 전, 세션 쿠키 bm_alive, 1시간 미사용 아님).
+ */
+const authHint = `try{var j=JSON.parse(localStorage.getItem("bm-auth.v1")||"null"),n=Date.now(),t=Number(localStorage.getItem("bm-active.v1")||0)||0,c=location.protocol==="https:"?"__Host-bm_alive":"bm_alive";if(j&&j.cookie===true&&j.exp>n&&!(t>0&&n-t>36e5)&&document.cookie.split(/;\\s*/).indexOf(c+"=1")>=0)document.documentElement.setAttribute("data-auth","1")}catch(e){}`;
+
 const frameGuard = `if(self!==top){document.documentElement.style.display="none";try{top.location=self.location.href}catch(e){}}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko">
+    <html lang="ko" suppressHydrationWarning>
       <head>
         <meta name="referrer" content="strict-origin-when-cross-origin" />
         <script dangerouslySetInnerHTML={{ __html: frameGuard }} />
         {/* 새로고침하면 고른 조건·조회 결과를 처음 상태로 (src/lib/resetOnReload.ts) */}
         <script dangerouslySetInnerHTML={{ __html: resetOnReloadScript }} />
+        <script dangerouslySetInnerHTML={{ __html: authHint }} />
       </head>
       <body>
         {children}

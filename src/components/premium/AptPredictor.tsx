@@ -103,7 +103,7 @@ export function AptPredictor({ flow }: { flow?: { bidNo: string; onRepick: () =>
     const b = (data?.items ?? []).find((x) => x.no === picked);
     return b && history?.[b.no] ? { ...b, history: history[b.no] } : b;
   }, [data, picked, history, savedCommon]);
-  // 무료 체험: 공고를 고르면 1건 차감 (나라장터 예측과 합쳐 3건, 이미 분석한 공고는 그대로). 저장한 결과를 다시 보는 것은 세지 않는다
+  // 무료 체험: 공고를 고르면 1건 차감 (나라장터 예측과 합쳐 체험 건수, 이미 분석한 공고는 그대로). 저장한 결과를 다시 보는 것은 세지 않는다
   const trialKey = pickedBid && savedReady && !savedPred ? `apt:${pickedBid.no}` : null;
   const trial = useUsage(trialKey, pickedBid ? `${pickedBid.apt} ${pickedBid.title}` : undefined);
   const trialLocked = !!pickedBid && trial?.status === "locked";
@@ -238,7 +238,7 @@ null
   if (!data) return <p className="card p-6 text-sm text-ink-300">공고 목록을 불러오는 중…</p>;
   if (!model) return <p className="card p-6 text-sm text-ink-500">공동주택 입찰 예측 자료가 아직 준비되지 않았습니다.<br />다음 갱신 뒤에 다시 확인해 주세요.</p>;
 
-  // 무료 체험 3건을 다 쓴 뒤 새 공고를 고른 경우
+  // 무료 체험 건수를 다 쓴 뒤 새 공고를 고른 경우
   if (trialLocked && pickedBid && trial) {
     return (
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
@@ -368,6 +368,8 @@ null
                 ))}
               </div>
             </div>
+            {/* 공고 입찰 조건: 나라장터 입찰 예측의 '평가 기준과 평가표' 자리 (2단계 카드 안, 네 출처 같은 배치) */}
+            <div id="notice" className="scroll-mt-24"><NoticePanel bid={bid} boxed /></div>
             <TrialNote state={trial} />
             <SavedNote
               restored={savedPred ? { savedAt: savedPred.savedAt, closeAt: savedPred.closeAt } : null}
@@ -393,10 +395,11 @@ null
         title="한눈에 보기"
         tiles={tiles}
         links={[
-          { href: "#award", label: "낙찰 결과 분석" },
-          { href: "#rivals", label: "참가 예상 기업" },
-          { href: "#rate", label: "투찰금액" },
+          // 화면 순서대로 (나라장터·누리장터·국방전자조달과 같은 순서·이름): 2단계 입찰 조건 → 3-1 → 3-2 → 3-3
           { href: "#notice", label: "입찰 조건" },
+          { href: "#award", label: "낙찰 결과 분석" },
+          ...(bid.history?.likely?.length ? [{ href: "#rivals", label: "참가 예상 기업" }] : []),
+          { href: "#rate", label: "투찰금액" },
         ]}
       />
           {/* 1. 공고: 3단계 흐름에서는 2단계 '입찰 공고 선택' 카드 안(pickSlot)에 그린다 */}
@@ -481,8 +484,8 @@ null
         <p className="mt-3 text-xs leading-relaxed text-ink-300">K-apt 입찰결과에는 예정가격·기초금액이 없어 나라장터처럼 투찰률로 계산하지 않고, 같은 단지·같은 업종 직전 계약(낙찰·수의계약) 대비 다음 낙찰의 변화율로 계산합니다. 예측값은 과거 자료로 낸 추정치입니다.</p>
       </section>
 
-      {/* 공고 입찰 조건 (전체 폭) */}
-      <div id="notice" className="scroll-mt-24"><NoticePanel bid={bid} /></div>
+      {/* 공고 입찰 조건: 3단계 흐름에서는 2단계 카드 안에 그린다 */}
+      {!flow && <div id="notice" className="scroll-mt-24"><NoticePanel bid={bid} /></div>}
     </div>
   );
 }
@@ -497,7 +500,7 @@ function Step({ n, title }: { n: number | string; title: string }) {
 }
 
 /** 공고 내용: 나라장터 예측의 평가표 자리. K-apt 공고에 적힌 입찰 조건을 그대로 보여 준다 */
-function NoticePanel({ bid }: { bid: AptBid }) {
+function NoticePanel({ bid, boxed }: { bid: AptBid; boxed?: boolean }) {
   const rows: [string, string | undefined][] = [
     ["입찰 분류", bid.classLabel],
     ["입찰 방법", [bid.kind, bid.way].filter(Boolean).join(" · ") || undefined],
@@ -514,7 +517,7 @@ function NoticePanel({ bid }: { bid: AptBid }) {
   ];
   const shown = rows.filter((r): r is [string, string] => !!r[1]);
   return (
-    <section className="card min-w-0 p-6">
+    <section className={boxed ? "mt-4 min-w-0 rounded-2xl border border-ink-100 p-4 sm:p-5" : "card min-w-0 p-6"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-bold">공고 입찰 조건</h3>
         <span className="chip">K-apt 공고 기준</span>

@@ -5,7 +5,8 @@ import { existsSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import { PageHero } from "@/components/PageHero";
 import { won } from "@/lib/format";
-import type { KindRow, Scorecard } from "@/lib/scorecard";
+import type { KindRow } from "@/lib/scorecard";
+import { loadScorecard, per100 } from "@/lib/scorecardFile";
 /** 참가 예상 기업 적중을 따로 세는 '참가 업체가 적은 공고' 기준 (scripts/awards/scorecard.ts FEW_BIDDERS 와 같게) */
 const FEW_BIDDERS = 30;
 import type { SrcKindRow, SrcScore, SrcScorecard } from "@/lib/srcScorecard";
@@ -15,12 +16,8 @@ export const metadata: Metadata = {
   description: "입찰점수 예측과 예상 낙찰금액이 실제 개찰 결과와 맞은 비율. 지난 8주 나라장터 낙찰 공고 전체를 개찰 2주 전 자료만으로 다시 예측해 얼마나 맞았는지 공개합니다.",
 };
 
-/** 배포 때 R2에서 받은 public/scorecard.json (scripts/awards/scorecardFile.ts). 없으면 준비 중 안내 */
-function load(): Scorecard | undefined {
-  const f = join(process.cwd(), "public", "scorecard.json");
-  if (!existsSync(f)) return undefined;
-  try { return JSON.parse(readFileSync(f, "utf8")) as Scorecard; } catch { return undefined; }
-}
+/** 배포 때 R2에서 받은 public/scorecard.json. 없으면 준비 중 안내 */
+const load = loadScorecard;
 
 /** 빌드가 만든 출처별 성적표 data/src-scorecard.json (scripts/fetch-bids.ts, src/lib/srcScorecard.ts). 없으면 그 구역을 싣지 않는다 */
 function loadSrc(): SrcScorecard | undefined {
@@ -32,8 +29,6 @@ function loadSrc(): SrcScorecard | undefined {
 
 const dot = (d: string) => d.replace(/-/g, ".");
 const num = (n: number) => n.toLocaleString("ko-KR");
-/** 100건 중 몇 건 */
-const per100 = (x: number, n: number) => (n > 0 ? Math.round((x / n) * 100) : 0);
 /** 구분별 줄은 공고가 이만큼 있어야 싣는다 (적으면 숫자가 흔들려서) */
 const MIN_ROW = 30;
 /** 화면용 짧은 이름 */
@@ -258,7 +253,7 @@ export default function AccuracyPage() {
             <li><b className="text-ink">1. 대상</b> 개찰일 {dot(sc.window.from)}~{dot(sc.window.to)}에 낙찰된 나라장터 용역·공사·물품 공고 전체입니다. 1곳 수의계약과 낙찰률이 공개되지 않은 공고만 뺐습니다.</li>
             <li><b className="text-ink">2. 예측</b> 사이트의 입찰점수 예측·공고 상세와 같은 계산을 쓰되, 개찰 {sc.cutoffDays}일 전까지 쌓인 낙찰 자료만 썼습니다. 실제 결과가 예측에 섞이지 않게 했습니다.</li>
             <li><b className="text-ink">3. 비교</b> 공고에 미리 나오는 값(기초금액·하한율·참가 지역·업종 제한)만 쓰고, 예정가격·낙찰자·참가 수는 예측이 끝난 뒤 맞춰 봤습니다.</li>
-            <li><b className="text-ink">4. 다른 출처</b> 국방전자조달·누리장터·공동주택은 아래 출처별 성적표에 따로 실었습니다. 그 주 월요일보다 {src?.cutoffDays ?? 14}일 앞선 자료만 써서 같은 방식으로 맞춰 봤습니다. 회사 실적·신용등급처럼 이용자가 넣는 값이 맞는지는 이 성적표로 확인할 수 없습니다.</li>
+            <li><b className="text-ink">4. 다른 출처</b> 국방전자조달·누리장터·공동주택은 아래 출처별 적중률에 따로 실었습니다. 그 주 월요일보다 {src?.cutoffDays ?? 14}일 앞선 자료만 써서 같은 방식으로 맞춰 봤습니다. 회사 실적·신용등급처럼 이용자가 넣는 값이 맞는지는 이 적중률로 확인할 수 없습니다.</li>
           </ol>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link href="/premium" className="btn-mint">나라장터 입찰 예측 해 보기</Link>
@@ -353,7 +348,7 @@ const SRC_INFO: Record<"d2b" | "nuri" | "apt", { name: string; what: string; how
   apt: {
     name: "공동주택", what: "낙찰",
     how: "같은 단지·같은 분야의 직전 계약금액에 계약기간 차이와 분야별 기준 비율을 곱해 예상 낙찰금액을 냅니다. 직전 금액을 그대로 쓴 경우와 함께 비교합니다.",
-    weak: "떨어진 업체의 입찰금액이 공개되지 않아 투찰률·경쟁 업체 금액은 맞춰 볼 수 없습니다. 같은 단지 직전 계약이 없는 공고는 비슷한 단지 금액으로 예측하는데, 이 경우는 아직 성적표에 넣지 않았습니다. 일의 범위(단지 수·계약기간)가 직전과 달라진 공고에서 크게 빗나갑니다.",
+    weak: "떨어진 업체의 입찰금액이 공개되지 않아 투찰률·경쟁 업체 금액은 맞춰 볼 수 없습니다. 같은 단지 직전 계약이 없는 공고는 비슷한 단지 금액으로 예측하는데, 이 경우는 아직 적중률에 넣지 않았습니다. 일의 범위(단지 수·계약기간)가 직전과 달라진 공고에서 크게 빗나갑니다.",
     href: "/premium/apt",
   },
 };
@@ -363,7 +358,7 @@ function SrcSection({ sc }: { sc: SrcScorecard }) {
   if (!list.length) return null;
   return (
     <section className="mt-16 sm:mt-20">
-      <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">출처별 성적표</h2>
+      <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">출처별 적중률</h2>
       <p className="mt-2 text-sm leading-relaxed text-ink-500">
         국방전자조달·누리장터·공동주택도 {dot(sc.window.from)}~{dot(sc.window.to)}에 결과가 나온 공고 전체를, 그 주 월요일보다 {sc.cutoffDays}일 앞선 자료만으로 다시 예측해 맞춰 봤습니다. 출처마다 공개되는 값이 달라 비교하는 항목이 다릅니다.
       </p>

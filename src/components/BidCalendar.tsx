@@ -3,6 +3,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { MORE_STEP, MoreButton } from "@/components/MoreButton";
+import { FilterPill } from "@/components/FilterPill";
 import { ScrollRow } from "@/components/ScrollRow";
 import { useAccount } from "@/lib/account";
 import {
@@ -15,10 +17,10 @@ import { useListState } from "@/lib/useListState";
 import { loadSiteJson, useMyBoxNos } from "@/lib/useSiteJson";
 
 const KINDS: CalKind[] = ["close", "open", "brief"];
-const SRCS: CalSrc[] = ["g", "a", "n"];
+const SRCS: CalSrc[] = ["g", "a", "n", "d"];
 const BIZ = ["용역", "공사", "물품"] as const;
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
-const PAGE = 50;
+const PAGE = MORE_STEP;
 
 /** 달력 칸·목록의 일정 종류 색 (마감 = 산호, 개찰 = 파랑, 현장설명 = 노랑 바탕) */
 const KIND_TONE: Record<CalKind, string> = {
@@ -113,21 +115,21 @@ export function BidCalendar() {
         <div className="min-w-0">
           <span className="label">출처</span>
           <ScrollRow className="flex gap-1.5" active={src}>
-            <Pill on={!src} onClick={() => setSrc("")}>전체</Pill>
-            {SRCS.map((s) => <Pill key={s} on={src === s} onClick={() => setSrc(s)}>{CAL_SRC_LABEL[s]}</Pill>)}
+            <FilterPill on={!src} onClick={() => setSrc("")}>전체</FilterPill>
+            {SRCS.map((s) => <FilterPill key={s} on={src === s} onClick={() => setSrc(s)}>{CAL_SRC_LABEL[s]}</FilterPill>)}
           </ScrollRow>
         </div>
         <div className="min-w-0">
           <span className="label">일정</span>
           <ScrollRow className="flex gap-1.5">
-            {KINDS.map((k) => <Pill key={k} on={kinds.includes(k)} onClick={() => toggleKind(k)}>{CAL_KIND_LABEL[k]}</Pill>)}
+            {KINDS.map((k) => <FilterPill key={k} on={kinds.includes(k)} onClick={() => toggleKind(k)}>{CAL_KIND_LABEL[k]}</FilterPill>)}
           </ScrollRow>
         </div>
         <div className="min-w-0">
           <span className="label">업무</span>
           <ScrollRow className="flex gap-1.5" active={biz}>
-            <Pill on={!biz} onClick={() => setBiz("")}>전체</Pill>
-            {BIZ.map((b) => <Pill key={b} on={biz === b} onClick={() => setBiz(b)}>{b}</Pill>)}
+            <FilterPill on={!biz} onClick={() => setBiz("")}>전체</FilterPill>
+            {BIZ.map((b) => <FilterPill key={b} on={biz === b} onClick={() => setBiz(b)}>{b}</FilterPill>)}
           </ScrollRow>
         </div>
         <label className="min-w-0">
@@ -234,11 +236,7 @@ export function BidCalendar() {
             </li>
           ))}
         </ul>
-        {dayEvents.length > limit && (
-          <button type="button" onClick={() => setLimit(limit + PAGE)} className="btn-ghost mt-4 w-full">
-            더 보기 ({(dayEvents.length - limit).toLocaleString()}건 남음)
-          </button>
-        )}
+        <MoreButton shown={limit} total={dayEvents.length} onMore={() => setLimit(limit + PAGE)} />
       </section>
       <p className="mt-4 text-xs leading-relaxed text-ink-400">
         일정은 매 영업일 06:40·11:40·16:40 수집한 공고 기준입니다. 정정 공고로 일정이 바뀔 수 있으니 투찰 전 공고 원문을 확인하세요.
@@ -247,15 +245,3 @@ export function BidCalendar() {
   );
 }
 
-function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold transition ${on ? "border-ink bg-ink text-white" : "border-ink-100 bg-white text-ink-500 hover:border-ink-300 hover:text-ink"}`}
-    >
-      {children}
-    </button>
-  );
-}

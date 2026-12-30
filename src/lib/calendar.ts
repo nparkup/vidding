@@ -1,19 +1,20 @@
 /**
- * 입찰 달력: 나라장터·공동주택(K-apt)·누리장터 공고의 입찰 마감·개찰·현장설명 일정.
+ * 입찰 달력: 나라장터·공동주택(K-apt)·누리장터·국방전자조달 공고의 입찰 마감·개찰·현장설명 일정.
  * 빌드 때 /calendar-data.json 하나로 줄여 내려준다 (공고 전체 파일보다 훨씬 작게, 달력에 필요한 칸만).
  * 서버(route)와 브라우저(달력 화면)가 함께 쓰므로 "use client" 를 두지 않는다.
  */
 import type { AptBid } from "./apt";
-import { aptBidHref, bidHref, nuriBidHref } from "./links";
+import { aptBidHref, bidHref, d2bBidHref, nuriBidHref } from "./links";
+import { d2bPredId, type D2bBid } from "./d2b";
 import type { NuriBid } from "./nuri";
 import { closedLabel } from "./bidMethod";
 import { aptClosedLabel, nuriClosedLabel } from "./openBid";
 import type { Bid } from "./types";
 
-export type CalSrc = "g" | "a" | "n";
+export type CalSrc = "g" | "a" | "n" | "d";
 export type CalKind = "close" | "open" | "brief";
 
-export const CAL_SRC_LABEL: Record<CalSrc, string> = { g: "나라장터", a: "공동주택", n: "누리장터" };
+export const CAL_SRC_LABEL: Record<CalSrc, string> = { g: "나라장터", a: "공동주택", n: "누리장터", d: "국방전자조달" };
 export const CAL_KIND_LABEL: Record<CalKind, string> = { close: "입찰 마감", open: "개찰", brief: "현장설명" };
 /** 달력 칸 안의 짧은 이름 (모바일 폭) */
 export const CAL_KIND_SHORT: Record<CalKind, string> = { close: "마감", open: "개찰", brief: "현설" };
@@ -21,7 +22,7 @@ export const CAL_KIND_SHORT: Record<CalKind, string> = { close: "마감", open: 
 /** 달력 한 공고 (키를 짧게 해서 파일 크기를 줄인다) */
 export interface CalItem {
   s: CalSrc;
-  /** 나라장터 공고 id(번호-차수), 공동주택 입찰번호, 누리장터 공고번호 */
+  /** 나라장터 공고 id(번호-차수), 공동주택 입찰번호, 누리장터 공고번호, 국방전자조달 공고 키(d2bPredId) */
   k: string;
   t: string;
   /** 수요기관·공고기관·단지명 */
@@ -47,7 +48,7 @@ export interface CalFile {
 /** 이 날짜(ISO) 이후 일정이 하나라도 있는 공고만 담는다: 지난 45일 */
 const KEEP_DAYS = 45;
 
-export function buildCalendar(nara: Bid[], apt: AptBid[], nuri: NuriBid[], now = Date.now()): CalFile {
+export function buildCalendar(nara: Bid[], apt: AptBid[], nuri: NuriBid[], d2b: D2bBid[] = [], now = Date.now()): CalFile {
   const from = now - KEEP_DAYS * 86400e3;
   const keep = (...xs: (string | undefined)[]) => xs.some((x) => x && Date.parse(x) >= from);
   const items: CalItem[] = [];
@@ -69,6 +70,15 @@ export function buildCalendar(nara: Bid[], apt: AptBid[], nuri: NuriBid[], now =
     seen.add(`n${b.no}`);
     items.push(clean({ s: "n", k: b.no, t: b.title, ag: b.agency, b: b.biz, c: b.category, m: b.budget || undefined, cl: b.closeAt, op: b.openAt && b.openAt !== b.closeAt ? b.openAt : undefined, x: nuriClosedLabel(b) ? 1 : undefined }));
   }
+  for (const b of d2b) {
+    if (!b.closeAt || !keep(b.closeAt, b.openAt)) continue;
+    const k = d2bPredId(b);
+    if (seen.has(`d${k}`)) continue;
+    seen.add(`d${k}`);
+    // 업무 구분은 d2bPredict.ts d2bToBid 와 같은 규칙 (그 파일은 브라우저 전용이라 여기서 부르지 않는다)
+    const biz = b.kind === "시설공사" ? "공사" : b.kind === "물품" ? "물품" : "용역";
+    items.push(clean({ s: "d", k, t: b.title, ag: b.agency, b: biz, c: b.category, m: b.base ?? b.budget ?? b.estPrice ?? undefined, cl: b.closeAt, op: b.openAt && b.openAt !== b.closeAt ? b.openAt : undefined }));
+  }
   return { builtAt: new Date(now).toISOString(), items };
 }
 
@@ -79,12 +89,12 @@ function clean(x: CalItem): CalItem {
 
 /** 상세 화면 주소 */
 export function calHref(x: Pick<CalItem, "s" | "k">): string {
-  return x.s === "g" ? bidHref(x.k) : x.s === "a" ? aptBidHref(x.k) : nuriBidHref(x.k);
+  return x.s === "g" ? bidHref(x.k) : x.s === "a" ? aptBidHref(x.k) : x.s === "d" ? d2bBidHref(x.k) : nuriBidHref(x.k);
 }
 
-/** 즐겨찾기(공고 보관함) 번호: 나라장터 공고번호, 공동주택 "apt:번호", 누리장터 "nuri:번호" (lib/favorites 와 같은 규칙) */
+/** 즐겨찾기(공고 보관함) 번호: 나라장터 공고번호, 공동주택 "apt:번호", 누리장터 "nuri:번호", 국방전자조달 "d2b:키" (lib/favorites 와 같은 규칙) */
 export function calFavNo(x: Pick<CalItem, "s" | "k">): string {
-  return x.s === "g" ? x.k.replace(/-[^-]*$/, "") : x.s === "a" ? `apt:${x.k}` : `nuri:${x.k}`;
+  return x.s === "g" ? x.k.replace(/-[^-]*$/, "") : x.s === "a" ? `apt:${x.k}` : x.s === "d" ? `d2b:${x.k}` : `nuri:${x.k}`;
 }
 
 /** 한국 날짜 YYYY-MM-DD */

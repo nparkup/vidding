@@ -343,7 +343,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
         // 숨겨 둔 동안에도 계산은 돌린다 (2단계 카드 안 평가 기준·참가자격도 이 계산이 그린다)
         <section className="flow-step card min-w-0 p-6" aria-labelledby="flow-score" hidden={hold}>
           <StepTitle id="flow-score" n={3} title={src.step3?.title ?? "입찰 점수 예측"} />
-          <p className="mt-2 text-sm text-ink-500">{src.step3 ? src.step3.note(corp.corpName ?? "조회한 기업") : <>선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과를 계산했습니다.</>}</p>
+          <p className="mt-2 text-sm text-ink-500">{src.step3 ? src.step3.note(corp.corpName ?? "조회한 기업") : <>선택한 공고의 평가 기준과 {corp.corpName ?? "조회한 기업"}의 정보(1단계에서 입력한 점수 계산 값 포함)로 낙찰 결과 분석, 참가 예상 기업, 예상 투찰금액, 예상 평가점수를 계산했습니다.</>}</p>
           <div className="mt-5 min-w-0">
             {src.renderStep3 ? src.renderStep3({ corp, bidId, onRepick: repick, inputsSlot, pickSlot, store }) : <ScorePredictor source={K === "nuri" || K === "d2b" ? K : "nara"} flow={{ corp, bidId, onRepick: repick, inputsSlot, pickSlot, store, onHold: setHold }} />}
           </div>
@@ -351,7 +351,7 @@ export function NaraPredictFlow({ src = {} }: { src?: PredictFlowSource } = {}) 
       ) : (
         <section className="flow-step card border-dashed p-6 text-ink-300" aria-label="입찰 점수 예측">
           <StepTitle n={3} title={src.step3?.title ?? "입찰 점수 예측"} muted />
-          <p className="mt-2 text-sm">{src.step3?.idle ?? "공고를 고르면 평가 기준, 참가자격, 예상 평가점수, 통과 가능한 투찰률, 낙찰 결과 분석을 보여 줍니다."}</p>
+          <p className="mt-2 text-sm">{src.step3?.idle ?? "공고를 고르면 평가 기준과 참가자격, 낙찰 결과 분석, 참가 예상 기업, 예상 투찰금액 분석, 예상 평가점수를 보여 줍니다."}</p>
         </section>
       )}
 

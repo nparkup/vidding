@@ -149,7 +149,7 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
 
   return (
     <div className="container-x py-6 sm:py-8">
-      <BackToList href={src?.listHref ?? "/bids"} label={src?.listLabel ?? "공고 목록으로"} />
+      <BackToList href={src?.listHref ?? "/bids"} label={src?.listLabel ?? "나라장터 입찰 공고 목록으로"} />
 
       <header className="mt-3">
         <div className="min-w-0">

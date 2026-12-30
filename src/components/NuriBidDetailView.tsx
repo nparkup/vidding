@@ -85,7 +85,7 @@ export function NuriBidDetailView({ bid: b, data }: { bid: NuriBid; data: NuriBi
       bid={nuriListBid(b)}
       src={{
         listHref: "/nuri-bids",
-        listLabel: "누리장터 공고 목록으로",
+        listLabel: "누리장터 입찰 공고 목록으로",
         originLabel: "누리장터",
         originHref: NURI_HOME,
         predictHref,

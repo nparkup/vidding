@@ -111,7 +111,7 @@ export function AgencyExplorer() {
   const [sum, setSum] = useState<AgencySummary | null | undefined>();
 
   useEffect(() => {
-    (other ? srcJson<[string, string, number, string?][]>(src as OtherSrc, "agencies") : loadJson<[string, string, number][]>("/agency-data/index.json"))
+    (other ? srcJson<[string, string, number, string?][]>(src as OtherSrc, "agencies") : loadJson<[string, string, number, string?][]>("/agency-data/index.json"))
       .then((l) => setList(l ?? [])).catch(() => setList([]));
   }, [other, src]);
   useEffect(() => {
@@ -129,7 +129,7 @@ export function AgencyExplorer() {
     return m;
   }, [bids]);
   const rows = useMemo<Row[]>(
-    () => (list ?? []).map(([name, aid, n, rg]) => ({ name, id: aid, n, open: openCount.get(name) ?? 0, kind: isApt ? "etc" : agencyKind(name), region: isApt ? aptRegion(rg) : agencyRegion(name), cho: initialOf(name) })),
+    () => (list ?? []).map(([name, aid, n, rg]) => ({ name, id: aid, n, open: openCount.get(name) ?? 0, kind: isApt ? "etc" : agencyKind(name), region: isApt ? aptRegion(rg) : agencyRegion(name) ?? aptRegion(rg), cho: initialOf(name) })),
     [list, openCount, isApt],
   );
   const t = q.replace(/\s+/g, "");
@@ -213,7 +213,7 @@ export function AgencyExplorer() {
         <SortButtons className="mt-3" value={sort} onChange={(v) => setParam({ sort: v })} options={SORTS.map((o) => [o.key, o.label] as const)} />
         <p className="mt-2 text-xs text-ink-500">
           {other ? `${srcLabel(src)} 낙찰 기록이 있는 ${isApt ? "단지" : "발주기관"}` : "지금 공고를 낸 수요기관"} {list ? list.length.toLocaleString() : "…"}곳 중 {list ? matches.length.toLocaleString() : "…"}곳.
-          {region && !isApt && " 지역은 기관 이름에 든 시·도로 나눠, 이름에 시·도가 없는 기관(중앙행정기관 본부, 대학 등)은 지역을 고르면 빠집니다."}
+          {region && !isApt && " 지역은 기관 이름에 든 시·도로 나누고, 이름에 없으면 공고(담당 부서 전화 지역번호·주소·지역 제한)로 정합니다. 그래도 모르는 기관은 지역을 고르면 빠집니다."}
           {!isApt && " 구분은 기관 이름으로 나눈 것이라 일부 기관은 다른 구분에 들어갈 수 있습니다."}
         </p>
         <AnalysisUsageIntro className="mt-3" />

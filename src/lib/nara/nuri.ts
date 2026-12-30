@@ -5,6 +5,7 @@ import { call, classify, mapLimit } from "./client";
 import { groupLicenses } from "./qualification";
 import { applyIndustryLaws, type IndustryLawTable } from "./industryLaw";
 import type { BidQual } from "../eligibility";
+import { RegionVotes, regionOfAddr, regionOfLimits } from "../regionGuess";
 import { CHANGE_DAYS, diffSnapshots, type ChangeSnapshot, type NoticeChange } from "../noticeChanges";
 import { agencyKey, type NuriBid, type NuriBidsFile, type NuriBiz, type NuriContract, type NuriRateStat, type NuriResult } from "../nuri";
 
@@ -100,7 +101,7 @@ const refAmtOf = (it: Item) => (it.refAmtUseYn === "N" ? undefined : num(it.refA
 
 const NOTICE_KEYS = ["bidNtceNo", "bidNtceOrd", "bidNtceClsfc", "nticeDt", "rgstDt", "refNo", "ntceNm", "ntceDivNm", "ntceInsttNm", "bidMethdNm", "cntrctMthdNm", "sucsfbidMthdNm", "rbidDivNm", "bidQlfctNm",
   "bidBeginDt", "bidClseDt", "opengDt", "opengPlce", "sptDscrptDt", "sptDscrptPlce", "vatInclsnYnNm", "refAmtUseYn", "refAmtOpenYn", "refAmt", "asignBdgtAmt", "rgnLmtDivNm",
-  "servcDtlList", "cnstwkDtlList", "prdctDtlList", "aptHsmpNm", "aptHshldNum", "aptCmplNum", "aptTotar", "aptHeatMethdNm",
+  "servcDtlList", "cnstwkDtlList", "prdctDtlList", "aptHsmpNm", "aptCeoAdrs", "aptHshldNum", "aptCmplNum", "aptTotar", "aptHeatMethdNm",
   ...Array.from({ length: 10 }, (_, i) => [`ntceSpecDocNm${i + 1}`, `ntceSpecDocUrl${i + 1}`]).flat()];
 const OPS: [NuriBiz, string][] = [["용역", "Servc"], ["공사", "Cnstwk"], ["물품", "Thng"], ["기타", "Etc"]];
 
@@ -262,7 +263,7 @@ export function rateStats(results: NuriResult[]): NuriRateStat[] {
 
 /* ---------- 전체 ---------- */
 
-export async function fetchNuriBids(laws?: IndustryLawTable): Promise<{ file: NuriBidsFile; log: string; all: NuriResult[]; contracts: NuriContract[]; changes: NoticeChange[] }> {
+export async function fetchNuriBids(laws?: IndustryLawTable): Promise<{ file: NuriBidsFile; log: string; all: NuriResult[]; contracts: NuriContract[]; changes: NoticeChange[]; agencyRegions: Record<string, string> }> {
   const st = { calls: 0, failed: 0 };
   const now = Date.now();
 
@@ -300,6 +301,20 @@ export async function fetchNuriBids(laws?: IndustryLawTable): Promise<{ file: Nu
     .map(({ it, biz }) => toBid(it, biz, quals[key(it)], [...new Set((rgnBy.get(key(it)) ?? []).map((r) => clean(r.prtcptPsblRgnNm) ?? "").filter(Boolean))]))
     .filter((b): b is NuriBid => !!b && new Date(b.closeAt).getTime() > now)
     .sort((a, b) => a.closeAt.localeCompare(b.closeAt));
+
+  // 발주기관 지역 (발주처 분석): 공고의 주소(아파트 관리주체 주소·현장설명·개찰 장소·용역 장소)가 시·도로 시작하면 3표,
+  // 참가가능지역이 한 시·도면 1표. 기관 위치는 잘 안 바뀌어 지난 빌드 값을 이어 쓴다 (주소 자체는 저장하지 않는다)
+  const rgFile = join(CACHE, "agency-region.json");
+  const agencyRegions = readJson<Record<string, string>>(rgFile) ?? {};
+  const votes = new RegionVotes();
+  for (const { it } of latest.values()) {
+    const ag = clean(it.ntceInsttNm);
+    const place = firstDetail(it.servcDtlList ?? it.cnstwkDtlList ?? it.prdctDtlList)?.place;
+    votes.add(ag, regionOfAddr(it.aptCeoAdrs) ?? regionOfAddr(it.sptDscrptPlce) ?? regionOfAddr(it.opengPlce) ?? regionOfAddr(place), 3);
+    votes.add(ag, regionOfLimits((rgnBy.get(key(it)) ?? []).map((r) => clean(r.prtcptPsblRgnNm) ?? "")), 1);
+  }
+  Object.assign(agencyRegions, votes.toRecord());
+  writeJson(rgFile, agencyRegions);
 
   // 정정·취소 (최근 CHANGE_DAYS 일 게시분, 바로 앞 차수와 비교)
   const changes = nuriChanges(rows, new Map(items.map((b) => [b.no, b])), now);
@@ -340,7 +355,7 @@ export async function fetchNuriBids(laws?: IndustryLawTable): Promise<{ file: Nu
   const withRanks = results.filter((r) => r.ranks.length).length;
   const file: NuriBidsFile = { builtAt: new Date().toISOString(), items, results: keepResults, contracts: keepContracts, rates, from: `${weeks(HISTORY_WEEKS).at(-1)![0].replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}` };
   const log = `누리장터: 진행 중 공고 ${items.length.toLocaleString()}건 (용역 ${items.filter((b) => b.biz === "용역").length}, 공사 ${items.filter((b) => b.biz === "공사").length}, 물품 ${items.filter((b) => b.biz === "물품").length}, 면허제한 ${items.filter((b) => b.licenseGroups.length).length}, 지역제한 ${items.filter((b) => b.regions.length).length}), 개찰 결과 ${results.length.toLocaleString()}건 중 순위 ${withRanks.toLocaleString()}건(남은 순위 조회 ${rk.budget <= 0 ? "다음 빌드" : "없음"}), 계약 ${contracts.length.toLocaleString()}건, 투찰률 통계 ${rates.length}개 [${rates.map((r) => `${r.biz}·${r.award} ${r.n}건 가운데 ${r.p50}%`).join(", ")}] · 보낸 결과 ${keepResults.length}·계약 ${keepContracts.length} · 정정 ${changes.filter((c) => c.kind === "정정").length}건(바뀐 항목 비교 ${changes.filter((c) => c.fields.length).length}건)·취소 ${changes.filter((c) => c.kind === "취소").length}건 · 호출 ${st.calls}회 실패 ${st.failed}`;
-  return { file, log, all: results, contracts, changes };
+  return { file, log, all: results, contracts, changes, agencyRegions };
 }
 
 /** 화면 파일에 담는 개찰 결과: 지금 공고와 같은 기관의 것, 또는 최근 4주 */

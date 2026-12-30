@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 
 /**
- * 무료 체험: 유료 분석(입찰점수 예측 나라장터·아파트, 배점표 판독, 낙찰 결과로 본 예측)을 입찰공고 3건까지 무료로 쓴다.
+ * 무료 체험: 유료 분석(입찰점수 예측 나라장터·아파트, 배점표 판독, 낙찰 결과로 본 예측)을 입찰공고 5건(관리자 설정 trialLimit)까지 무료로 쓴다.
  * - 로그인이 아직 없어서 브라우저(localStorage)에 분석한 공고를 적어 둔다. 이미 분석한 공고는 다시 열어도 차감하지 않는다.
  * - 나라장터 예측에서 사업자번호를 조회하면 중계 서버(?trial=)에도 그 사업자번호로 쓴 공고를 남겨,
- *   다른 브라우저에서 같은 사업자번호로 3건을 넘게 쓰지 못하게 한다.
+ *   다른 브라우저에서 같은 사업자번호로 체험 건수를 넘게 쓰지 못하게 한다.
  * - 키는 bidmate. 접두어가 아니어서 새로고침 초기화(resetOnReload)에 지워지지 않는다.
  * - 로그인한 회원은 이 파일 대신 중계 서버가 센다 (src/lib/usage.ts useUsage). 결제 중인 회원은 무료 체험 대신 이용권 한 달 건수로 센다.
  */
@@ -51,7 +51,7 @@ function writeTrial(bids: TrialEntry[], kind: UsageKind = "predict") {
   } catch { /* 저장하지 못해도 화면은 그대로 */ }
 }
 
-/** 먼저 분석한 순서로 3건까지가 체험으로 쓸 수 있는 공고 */
+/** 먼저 분석한 순서로 체험 건수까지가 체험으로 쓸 수 있는 공고 */
 export function allowedTrial(list: TrialEntry[], kind: UsageKind = "predict"): TrialEntry[] {
   return [...list].sort((a, b) => a.t - b.t).slice(0, limit(kind));
 }

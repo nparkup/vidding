@@ -14,6 +14,7 @@ import { aptClosedLabel, EXCLUDE_CLOSED_LABEL } from "@/lib/openBid";
 import { ArrowUpDown, BrushCleaning, Building, Droplets, Ellipsis, HardHat, LayoutGrid, Package, PlugZap, Shield, SprayCan, type LucideIcon } from "lucide-react";
 import { useListState, hasListState, useRestored } from "@/lib/useListState";
 import { SortButtons } from "@/components/SortButtons";
+import { MORE_STEP, MoreButton } from "@/components/MoreButton";
 import type { ListVerdict } from "@/lib/listEligibility";
 
 /** 공동주택 입찰공고 업종별 선 아이콘 (공고 검색 업종 타일과 같은 모양) */
@@ -30,7 +31,7 @@ const APT_ICONS: Record<string, LucideIcon> = {
   "물품·기타": Package,
 };
 
-const PAGE = 50;
+const PAGE = MORE_STEP;
 /** 직전 낙찰을 비교하는 분야 (공사·기타는 단지마다 일이 달라 비교하지 않는다) */
 const COMPARABLE = new Set<string>(["청소", "경비", "소독", "승강기유지", "전기안전관리", "정화조·저수조", "주택관리(위탁)"]);
 const KEY = "bidmate.aptbids.v1";
@@ -171,11 +172,7 @@ export function AptBidsExplorer({ picker }: { picker?: AptPicker } = {}) {
         })}
         {shown.length === 0 && <li className="card p-10 text-center text-ink-500">검색 조건에 맞는 공고가 없습니다.</li>}
       </ul>
-      {shown.length > limit && (
-        <button type="button" onClick={() => setLimit(limit + PAGE)} className="btn-ghost mt-4 w-full">
-          더 보기 ({limit.toLocaleString()} / {shown.length.toLocaleString()}건)
-        </button>
-      )}
+      <MoreButton shown={limit} total={shown.length} onMore={() => setLimit(limit + PAGE)} />
       {!picker && <p className="mt-6 text-xs leading-relaxed text-ink-300">
         직전 계약은 같은 단지·같은 업종의 최근 3개 연도 낙찰·수의계약 중 가장 최근 건입니다.<br />투찰 전 반드시 공고문 원문을 확인하세요.
       </p>}

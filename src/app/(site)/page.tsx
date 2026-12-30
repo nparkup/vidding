@@ -12,8 +12,8 @@ import { BidRow } from "@/components/BidRow";
 import { FeatureTabs } from "@/components/home/FeatureTabs";
 import { EngineTrio } from "@/components/home/EngineTrio";
 import type { EngineId } from "@/lib/engines";
-import { AssessMockup } from "@/components/home/AssessMockup";
 import { HeroStats } from "@/components/home/HeroStats";
+import { HeroScorecard } from "@/components/home/HeroScorecard";
 import { AnalysisEngine } from "@/components/home/AnalysisEngine";
 import { AgencyMark } from "@/components/home/AgencyMark";
 import { agencyLogoKey } from "@/lib/agencyLogos";
@@ -235,8 +235,8 @@ export default async function Home() {
             {docs.flatMap((g) => g.items).slice(0, 6).map((d, i) => (
               <li key={d.name} className="flex items-center gap-3 rounded-xl border border-ink-100 px-3 py-2.5 text-sm">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ink-300" />
-                <span className="min-w-0 flex-1 break-keep font-medium">{d.name}</span>
-                {d.note && <span className="hidden max-w-[45%] shrink-0 break-keep text-right text-xs text-ink-300 sm:block">{d.note}</span>}
+                <span className="min-w-0 truncate whitespace-nowrap font-medium" title={d.name}>{d.name}</span>
+                {d.note && <span className="hidden min-w-0 flex-1 truncate whitespace-nowrap text-right text-xs text-ink-300 sm:block" title={d.note}>{d.note}</span>}
               </li>
             ))}
           </ul>
@@ -348,10 +348,9 @@ export default async function Home() {
         <div className="pointer-events-none absolute left-1/2 top-[-200px] h-[560px] w-[960px] -translate-x-1/2 rounded-full bg-gradient-to-r from-mint-100 via-white to-sky-100 opacity-90 blur-3xl" />
         <ConstructionArt className="pointer-events-none absolute left-[2%] top-20 hidden w-56 -rotate-6 animate-float-slow opacity-90 xl:block 2xl:left-[8%]" />
         <SupplyArt className="pointer-events-none absolute right-[2%] top-32 hidden w-52 rotate-6 animate-float opacity-90 xl:block 2xl:right-[8%]" />
-        {/* 아래 여백: 섹션이 overflow-hidden이라 여백이 없으면 목업 그림자·뒤 민트 번짐이 목업 아래 선에서 잘린다 */}
-        <div className="container-x relative pb-24 pt-14 text-center sm:pt-20">
+        <div className="container-x relative pb-20 pt-14 text-center sm:pt-20">
           <p className="mx-auto inline-flex items-center gap-2 rounded-full border border-mint-100 bg-white px-3.5 py-1.5 text-[13px] font-semibold text-mint-700 shadow-card">
-            입찰공고 낙찰정보 빅데이터 분석 정보
+            용역 입찰 평가점수 미리 계산
           </p>
           <h1 className="mx-auto mt-6 max-w-4xl text-[length:min(40px,8.4vw)] font-extrabold leading-[1.15] tracking-[-0.045em] sm:text-6xl lg:text-[72px]">
             공고마다 데이터로 분석하고
@@ -359,18 +358,14 @@ export default async function Home() {
             <span className="bg-gradient-to-r from-mint-600 to-sky bg-clip-text text-transparent">경쟁사의 입찰 전략을 꿰뚫고!</span>
           </h1>
           <p className="lead mx-auto mt-6 max-w-3xl">
-            <b className="font-bold text-ink"><Brand tail="파인더" /></b>, <b className="font-bold text-ink"><Brand tail="아틀라스" /></b>, <b className="font-bold text-ink"><Brand tail="프리비전" /></b>이 분석한<br />입찰 예상 참여기업과 예상 투찰금액을 알려드립니다!
+            <b className="font-bold text-ink"><Brand tail="파인더" /></b>, <b className="font-bold text-ink"><Brand tail="아틀라스" /></b>, <b className="font-bold text-ink"><Brand tail="프리비전" /></b>이<br />용역 공고의 평가점수를 입찰 전에 미리 계산하고,<br />예상 참여기업과 예상 투찰금액까지 알려드립니다!
           </p>
           <HeroStats builtAt={builtAt} notices={awardCount?.notices ?? null} aptNotices={aptNotices} awards={awardCount?.rows ?? null} aptAwards={aptAwards} />
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <Link href="/apply" className="btn-mint px-7 text-base">무료 체험 시작하기</Link>
             <Link href="/bids" className="btn-ghost px-7 text-base">공고 검색 둘러보기</Link>
           </div>
-
-          <div className="relative mx-auto mt-14 max-w-5xl sm:mt-16">
-            <div className="pointer-events-none absolute -inset-x-10 bottom-8 top-10 rounded-[48px] bg-gradient-to-b from-mint/20 to-sky/10 blur-3xl" />
-            <div className="relative"><AssessMockup /></div>
-          </div>
+          <HeroScorecard />
         </div>
       </section>
 
@@ -400,7 +395,7 @@ export default async function Home() {
       <EngineTrio />
 
       {/* 분석 엔진 (비드아틀라스) */}
-      <AnalysisEngine bid={featured} ev={featuredEval} total={bids.length} />
+      <AnalysisEngine />
 
       {/* 핵심 기능 — 번갈아 배치 */}
       <section className="container-x pt-28">

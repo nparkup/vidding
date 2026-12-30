@@ -83,8 +83,8 @@ export function recentFile(src: Src, rows: SaRow[], days = 31): RecentAwardsFile
         return (w ? [0, n, w[1], 0, `${lastWinWhere(w)} · ${w[0]}`] : [0, n, 0, 0]) as RecentTop;
       });
     const row: RecentAwardRow = [no, ord, biz, r.t, r.ag, r.d, r.n ?? r.en?.length ?? 0, r.w ?? "", r.w ? corpId(r.w) : "", r.a ?? 0, r.rate ?? 0, 0, 0, r.m ?? "", 0, top, "", "", [], [], 0];
-    // 공동주택: K-apt 공개 화면에서 모은 응찰 업체별 응찰금액
-    if (r.bd?.length) row.push(r.bd);
+    // 공동주택: K-apt 공개 화면에서 모은 응찰 업체별 응찰금액. 마지막 칸은 낙찰 상세 주소용 발주처 id
+    row.push(r.bd?.length ? r.bd : [], agencyKeyOf(src, r));
     out.push(row);
   }
   return { from, to, builtAt: new Date().toISOString(), rows: out, ...(src === "apt" ? {} : { fails, opened: xs.length }) };

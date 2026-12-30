@@ -34,7 +34,7 @@ export default async function SampleReport() {
   return (
     <>
       <PageHero
-        title={<>주 1회<br />주요 공고 분석보고서</>}
+        title={<>주 1회<br className="lg:hidden" /> 주요 공고 분석보고서</>}
         lead="매주 월요일 아침, 나라장터·공동주택·누리장터·국방전자조달 공고와 나라장터 낙찰 10년치로 이번 주 집중할 공고를 한 장에 정리합니다. 아래 샘플은 가상의 고객사 조건을 이번 주 실제 공고에 적용해 자동으로 작성한 것입니다."
         art={<DeskArt className="w-full" />}
       />

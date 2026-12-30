@@ -15,7 +15,7 @@ export default function ChangesPage() {
   return (
     <>
       <PageHero
-        title={<>바뀌거나 취소된 공고를<br />전후 값으로 확인하세요.</>}
+        title={<>바뀌거나 취소된 공고를<br className="lg:hidden" /> 전후 값으로 확인하세요.</>}
         lead="공고가 정정되면 바로 앞 차수와 비교해 금액, 입찰 마감, 개찰, 참가 지역, 투찰 가능 업종, 낙찰방법 중 바뀐 항목을 전후 값으로 보여 드립니다. 관심공고와 맞춤공고 메일 고객의 추천 공고가 바뀌면 메일로 바로 알려 드립니다."
       >
         <SyncPill ok={sync.source === "g2b"} at={sync.syncedAt} className="mt-6" />

@@ -29,7 +29,7 @@
   .chip { @apply inline-flex items-center gap-1 rounded-full border border-ink-100 bg-white px-2.5 py-1 text-xs font-medium text-ink-500; }
   .eyebrow { @apply inline-flex items-center gap-2 text-sm font-semibold text-mint-600; }
   .eyebrow::before { content: ""; @apply h-1.5 w-1.5 rounded-full bg-mint; }
-  .h-section { @apply text-3xl font-extrabold tracking-[-0.03em] sm:text-[44px] sm:leading-[1.15]; }
+  .h-section { @apply text-balance text-3xl font-extrabold tracking-[-0.03em] sm:text-[44px] sm:leading-[1.15]; }
   .lead { @apply text-lg leading-relaxed text-ink-500; }
   .text-gradient { @apply bg-gradient-to-r from-gold via-gold-300 to-gold bg-clip-text text-transparent; }
   .bg-grid {

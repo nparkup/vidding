@@ -30,9 +30,9 @@ export function AnalysisEngine() {
         <div className="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-mint/20 blur-[110px]" />
         <div className="pointer-events-none absolute -right-24 bottom-0 h-72 w-72 rounded-full bg-sky/20 blur-[110px]" />
         <div className="container-x relative">
-          <div className="max-w-3xl">
+          <div className="max-w-5xl">
             <p className="text-sm font-bold tracking-wide text-gold">비드아틀라스 엔진으로 입찰 특화 분석</p>
-            <h2 className="h-section mt-3"><EngineName id="atlas" dark /> 엔진으로<br />모든 입찰 공고를<br className="sm:hidden" /> 정밀 분석합니다.</h2>
+            <h2 className="h-section mt-3"><EngineName id="atlas" dark /> 엔진으로<br className="lg:hidden" /> 모든 입찰 공고를<br className="sm:hidden" /> 정밀 분석합니다.</h2>
             <p className="mt-5 text-base leading-relaxed text-ink-300 sm:text-lg">
               <Brand tail="아틀라스" dark />는 참가 조건부터 경쟁 상황, 귀사 실적까지 공고를 여러 항목으로 평가해 100점 만점으로 정리합니다.
               평가 결과로 참가 가능한 공고를 먼저 추리고, 항목별 근거를 함께 남깁니다.

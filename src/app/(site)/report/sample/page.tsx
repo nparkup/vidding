@@ -1,25 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { existsSync, readFileSync } from "fs";
-import { join } from "path";
 import { DeskArt } from "@/components/art/Desk";
 import { PageHero } from "@/components/PageHero";
 import { WeeklyReportView } from "@/components/WeeklyReportView";
 import { SEED_CLIENTS } from "@/lib/mock/seed";
 import { NO_SAMPLE, maskSchool } from "@/lib/sampleMask";
-import type { Scorecard } from "@/lib/scorecard";
+import { loadScorecard } from "@/lib/scorecardFile";
 import { getAptBids, getAwardAnalyses, getBids, getD2bBids, getNoticeChanges, getNuriBids } from "@/lib/store";
 import { buildWeeklyExtras } from "@/lib/weeklyReport";
 
 export const metadata: Metadata = { title: "주간 분석보고서 샘플" };
 export const revalidate = 600;
-
-/** 배포 때 받은 예측 성적표 (public/scorecard.json). 없으면 성적표 섹션을 뺀다 */
-function loadScorecard(): Scorecard | undefined {
-  const f = join(process.cwd(), "public", "scorecard.json");
-  if (!existsSync(f)) return undefined;
-  try { return JSON.parse(readFileSync(f, "utf8")) as Scorecard; } catch { return undefined; }
-}
 
 export default async function SampleReport() {
   // 예시 화면 규칙: "AI·인공지능"이 들어간 공고명은 빼고, 학교 이름은 가린다

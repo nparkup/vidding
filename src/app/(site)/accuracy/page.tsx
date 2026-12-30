@@ -71,7 +71,6 @@ export default function AccuracyPage() {
   const bid = per100(all.bidders.in, all.bidders.n);
   const likely = per100(all.likely.in, all.likely.n);
   const few = all.likely.few && all.likely.few.n >= MIN_ROW ? all.likely.few : undefined;
-  const likelyRnd = all.likely.rnd !== undefined ? per100(all.likely.rnd, all.likely.n) : undefined;
   const fewRows = kinds.filter((k) => k.likely.few && k.likely.few.n >= MIN_ROW).map((k) => ({ label: label(k.key), x: k.likely.few!.in, n: k.likely.few!.n }));
   const top1 = per100(sc.assess.top1, sc.assess.n);
   const rnd = sc.assess.n ? (sc.assess.base / sc.assess.n) * 100 : 0;
@@ -155,7 +154,7 @@ export default function AccuracyPage() {
             />
             <Item
               q="낙찰 업체를 미리 꼽았나요?" big={few ? per100(few.in, few.n) : likely} basis={few ? `참가 ${FEW_BIDDERS}곳 이하 공고, 참가 예상 기업 안에 실제 낙찰 업체` : "참가 예상 기업 안에 실제 낙찰 업체"}
-              note={<>참가 예상 기업(최대 8곳)은 과거 같은 사업·비슷한 공고의 낙찰·상위 업체와 등록 업종으로 꼽습니다.{few && <> 참가 업체가 {FEW_BIDDERS}곳 이하인 공고 {num(few.n)}건 기준입니다.</>} 전체 공고로는 100건 중 {likely}건인데, 수백 곳이 들어오는 적격심사 공사는 예정가격 추첨으로 낙찰자가 갈려 미리 꼽기 어렵기 때문입니다.{likelyRnd !== undefined && <> 참가 업체 중 같은 수를 아무나 골랐다면 100건 중 약 {likelyRnd}건이라, 무작위보다 {likelyRnd > 0 ? `${(likely / likelyRnd).toFixed(1)}배` : "많이"} 맞습니다.</>}</>}
+              note={<>참가 예상 기업(최대 8곳)은 과거 같은 사업·비슷한 공고의 낙찰·상위 업체와 등록 업종으로 꼽습니다.{few && <> 참가 업체가 {FEW_BIDDERS}곳 이하인 공고 {num(few.n)}건 기준입니다.</>} 전체 공고로는 100건 중 {likely}건인데, 수백 곳이 들어오는 적격심사 공사는 예정가격 추첨으로 낙찰자가 갈려 미리 꼽기 어렵기 때문입니다.</>}
               rows={few ? fewRows : rowsOf((k) => ({ x: k.likely.in, n: k.likely.n }))}
             />
             <Item

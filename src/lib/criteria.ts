@@ -577,17 +577,21 @@ export function criteriaSheet(bid: Pick<Bid, "contractMethod" | "bizType" | "bas
   const t = mois ? { ...base, lowerLimit: usableLwlt(b?.lwlt) ?? base.lowerLimit } : calibrate(base, kind, b?.lwlt, passChanged, std?.value);
   const lwlt = usableLwlt(b?.lwlt);
   const notes = [...t.notes];
+  // 공고에 낙찰하한율이 없으면(국방전자조달 일부 적격심사 등) 기준표 값을 쓴다는 것을 '추정한 부분'에 적는다
+  const ref = !lwlt && t.lowerLimit !== undefined
+    ? { ...t.ref, status: t.ref.status === "공식 대조" ? "일부 추정" as const : t.ref.status, estimates: [...t.ref.estimates, `공고에 낙찰하한율이 없어 기준표 값 ${round3(t.lowerLimit)}%를 썼습니다. 공고서로 확인하세요.`] }
+    : t.ref;
   return {
     method: "적격심사",
-    title: t.ref.name,
+    title: ref.name,
     source: "template",
-    confidence: t.ref.status === "공식 대조" ? "높음" : "보통",
+    confidence: ref.status === "공식 대조" ? "높음" : "보통",
     pass: { kind: "total", score: t.pass },
     trust: t.trust,
     price: t.price,
     lowerLimit: lwlt ?? t.lowerLimit,
     refAmount: b?.presmpt,
-    criteria: { ...t.ref, methodText: b?.method },
+    criteria: { ...ref, methodText: b?.method },
     notes,
     items: t.items,
   };

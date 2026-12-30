@@ -20,3 +20,6 @@ public/agency-logos/*
 # 업종별 분석 기간별 자료는 빌드 때 받는다 (scripts/awards/industryFiles.ts)
 public/industry-period/
 public/agency-cut/
+
+# 예측 성적표는 배포 때 받는다 (scripts/awards/scorecardFile.ts). 공개 폴더엔 줄인 값만
+public/scorecard.json

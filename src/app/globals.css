@@ -15,7 +15,7 @@
 }
 
 @layer components {
-  .container-x { @apply mx-auto w-full max-w-6xl px-4 sm:px-6; }
+  .container-x { @apply mx-auto w-full max-w-[1328px] px-4 sm:px-6; }
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-[15px] font-semibold transition duration-200; }
   .btn-primary { @apply btn bg-ink text-white hover:bg-ink-800; }
   .btn-mint { @apply btn bg-ink text-white shadow-[0_8px_24px_-8px_rgba(1,32,96,.55)] hover:bg-ink-800 hover:shadow-[0_10px_28px_-8px_rgba(1,32,96,.65)]; }

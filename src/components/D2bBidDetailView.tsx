@@ -73,6 +73,7 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
     b.regCloseAt && "국방전자조달은 입찰서 제출 전에 입찰참가등록을 따로 마감합니다. 등록 마감을 놓치면 투찰할 수 없습니다.",
     b.kind === "공개수의" && "공개수의협상은 견적서를 내고 협상으로 계약상대자를 정합니다. 협상 일정과 견적 조건을 원문에서 확인하세요.",
     "국방전자조달 입찰은 국방전자조달 업체 등록과 공동인증서가 필요합니다. 나라장터 등록과 별개입니다.",
+    `국방전자조달 원문은 국방전자조달에서 공고번호 ${b.no}${b.dcsNo ? ` 또는 판단번호 ${b.dcsNo}` : ""}로 찾을 수 있습니다.`,
   ].filter((x): x is string => !!x);
 
   const bid = d2bToBid(b);
@@ -112,15 +113,16 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
         originLabel: "국방전자조달",
         originHref: D2B_HOME,
         predictHref: open ? `/premium/d2b?bid=${encodeURIComponent(d2bPredId(b))}#predict` : null,
+        // 예측 버튼 자리는 네 출처 같게: 예측하지 않는 공고는 흐린 버튼과 까닭
+        predictOff: b.kind === "공개수의" ? "공개수의협상은 견적과 협상으로 정해 평가점수가 없어 입찰점수 예측을 하지 않습니다" : !open ? "입찰점수 예측은 마감 전 공고만 할 수 있습니다" : undefined,
         shareHref: d2bBidHref(d2bPredId(b)),
         qual: d2bQual(b),
-        chip: `국방전자조달 · ${b.kind}`,
+        chip: "국방전자조달",
         fav: favOfD2b(b),
         agencyHref: `/analysis/agency?src=d2b&id=${encodeURIComponent(shortId(b.agency))}`,
         industryHref: `/analysis/industry?src=d2b&cat=${encodeURIComponent(classify(b.title, "", bizType))}`,
         licenseNote: "국방전자조달 공고 자료에 면허 제한이 적혀 있지 않습니다. 참가자격은 국방전자조달 원문 공고에서 확인하세요.",
         summary: (
-          <>
             <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
               {shown.map((c) => (
                 <div key={c.k} className={`min-w-0 rounded-xl bg-paper p-3${c.wide ? " col-span-2" : ""}`}>
@@ -130,10 +132,9 @@ export function D2bBidDetailView({ bid: b, data }: { bid: D2bBid; data: D2bBidsF
                 </div>
               ))}
             </dl>
-            <p className="mt-3 text-xs text-ink-400">국방전자조달에서 공고번호 {b.no}{b.dcsNo ? ` 또는 판단번호 ${b.dcsNo}` : ""}로 찾을 수 있습니다.</p>
-          </>
         ),
-        method: { line: `계약방법 ${b.contract ?? "-"} · 낙찰방법 ${b.award ?? "-"}` },
+        // 공개수의협상은 계산용 낙찰방법이 최저가라 나라장터 기본 문장이 맞지 않아 따로 적는다
+        method: b.kind === "공개수의" ? { line: "계약방법 공개수의 · 낙찰방법 공개수의협상", who: "견적 제출 자격(원문 공고)을 갖춘 업체", decide: "견적서를 낸 업체 가운데 협상으로 계약상대자를 정합니다" } : undefined,
         points,
         guide: (
           <SrcPriceAnalysis

@@ -10,7 +10,7 @@ const SrcContext = createContext<Src>("g2b");
 export const useAnalysisSrc = () => useContext(SrcContext);
 export type SaMode = "awards" | "find" | "agency" | "industry" | "rival" | "contract" | "prespec";
 
-/** 입찰 분석 화면의 출처 선택 (나라장터 · 공동주택 · 국방전자조달 · 누리장터). 주소 ?src= 로 고른다 */
+/** 입찰 분석 화면의 출처 선택 (나라장터 · 공동주택 · 누리장터 · 국방전자조달). 주소 ?src= 로 고른다 */
 export function SourcePicker({ active }: { active: Src }) {
   const path = usePathname();
   return (

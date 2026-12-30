@@ -136,7 +136,7 @@ export function ApplyForm({ action, error, plan, email = "", adminTest = false }
             </p>
           ) : (
             <p className="mt-2 text-sm text-ink-500">
-              {done.company || "귀사"}의 무료 체험이 시작되었습니다{done.status === "ok" ? "(로그인되었습니다)" : ""}. 입찰공고 <TrialN />건을 골라 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측을 써 보세요.
+              {done.company || "귀사"}의 무료 체험이 시작되었습니다{done.status === "ok" ? "(로그인되었습니다)" : ""}. 입찰공고 <TrialN />건을 골라 입찰점수 예측·배점표 판독·낙찰 결과 분석을 써 보세요.
             </p>
           )}
           {done.status === "local" && (

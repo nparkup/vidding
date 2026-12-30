@@ -113,7 +113,7 @@ export function UsageCard({ usage, list = true, kind = "predict" }: { usage?: Us
         {A ? (
           <p className="mt-2 text-xs text-ink-400">입찰 분석 1건은 기관(발주처 분석)·공고(낙찰 상세)·낙찰 업체(경쟁사 투찰 성향·마이페이지 우리 회사 진단) 하나를 조회한 것입니다.<br />이미 조회한 항목은 다시 열어도 차감되지 않습니다.</p>
         ) : (
-          <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측입니다.<br />나라장터·공동주택 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
+          <p className="mt-2 text-xs text-ink-400">공고 예측 1건은 공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과 분석입니다.<br />나라장터·공동주택·누리장터·국방전자조달 입찰공고를 합쳐 세고, 이미 분석한 공고는 다시 열어도 차감되지 않습니다.</p>
         )}
       </div>
       {!list ? null : used.length > 0 ? (
@@ -123,7 +123,7 @@ export function UsageCard({ usage, list = true, kind = "predict" }: { usage?: Us
             {shown.map((e) => (
               <li key={e.k} className="flex items-center justify-between gap-3 py-2">
                 <Link href={bidHref(e.k)} className="min-w-0 font-semibold hover:text-mint-600 [overflow-wrap:anywhere]">
-                  <span className="mr-1.5 text-xs font-medium text-ink-400">{e.k.startsWith("apt:") ? "공동주택" : "나라장터"}</span>
+                  <span className="mr-1.5 text-xs font-medium text-ink-400">{e.k.startsWith("apt:") ? "공동주택" : e.k.startsWith("nuri:") ? "누리장터" : e.k.startsWith("d2b:") ? "국방전자조달" : "나라장터"}</span>
                   {e.title || e.k.replace(/^(nara|apt|nuri|d2b):/, "공고 ")}
                 </Link>
                 <span className="shrink-0 text-xs text-ink-400">{when(e.t)}</span>

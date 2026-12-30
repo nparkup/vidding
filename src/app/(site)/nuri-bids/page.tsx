@@ -16,7 +16,7 @@ export default async function NuriBidsPage() {
   const now = Date.now();
   const open = data.items.filter((b) => new Date(b.closeAt).getTime() > now).length;
   const g2b = (await getBids()).filter((b) => new Date(b.closeAt).getTime() > now).length;
-  const apt = (await getAptBids()).items.length;
+  const apt = (await getAptBids()).items.filter((b) => new Date(b.closeAt).getTime() > now).length;
   const d2b = (await getD2bBids()).items.filter((b) => new Date(b.closeAt).getTime() > Date.now()).length;
   return (
     <div className="container-x py-10 sm:py-14">

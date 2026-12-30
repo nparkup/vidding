@@ -56,7 +56,7 @@ export function TrialIntro() {
   if (u?.mode === "paid") {
     return (
       <p className="mt-3 text-xs text-ink-500">
-        {planName(u.plan)} 이용권으로 분석합니다. 공고 1건을 예측할 때마다 공고 예측 1건이 차감됩니다.<br />이번 달 {u.used.length.toLocaleString()}건{u.quota !== null ? ` 사용, ${Math.max(0, u.quota - u.used.length).toLocaleString()}건 남았습니다` : " 분석했습니다"}. 나라장터·공동주택 입찰공고를 합쳐 세고, {md(u.period.to)}에 새로 시작합니다.
+        {planName(u.plan)} 이용권으로 분석합니다. 공고 1건을 예측할 때마다 공고 예측 1건이 차감됩니다.<br />이번 달 {u.used.length.toLocaleString()}건{u.quota !== null ? ` 사용, ${Math.max(0, u.quota - u.used.length).toLocaleString()}건 남았습니다` : " 분석했습니다"}. 나라장터·공동주택·누리장터·국방전자조달 입찰공고를 합쳐 세고, {md(u.period.to)}에 새로 시작합니다.
       </p>
     );
   }
@@ -66,7 +66,7 @@ export function TrialIntro() {
   const left = Math.max(0, TRIAL_LIMIT - used.length);
   return (
     <p className="mt-3 text-xs text-ink-500">
-      무료 체험으로 입찰공고 {TRIAL_LIMIT}건까지 분석할 수 있습니다. 공고 1건을 예측할 때마다 공고 예측 1건이 차감됩니다.<br />나라장터·공동주택 입찰공고를 합쳐 셉니다.{used.length ? ` 지금 ${used.length}건 사용, ${left}건 남았습니다.` : ""}{" "}
+      무료 체험으로 입찰공고 {TRIAL_LIMIT}건까지 분석할 수 있습니다. 공고 1건을 예측할 때마다 공고 예측 1건이 차감됩니다.<br />나라장터·공동주택·누리장터·국방전자조달 입찰공고를 합쳐 셉니다.{used.length ? ` 지금 ${used.length}건 사용, ${left}건 남았습니다.` : ""}{" "}
       <Link href={checkoutHref()} className="font-semibold text-mint-700 underline underline-offset-2">{left === 0 ? "이용권 구매" : "체험 없이 바로 이용권 구매"}</Link>
     </p>
   );
@@ -102,7 +102,7 @@ export function TrialLocked({ used, onPick, state }: { used: TrialEntry[]; onPic
         <>
           <p className="font-bold">무료 체험 {TRIAL_LIMIT}건을 모두 사용했습니다</p>
           <p className="mt-2 text-sm text-ink-700">
-            무료 체험은 입찰공고 {TRIAL_LIMIT}건까지 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측을 제공합니다.
+            무료 체험은 입찰공고 {TRIAL_LIMIT}건까지 입찰점수 예측·배점표 판독·낙찰 결과 분석을 제공합니다.
             다른 공고를 분석하려면 이용권을 구매해 주세요. 결제하면 바로 이어서 분석할 수 있습니다.
           </p>
         </>

@@ -49,8 +49,8 @@ export function AptForecastCard({ bid, f, bare }: { bid: AptBid; f?: AptPriceFor
   const chance = h?.competition ? Math.round(100 / Math.max(1, h.competition.median)) : 0;
   return (
     <section className={bare ? "rounded-2xl border border-ink-100 p-4" : "card p-6"}>
-      <h3 className="font-bold">낙찰 결과로 본 예측</h3>
-      <dl className="mt-3 space-y-3 text-sm">
+      {!bare && <h3 className="font-bold">낙찰 결과로 본 예측</h3>}
+      <dl className={bare ? "space-y-3 text-sm" : "mt-3 space-y-3 text-sm"}>
         {h?.competition && (
           <div>
             <dt className="flex items-center justify-between gap-2">

@@ -16,7 +16,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
   {
     title: "공고 분석",
     rows: [
-      { k: "공고 예측", d: "공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과로 본 예측을 1건으로 셉니다. 나라장터·공동주택 합산", v: [<>공고 <TrialN />건</>, <>월 <Price k="liteQuota" />건</>, <>월 <Price k="standardQuota" />건</>] },
+      { k: "공고 예측", d: "공고 하나의 입찰점수 예측·배점표 판독·낙찰 결과 분석을 1건으로 셉니다. 네 출처(나라장터·공동주택·누리장터·국방전자조달) 합산", v: [<>공고 <TrialN />건</>, <>월 <Price k="liteQuota" />건</>, <>월 <Price k="standardQuota" />건</>] },
       { k: "입찰 분석", d: "발주처 분석의 기관, 최근 낙찰 결과의 공고, 경쟁사 투찰 성향·우리 회사 진단의 낙찰 업체를 1건 조회할 때마다 1건으로 셉니다", v: [<><TrialN analysis />건</>, <>월 <Price k="liteAnalysis" />건</>, <>월 <Price k="standardAnalysis" />건</>] },
       { k: "제출 서류 목록", d: "관심 공고 기준", v: [false, "제한 없음", "제한 없음"] },
       { k: "입찰 가능성 점수·투찰 가이드", d: "항목별 100점 평가", v: [false, true, true] },

@@ -18,7 +18,7 @@ export function D2bBidsExplorer() {
     loadSiteJson<D2bBidsFile>("d2b-bids-data.json").then(setData).catch(() => setError(true));
   }, []);
   const bids = useMemo(() => (data ? data.items.map(d2bToBid) : null), [data]);
-  if (error) return <div className="card mt-6 p-10 text-center text-ink-500">공고를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>;
+  if (error) return <div className="card mt-6 p-10 text-center text-ink-500">국방전자조달 공고를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>;
   if (!bids) return <BidsExplorerFallback />;
   return (
     <>

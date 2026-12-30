@@ -365,7 +365,7 @@ type BizUpdate = Pick<PredMine, "co" | "perfEok" | "manualPerf" | "patentOff" | 
 
 /**
  * 저장한 예측 입력값(m)을 사업자정보설정(p) 값으로 바꾼 결과. 바뀌는 값이 없으면 null.
- * applyBizProfile 과 같은 칸만 바꾼다: 업력·종업원 수(저장 안 했으면 지금 자동 값)·기술인력·신용등급·소기업 여부·신뢰도 가감점·직접 추가 실적·특허
+ * applyBizProfile 과 같은 칸만 바꾼다: 업력·종업원 수(저장 안 했으면 지금 자동 값)·기술인력·신용등급·소기업 여부·신뢰도 가감점·추가 실적·특허
  */
 function bizUpdateOf(m: PredMine, p0: BizProfile, auto: AutoFacts): BizUpdate | null {
   const p = withoutSampleValues(p0);
@@ -1937,7 +1937,7 @@ const VERDICT_TITLE: Record<Verdict, string> = {
 
 /** 사업자번호 조회 결과와 공고의 업종·지역 제한을 대조한 참가자격 1차 판정 */
 /** 공고와 관계없이 쓰는 업체 값 (업력·종업원 수·기술인력·실적·신용평가등급·창업기업). 나라장터 흐름은 공고를 고르기 전 1단계에서도 보여 준다 */
-export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLabel }: { store: CompanyStore; corp?: CorpLookup | null; perfAuto: boolean; credit: boolean; smallFirm: boolean; /** 실적 칸 이름 (마이페이지 사업자정보설정은 "실적 (억원)") */ perfLabel?: string }) {
+export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLabel }: { store: CompanyStore; corp?: CorpLookup | null; perfAuto: boolean; credit: boolean; smallFirm: boolean; /** 실적 칸 이름을 따로 줄 때 */ perfLabel?: string }) {
   const { co, setCo, auto, perfEok, setPerfEok, setManualPerf, creditMsg } = store;
   const set = <K extends keyof CompanyInput>(k: K, v: CompanyInput[K]) => setCo((c) => ({ ...c, [k]: v, unset: withoutUnset(c.unset, [k as CompanyFactKey]) }));
   const blank = (k: CompanyFactKey) => !!co.unset?.includes(k);
@@ -1951,9 +1951,9 @@ export function CompanyBasics({ store, corp, perfAuto, credit, smallFirm, perfLa
     <Num label="종업원 수 (명)" example="12" value={blank("employees") ? null : co.employees} onChange={(v) => set("employees", v)} onClear={() => clear("employees")} tag={<FactTag auto={auto.employees} current={co.employees} blank={blank("employees")} onReset={(v) => set("employees", Number(v))} />} hint={EVIDENCE.employees} />
     <Num label="분야 기술인력 (명)" example="3" value={blank("techStaff") ? null : co.techStaff} onChange={(v) => set("techStaff", v)} onClear={() => clear("techStaff")} tag={<FactTag blank={blank("techStaff")} />} hint={EVIDENCE.techStaff} />
     <div>
-      <span className="label flex flex-wrap items-center gap-1.5">{perfLabel ?? (perfAuto ? "직접 추가 실적 (억원)" : "유사 실적 합계 (억원)")} <FactTag /></span>
+      <span className="label flex flex-wrap items-center gap-1.5">{perfLabel ?? (perfAuto ? "추가 실적 (억원)" : "유사 실적 합계 (억원)")} <FactTag /></span>
       <input className="input" inputMode="decimal" placeholder="예: 6.5" value={perfEok} onChange={(e) => { setPerfEok(e.target.value); setManualPerf(Math.round((Number(e.target.value) || 0) * 1e8)); }} />
-      <p className="mt-1 text-xs text-ink-500">{perfAuto ? "자동 조회에 없는 실적: 수의계약·민간·하도급, 조회 기간 이전 실적. " : ""}증빙: {EVIDENCE.perf}</p>
+      <p className="mt-1 text-xs text-ink-500">{perfAuto ? "조회에 누락된 실적 추가: 수의계약·민간·하도급, 조회 기간 이전 실적. " : ""}증빙: {EVIDENCE.perf}</p>
     </div>
     {credit && <div className="sm:col-span-2">
       <span className="label flex flex-wrap items-center gap-1.5">신용평가등급 <FactTag auto={auto.creditGrade} current={co.creditGrade} blank={blank("creditGrade")} onReset={(v) => set("creditGrade", v as CreditGrade)} /></span>

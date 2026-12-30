@@ -187,7 +187,7 @@ export function CheckoutView() {
             </label>
             {info?.ready ? (
               <button type="button" onClick={start} disabled={!agree || busy || !!info.suspended || !!info.withdraw} className="btn-mint mt-5 w-full disabled:cursor-not-allowed disabled:opacity-50">
-                {busy ? "카드 등록창을 여는 중…" : payNow ? `카드 등록하고 ${won(price)} 결제` : "카드 등록하기"}
+                {busy ? "결제창을 여는 중…" : payNow ? "결제하기" : "카드 등록하기"}
               </button>
             ) : (
               <>

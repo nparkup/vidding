@@ -162,10 +162,10 @@ export default async function ServicePage() {
         <div className="relative overflow-hidden rounded-[28px] bg-ink-950 text-white sm:rounded-[36px]">
           <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-mint/20 blur-3xl" />
           <div className="container-x relative py-14 sm:py-20">
-            <h1 className="max-w-4xl text-[min(36px,8vw)] font-extrabold leading-[1.2] tracking-[-0.04em] sm:text-[52px] sm:leading-[1.15]">
-              공고 찾기부터 투찰금액까지,<br /><span className="text-gold">네 곳의 입찰을 한 곳에서.</span>
+            <h1 className="text-balance text-[min(36px,8vw)] font-extrabold leading-[1.2] tracking-[-0.04em] sm:text-[52px] sm:leading-[1.15]">
+              공고 찾기부터 투찰금액까지,<br className="lg:hidden" /> <span className="text-gold">네 곳의 입찰을 한 곳에서.</span>
             </h1>
-            <p className="mt-5 max-w-2xl text-lg leading-relaxed text-ink-300">
+            <p className="mt-5 max-w-4xl text-lg leading-relaxed text-ink-300">
               <Brand tail="매트릭스" dark />는 나라장터·공동주택·누리장터·국방전자조달 입찰공고와 낙찰 기록을 분석하는 입찰 분석 정보 서비스입니다. 참가 여부와 투찰금액을 정하는 데 필요한 숫자와 근거를 공고마다 정리해 드립니다.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -191,7 +191,7 @@ export default async function ServicePage() {
 
       <section className="container-x pt-16 sm:pt-20">
         <h2 className="h-section">찾고, 분석하고, 예측합니다.</h2>
-        <p className="lead mt-3 max-w-2xl">세 엔진이 공고 한 건을 끝까지 따라갑니다. 참가할 수 있는 공고를 찾고, 같은 발주처와 경쟁사의 낙찰 흐름을 보고, 입찰 점수와 투찰금액을 계산합니다.</p>
+        <p className="lead mt-3 max-w-4xl">세 엔진이 공고 한 건을 끝까지 따라갑니다. 참가할 수 있는 공고를 찾고, 같은 발주처와 경쟁사의 낙찰 흐름을 보고, 입찰 점수와 투찰금액을 계산합니다.</p>
         <div className="mt-8 grid grid-cols-1 gap-3 lg:grid-cols-3">
           {(["finder", "atlas", "insight"] as EngineId[]).map((id, i) => (
             <a key={id} href={`#${id}`} className="card group flex min-w-0 flex-col p-6 transition hover:border-ink-300">

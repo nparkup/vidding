@@ -400,7 +400,7 @@ export default async function Home() {
       {/* 핵심 기능 — 번갈아 배치 */}
       <section className="container-x pt-28">
         <div className="text-center">
-          <h2 className="h-section">찾고, 정리해서, 알려주는<br /><Brand tail="매트릭스" /></h2>
+          <h2 className="h-section">찾고, 정리해서, 알려주는<br className="lg:hidden" /> <Brand tail="매트릭스" /></h2>
         </div>
         <div className="mt-16 space-y-20 sm:space-y-28">
           {FEATURES.map((f, i) => (
@@ -442,7 +442,7 @@ export default async function Home() {
       {/* 비교 */}
       <section className="container-x pt-28">
         <div className="text-center">
-          <h2 className="h-section">입찰정보 사이트는 많은데<br />왜 여전히 힘들까요?</h2>
+          <h2 className="h-section">입찰정보 사이트는 많은데<br className="lg:hidden" /> 왜 여전히 힘들까요?</h2>
         </div>
         {/* 데스크톱: 항목별 한 줄 비교 표, 비드매트릭스 열을 강조 */}
         <div className="relative mt-14 hidden lg:block">
@@ -568,7 +568,7 @@ export default async function Home() {
           <div className="pointer-events-none absolute -left-32 bottom-0 h-96 w-96 rounded-full bg-mint/25 blur-[120px]" />
           <div className="container-x relative grid items-center gap-6 py-16 sm:py-20 lg:grid-cols-[1.1fr_1fr]">
             <div>
-              <h2 className="text-3xl font-extrabold tracking-[-0.03em] sm:text-5xl sm:leading-[1.15]">입찰 분석!<br />오늘부터 시작해 보세요</h2>
+              <h2 className="text-3xl font-extrabold tracking-[-0.03em] sm:text-5xl sm:leading-[1.15]">입찰 분석!<br className="lg:hidden" /> 오늘부터 시작해 보세요</h2>
               <p className="mt-5 max-w-lg text-ink-300">조건을 남겨 주시면 지금 참가 가능한 공고 목록을 바로 보여드리고, 그중 입찰공고 <TrialN />건은 <Brand tail="프리비전" dark />으로 평가점수를 무료 예측해 보실 수 있습니다.</p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link href="/apply" className="btn-gold px-7 text-base">무료 체험 시작하기</Link>

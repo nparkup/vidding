@@ -12,7 +12,7 @@ export default function FinanceToolPage() {
   return (
     <>
       <PageHero
-        title={<>우리 재무비율,<br />업종 평균과 견주면.</>}
+        title={<>우리 재무비율,<br className="lg:hidden" /> 업종 평균과 견주면.</>}
         lead="적격심사 경영상태 평가는 업종 평균비율과 견줘 점수를 매깁니다. 협회가 공시한 업종별 부채비율·유동비율 평균과, 우리 회사 비율이 만점 조건을 채우는지 함께 봅니다."
       />
       <ToolTabs active="finance" />

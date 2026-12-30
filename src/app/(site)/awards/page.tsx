@@ -14,7 +14,7 @@ export default function RecentAwardsPage() {
   return (
     <>
       <PageHero
-        title={<>최근 낙찰 업체와<br />낙찰금액을 확인하세요.</>}
+        title={<>최근 낙찰 업체와<br className="lg:hidden" /> 낙찰금액을 확인하세요.</>}
         lead={<SrcLead leads={{
           g2b: "최근 한 달 동안 나라장터에서 낙찰이 확정된 공고를 매일 모았습니다. 기초금액, 낙찰금액과 낙찰률, 사정율, 참가업체 수, 개찰 순위를 한 줄에 정리했습니다.",
           apt: "최근 한 달 동안 공동주택(K-apt)에서 낙찰된 공고를 매일 모았습니다. 낙찰업체와 낙찰금액, 참가업체 수, 함께 응찰한 업체를 한 줄에 정리했습니다.",

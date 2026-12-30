@@ -6,13 +6,14 @@
 import type { Metadata } from "next";
 import { ApplyForm } from "@/components/ApplyForm";
 import { ApplyLayout } from "@/components/ApplyLayout";
+import { CONTACT_EMAIL } from "@/lib/privacy";
 
 export const metadata: Metadata = { title: "무료 체험 · 회원가입" };
 
 export default function Apply() {
   return (
     <ApplyLayout>
-      <ApplyForm email={process.env.NEXT_PUBLIC_APPLY_EMAIL || "hello@bidmatrix.kr"} />
+      <ApplyForm email={CONTACT_EMAIL} />
     </ApplyLayout>
   );
 }

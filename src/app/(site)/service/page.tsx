@@ -166,7 +166,7 @@ export default async function ServicePage() {
               공고 찾기부터 투찰금액까지,<br className="lg:hidden" /> <span className="text-gold">네 곳의 입찰을 한 곳에서.</span>
             </h1>
             <p className="mt-5 max-w-4xl text-lg leading-relaxed text-ink-300">
-              <Brand tail="매트릭스" dark />는 나라장터·공동주택·누리장터·국방전자조달 입찰공고와 낙찰 기록을 분석하는 입찰 분석 정보 서비스입니다. 참가 여부와 투찰금액을 정하는 데 필요한 숫자와 근거를 공고마다 정리해 드립니다.
+              <Brand tail="매트릭스" dark />는 나라장터·공동주택·누리장터·국방전자조달 입찰공고와 낙찰 기록을 분석하는 입찰 분석 정보 서비스입니다.<br className="hidden sm:block" /> 참가 여부와 투찰금액을 정하는 데 필요한 숫자와 근거를 공고마다 정리해 드립니다.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link href="/apply" className="btn-gold">무료 체험</Link>

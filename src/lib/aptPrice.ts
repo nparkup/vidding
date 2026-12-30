@@ -316,6 +316,19 @@ function bigrams(s: string): Map<string, number> {
   return m;
 }
 /** 두 공고명이 얼마나 비슷한지 (0~1, 바이그램 다이스 계수, 한쪽이 다른 쪽을 품으면 1) */
+/** 업무 이름 맞추기 (미화=청소 등): 직전 계약 고를 때 공고명이 겹치는지 볼 때 쓴다 */
+export const aptSameJob = (t: string) => t.replace(/미화/g, "청소").replace(/보안/g, "경비").replace(/방역/g, "소독").replace(/엘리베이터/g, "승강기");
+
+/**
+ * 같은 단지·업종 계약 목록(최근 것 먼저)에서 이 공고의 직전 계약을 고른다 (사이트 attachPriors 와 성적표가 같이 쓴다):
+ * 공고명이 비슷한(0.3 이상) 가장 최근 계약 → 없으면 공고명이 한 낱말이라도 겹치거나 '변경' 계약 → 없으면 고르지 않는다
+ * (주택관리 공고에 '외부회계감사' 같은 다른 일 계약을 직전으로 쓰지 않게, 2026-12-19)
+ */
+export function pickAptPrior<T extends { prior: { title: string } }>(newestFirst: T[], title: string): T | undefined {
+  return newestFirst.find((x) => aptTitleSim(x.prior.title, title) >= 0.3)
+    ?? newestFirst.find((x) => aptTitleSim(aptSameJob(x.prior.title), aptSameJob(title)) > 0 || /변경/.test(x.prior.title));
+}
+
 export function aptTitleSim(a: string, b: string): number {
   const x0 = aptTitleKey(a), y0 = aptTitleKey(b);
   if (!x0 || !y0) return 0.5;

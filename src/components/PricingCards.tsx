@@ -64,7 +64,7 @@ export function PricingCards() {
                 <li key={f} className="flex gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-mint" strokeWidth={3} /><span className="whitespace-pre-line">{f}</span></li>
               ))}
             </ul>
-            <Link href={`/checkout?plan=${p.id}`} className="btn-mint mt-8">정기결제 신청</Link>
+            <Link href={`/checkout?plan=${p.id}`} className="btn-mint mt-8">플랜 이용하기</Link>
           </div>
         );
       })}

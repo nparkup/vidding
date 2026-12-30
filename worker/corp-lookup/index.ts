@@ -16,7 +16,7 @@
  * 백업 (backup.ts): 매일 0시 10분 회원·결제 자료를 bidmate-backup 버킷에, 탈퇴 회원 결제 기록 5년 보존·정리.
  * 보안 (security.ts): IP별 요청 제한(RL_AUTH·RL_AI·RL_API), Claude 하루 상한, 모든 응답 보안 헤더, 관리자 2단계 인증.
  *
- * 이용권 온라인 결제 알림 (payments.ts): POST ?pg-webhook=portone (포트원 콘솔 결제알림 주소).
+ * 매월 정기결제 (subscription.ts·smartro.ts): 스마트로 카드 등록 결제창이 결과를 POST ?smartro-return=1 로 보낸다. 결제는 매일 0시 10분 cron.
  * 회원 로그인 (account.ts): ?account=동작. 가입·로그인·마이페이지·이용권 공고 예측 건수 차감·내 서류함.
  * 관리자 화면 (admin.ts): ?admin=동작. 로그인 뒤 서명 토큰으로 회원·결제·사용량·지표를 읽고 쓴다.
  * 운영 지표 (metrics.ts): 요청마다 경로·상태·처리 시간과 바깥 API 호출 수를 Durable Object Metrics에 날짜별로 더한다. ?pv= 는 페이지 조회.
@@ -39,7 +39,7 @@
  *   (src/lib/awards/relate.ts). 결과는 R2 ai-relate/v{버전}/{공고}-{후보 해시}.json
  */
 import { handleMailing } from "./mailing";
-import { chargeDueSubs } from "./subscription";
+import { chargeDueSubs, handleSmartroReturn } from "./subscription";
 import { AWARDS_CRON, PAGES_CRON, dispatchCollect, dispatchRank } from "./dispatch";
 import { lookupCompany, normalizeBizno, validBizno } from "../../src/lib/corpLookup";
 import { lookupBid } from "../../src/lib/nara/bidLookup";
@@ -64,7 +64,6 @@ import { matchRule, readIpRules } from "./ipblock";
 import { TRAP_PATH, botBlocked, floodMinute, headerSign, reportBot, syncZone, trapSprung } from "./botguard";
 import { handleAccount, handleOAuthCallback, memberOfToken, memberId, processDueWithdrawals, sweepMemberCombos, tokenOf } from "./account";
 import { purgeOAuth } from "./oauth";
-import { handlePayWebhook } from "./payments";
 import { safeError } from "../../src/lib/safeError";
 import { badQuery } from "./routes";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
@@ -110,11 +109,12 @@ interface Env {
   MEMBER_SECRET?: string;
   /** Turnstile 비밀 키 (선택, 저장소 Secrets TURNSTILE_SECRET). 있으면 가입·로그인에서 로봇 확인 (security.ts) */
   TURNSTILE_SECRET?: string;
-  /** 포트원 V2 결제 연동 (저장소 Secrets PORTONE_*). 나이스페이먼츠·KCP 는 포트원 채널로 고른다 (account.ts checkout·confirm) */
-  PORTONE_STORE_ID?: string;
-  PORTONE_CHANNEL_KEY?: string;
-  PORTONE_API_SECRET?: string;
-  PORTONE_TEST?: string;
+  /** 스마트로 정기결제(빌링) 직접 연동 (저장소 Secrets SMARTRO_*, smartro.ts). 상점 ID·상점키·SSP 몰 ID, 테스트 MID 면 SMARTRO_TEST=1 */
+  SMARTRO_MID?: string;
+  SMARTRO_MERCHANT_KEY?: string;
+  SMARTRO_SSP_MALL_ID?: string;
+  SMARTRO_TEST?: string;
+  SMARTRO_CANCEL_PWD?: string;
   /** 실시간 이용자 수 (wrangler.toml durable_objects). 없으면 ?presence 는 503 */
   /** 회원·결제 자료 백업 버킷 (wrangler.toml, bidmate-backup). 없으면 백업하지 않는다 */
   BACKUP?: BBucket;
@@ -391,14 +391,14 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       // 결제 알림·예전 메일의 수신 거부 링크는 계속 받는다. 사용자 도메인을 정하지 않은 환경(COOKIE_SITE 없음)에서는 막지 않는다
       const host = new URL(req.url).hostname;
       const sp = new URL(req.url).searchParams;
-      if (env.COOKIE_SITE && host.endsWith(".workers.dev") && !sp.has("pg-webhook") && !sp.has("mailoff")) {
+      if (env.COOKIE_SITE && host.endsWith(".workers.dev") && !sp.has("smartro-return") && !sp.has("mailoff")) {
         return json({ error: "이 주소는 더 이상 쓰지 않습니다.", code: "moved" }, 403, { "Cache-Control": "no-store" });
       }
     }
     {
       // 접속 차단 IP (ipblock.ts, 관리자 화면에서 정함). 관리자·결제 알림·메일 작업은 막지 않는다
       const q = new URL(req.url).searchParams;
-      const exempt = q.has("admin") || q.has("adminlogin") || q.has("members") || q.has("pg-webhook") || q.has("mailing") || q.has("mailoff");
+      const exempt = q.has("admin") || q.has("adminlogin") || q.has("members") || q.has("smartro-return") || q.has("mailing") || q.has("mailoff");
       if (!exempt) {
         const hit = matchRule(req.headers.get("CF-Connecting-IP") ?? "", await readIpRules(env.AWARDS).catch(() => []));
         if (hit) return json(IP_BLOCKED, 403, { "Cache-Control": "no-store" });
@@ -464,9 +464,10 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         // 간편 로그인 제공자가 돌려보내는 주소 (account.ts handleOAuthCallback). 브라우저 이동이라 Origin 이 없다
         return handleOAuthCallback(req, env);
       }
-      if (sp0.has("pg-webhook")) {
-        // 포트원 결제 알림 (payments.ts). 본문은 믿지 않고 결제 번호로 포트원에 다시 확인한다
-        return handlePayWebhook(req, env);
+      if (sp0.has("smartro-return")) {
+        // 스마트로 카드 등록 결제창이 결과를 보내는 주소 (subscription.ts). 브라우저 이동이라 Origin 이 결제창 주소다.
+        // 본문은 상점키로 빌링키를 풀고 스마트로 검증값·우리 발급 번호와 맞춰 본 뒤에만 쓴다
+        return handleSmartroReturn(req, env);
       }
       if (sp0.has("account")) {
         // 회원 로그인 (account.ts)

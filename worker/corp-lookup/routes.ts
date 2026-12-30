@@ -4,7 +4,7 @@
  * 서로 다른 동작을 볼 수 있다. 정해 둔 조합만 받고 나머지는 거절한다. 새 동작을 만들면 ROUTES 에 더한다.
  */
 const ROUTES = [
-  "account", "admin", "adminlogin", "members", "pg-webhook", "mailing", "mailoff", "aisheet", "relate", "likelycheck", "perfcheck", "reqcheck", "sheetverify",
+  "account", "admin", "adminlogin", "members", "smartro-return", "mailing", "mailoff", "aisheet", "relate", "likelycheck", "perfcheck", "reqcheck", "sheetverify",
   "awards", "awardmeta", "find", "corps", "perf", "ntce", "patents", "opening", "bidinfo", "trial", "config", "presence", "pv", "health", "ipcheck",
 ];
 /** 사업자번호(bizno)는 혼자면 기업 조회이고, 아래 동작에서는 대상 번호로 쓴다 */

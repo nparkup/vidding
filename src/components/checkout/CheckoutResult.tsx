@@ -1,20 +1,18 @@
 "use client";
 
 /**
- * 결제창에서 돌아온 화면. success: 서버가 포트원에 결제를 확인(?account=confirm) → 이용권 시작. 실패·취소면 이유를 보여 준다.
- * 새로고침하면 주소의 결제 값이 지워지므로(resetOnReload) 승인 결과는 마이페이지 이용권 구매내역에서 다시 본다.
+ * 정기결제 카드 등록 결제창에서 돌아온 화면. 결제창 결과는 중계 서버(?smartro-return)가 받아 빌링키 확인·첫 결제를 마친 뒤
+ * ?sub=done(성공) 또는 ?sub=new|card&code=&message=(실패)로 이 화면에 보낸다. 성공이면 서버에서 정기결제 상태를 다시 읽어 보여 준다.
+ * 새로고침하면 주소 값이 지워지므로(resetOnReload) 결과는 마이페이지 이용권 구매내역에서 다시 본다.
  */
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { accountCall, refreshAccount, useAccount, type SubInfo } from "@/lib/account";
-import { dot, type ConfirmedOrder } from "@/lib/checkout";
+import { dot } from "@/lib/checkout";
 import { planName } from "@/lib/plans";
-
-const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 
 export function CheckoutSuccess() {
   const acc = useAccount();
-  const [order, setOrder] = useState<ConfirmedOrder | null>(null);
   const [err, setErr] = useState("");
   const [none, setNone] = useState(false);
   const [sub, setSub] = useState<SubInfo | null | undefined>(undefined);
@@ -24,23 +22,11 @@ export function CheckoutSuccess() {
   useEffect(() => {
     if (!inside || sent.current) return;
     const q = new URLSearchParams(window.location.search);
-    // 매월 정기결제: PC는 신청 화면이 끝낸 뒤 ?sub=done, 휴대폰은 카드 등록창이 ?sub=new|card&billingKey= 로 돌려보낸다
-    if (q.has("sub")) {
-      if (q.get("code")) { setErr(q.get("message") || "카드 등록을 마치지 못했습니다. 금액은 청구되지 않았습니다."); return; }
-      sent.current = true;
-      const key = q.get("billingKey");
-      (key ? accountCall<{ sub: SubInfo | null }>("sub", { billingKey: key }) : accountCall<{ sub: SubInfo | null }>("sub"))
-        .then((j) => { setSub(j.sub ?? null); refreshAccount(); })
-        .catch((e: Error) => setErr(e.message));
-      return;
-    }
-    const paymentId = q.get("paymentId");
-    if (!paymentId) { setNone(true); return; }
-    // 휴대폰 결제창이 실패·취소로 돌려보낸 경우
-    if (q.get("code")) { setErr(q.get("message") || "결제가 완료되지 않았습니다."); return; }
+    if (!q.has("sub")) { setNone(true); return; }
+    if (q.get("code")) { setErr(q.get("message") || "카드 등록을 마치지 못했습니다. 금액은 청구되지 않았습니다."); return; }
     sent.current = true;
-    accountCall<{ order: ConfirmedOrder }>("confirm", { paymentId })
-      .then((j) => { setOrder(j.order); refreshAccount(); })
+    accountCall<{ sub: SubInfo | null }>("sub")
+      .then((j) => { setSub(j.sub ?? null); refreshAccount(); })
       .catch((e: Error) => setErr(e.message));
   }, [inside]);
 
@@ -95,27 +81,10 @@ export function CheckoutSuccess() {
       </Box>
     );
   }
-  if (!order) {
-    return (
-      <Box title="결제를 승인하고 있습니다">
-        <p>잠시만 기다려 주세요. 이 화면을 닫거나 새로고침하지 마세요.</p>
-        <div className="mt-5 h-2 overflow-hidden rounded-full bg-ink-100"><div className="h-full w-1/3 animate-pulse rounded-full bg-mint" /></div>
-      </Box>
-    );
-  }
   return (
-    <Box title={`${planName(order.plan)} 이용권이 시작되었습니다`} tone="good">
-      <dl className="mt-1 space-y-2">
-        <Row k="이용 기간" v={`${dot(order.start)} ~ ${dot(order.end)}`} />
-        <Row k="결제 금액" v={`${won(order.amount)} (VAT 포함)`} />
-        {order.method && <Row k="결제 수단" v={order.method} />}
-        <Row k="주문 번호" v={order.orderId} />
-      </dl>
-      <Actions>
-        <Link href="/premium" className="btn-mint">입찰점수 예측 시작</Link>
-        <Link href="/account/purchases" className="btn-ghost">이용권 구매내역</Link>
-        {order.receipt && /^https:\/\//.test(order.receipt) && <a href={order.receipt} target="_blank" rel="noreferrer" className="btn-ghost">영수증 보기</a>}
-      </Actions>
+    <Box title="정기결제를 확인하고 있습니다">
+      <p>잠시만 기다려 주세요. 이 화면을 닫거나 새로고침하지 마세요.</p>
+      <div className="mt-5 h-2 overflow-hidden rounded-full bg-ink-100"><div className="h-full w-1/3 animate-pulse rounded-full bg-mint" /></div>
     </Box>
   );
 }
@@ -126,7 +95,7 @@ export function CheckoutFail() {
     const q = new URLSearchParams(window.location.search);
     setWhy({ code: q.get("code") ?? "", message: q.get("message") ?? "" });
   }, []);
-  const cancel = why?.code === "PAY_PROCESS_CANCELED" || why?.code === "USER_CANCEL";
+  const cancel = !why?.code || why.code === "USER_CANCEL";
   return (
     <Box title={cancel ? "결제를 취소했습니다" : "결제가 완료되지 않았습니다"} tone={cancel ? undefined : "bad"}>
       <p>{cancel ? "결제창을 닫아 결제가 진행되지 않았습니다. 금액은 청구되지 않았습니다." : why?.message || "결제 중 문제가 생겼습니다. 금액은 청구되지 않았습니다."}</p>

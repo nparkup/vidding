@@ -1,11 +1,11 @@
 /**
- * 이용권 매월 정기결제(자동결제) — 포트원 V2 빌링키 (사용자 결정 2026-12-30: 요금제는 매월 정기결제).
- * account.ts(?account=sub·sub-start·sub-card·sub-cancel·sub-resume·sub-plan), index.ts 매일 예약 작업(chargeDueSubs), mailing.ts(?mailing=billing) 가 쓴다.
+ * 이용권 매월 정기결제(자동결제) — 스마트로 빌링 직접 연동 (smartro.ts) (사용자 결정 2026-12-30: 요금제는 매월 정기결제, PG는 스마트로만).
+ * account.ts(?account=sub·sub-start·sub-cancel·sub-resume·sub-plan), index.ts(?smartro-return, 매일 예약 작업 chargeDueSubs), mailing.ts(?mailing=billing) 가 쓴다.
  *
  * 흐름
- * 1. 구매 화면에서 이용권을 고르고 정기결제에 동의 → sub-start 가 발급 번호(issueId)를 만들어 둔다
- * 2. 포트원 카드 등록창(requestIssueBillingKey, 대행사 채널은 포트원 콘솔에서 고른다. 스마트로는 카드만, 발급 번호·고객 ID 필수)
- * 3. 등록이 끝나면 sub(POST) 에 빌링키를 보낸다. 서버는 포트원 빌링키 조회로 '발급됨'·같은 상점·같은 회원·같은 발급 번호를 확인한 뒤에만 쓴다
+ * 1. 구매 화면에서 이용권을 고르고 정기결제에 동의 → sub-start 가 발급 번호(Moid)를 만들고 스마트로 결제창 폼 값을 준다
+ * 2. 스마트로 카드 등록 결제창(SmartroPAY 스크립트)에서 카드 등록
+ * 3. 결제창이 결과를 이 서버 ?smartro-return 으로 POST 한다. 상점키로 빌링키를 풀고 스마트로 검증값·발급 번호·회원 ID 가 맞을 때만 쓴다
  * 4. 이용 중인 이용권이 없으면 바로 첫 달을 청구하고, 있으면(예전 한 달 구매·관리자 지정) 그 이용권이 끝난 다음 날 첫 청구
  * 5. 매일 0시 10분(한국) 예약 작업이 결제일이 된 회원을 청구한다. 실패하면 다음 날·그다음 날 다시 시도(모두 3번), 그래도 안 되면 정기결제를 끝낸다
  *    결제가 안 된 동안 이용권은 결제일 전날로 끝나 무료 체험으로 돌아가고, 카드를 바꾸면 바로 다시 청구한다
@@ -15,14 +15,17 @@
  * 이용 기간: 첫 결제일(anchor) 날짜 기준 한 달씩. n번째 결제 → anchor + n달 ~ anchor + n+1달 전날. billing.start 는 anchor 로 두어
  * 한 달 건수가 새로 시작하는 날짜(usagePeriod)가 결제일과 같다.
  *
- * R2: subs/{회원 ID}.json (암호화 경로, sealed.ts). 결제 한 번마다 orders/{결제 번호}.json(kind: sub)·orders-m/ 색인도 남겨 웹훅·구매내역과 맞춘다.
+ * R2: subs/{회원 ID}.json (암호화 경로, sealed.ts), subs-issue/{발급 번호}.json(결제창 결과 → 회원, 1시간). 결제 한 번마다 orders/{결제 번호}.json(kind: sub)·orders-m/ 색인.
+ * 결제 결과를 모르는 청구(통신 오류)는 orders 상태 unknown, 정기결제 paying 이 남아 다시 청구하지 않는다 — 스마트로 관리자에서 확인 후 처리
  */
 import { kstToday, nextDay, passLastDay, type BillingLike } from "../../src/lib/usagePeriod";
 import { isBuyPlan, monthsLater, passEnd, type BuyPlanId } from "../../src/lib/purchase";
 import { planName } from "../../src/lib/plans";
 import { readSiteConfig, type AdminBucket } from "./admin";
 import { clearTry, takeTry } from "./security";
-import type { PayEnv } from "./payments";
+import { deleteBill, issueForm, payBill, readIssueResult, smartroReady, type SmartroEnv } from "./smartro";
+
+export type SubEnv = SmartroEnv;
 
 type O = Record<string, unknown>;
 const readJson = async <T = O>(bucket: AdminBucket, key: string): Promise<T | null> => {
@@ -81,81 +84,91 @@ export const subView = (s: Sub | null) => s && s.status !== "ended" && s.billing
   ? { status: s.status, plan: s.plan, nextPlan: s.nextPlan ?? null, nextPay: s.nextPay ?? "", card: s.card ?? "", fails: s.fails ?? 0, lastError: s.status === "past_due" ? s.lastError ?? "" : "", canceledAt: s.canceledAt ?? "" }
   : null;
 
-/** 포트원 고객 ID: 영문·숫자 20자 안 (스마트로 조건). 회원 ID '사업자번호-8자리'에서 '-'만 뺀다 */
+/** 스마트로 MallUserId: 영문·숫자 20자 안. 회원 ID '사업자번호-8자리'에서 '-'만 뺀다 */
 export const customerIdOf = (mid: string) => mid.replace(/[^0-9a-zA-Z]/g, "").slice(0, 20);
 
-async function portone(env: PayEnv, path: string, init?: RequestInit): Promise<{ ok: boolean; status: number; body: O }> {
-  const r = await fetch(`https://api.portone.io${path}`, { ...init, headers: { Authorization: `PortOne ${env.PORTONE_API_SECRET}`, "Content-Type": "application/json", ...(init?.headers ?? {}) } });
-  return { ok: r.ok, status: r.status, body: (await r.json().catch(() => ({}))) as O };
-}
-
-async function deleteKey(env: PayEnv, key?: string) {
-  if (!key) return;
-  await portone(env, `/billing-keys/${encodeURIComponent(key)}`, { method: "DELETE" }).catch(() => undefined);
-}
-
-/** 카드 이름 (예: 신한카드 **** 1234) — 포트원 빌링키 조회의 카드 정보에서 */
-function cardName(info: O): string {
-  const methods = Array.isArray(info.methods) ? (info.methods as O[]) : [];
-  const c = (methods.find((m) => m.card)?.card ?? {}) as O;
-  const name = String(c.name ?? c.issuer ?? c.publisher ?? "").replace(/[<>]/g, "").slice(0, 20);
-  const num = String(c.number ?? "").replace(/[^0-9*]/g, "");
-  const last = num.slice(-4);
-  return `${name || "카드"}${/^\d{4}$/.test(last) ? ` 끝자리 ${last}` : ""}`.slice(0, 40);
-}
-
 interface Member { id?: string; bizno?: string; name?: string; email?: string; phone?: string; company?: string; status?: string; withdraw?: unknown; auth?: { email?: string } }
+const emailOf = (m: Member) => String(m.auth?.email || m.email || "");
 
-const customerOf = (mid: string, m: Member) => ({
-  id: customerIdOf(mid),
-  ...(m.name ? { name: { full: String(m.name).slice(0, 20) } } : {}),
-  ...(m.phone ? { phoneNumber: String(m.phone).replace(/[^0-9]/g, "").slice(0, 13) } : {}),
-  ...((m.auth?.email || m.email) ? { email: String(m.auth?.email || m.email).slice(0, 100) } : {}),
-});
-
-/** sub-start: 카드 등록창에 넘길 값. mode card = 카드만 바꾸기 */
-export async function startIssue(bucket: AdminBucket, env: PayEnv, mid: string, m: Member, plan: BuyPlanId, mode: "new" | "card") {
-  const prev = (await readSub(bucket, mid)) ?? { mid, plan, status: "ended" as SubStatus };
-  const id = `bk${Date.now().toString(36)}${rand(6)}`;
-  await saveSub(bucket, { ...prev, issue: { id, plan, at: nowIso(), mode } });
-  return {
-    storeId: env.PORTONE_STORE_ID, channelKey: env.PORTONE_CHANNEL_KEY, issueId: id,
-    issueName: `비드매트릭스 ${planName(plan)} 이용권 정기결제`,
-    customer: { customerId: customerIdOf(mid), ...(m.name ? { fullName: String(m.name).slice(0, 20) } : {}), ...(m.phone ? { phoneNumber: String(m.phone).replace(/[^0-9]/g, "").slice(0, 13) } : {}), ...((m.auth?.email || m.email) ? { email: String(m.auth?.email || m.email).slice(0, 100) } : {}) },
-  };
-}
-
-export interface SubResult { ok: boolean; error?: string; code?: string; sub?: ReturnType<typeof subView>; charged?: { amount: number; start: string; end: string; paymentId: string; method: string } }
+const issueKey = (moid: string) => `subs-issue/${moid}.json`;
+export const ISSUE_ID = /^bk[0-9a-z]{8,36}$/;
 
 /**
- * sub(POST): 카드 등록창이 돌려준 빌링키를 확인해 정기결제를 시작(또는 카드 교체)한다. 회원마다 한 번에 하나씩(잠금)
+ * sub-start: 스마트로 카드 등록(빌링키 발급) 결제창 폼 값. mode card = 카드만 바꾸기.
+ * returnUrl = 이 중계 서버 ?smartro-return (결제창이 결과를 POST), siteUrl = 결과를 보여 줄 사이트 주소
  */
-export async function finishIssue(bucket: AdminBucket, env: PayEnv, mid: string, m: Member, billingKey: string): Promise<SubResult> {
+export async function startIssue(bucket: AdminBucket, env: SubEnv, mid: string, m: Member, plan: BuyPlanId, mode: "new" | "card", returnUrl: string, siteUrl: string) {
+  const prev = (await readSub(bucket, mid)) ?? { mid, plan, status: "ended" as SubStatus };
+  const id = `bk${Date.now().toString(36)}${rand(8)}`; // 영문·숫자 40자 안 (특수문자 불가)
+  await saveSub(bucket, { ...prev, issue: { id, plan, at: nowIso(), mode } });
+  await putJson(bucket, issueKey(id), { mid, at: nowIso(), site: siteUrl });
+  const form = await issueForm(env, {
+    moid: id, mallUserId: customerIdOf(mid), returnUrl, stopUrl: `${siteUrl}${mode === "card" ? "/account/purchases" : "/checkout"}`,
+    goodsName: `${planName(plan)} 이용권 정기결제`, buyerName: m.name ? String(m.name) : undefined, buyerTel: m.phone ? String(m.phone) : undefined,
+  });
+  return { ...form, issueId: id };
+}
+
+export interface SubResult { ok: boolean; error?: string; code?: string; sub?: ReturnType<typeof subView>; charged?: { amount: number; start: string; end: string; paymentId: string; method: string }; mode?: "new" | "card" }
+
+/**
+ * 스마트로 결제창이 ReturnUrl(?smartro-return)로 POST 한 발급 결과를 처리하고, 사이트 결과 화면으로 돌려보낸다.
+ * 브라우저 값만으로는 아무것도 켜지 않는다: 상점키로 빌링키를 풀고 스마트로 검증값을 맞춘 뒤, 우리가 만든 발급 번호(Moid)·회원 ID 와 맞는지 본다
+ */
+export async function handleSmartroReturn(req: Request, env: SubEnv & { AWARDS?: AdminBucket; SITE_URL?: string }): Promise<Response> {
+  const fallback = (env.SITE_URL ?? "https://bidmatrix.co.kr").replace(/\/$/, "");
+  const go = (site: string, path: string) => new Response(null, { status: 303, headers: { Location: `${site}${path}`, "Cache-Control": "no-store" } });
+  const fail = (site: string, msg: string, mode?: string) => go(site, `/checkout/success?sub=${mode === "card" ? "card" : "new"}&code=FAIL&message=${encodeURIComponent(msg.slice(0, 120))}`);
+  if (req.method !== "POST" || !env.AWARDS || !smartroReady(env)) return go(fallback, "/checkout");
+  const bucket = env.AWARDS;
+  const f: Record<string, string> = {};
+  try {
+    const ct = req.headers.get("Content-Type") ?? "";
+    if (ct.includes("json")) Object.assign(f, await req.json());
+    else for (const [k, v] of (await req.formData()).entries()) if (typeof v === "string") f[k] = v;
+  } catch { return fail(fallback, "카드 등록 결과를 읽지 못했습니다. 금액은 청구되지 않았습니다."); }
+  if (f.RtnUrlEncUse === "Y") for (const k of Object.keys(f)) { try { f[k] = decodeURIComponent(f[k]); } catch { /* 그대로 */ } }
+  const moid = String(f.Moid ?? "");
+  const idx = ISSUE_ID.test(moid) ? await readJson<{ mid: string; at: string; site?: string }>(bucket, issueKey(moid)) : null;
+  const site = (idx?.site && /^https:\/\//.test(idx.site) ? idx.site : fallback).replace(/\/$/, "");
+  if (!idx) return fail(site, "카드 등록 요청을 찾지 못했습니다. 처음부터 다시 진행해 주세요.");
+  await bucket.delete(issueKey(moid)).catch(() => undefined);
+  const r = await readIssueResult(env, f);
+  const sub = await readSub(bucket, idx.mid);
+  const mode = sub?.issue?.mode;
+  if (!r.ok) return fail(site, r.code !== "3001" && r.msg ? `카드 등록이 되지 않았습니다: ${r.msg}` : `카드 등록 결과를 확인하지 못했습니다 (${r.why}). 금액은 청구되지 않았습니다.`, mode);
+  if (!sub?.issue || sub.issue.id !== moid || r.mallUserId !== customerIdOf(idx.mid)) {
+    await deleteBill(env, r.billKey, r.mallUserId).catch(() => false);
+    return fail(site, "카드 등록 요청과 결과가 맞지 않습니다. 처음부터 다시 진행해 주세요.", mode);
+  }
+  const done = await finishIssue(bucket, env, idx.mid, r.billKey!, r.card ?? "");
+  if (!done.ok) return fail(site, done.error ?? "정기결제를 시작하지 못했습니다.", done.mode ?? mode);
+  return go(site, done.mode === "card" ? "/account/purchases?card=done" : "/checkout/success?sub=done");
+}
+
+/**
+ * 확인된 빌링키로 정기결제를 시작(첫 달 결제)하거나 카드를 바꾼다. 회원마다 한 번에 하나씩(잠금)
+ */
+export async function finishIssue(bucket: AdminBucket, env: SubEnv, mid: string, billingKey: string, card: string): Promise<SubResult> {
   const lock = `sub:${mid}`;
   if (env.METRICS && !(await takeTry(env.METRICS, bucket, lock, 1, 120_000))) return { ok: false, error: "결제를 처리하고 있습니다. 잠시 뒤 마이페이지에서 확인해 주세요.", code: "busy" };
   try {
     const sub = await readSub(bucket, mid);
     const issue = sub?.issue;
-    if (!sub || !issue || Date.now() - Date.parse(issue.at) > ISSUE_TTL_MS) { await deleteKey(env, billingKey); return { ok: false, error: "카드 등록 시간이 지났습니다. 처음부터 다시 진행해 주세요.", code: "expired" }; }
-    // 브라우저가 보낸 빌링키를 그대로 믿지 않는다: 포트원에 발급됨·이 상점·이 회원·이번 발급 번호인지 확인한다
-    const r = await portone(env, `/billing-keys/${encodeURIComponent(billingKey)}`);
-    const info = r.body;
-    const custId = String(((info.customer ?? {}) as O).id ?? "");
-    const why = !r.ok ? `조회 ${r.status}` : info.status !== "ISSUED" ? "발급되지 않은 빌링키" : info.storeId && info.storeId !== env.PORTONE_STORE_ID ? "다른 상점" : custId && custId !== customerIdOf(mid) ? "다른 회원" : info.issueId && info.issueId !== issue.id ? "다른 발급 번호" : "";
-    if (why) return { ok: false, error: `카드 등록을 확인하지 못했습니다 (${why}). 다시 시도해 주세요.`, code: "bad-key" };
-    const card = cardName(info);
+    const mallUserId = customerIdOf(mid);
+    if (!sub || !issue || Date.now() - Date.parse(issue.at) > ISSUE_TTL_MS) { await deleteBill(env, billingKey, mallUserId); return { ok: false, error: "카드 등록 시간이 지났습니다. 처음부터 다시 진행해 주세요.", code: "expired" }; }
     const old = sub.billingKey && sub.billingKey !== billingKey && sub.status !== "ended" ? sub.billingKey : "";
 
     // 카드만 바꾸기: 결제가 밀려 있으면 바로 청구한다
     if (issue.mode === "card" && sub.status !== "ended" && sub.billingKey) {
       const next: Sub = { ...sub, billingKey, card, issue: undefined };
       await saveSub(bucket, next);
-      await deleteKey(env, old);
+      if (old) await deleteBill(env, old, mallUserId);
       if (next.status === "past_due") {
         const c = await chargeSub(bucket, env, next, { restart: true });
-        return { ok: c.ok, error: c.error, sub: subView(await readSub(bucket, mid)), charged: c.charged };
+        return { ok: c.ok, error: c.error, sub: subView(await readSub(bucket, mid)), charged: c.charged, mode: "card" };
       }
-      return { ok: true, sub: subView(next) };
+      return { ok: true, sub: subView(next), mode: "card" };
     }
 
     // 새 정기결제
@@ -163,25 +176,27 @@ export async function finishIssue(bucket: AdminBucket, env: PayEnv, mid: string,
     const billing = await readJson<BillingLike & O>(bucket, `billing/${mid}.json`);
     const last = passLastDay(billing, today);
     const fresh: Sub = { mid, plan: issue.plan, status: "active", billingKey, card, startedAt: nowIso(), fails: 0 };
+    if (old) await deleteBill(env, old, mallUserId);
     if (last && last >= today) {
       // 이용 중인 이용권이 끝난 다음 날 첫 청구 (같은 기간을 두 번 결제하지 않게)
       const first = nextDay(last);
       const s2: Sub = { ...fresh, anchor: first, cycle: 0, nextPay: first };
       await saveSub(bucket, s2);
-      await deleteKey(env, old);
-      return { ok: true, sub: subView(s2) };
+      return { ok: true, sub: subView(s2), mode: "new" };
     }
     const s1: Sub = { ...fresh, anchor: today, cycle: 0, nextPay: today };
     await saveSub(bucket, s1);
-    await deleteKey(env, old);
     const c = await chargeSub(bucket, env, s1, { first: true });
     if (!c.ok) {
-      // 첫 결제가 안 되면 정기결제를 시작하지 않는다 (빌링키도 지운다)
-      await saveSub(bucket, { ...s1, status: "ended", billingKey: undefined, endedAt: nowIso(), endReason: `첫 결제 실패: ${c.error ?? ""}`.slice(0, 120) });
-      await deleteKey(env, billingKey);
-      return { ok: false, error: c.error ? `첫 결제가 승인되지 않았습니다: ${c.error}` : "첫 결제가 승인되지 않았습니다.", code: "charge-failed" };
+      // 첫 결제가 안 되면 정기결제를 시작하지 않는다 (빌링키도 지운다). 결과를 모르는 결제는 빌링키를 남겨 확인한다
+      const latest = (await readSub(bucket, mid)) ?? s1;
+      if (!latest.paying) {
+        await saveSub(bucket, { ...latest, status: "ended", billingKey: undefined, endedAt: nowIso(), endReason: `첫 결제 실패: ${c.error ?? ""}`.slice(0, 120) });
+        await deleteBill(env, billingKey, mallUserId);
+      }
+      return { ok: false, error: c.error ? `첫 결제가 승인되지 않았습니다: ${c.error}` : "첫 결제가 승인되지 않았습니다.", code: "charge-failed", mode: "new" };
     }
-    return { ok: true, sub: subView(await readSub(bucket, mid)), charged: c.charged };
+    return { ok: true, sub: subView(await readSub(bucket, mid)), charged: c.charged, mode: "new" };
   } finally {
     if (env.METRICS) await clearTry(env.METRICS, bucket, lock).catch(() => undefined);
   }
@@ -190,10 +205,12 @@ export async function finishIssue(bucket: AdminBucket, env: PayEnv, mid: string,
 /**
  * 결제일이 된 정기결제 한 건 청구. 성공하면 이용권을 다음 한 달로 늘리고 다음 결제일을 정한다.
  * restart: 결제가 밀린 뒤 카드를 바꿔 다시 청구 — 오늘부터 새 기간(anchor 를 오늘로)
+ * 통신 오류로 결과를 모르면 결제 번호를 paying 에 남기고 더 청구하지 않는다(두 번 청구 방지). 운영자가 스마트로 관리자에서 확인한 뒤 처리한다
  */
-export async function chargeSub(bucket: AdminBucket, env: PayEnv, sub: Sub, opt: { first?: boolean; restart?: boolean } = {}): Promise<{ ok: boolean; error?: string; charged?: SubResult["charged"] }> {
+export async function chargeSub(bucket: AdminBucket, env: SubEnv, sub: Sub, opt: { first?: boolean; restart?: boolean } = {}): Promise<{ ok: boolean; error?: string; charged?: SubResult["charged"] }> {
   const mid = sub.mid;
   if (!sub.billingKey) return { ok: false, error: "등록된 카드가 없습니다." };
+  if (sub.paying) return { ok: false, error: "앞선 결제 결과를 확인하고 있습니다." };
   const member = await readJson<Member>(bucket, `members/${mid}.json`);
   if (!member || member.withdraw || member.status === "suspended") {
     await endSub(bucket, env, sub, !member ? "탈퇴" : member.withdraw ? "탈퇴 예약" : "이용 정지");
@@ -207,67 +224,54 @@ export async function chargeSub(bucket: AdminBucket, env: PayEnv, sub: Sub, opt:
   const cycle = opt.restart ? 0 : sub.cycle ?? 0;
   const start = monthsLater(anchor, cycle);
   const end = passEnd(anchor, cycle + 1);
+  const paymentId = `bs${Date.now().toString(36)}${rand(8)}`; // 주문번호: 영문·숫자 40자 안
+  const orderName = `${planName(plan)} 이용권 1개월`;
+  const orderKey = `orders/${paymentId}.json`;
+  const order = { orderId: paymentId, kind: "sub", mid, bizno: String(member.bizno ?? ""), plan, amount, orderName, createdAt: nowIso() };
+  await saveSub(bucket, { ...sub, paying: paymentId, lastTry: nowIso() });
+  await putJson(bucket, orderKey, { ...order, status: "confirming", at: nowIso() });
+  await bucket.put(`orders-m/${mid}/${paymentId}`, "", {});
+  const r = await payBill(env, { billKey: sub.billingKey, moid: paymentId, amt: amount, goodsName: orderName, mallUserId: customerIdOf(mid), buyerName: String(member.name ?? ""), buyerTel: String(member.phone ?? ""), buyerEmail: emailOf(member) });
 
-  // 지난 작업이 청구 중에 끊겼으면 그 결제부터 확인한다 (두 번 청구하지 않게)
-  let paymentId = "";
-  let paid: O | null = null;
-  if (sub.paying) {
-    const p = await portone(env, `/payments/${encodeURIComponent(sub.paying)}`);
-    if (p.ok && p.body.status === "PAID") { paymentId = sub.paying; paid = p.body; }
+  if (r.unknown) {
+    await putJson(bucket, orderKey, { ...order, status: "unknown", last: r.msg, at: nowIso() });
+    console.log(`정기결제 결과 확인 필요: ${paymentId}`);
+    return { ok: false, error: "결제 결과를 확인하지 못했습니다. 확인 후 안내드리겠습니다." };
   }
-  if (!paid) {
-    paymentId = `bs${Date.now().toString(36)}${rand(6)}`; // 영문·숫자 40자 안 (스마트로 조건)
-    const orderName = `${planName(plan)} 이용권 1개월`;
-    await saveSub(bucket, { ...sub, paying: paymentId, lastTry: nowIso() });
-    await putJson(bucket, `orders/${paymentId}.json`, { orderId: paymentId, kind: "sub", mid, bizno: String(member.bizno ?? ""), plan, amount, orderName, status: "confirming", createdAt: nowIso(), at: nowIso() });
-    await bucket.put(`orders-m/${mid}/${paymentId}`, "", {});
-    const r = await portone(env, `/payments/${encodeURIComponent(paymentId)}/billing-key`, {
-      method: "POST",
-      body: JSON.stringify({ storeId: env.PORTONE_STORE_ID, billingKey: sub.billingKey, orderName, customer: customerOf(mid, member), amount: { total: amount }, currency: "KRW" }),
-    });
-    const p = r.ok ? await portone(env, `/payments/${encodeURIComponent(paymentId)}`) : null;
-    if (!p?.ok || p.body.status !== "PAID" || Number(((p.body.amount ?? {}) as O).total) !== amount) {
-      const msg = String(((r.body as O).message ?? (p?.body as O | undefined)?.status ?? "카드 승인 거절")).replace(/[<>]/g, "").slice(0, 100);
-      await putJson(bucket, `orders/${paymentId}.json`, { orderId: paymentId, kind: "sub", mid, plan, amount, orderName, status: "failed", last: msg, createdAt: nowIso(), at: nowIso() });
-      const fails = (sub.fails ?? 0) + 1;
-      if (!opt.first) {
-        // 실패: 이용권은 결제일 전날로 끝나 있다(무료 체험). 세 번째 실패면 정기결제를 끝낸다
-        if (fails >= SUB_TRIES && !opt.restart) await endSub(bucket, env, { ...sub, paying: undefined, fails, lastError: msg }, `결제 ${SUB_TRIES}번 실패`);
-        else await saveSub(bucket, { ...sub, status: "past_due", paying: undefined, fails, lastTry: nowIso(), lastError: msg });
-      }
-      return { ok: false, error: msg };
-    }
-    paid = p.body;
+  if (!r.ok) {
+    await putJson(bucket, orderKey, { ...order, status: "failed", last: r.msg, at: nowIso() });
+    const fails = (sub.fails ?? 0) + 1;
+    if (opt.first) await saveSub(bucket, { ...sub, paying: undefined, lastError: r.msg });
+    // 실패: 이용권은 결제일 전날로 끝나 있다(무료 체험). 세 번째 실패면 정기결제를 끝낸다
+    else if (fails >= SUB_TRIES && !opt.restart) await endSub(bucket, env, { ...sub, paying: undefined, fails, lastError: r.msg }, `결제 ${SUB_TRIES}번 실패`);
+    else await saveSub(bucket, { ...sub, status: "past_due", paying: undefined, fails, lastTry: nowIso(), lastError: r.msg });
+    return { ok: false, error: r.msg };
   }
 
   // 결제 완료: 이용권을 늘리고 결제 내역에 적는다
-  const total = Number(((paid.amount ?? {}) as O).total);
-  const mt = String(((paid.method ?? {}) as O).type ?? "");
-  const method = `${/Card/i.test(mt) ? "카드" : "정기결제"} 자동결제${sub.card ? ` (${sub.card})` : ""}`.slice(0, 40);
+  const method = `카드 자동결제${sub.card ? ` (${sub.card})` : ""}`.slice(0, 40);
   const bkey = `billing/${mid}.json`;
   const billing = (await readJson<O>(bucket, bkey)) ?? {};
   const pays = Array.isArray(billing.payments) ? (billing.payments as O[]) : [];
-  const txId = String(paid.transactionId ?? paid.pgTxId ?? "");
   if (!pays.some((x) => x.id === paymentId)) {
-    const pay = { id: paymentId, date: today, kind: "pay", amount: total, method, memo: `${planName(plan)} 정기결제 ${start}~${end} · ${paymentId}${txId ? ` · 거래 ${txId}` : ""}`.slice(0, 200) };
+    const pay = { id: paymentId, date: today, kind: "pay", amount, method, memo: `${planName(plan)} 정기결제 ${start}~${end} · ${paymentId} · 거래 ${r.tid ?? ""} · 승인 ${r.authCode ?? ""}`.slice(0, 200) };
     await putJson(bucket, bkey, { ...billing, plan, status: "active", start: anchor, end, auto: true, memo: typeof billing.memo === "string" ? billing.memo : "", payments: [...pays, pay], updatedAt: nowIso() });
   }
-  const receipt = typeof paid.receiptUrl === "string" && /^https:\/\//.test(paid.receiptUrl) ? paid.receiptUrl : "";
-  await putJson(bucket, `orders/${paymentId}.json`, { orderId: paymentId, kind: "sub", mid, plan, amount: total, orderName: `${planName(plan)} 이용권 1개월`, status: "done", method, txId, receipt, approvedAt: String(paid.paidAt ?? nowIso()), start, end, mode: "sub", createdAt: nowIso(), at: nowIso() });
+  await putJson(bucket, orderKey, { ...order, status: "done", method, txId: r.tid, authCode: r.authCode, approvedAt: r.authDate, start, end, mode: "sub", at: nowIso() });
   const latest = (await readSub(bucket, mid)) ?? sub;
   const nextPay = monthsLater(anchor, cycle + 1);
   await saveSub(bucket, { ...latest, billingKey: latest.billingKey ?? sub.billingKey, plan, nextPlan: undefined, status: latest.status === "canceled" ? "canceled" : "active", anchor, cycle: cycle + 1, nextPay, fails: 0, paying: undefined, lastError: undefined });
-  return { ok: true, charged: { amount: total, start, end, paymentId, method } };
+  return { ok: true, charged: { amount, start, end, paymentId, method } };
 }
 
 /** 정기결제 끝내기: 빌링키를 지우고 상태만 남긴다 */
-export async function endSub(bucket: AdminBucket, env: PayEnv, sub: Sub, reason: string) {
-  await deleteKey(env, sub.billingKey);
+export async function endSub(bucket: AdminBucket, env: SubEnv, sub: Sub, reason: string) {
+  await deleteBill(env, sub.billingKey, customerIdOf(sub.mid)).catch(() => false);
   await saveSub(bucket, { ...sub, status: "ended", billingKey: undefined, paying: undefined, endedAt: nowIso(), endReason: reason.slice(0, 120) });
 }
 
 /** 회원 해지 (다음 결제부터 멈춤). 탈퇴할 때도 부른다 */
-export async function cancelSub(bucket: AdminBucket, env: PayEnv, mid: string, now = false): Promise<Sub | null> {
+export async function cancelSub(bucket: AdminBucket, env: SubEnv, mid: string, now = false): Promise<Sub | null> {
   const sub = await readSub(bucket, mid);
   if (!sub || sub.status === "ended") return sub;
   // 결제가 밀린 상태에서 해지하면 더 청구할 일이 없으니 바로 끝낸다
@@ -299,9 +303,9 @@ export async function setNextPlan(bucket: AdminBucket, mid: string, plan: BuyPla
  * 매일 0시 10분(한국) 예약 작업: 결제일이 된 정기결제 청구, 해지한 정기결제 끝내기.
  * 결제가 밀린(past_due) 건은 하루에 한 번 다시 시도한다
  */
-export async function chargeDueSubs(bucket: AdminBucket, env: PayEnv): Promise<{ charged: number; failed: number; ended: number }> {
+export async function chargeDueSubs(bucket: AdminBucket, env: SubEnv): Promise<{ charged: number; failed: number; ended: number }> {
   const out = { charged: 0, failed: 0, ended: 0 };
-  if (!env.PORTONE_API_SECRET) return out;
+  if (!smartroReady(env)) return out;
   const today = kstToday();
   let cursor: string | undefined;
   const keys: string[] = [];
@@ -312,7 +316,7 @@ export async function chargeDueSubs(bucket: AdminBucket, env: PayEnv): Promise<{
   } while (cursor);
   for (const k of keys) {
     const sub = await readJson<Sub>(bucket, k).catch(() => null);
-    if (!sub || sub.status === "ended" || !sub.nextPay || sub.nextPay > today) continue;
+    if (!sub || sub.status === "ended" || !sub.nextPay || sub.nextPay > today || sub.paying) continue;
     if (sub.status === "canceled") { await endSub(bucket, env, sub, "회원 해지"); out.ended++; continue; }
     // 같은 날 이미 시도했으면 넘어간다 (예약 작업이 두 번 돌아도 하루 한 번)
     if (sub.status === "past_due" && sub.lastTry && kstToday(Date.parse(sub.lastTry)) === today) continue;

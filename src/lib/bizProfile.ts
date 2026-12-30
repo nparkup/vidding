@@ -15,7 +15,7 @@ export interface BizProfile {
   years: number | null;
   employees: number | null;
   techStaff: number | null;
-  /** 직접 추가 실적 (억원, 입력한 글자 그대로) */
+  /** 추가 실적 (억원, 입력한 글자 그대로) */
   perfEok: string;
   creditGrade: string | null;
   smallFirm: boolean | null;

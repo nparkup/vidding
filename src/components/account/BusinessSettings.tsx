@@ -3,7 +3,7 @@
 /**
  * 마이페이지 사업자정보설정 (사용자 요청 2026-12-01).
  * 회원가입 때 등록한 사업자등록번호로 기업 정보를 조회하고, 입찰점수 예측의 '입찰 기업 정보'(업력·종업원 수·기술인력·
- * 직접 추가 실적·신용평가등급·창업기업 여부)을 고쳐 회원 정보에 저장한다. 제안서 준비 수준은 공고마다 달라 넣지 않는다.
+ * 추가 실적·신용평가등급·창업기업 여부)을 고쳐 회원 정보에 저장한다. 제안서 준비 수준은 공고마다 달라 넣지 않는다.
  * 저장한 값은 입찰점수 예측(NaraPredictFlow·ScorePredictor)이 기업 조회 뒤 자동 값 위에 덮어 쓴다.
  * 특허(2026-12-07)는 특허청 등록원부로 조회한 목록·뺀 건·직접 더한 건수를 함께 저장한다 (PatentSettings).
  * 사업자 정보(2026-12-08): 조회 결과(기업명·대표·사업자 상태·본사 소재지·참여 분야·등록 업종)를 '직접 수정'으로 고쳐 저장한다.
@@ -225,7 +225,7 @@ export function BusinessSettings() {
         {!ready ? <div className="mt-4 h-40 animate-pulse rounded-2xl bg-ink-100/60" /> : (
           <>
             <div className="mt-4 grid gap-x-3 gap-y-4 sm:grid-cols-3">
-              <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm perfLabel="실적 (억원)" />
+              <CompanyBasics store={store} corp={corp} perfAuto credit smallFirm />
               <PatentSettings
                 res={shownPatents}
                 loading={patentLoading || !patentRes}

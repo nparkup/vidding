@@ -302,7 +302,7 @@ export function PerfLookup({ api, bid, bizno, since, sheetPeriod, rules, checkAp
             </>
           )}
           <ul className="mt-3 space-y-0.5 text-xs text-ink-300">
-            <li>인정 기간: {sheetPeriod ? `평가표 기준 ${periodText}` : `평가표에 기간이 없어 ${periodText}`}{cut ? `. 자동 조회는 ${dot(from)} 이후만 하니 그 이전 실적은 직접 추가 실적에 입력해 주세요.` : ""}</li>
+            <li>인정 기간: {sheetPeriod ? `평가표 기준 ${periodText}` : `평가표에 기간이 없어 ${periodText}`}{cut ? `. 자동 조회는 ${dot(from)} 이후만 하니 그 이전 실적은 '추가 실적' 칸에 입력해 주세요.` : ""}</li>
             <li>낙찰금액 기준 추정치입니다. 변경계약·공동수급 지분은 반영되지 않으니 실적증명서로 확인해 주세요.</li>
             {failed > 0 && <li className="text-coral">일부 기간({failed}주)을 불러오지 못해 실제보다 적게 잡혔을 수 있습니다.</li>}
           </ul>

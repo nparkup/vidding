@@ -1,0 +1,20 @@
+name: region-probe
+on:
+  push:
+    branches: [claude/project-thread-htiwu8]
+    paths: [.github/workflows/region-probe.yml]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - env:
+          K: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: |
+          KE=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$K")
+          C="curl -s --retry 2 --retry-all-errors --max-time 40 -w [HTTP%{http_code}]"
+          B="https://apis.data.go.kr/1230000/ao/PrvtBidNtceService"
+          echo "=== nuri no"; $C "$B/getPrvtBidPblancListInfoServc?serviceKey=$KE&type=json&numOfRows=2&pageNo=1&inqryDiv=2&bidNtceNo=R25BK01190371" | head -c 1500; echo
+          echo "=== nuri rgn no"; $C "$B/getPrvtBidPblancListInfoPrtcptPsblRgn?serviceKey=$KE&type=json&numOfRows=5&pageNo=1&inqryDiv=2&bidNtceNo=R25BK01190371" | head -c 800; echo
+          G="https://apis.data.go.kr/1230000/ao/UsrInfoService02/getDminsttInfo02"
+          for q in "inqryDiv=1&inqryBgnDt=202512010000&inqryEndDt=202512022359" "inqryDiv=2&dminsttCd=1352159" "inqryDiv=3&dminsttCd=1352159" "inqryDiv=2&dminsttNm=%EA%B0%80%EC%B2%9C%EB%8C%80%ED%95%99%EA%B5%90"; do echo "=== $q"; $C "$G?serviceKey=$KE&type=json&numOfRows=2&pageNo=1&$q" | head -c 2000; echo; done

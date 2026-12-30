@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Sentences } from "@/components/Sentences";
 
 /** 하위 페이지 상단 머리말 (연한 격자 배경 + 선택 일러스트) */
 export function PageHero({ eyebrow, title, lead, art, children, center = false }: { eyebrow?: string; title: ReactNode; lead?: ReactNode; art?: ReactNode; children?: ReactNode; center?: boolean }) {
@@ -12,7 +13,7 @@ export function PageHero({ eyebrow, title, lead, art, children, center = false }
           <div className={center ? "mx-auto" : ""}>
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h1 className={`${eyebrow ? "mt-3 " : ""}text-balance text-4xl font-extrabold leading-[1.15] tracking-[-0.04em] sm:text-[50px]`}>{title}</h1>
-            {lead && <p className={`lead mt-5 max-w-4xl ${center ? "mx-auto" : ""}`}>{lead}</p>}
+            {lead && <p className={`lead mt-5 max-w-4xl ${center ? "mx-auto" : ""}`}><Sentences>{lead}</Sentences></p>}
             {children}
           </div>
           {art && <div className="mx-auto hidden w-full max-w-sm lg:block">{art}</div>}

@@ -3,9 +3,10 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { srcOf, type Src } from "@/lib/srcAnalysis";
+import { Sentences } from "@/components/Sentences";
 
 function Pick({ leads }: { leads: Record<Src, string> }) {
-  return <>{leads[srcOf(useSearchParams().get("src"))]}</>;
+  return <Sentences>{leads[srcOf(useSearchParams().get("src"))]}</Sentences>;
 }
 
 /**
@@ -14,7 +15,7 @@ function Pick({ leads }: { leads: Record<Src, string> }) {
  */
 export function SrcLead({ leads }: { leads: Record<Src, string> }) {
   return (
-    <Suspense fallback={leads.g2b}>
+    <Suspense fallback={<Sentences>{leads.g2b}</Sentences>}>
       <Pick leads={leads} />
     </Suspense>
   );

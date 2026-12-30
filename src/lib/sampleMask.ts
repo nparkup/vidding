@@ -77,12 +77,22 @@ function nameParts(names: (string | undefined)[]): string[] {
   return [...out].sort((a, b) => b.length - a.length);
 }
 
+/** 공고명 속 연도 표기를 뺀다: "2027년 OOOO", "(2026년도) OOOO", "2026학년도 OOOO" → "OOOO" */
+export function stripYear(title: string): string {
+  return title
+    .replace(/[\[(]\s*(19|20)\d{2}\s*(년도?|학년도)\s*[\])]\s*/g, "")
+    .replace(/(?<![\d])(19|20)\d{2}\s*(년도?|학년도)(?![가-힣])\s*/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 /**
  * 공고명 속 기관·지역·학교·시설·업체 이름을 "OOOO"로 가린다.
  * names 는 이 공고의 발주기관·수요기관·단지 이름 (공고명에 그대로 들어간 경우가 많다).
  */
 export function maskTitle(title: string, names: (string | undefined)[] = []): string {
-  let s = maskSchool(title).replace(/OOO (초등학교|중학교|고등학교)/g, `${MASK}$1`);
+  // 연도 표기("2027년", "2026년도", "2026학년도")는 빼고 보여 준다 (사용자 요청 2026-12-30, 메인 예시 공고)
+  let s = maskSchool(stripYear(title)).replace(/OOO (초등학교|중학교|고등학교)/g, `${MASK}$1`);
   // 업체 이름: (주)OOO, OOO(주), 주식회사 OOO
   s = s.replace(new RegExp(`(\\(주\\)|㈜|주식회사\\s?)${WORD}+|${WORD}+(\\(주\\)|㈜)`, "g"), MASK);
   // 이 공고의 기관·단지 이름과 그 앞부분, 시·도와 시·군 이름 (낱말 첫머리에서만)

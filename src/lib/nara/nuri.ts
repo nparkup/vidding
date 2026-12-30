@@ -137,6 +137,60 @@ function toBid(it: Item, biz: NuriBiz, qual: BidQual | undefined, regions: strin
   };
 }
 
+/* ---------- 발주기관 지역 (지난 공고) ---------- */
+
+/** 발주기관 지역을 찾으려고 거슬러 보는 주 수 (약 3년) */
+const REGION_WEEKS = 156;
+/** 빌드 한 번에 새로 받는 지난 주 수 */
+const REGION_WEEK_BUDGET = 30;
+let regionLog = "";
+
+/** 공고 원본 한 줄 → 주소로 본 시·도 (아파트 관리주체 주소·현장설명·개찰·용역 장소 순) */
+const addrRegion = (it: Item) => regionOfAddr(it.aptCeoAdrs) ?? regionOfAddr(it.sptDscrptPlce) ?? regionOfAddr(it.opengPlce)
+  ?? regionOfAddr(firstDetail(it.servcDtlList ?? it.cnstwkDtlList ?? it.prdctDtlList)?.place);
+
+/**
+ * HISTORY_WEEKS 앞의 지난 공고를 주 단위로 받아 기관 → 시·도만 캐시한다 (CACHE/region-weeks/{시작일}.json, 공고 원본은 남기지 않는다).
+ * 주소가 시·도로 시작하면 3표, 참가가능지역이 한 시·도면 1표.
+ */
+async function olderRegions(st: { calls: number; failed: number }): Promise<{ regions: Record<string, string>; weeksDone: number; weeksAll: number; fetched: number }> {
+  const list = weeks(REGION_WEEKS).slice(HISTORY_WEEKS);
+  const votes = new RegionVotes();
+  let fetched = 0, done = 0;
+  for (const [from, to] of list) {
+    const file = join(CACHE, "region-weeks", `${from}.json`);
+    let wk = readJson<[string, string, number][]>(file);
+    if (!wk && fetched < REGION_WEEK_BUDGET) {
+      fetched++;
+      try {
+        const params = { inqryDiv: "1", inqryBgnDt: `${from}0000`, inqryEndDt: `${to}2359` };
+        const rows: [string, string, number][] = [];
+        const agOf = new Map<string, string>();
+        for (const [, op] of OPS) for (const it of await all(BID, `getPrvtBidPblancListInfo${op}`, params)) {
+          const ag = clean(it.ntceInsttNm);
+          if (!ag) continue;
+          if (it.bidNtceNo) agOf.set(it.bidNtceNo, ag);
+          const rg = addrRegion(it);
+          if (rg) rows.push([ag, rg, 3]);
+        }
+        const byNo = new Map<string, string[]>();
+        for (const r of await all(BID, "getPrvtBidPblancListInfoPrtcptPsblRgn", params)) if (r.bidNtceNo) (byNo.get(r.bidNtceNo) ?? byNo.set(r.bidNtceNo, []).get(r.bidNtceNo)!).push(clean(r.prtcptPsblRgnNm) ?? "");
+        for (const [no, names] of byNo) { const ag = agOf.get(no), rg = regionOfLimits(names); if (ag && rg) rows.push([ag, rg, 1]); }
+        st.calls += OPS.length + 1;
+        wk = rows;
+        writeJson(file, wk);
+      } catch (e) {
+        st.failed++;
+        console.warn(`누리장터 지난 공고 지역 ${from}~${to} 실패:`, e instanceof Error ? e.message : e);
+      }
+    }
+    if (!wk) continue;
+    done++;
+    for (const [ag, rg, w] of wk) votes.add(ag, rg, w);
+  }
+  return { regions: votes.toRecord(), weeksDone: done, weeksAll: list.length, fetched };
+}
+
 /* ---------- 정정·취소 ---------- */
 
 /** 누리장터 공고 원문 → 비교 항목. 면허제한·지역 행에는 차수가 없어 비교하지 않는다 */
@@ -309,12 +363,15 @@ export async function fetchNuriBids(laws?: IndustryLawTable): Promise<{ file: Nu
   const votes = new RegionVotes();
   for (const { it } of latest.values()) {
     const ag = clean(it.ntceInsttNm);
-    const place = firstDetail(it.servcDtlList ?? it.cnstwkDtlList ?? it.prdctDtlList)?.place;
-    votes.add(ag, regionOfAddr(it.aptCeoAdrs) ?? regionOfAddr(it.sptDscrptPlce) ?? regionOfAddr(it.opengPlce) ?? regionOfAddr(place), 3);
+    votes.add(ag, addrRegion(it), 3);
     votes.add(ag, regionOfLimits((rgnBy.get(key(it)) ?? []).map((r) => clean(r.prtcptPsblRgnNm) ?? "")), 1);
   }
   Object.assign(agencyRegions, votes.toRecord());
+  // 지난 공고(26주보다 앞, 최근 REGION_WEEKS주): 개찰 결과에만 남은 기관도 지역이 나오게 한 주씩 받아 기관→시·도만 남긴다 (빌드마다 REGION_WEEK_BUDGET주)
+  const older = await olderRegions(st);
+  for (const [ag, rg] of Object.entries(older.regions)) if (!agencyRegions[ag]) agencyRegions[ag] = rg;
   writeJson(rgFile, agencyRegions);
+  regionLog = `지역 아는 기관 ${Object.keys(agencyRegions).length.toLocaleString()}곳(지난 공고 주 ${older.weeksDone}/${older.weeksAll}, 이번에 받은 ${older.fetched}주)`;
 
   // 정정·취소 (최근 CHANGE_DAYS 일 게시분, 바로 앞 차수와 비교)
   const changes = nuriChanges(rows, new Map(items.map((b) => [b.no, b])), now);
@@ -354,7 +411,7 @@ export async function fetchNuriBids(laws?: IndustryLawTable): Promise<{ file: Nu
   const rates = rateStats(results);
   const withRanks = results.filter((r) => r.ranks.length).length;
   const file: NuriBidsFile = { builtAt: new Date().toISOString(), items, results: keepResults, contracts: keepContracts, rates, from: `${weeks(HISTORY_WEEKS).at(-1)![0].replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}` };
-  const log = `누리장터: 진행 중 공고 ${items.length.toLocaleString()}건 (용역 ${items.filter((b) => b.biz === "용역").length}, 공사 ${items.filter((b) => b.biz === "공사").length}, 물품 ${items.filter((b) => b.biz === "물품").length}, 면허제한 ${items.filter((b) => b.licenseGroups.length).length}, 지역제한 ${items.filter((b) => b.regions.length).length}), 개찰 결과 ${results.length.toLocaleString()}건 중 순위 ${withRanks.toLocaleString()}건(남은 순위 조회 ${rk.budget <= 0 ? "다음 빌드" : "없음"}), 계약 ${contracts.length.toLocaleString()}건, 투찰률 통계 ${rates.length}개 [${rates.map((r) => `${r.biz}·${r.award} ${r.n}건 가운데 ${r.p50}%`).join(", ")}] · 보낸 결과 ${keepResults.length}·계약 ${keepContracts.length} · 정정 ${changes.filter((c) => c.kind === "정정").length}건(바뀐 항목 비교 ${changes.filter((c) => c.fields.length).length}건)·취소 ${changes.filter((c) => c.kind === "취소").length}건 · 호출 ${st.calls}회 실패 ${st.failed}`;
+  const log = `누리장터: ${regionLog}, 진행 중 공고 ${items.length.toLocaleString()}건 (용역 ${items.filter((b) => b.biz === "용역").length}, 공사 ${items.filter((b) => b.biz === "공사").length}, 물품 ${items.filter((b) => b.biz === "물품").length}, 면허제한 ${items.filter((b) => b.licenseGroups.length).length}, 지역제한 ${items.filter((b) => b.regions.length).length}), 개찰 결과 ${results.length.toLocaleString()}건 중 순위 ${withRanks.toLocaleString()}건(남은 순위 조회 ${rk.budget <= 0 ? "다음 빌드" : "없음"}), 계약 ${contracts.length.toLocaleString()}건, 투찰률 통계 ${rates.length}개 [${rates.map((r) => `${r.biz}·${r.award} ${r.n}건 가운데 ${r.p50}%`).join(", ")}] · 보낸 결과 ${keepResults.length}·계약 ${keepContracts.length} · 정정 ${changes.filter((c) => c.kind === "정정").length}건(바뀐 항목 비교 ${changes.filter((c) => c.fields.length).length}건)·취소 ${changes.filter((c) => c.kind === "취소").length}건 · 호출 ${st.calls}회 실패 ${st.failed}`;
   return { file, log, all: results, contracts, changes, agencyRegions };
 }
 

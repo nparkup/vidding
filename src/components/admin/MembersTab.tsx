@@ -67,6 +67,8 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
       suspended: members.filter((m) => m.status === "suspended").length,
       mail: members.filter((m) => m.agreeMail).length,
       leaving: members.filter((m) => m.withdraw).length,
+      /** 간편 로그인을 둘 이상 연결한 회원 (2026-12-30부터 하나만 연결할 수 있다. 예전에 연결된 것은 그대로 둔다) */
+      multiSocial: members.filter((m) => Object.keys(m.social ?? {}).length > 1).length,
     };
   }, [members]);
 
@@ -129,7 +131,7 @@ export function MembersTab({ call, guard, members, withdrawn, addWithdrawn, limi
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mailOnly} onChange={(e) => setMailOnly(e.target.checked)} />메일 수신 동의만</label>
       </div>
       {note && <p className="mt-3 text-sm text-mint-700">{note}</p>}
-      <p className="mt-3 text-xs text-ink-400">{shown.length.toLocaleString()}명 표시 / 전체 {stats.total.toLocaleString()}명</p>
+      <p className="mt-3 text-xs text-ink-400">{shown.length.toLocaleString()}명 표시 / 전체 {stats.total.toLocaleString()}명{stats.multiSocial ? ` · 간편 로그인 둘 이상 연결 ${stats.multiSocial.toLocaleString()}명(예전 연결, 새로는 하나만)` : ""}</p>
 
       <ul className="mt-3 space-y-3">
         {shown.map((m) => (

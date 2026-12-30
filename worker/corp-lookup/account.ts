@@ -66,7 +66,7 @@ import { planName } from "../../src/lib/plans";
 import { deleteMemberPredictions, handlePred, PRED_MAX_BYTES, type PredBucket } from "./predsave";
 import {
   authorizeUrl, bindHash, callbackUrl, codeKey, deleteSocialIndex, enabledProviders, fetchProfile, isProvider, kakaoUnlink, oauthCookie, oauthCookieOf, PROVIDER_NAME, randomId,
-  redirect, safeBack, safeNext, sameBrowser, socialKey, socialOf, socialView, stateKey, validId, type OAuthCode, type OAuthEnv, type OAuthState, type SocialProfile,
+  ONE_ONLY, otherLinked, redirect, safeBack, safeNext, sameBrowser, socialKey, socialOf, socialView, stateKey, validId, type OAuthCode, type OAuthEnv, type OAuthState, type SocialProfile,
 } from "./oauth";
 import { addVerified, indexCombos, matchMembers, sweepCombos, type ComboSign } from "./identity";
 
@@ -629,6 +629,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     if (owner && owner !== mid && (await readJson(bucket, `members/${owner}.json`))) return `이 ${PROVIDER_NAME[prof.p]} 계정은 이미 다른 회원에 연결되어 있습니다.`;
     const cur = socialOf(rec)[prof.p];
     if (cur && cur.sub !== prof.sub) return `이미 다른 ${PROVIDER_NAME[prof.p]} 계정이 연결되어 있습니다. 마이페이지에서 연결을 해제한 뒤 다시 연결해 주세요.`;
+    const has = otherLinked(rec, prof.p);
+    if (has) return ONE_ONLY(has);
     rec.social = { ...socialOf(rec), [prof.p]: { sub: prof.sub, at: nowIso(), ...(prof.email ? { email: normEmail(prof.email) } : {}) } };
     addVerified(rec, prof.email, prof.phone);
     await putJson(bucket, sk, { id: mid });
@@ -646,6 +648,8 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     if (mode === "link") {
       const r = await memberOfToken(tokenOf(req), env, bucket);
       if (!r) return json({ error: "로그인이 필요합니다." }, 401, noStore);
+      const has = otherLinked(r, p);
+      if (has) return json({ error: ONE_ONLY(has), code: "one-only" }, 409, noStore);
       const no = await confirmPw(r);
       if (no) return no;
       id = memberId(r);
@@ -689,6 +693,10 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       const hid = hits[0].id;
       const rec = await readLive(hid);
       if (rec?.status === "suspended") return json({ error: "이용이 정지된 계정입니다. 고객센터로 문의해 주세요." }, 403, noStore);
+      // 간편 로그인은 하나만: 같은 사람의 계정에 이미 다른 제공자가 연결돼 있으면 새로 만들거나 더 연결하지 않고 그것으로 로그인하라고 안내한다
+      // (제공자가 확인한 이메일·휴대폰이 맞은 경우라 제공자 이름만 알려 준다. 이메일 등 다른 정보는 보이지 않는다)
+      const has = rec ? otherLinked(rec, c.p) : null;
+      if (has) return json({ need: "other", has, provider: c.p }, 200, noStore);
       if (rec && !(await linkSocial(rec, hid, c))) {
         rec.auth!.lastLogin = nowIso();
         await putJson(bucket, `members/${hid}.json`, rec);
@@ -1244,6 +1252,8 @@ export async function handleOAuthCallback(req: Request, env: AccountEnv): Promis
     if (owner && ownerId !== st.id) return fail(back, page, `이 ${PROVIDER_NAME[p]} 계정은 이미 다른 회원에 연결되어 있습니다.`);
     const cur = socialOf(rec)[p];
     if (cur && cur.sub !== prof.sub) return fail(back, page, `이미 다른 ${PROVIDER_NAME[p]} 계정이 연결되어 있습니다. 연결을 해제한 뒤 다시 연결해 주세요.`);
+    const has = otherLinked(rec, p);
+    if (has) return fail(back, page, ONE_ONLY(has));
     rec.social = { ...socialOf(rec), [p]: { sub: prof.sub, at: new Date().toISOString(), ...(prof.email ? { email: normEmail(prof.email) } : {}) } };
     addVerified(rec, prof.email, prof.phone);
     await putJson(bucket, sk, { id: st.id });

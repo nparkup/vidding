@@ -177,6 +177,13 @@ export async function kakaoUnlink(env: OAuthEnv, sub: string): Promise<void> {
 /** 회원 기록의 연결된 간편 로그인 */
 export type SocialLinks = Partial<Record<Provider, { sub: string; at: string; email?: string }>>;
 export const socialOf = (rec: Record<string, unknown>): SocialLinks => (rec.social && typeof rec.social === "object" ? (rec.social as SocialLinks) : {});
+/**
+ * 한 회원에 간편 로그인은 하나만 (사용자 규칙 2026-12-30). 이미 다른 제공자가 연결돼 있으면 그 제공자, 아니면 null.
+ * 다른 것으로 바꾸려면 회원정보에서 연결을 해제한 뒤 새로 연결한다
+ */
+export const otherLinked = (rec: Record<string, unknown>, p: Provider): Provider | null =>
+  (Object.keys(socialOf(rec)) as Provider[]).find((x) => x !== p && isProvider(x) && socialOf(rec)[x]?.sub) ?? null;
+export const ONE_ONLY = (has: Provider) => `간편 로그인은 네이버·카카오·구글 중 하나만 연결할 수 있습니다. 이 계정은 ${PROVIDER_NAME[has]}로 연결되어 있습니다. 다른 것으로 바꾸려면 마이페이지 회원정보에서 ${PROVIDER_NAME[has]} 연결을 해제한 뒤 연결해 주세요.`;
 /** 화면에 보이는 연결 정보 (제공자 고유번호는 빼고) */
 export const socialView = (rec: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(socialOf(rec)).map(([k, v]) => [k, { at: v?.at ?? "", email: v?.email ?? "" }])) as Partial<Record<Provider, { at: string; email: string }>>;

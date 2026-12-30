@@ -18,7 +18,7 @@ import { nuriPastOf } from "./nuriPredict";
 import { rankCandidates } from "./rivalPredict";
 import { similarTitled } from "./textSim";
 import { normCorpName } from "./awards/corps";
-import { buildAptPriceModel, contractMonths, forecastAptPrice } from "./aptPrice";
+import { buildAptPriceModel, contractMonths, forecastAptPrice, pickAptPrior } from "./aptPrice";
 import { isSideDeal } from "./apt";
 import { d2bAgencyKey, type D2bBid, type D2bResult } from "./d2b";
 import type { NuriBid, NuriRateStat, NuriResult } from "./nuri";
@@ -311,9 +311,10 @@ export function aptScorecard(records: AptPriceRecord[], window: { from: string; 
       counted.add(once);
       const accs = t.at(["전체", cat]);
       for (const a of accs) a.n++;
-      // 사이트처럼 같은 단지·분야의 가장 최근 계약 (같은 공고번호 제외, 마감일보다 앞선 것)
-      let prior: AptPriceRecord | undefined;
-      for (let j = i - 1; j >= 0; j--) if (list[j].no !== r.no && list[j].prior.closedAt! < day) { prior = list[j]; break; }
+      // 사이트(attachPriors)와 같은 직전 계약: 같은 단지·분야, 같은 공고번호 제외, 마감일보다 앞선 계약 중 공고명 기준으로 고른다 (pickAptPrior)
+      const before: AptPriceRecord[] = [];
+      for (let j = i - 1; j >= 0; j--) if (list[j].no !== r.no && list[j].prior.closedAt! < day) before.push(list[j]);
+      const prior = pickAptPrior(before, r.prior.title);
       if (!prior) continue;
       const mp = contractMonths(prior.prior.start, prior.prior.end), mc = contractMonths(r.prior.start, r.prior.end);
       const scale = mp && mc ? mc / mp : 1;

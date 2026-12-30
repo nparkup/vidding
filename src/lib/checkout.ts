@@ -1,12 +1,11 @@
 "use client";
 
 /**
- * 이용권 구매 (포트원 V2 결제창, 중계 서버 ?account=checkout·confirm).
- * 결제대행사(나이스페이먼츠·NHN KCP 등)는 포트원 콘솔의 '채널'로 고른다. 대행사를 바꿔도 이 코드는 그대로이고 채널 키만 바꾼다.
- * 순서: 구매 화면 /checkout 에서 이용권 고르기 → 서버가 주문(금액은 서버 설정 값)을 만든다 → 포트원 결제창
- * → 결제가 끝나면 /checkout/success?paymentId= 로 와서(PC는 바로, 휴대폰은 결제창이 돌려보냄) 서버가 포트원에 결제 상태·금액을 확인
- * → 이용권이 바로 이용 중이 된다. 실패·취소면 결제창이 code·message 를 함께 준다.
- * 결제 키는 저장소 Secrets(PORTONE_STORE_ID·PORTONE_CHANNEL_KEY·PORTONE_API_SECRET) → Worker 비밀값으로만 둔다. 없으면 구매 화면이 '준비 중'.
+ * 이용권 매월 정기결제 (스마트로 빌링 직접 연동, 중계 서버 ?account=checkout·sub-start, 결과는 서버 ?smartro-return).
+ * 순서: 구매 화면 /checkout 에서 이용권 고르기·동의 → 서버가 발급 번호와 결제창 폼 값(금액은 서버 설정 값)을 준다
+ * → 스마트로 카드 등록 결제창(SmartroPAY 스크립트) → 결제창이 결과를 중계 서버로 POST → 서버가 빌링키를 확인하고 첫 달 결제
+ * → /checkout/success?sub=done 으로 돌아온다. 실패·취소면 ?sub=new&code=&message= 또는 결제창 중단 주소(StopUrl).
+ * 결제 키는 저장소 Secrets(SMARTRO_MID·SMARTRO_MERCHANT_KEY·SMARTRO_SSP_MALL_ID) → Worker 비밀값으로만 둔다. 없으면 구매 화면이 '준비 중'.
  */
 import { kstToday } from "./usagePeriod";
 import { TRIAL_LIMIT_ENABLED } from "./trialLimit";
@@ -21,66 +20,59 @@ export interface CheckoutInfo {
   test: boolean;
   suspended?: boolean;
   plans: Record<BuyPlanId, PurchasePlan & { price: number }>;
-  /** 결제는 됐는데 성공 화면에 오지 못해 이번에 처리한 주문 (done = 이용권 적용, refunded = 자동 취소) */
-  settled?: SettledOrder[];
-  /** 30분 안에 결제를 마친 이용권 (같은 결제 반복 방지 안내) */
-  recent?: { plan: string; at: string; end: string } | null;
 }
 
 /** 정기결제 첫 결제 결과 (이용권을 쓰는 중이면 첫 결제는 다음 결제일이라 없다) */
 export interface SubCharge { amount: number; start: string; end: string; paymentId: string; method: string }
 
-/**
- * 매월 정기결제 카드 등록 → 서버 확인(첫 달 결제). mode card = 카드만 바꾸기.
- * PC는 결제창이 닫히면 결과가 오고, 휴대폰은 결제창이 /checkout/success?sub=1&billingKey= 로 돌려보낸다 (CheckoutSuccess 가 마무리).
- * 결과: done(끝남, charged = 첫 결제) · moved(휴대폰, 다른 화면으로 이동) · 오류는 throw
- */
-export async function registerCard(call: <T>(action: string, body?: Record<string, unknown>) => Promise<T>, opt: { plan?: BuyPlanId; amount?: number; mode: "new" | "card" }): Promise<{ state: "done"; charged: SubCharge | null } | { state: "moved" } | { state: "closed"; message: string }> {
-  const o = await call<{ storeId: string; channelKey: string; issueId: string; issueName: string; customer: Record<string, string> }>("sub-start", { plan: opt.plan, amount: opt.amount, agree: opt.mode === "new" ? true : undefined, mode: opt.mode });
-  const PortOne = await loadPortOne();
-  const r = await PortOne.requestIssueBillingKey({
-    storeId: o.storeId,
-    channelKey: o.channelKey,
-    billingKeyMethod: "CARD",
-    issueId: o.issueId,
-    issueName: o.issueName,
-    customer: o.customer,
-    redirectUrl: siteUrl(`/checkout/success?sub=${opt.mode}`),
-  });
-  if (!r) return { state: "moved" };
-  if (r.code || !r.billingKey) return { state: "closed", message: r.message || r.pgMessage || "카드 등록을 마치지 못했습니다. 금액은 청구되지 않았습니다." };
-  const j = await call<{ charged: SubCharge | null }>("sub", { billingKey: r.billingKey });
-  return { state: "done", charged: j.charged ?? null };
-}
+/** 서버 sub-start 응답: 스마트로 결제창 스크립트 주소와 폼 값 */
+interface IssueForm { mode: "STG" | "REAL"; scriptPc: string; scriptMobile: string; fields: Record<string, string>; issueId: string }
 
-export interface SettledOrder { orderId: string; status: "done" | "refunded" | "refund-failed"; plan: string; amount: number; start?: string; end?: string; refundReason?: string }
+type SmartroPay = { init: (o: { mode: string; actionUri: string }) => void; payment: (o: { FormId: string }) => void };
 
-export interface Order { orderId: string; amount: number; orderName: string; storeId: string; channelKey: string; test: boolean; customerName: string; customerEmail: string }
+/** 휴대폰·태블릿이면 모바일 결제창 스크립트 */
+const isMobile = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 
-export interface ConfirmedOrder { orderId: string; plan: BuyPlanId; amount: number; start: string; end: string; method?: string; receipt?: string; approvedAt?: string }
-
-const SDK = "https://cdn.portone.io/v2/browser-sdk.js";
-
-/** 결제창 결과 (PC). code 가 있으면 실패·취소 */
-export interface PayResult { paymentId?: string; txId?: string; code?: string; message?: string; pgMessage?: string }
-/** 카드 등록창 결과 (PC). code 가 있으면 실패·취소 */
-export interface IssueResult { billingKey?: string; code?: string; message?: string; pgMessage?: string }
-type PortOneSdk = { requestPayment: (o: Record<string, unknown>) => Promise<PayResult | undefined>; requestIssueBillingKey: (o: Record<string, unknown>) => Promise<IssueResult | undefined> };
-
-let loading: Promise<PortOneSdk> | null = null;
-/** 포트원 SDK 스크립트를 한 번만 불러온다 */
-export function loadPortOne(): Promise<PortOneSdk> {
-  const w = window as unknown as { PortOne?: PortOneSdk };
-  if (w.PortOne) return Promise.resolve(w.PortOne);
-  loading ??= new Promise<PortOneSdk>((resolve, reject) => {
+let loading: { src: string; p: Promise<SmartroPay> } | null = null;
+/** 스마트로 결제창 스크립트를 한 번만 불러온다 */
+function loadSmartro(src: string): Promise<SmartroPay> {
+  const w = window as unknown as { smartropay?: SmartroPay };
+  if (loading?.src === src) return loading.p;
+  const p = new Promise<SmartroPay>((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = SDK;
+    s.src = src;
     s.async = true;
-    s.onload = () => (w.PortOne ? resolve(w.PortOne) : reject(new Error("결제창을 불러오지 못했습니다.")));
+    s.onload = () => (w.smartropay ? resolve(w.smartropay) : reject(new Error("결제창을 불러오지 못했습니다.")));
     s.onerror = () => { loading = null; reject(new Error("결제창을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.")); };
     document.head.appendChild(s);
   });
-  return loading;
+  loading = { src, p };
+  return p;
+}
+
+/**
+ * 매월 정기결제 카드 등록 결제창 열기. mode card = 카드만 바꾸기.
+ * 결제창이 결과를 중계 서버로 보내고, 서버가 빌링키 확인·첫 달 결제를 마친 뒤 이 사이트 결과 화면으로 돌려보낸다
+ */
+export async function registerCard(call: <T>(action: string, body?: Record<string, unknown>) => Promise<T>, opt: { plan?: BuyPlanId; amount?: number; mode: "new" | "card" }): Promise<void> {
+  const o = await call<IssueForm>("sub-start", { plan: opt.plan, amount: opt.amount, agree: opt.mode === "new" ? true : undefined, mode: opt.mode });
+  const sp = await loadSmartro(isMobile() ? o.scriptMobile : o.scriptPc);
+  document.getElementById("tranMgr")?.remove();
+  const form = document.createElement("form");
+  form.id = "tranMgr";
+  form.name = "tranMgr";
+  form.method = "post";
+  form.style.display = "none";
+  for (const [k, v] of Object.entries(o.fields)) {
+    const i = document.createElement("input");
+    i.type = "hidden";
+    i.name = k;
+    i.value = v;
+    form.appendChild(i);
+  }
+  document.body.appendChild(form);
+  sp.init({ mode: o.mode, actionUri: "/ssb/interface.do" });
+  sp.payment({ FormId: "tranMgr" });
 }
 
 /** 이 사이트 안 절대 주소 (GitHub Pages 하위 경로 포함) */

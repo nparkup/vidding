@@ -6,15 +6,15 @@
  * - 훔친 값을 정해 두지 않은 서버로 보내지 못하게 한다 (connect-src)
  * 새 외부 스크립트나 서버를 쓰게 되면 아래 목록에 더한다. 빠지면 브라우저 콘솔에 Content Security Policy 오류가 뜬다.
  *
- * 결제창(포트원)은 PG 마다 다른 주소를 iframe·폼으로 열어 frame-src·form-action 은 https 전체를 둔다.
+ * 결제창(스마트로 SmartroPAY)은 카드사·본인인증 주소를 iframe·폼으로 열어 frame-src·form-action 은 https 전체를 둔다.
  * frame-ancestors(다른 사이트 안에 끼워 넣기 막기)는 meta 로 쓸 수 없어 layout.tsx 의 frameGuard 스크립트가 대신한다.
  */
 import { createHash } from "crypto";
 import { readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 
-const SCRIPT_HOSTS = ["https://challenges.cloudflare.com", "https://cdn.portone.io", "https://*.portone.io", "https://*.iamport.co", "https://*.iamport.kr", "https://t1.kakaocdn.net", "https://static.cloudflareinsights.com"];
-const CONNECT_HOSTS = ["https://*.portone.io", "https://*.iamport.co", "https://*.iamport.kr", "https://*.kakao.com", "https://challenges.cloudflare.com", "https://cloudflareinsights.com"];
+const SCRIPT_HOSTS = ["https://challenges.cloudflare.com", "https://*.smartropay.co.kr", "https://t1.kakaocdn.net", "https://static.cloudflareinsights.com"];
+const CONNECT_HOSTS = ["https://*.smartropay.co.kr", "https://*.kakao.com", "https://challenges.cloudflare.com", "https://cloudflareinsights.com"];
 
 const INLINE = /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi;
 

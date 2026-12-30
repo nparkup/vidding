@@ -68,5 +68,5 @@ export function purchasePlan(billing: BillingLike | null | undefined, plan: BuyP
   return { mode: "switch", plan, start: today, end: addDays(passEnd(today, 1), bonusDays), bonusDays, current };
 }
 
-/** 주문 번호(포트원 paymentId): 영문 소문자·숫자만, 대행사 주문번호 길이 한도(64자) 안 */
+/** 예전 한 달 구매 주문 번호 형식 (지금은 쓰지 않음, 예전 기록 표시용) */
 export const ORDER_ID = /^bm[0-9a-z]{8,40}$/;

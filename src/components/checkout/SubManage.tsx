@@ -5,7 +5,7 @@
  * 다음 결제일·금액·카드, 이용권 변경(다음 결제일부터), 카드 변경(결제가 밀렸으면 바로 다시 결제), 해지(다음 결제부터 멈춤)·해지 되돌리기.
  */
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { accountCall, refreshAccount, type SubInfo } from "@/lib/account";
 import { dot, md, registerCard } from "@/lib/checkout";
 import { planName } from "@/lib/plans";
@@ -21,6 +21,13 @@ export function SubManage({ sub: first }: { sub: SubInfo | null }) {
   const [ask, setAsk] = useState(false);
   const cfg = plansOf(useSiteConfig());
   const priceOf = (p: string) => cfg.find((c) => c.id === p)?.price ?? 0;
+  // 카드 변경 결제창을 마치면 서버가 이 화면 ?card=done 으로 돌려보낸다
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("card") !== "done") return;
+    setMsg("결제 카드를 바꿨습니다. 결제가 밀려 있었다면 새 카드로 바로 결제했습니다.");
+    refreshAccount();
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   if (!sub) {
     return (
@@ -46,14 +53,8 @@ export function SubManage({ sub: first }: { sub: SubInfo | null }) {
     setBusy("card");
     setMsg("");
     try {
-      const r = await registerCard(accountCall, { mode: "card" });
-      if (r.state === "closed") setMsg(r.message);
-      if (r.state === "done") {
-        const j = await accountCall<{ sub: SubInfo | null }>("sub");
-        setSub(j.sub);
-        refreshAccount();
-        setMsg(r.charged ? `카드를 바꾸고 ${won(r.charged.amount)}을 결제했습니다. 이용 기간 ${dot(r.charged.start)} ~ ${dot(r.charged.end)}.` : "결제 카드를 바꿨습니다.");
-      }
+      // 결제창 결과는 서버가 받아 카드를 바꾸고(결제가 밀려 있으면 바로 청구) 이 화면 ?card=done 으로 돌려보낸다
+      await registerCard(accountCall, { mode: "card" });
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(""); }
   };
 

@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * 이용권 매월 정기결제 신청 화면 (/checkout, 사용자 결정 2026-12-30). 이용권 고르기 → 정기결제 내용 확인·동의 → 포트원 카드 등록창
+ * 이용권 매월 정기결제 신청 화면 (/checkout, 사용자 결정 2026-12-30). 이용권 고르기 → 정기결제 내용 확인·동의 → 스마트로 카드 등록 결제창
  * → 서버가 빌링키를 확인하고 첫 달을 결제(이용 중인 이용권이 있으면 그 이용권이 끝난 다음 날 첫 결제) → /checkout/success?sub=done
  * 이후 매월 청구·해지·변경은 중계 서버 subscription.ts 와 마이페이지 이용권 구매내역(SubManage).
  */
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
-import { accountCall, refreshAccount, useAccount, useAccountRefresh } from "@/lib/account";
-import { checkoutHref, dot, md, registerCard, siteUrl, type CheckoutInfo } from "@/lib/checkout";
+import { accountCall, useAccount, useAccountRefresh } from "@/lib/account";
+import { checkoutHref, dot, md, registerCard, type CheckoutInfo } from "@/lib/checkout";
 import { BUY_PLANS, isBuyPlan, monthsLater, passEnd, type BuyPlanId } from "@/lib/purchase";
 import { kstToday, nextDay } from "@/lib/usagePeriod";
 import { PLANS, planName } from "@/lib/plans";
@@ -42,7 +42,7 @@ export function CheckoutView() {
     if (!inside) return;
     let live = true;
     accountCall<CheckoutInfo>("checkout")
-      .then((j) => { if (live) { setInfo(j); if (j.settled?.some((o) => o.status === "done")) refreshAccount(); } })
+      .then((j) => { if (live) setInfo(j); })
       .catch((e: Error) => { if (live) setErr(e.message); });
     return () => { live = false; };
   }, [inside, tick]);
@@ -85,12 +85,9 @@ export function CheckoutView() {
     setBusy(true);
     setMsg("");
     try {
-      // 화면에 보인 금액을 같이 보내 서버 금액과 다르면 카드 등록창을 열지 않는다
-      const r = await registerCard(accountCall, { plan, amount: price, mode: "new" });
-      if (r.state === "moved") return;
-      if (r.state === "closed") { setMsg(r.message); setTick((n) => n + 1); return; }
-      refreshAccount();
-      window.location.href = siteUrl("/checkout/success?sub=done");
+      // 화면에 보인 금액을 같이 보내 서버 금액과 다르면 카드 등록창을 열지 않는다.
+      // 결제창이 결과를 서버로 보내고, 서버가 첫 결제까지 마친 뒤 결과 화면(/checkout/success)으로 돌려보낸다
+      await registerCard(accountCall, { plan, amount: price, mode: "new" });
     } catch (e) {
       setMsg((e as Error).message || "정기결제를 시작하지 못했습니다.");
       setTick((n) => n + 1);
@@ -103,15 +100,6 @@ export function CheckoutView() {
   return (
     <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
       <div className="min-w-0 space-y-5">
-        {info?.settled?.map((o) => (
-          <p key={o.orderId} className={`rounded-2xl px-4 py-3 text-sm ${o.status === "done" ? "bg-mint-50 text-ink-700" : "bg-amber-50 text-ink-700"}`} role="status">
-            {o.status === "done"
-              ? <>앞서 결제하신 {planName(o.plan)} 이용권을 확인해 적용했습니다. 이용 기간 {dot(o.start ?? "")} ~ {dot(o.end ?? "")}.</>
-              : o.status === "refunded"
-                ? <>이용권에 적용할 수 없는 결제가 있어 자동으로 취소(전액 환불)했습니다. 사유: {o.refundReason}</>
-                : <>이용권에 적용할 수 없는 결제가 있는데 자동 취소를 마치지 못했습니다. 고객센터로 알려 주시면 바로 환불해 드립니다.</>}
-          </p>
-        ))}
         <section className="card p-5 sm:p-6">
           <p className="text-xs font-semibold text-ink-500">지금 이용 중</p>
           {usage?.mode === "paid" ? (

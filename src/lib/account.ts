@@ -25,9 +25,6 @@ const EVENT = "bm-auth";
  */
 export const IDLE_KEY = "bm-active.v1";
 export const IDLE_LIMIT_MS = 60 * 60 * 1000;
-/** 자동 로그아웃 안내를 한 번 보여 주기 위한 표시 (이 탭에서만) */
-export const IDLE_NOTICE_KEY = "bm-idle-out";
-export const IDLE_NOTICE_EVENT = "bm-idle-out";
 /**
  * 브라우저를 모두 닫으면 로그아웃: 만료 시각 없는 세션 쿠키를 로그인 표시로 둔다.
  * 브라우저를 닫으면 쿠키가 사라지므로, 다음에 열었을 때 로그인 정보가 남아 있어도 쿠키가 없으면 로그아웃한다.
@@ -39,16 +36,6 @@ function aliveOn(): boolean {
 }
 function setAlive(on: boolean) {
   try { document.cookie = `${aliveCookie()}=${on ? "1" : ""}; Path=/; SameSite=Lax${on ? "" : "; Max-Age=0"}${location.protocol === "https:" ? "; Secure" : ""}`; } catch { /* 무시 */ }
-}
-/** 자동 로그아웃한 시각 (다른 탭에 알리기용) */
-const IDLE_OUT_AT = "bm-idle-out-at";
-
-function showIdleNotice() {
-  try { sessionStorage.setItem(IDLE_NOTICE_KEY, "1"); window.dispatchEvent(new Event(IDLE_NOTICE_EVENT)); } catch { /* 무시 */ }
-}
-/** 안내를 닫는다 */
-export function dismissIdleNotice() {
-  try { sessionStorage.removeItem(IDLE_NOTICE_KEY); window.dispatchEvent(new Event(IDLE_NOTICE_EVENT)); } catch { /* 무시 */ }
 }
 
 export interface UseEntry { k: string; t: number; title?: string }
@@ -124,9 +111,9 @@ function readSaved(): Saved | null {
   try {
     const j = memSession ?? (JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as Saved | null);
     const ok = j && (j.cookie === true || j === memSession) && j.exp > Date.now() ? j : null;
-    if (ok && idleOver()) { endSession(ok, true); return null; }
+    if (ok && idleOver()) { endSession(ok); return null; }
     // 브라우저를 닫았다가 다시 열었다 (세션 쿠키가 없다)
-    if (ok && !aliveOn()) { endSession(ok, false); return null; }
+    if (ok && !aliveOn()) { endSession(ok); return null; }
     return ok;
   } catch { return null; }
 }
@@ -197,7 +184,7 @@ function dropOldStorage() {
 /** 로그인·가입·비밀번호 변경 뒤 로그인 상태로 바꾼다. 받은 토큰·회원 정보는 브라우저 저장소에 적지 않는다 */
 export function saveSession(r: { token: string; exp: number; member: AccountMember; cookie?: boolean }) {
   setAlive(true);
-  try { localStorage.setItem(IDLE_KEY, String(Date.now())); sessionStorage.removeItem(IDLE_NOTICE_KEY); localStorage.removeItem(IDLE_OUT_AT); } catch { /* 무시 */ }
+  try { localStorage.setItem(IDLE_KEY, String(Date.now())); } catch { /* 무시 */ }
   if (r.cookie) {
     memSession = null;
     setMemoryToken("");
@@ -213,11 +200,11 @@ export function saveSession(r: { token: string; exp: number; member: AccountMemb
 }
 
 export function logout() {
-  endSession(readSaved(), false);
+  endSession(readSaved());
 }
 
-/** 로그아웃 처리. idle = 1시간 미사용으로 자동 로그아웃 (안내를 띄운다) */
-function endSession(saved: Saved | null, idle: boolean) {
+/** 로그아웃 처리 (직접 로그아웃·1시간 미사용·브라우저를 닫았다 연 경우 모두. 자동 로그아웃 안내는 띄우지 않는다, 사용자 요청 2026-12-30) */
+function endSession(saved: Saved | null) {
   // 서버가 이 로그인을 끊고 쿠키를 지운다
   const token = memoryToken();
   if ((saved?.cookie || token) && ACCOUNT_API) { try { void fetch(`${ACCOUNT_API}?account=logout`, { method: "POST", credentials: "include", keepalive: true, headers: token ? { Authorization: `Bearer ${token}` } : {} }).catch(() => undefined); } catch { /* 무시 */ } }
@@ -226,7 +213,6 @@ function endSession(saved: Saved | null, idle: boolean) {
   setMemoryToken("");
   clearMember();
   setAlive(false);
-  if (idle) { try { localStorage.setItem(IDLE_OUT_AT, String(Date.now())); } catch { /* 무시 */ } showIdleNotice(); }
   // 즐겨찾기는 계정 것이므로 로그아웃하면 이 브라우저에서도 지운다 (다시 로그인하면 서버에서 받는다)
   try { applying = true; localStorage.removeItem(MYBOX_KEY); window.dispatchEvent(new Event(MYBOX_EVENT)); } catch { /* 무시 */ } finally { applying = false; }
   set({ status: "out" });
@@ -288,8 +274,6 @@ function watchIdle() {
   setInterval(check, 30_000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
   window.addEventListener("focus", check);
-  // 다른 탭이 1시간 미사용으로 로그아웃했으면 이 탭도 안내한다
-  window.addEventListener("storage", (e) => { if (e.key === IDLE_OUT_AT && e.newValue) showIdleNotice(); });
   check();
   touchActive(true);
 }

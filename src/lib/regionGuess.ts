@@ -1,10 +1,20 @@
 import { sidoShort } from "./awards/format";
+import { agencyRegion } from "./agencyKind";
 
 /**
  * 발주기관 지역(시·도) 추정. 발주처 분석 목록의 '지역' 칸이 기관 이름에 시·도가 없으면 빈칸이던 것을 채운다.
  * 근거(강한 순): 기관 주소 → 공고 담당 부서 전화의 지역번호 → 참가가능지역이 한 시·도로 제한된 공고.
  * 전화번호는 지역번호로 시·도만 뽑고 번호 자체는 저장하지 않는다 (담당자 연락처 저장 금지 규칙).
  */
+
+/**
+ * 이름만으로 아는 시·도: 이름에 든 시·도, 그리고 계룡대 기관.
+ * 계룡대(육군·해군·공군본부)는 충남 계룡시에 있지만 전화 지역번호가 042(대전)라 전화로 보면 대전이 된다
+ */
+export function namedRegion(name: string): string | undefined {
+  if (/(육군본부|해군본부|공군본부|계룡대|계룡시)/.test(name.replace(/\s+/g, ""))) return "충남";
+  return agencyRegion(name);
+}
 
 const TEL: Record<string, string> = {
   "031": "경기", "032": "인천", "033": "강원", "041": "충남", "042": "대전", "043": "충북", "044": "세종",

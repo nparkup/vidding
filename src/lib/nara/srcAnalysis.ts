@@ -9,7 +9,7 @@ import type { D2bContract, D2bResult } from "../d2b";
 import type { NuriContract, NuriResult } from "../nuri";
 import type { AptAward, AptEntrants } from "../kapt/client";
 import { APT_REGIONS } from "../apt";
-import { agencyRegion } from "../agencyKind";
+import { namedRegion } from "../regionGuess";
 import { corpKey, shortId, statsOf, type AptSaSummary, type SaContract, type SaCorpLite, type SaFile, type SaRank, type SaRow } from "../srcAnalysis";
 
 export interface SrcAnalysisData {
@@ -24,12 +24,14 @@ const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 
 const daysAgo = (n: number) => new Date(Date.now() + 9 * 3600e3 - n * 864e5).toISOString().slice(0, 10);
 /** 개찰 순위는 상위 TOP위까지 금액과 함께(rk), 그 아래 참가 업체는 이름만(en, 최대 EN_MAX곳): 경쟁사 참가 횟수에 쓴다 */
 const TOP = 5;
+/** 조달청 수요기관 정보(이름 → 시·도)에서 같은 이름(띄어쓰기 무시)을 찾는다 */
+const dirRegion = (dir: Map<string, string> | undefined, name: string) => dir?.get(name) ?? dir?.get(name.replace(/\s+/g, ""));
 const EN_MAX = 25;
 /** 계약현황은 나라장터처럼 최근 기간만 */
 const CONTRACT_DAYS = 31;
 
 /** regions: 발주기관 → 시·도 (발주처 분석 지역, 공고 상세 담당 전화·지역제한으로 추정) */
-export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from: string, regions: Record<string, string> = {}): SaFile {
+export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from: string, regions: Record<string, string> = {}, dir?: Map<string, string>): SaFile {
   const biz = (k: string): BizType => (k === "시설공사" ? "공사" : k === "물품" ? "물품" : "용역");
   const rows: SaRow[] = results.map((r) => {
     const top = r.ranks[0];
@@ -40,7 +42,7 @@ export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from
       t: r.title,
       ag: r.agency,
       agId: shortId(r.agency),
-      rg: agencyRegion(r.agency) ?? regions[r.agency],
+      rg: namedRegion(r.agency) ?? regions[r.agency] ?? dirRegion(dir, r.agency),
       cat: classify(r.title, "", biz(r.kind)),
       d: day(r.openedAt),
       m: r.award || r.contract || undefined,
@@ -62,7 +64,7 @@ export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from
 }
 
 /** regions: 발주기관 → 시·도 (발주처 분석 지역, 공고의 주소·지역제한으로 추정) */
-export function nuriAnalysis(results: NuriResult[], contracts: NuriContract[], regions: Record<string, string> = {}): SaFile {
+export function nuriAnalysis(results: NuriResult[], contracts: NuriContract[], regions: Record<string, string> = {}, dir?: Map<string, string>): SaFile {
   const biz = (b?: string): BizType => (b === "공사" ? "공사" : b === "물품" ? "물품" : "용역");
   const seen = new Set<string>();
   const rows: SaRow[] = [];
@@ -79,7 +81,7 @@ export function nuriAnalysis(results: NuriResult[], contracts: NuriContract[], r
       t: r.title,
       ag: r.agency,
       agId: shortId(r.agency),
-      rg: agencyRegion(r.agency) ?? regions[r.agency],
+      rg: namedRegion(r.agency) ?? regions[r.agency] ?? dirRegion(dir, r.agency),
       cat: classify(r.title, "", biz(r.biz)),
       d: day(r.openedAt),
       m: r.award,

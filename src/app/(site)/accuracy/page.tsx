@@ -5,7 +5,8 @@ import { existsSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import { PageHero } from "@/components/PageHero";
 import { won } from "@/lib/format";
-import type { KindRow, Scorecard } from "@/lib/scorecard";
+import type { KindRow } from "@/lib/scorecard";
+import { loadScorecard, per100 } from "@/lib/scorecardFile";
 import type { SrcKindRow, SrcScore, SrcScorecard } from "@/lib/srcScorecard";
 
 export const metadata: Metadata = {
@@ -13,12 +14,8 @@ export const metadata: Metadata = {
   description: "입찰점수 예측과 예상 낙찰금액을 실제 개찰 결과와 비교한 성적표. 지난 8주 나라장터 낙찰 공고 전체를 개찰 2주 전 자료만으로 다시 예측해 얼마나 맞았는지 공개합니다.",
 };
 
-/** 배포 때 R2에서 받은 public/scorecard.json (scripts/awards/scorecardFile.ts). 없으면 준비 중 안내 */
-function load(): Scorecard | undefined {
-  const f = join(process.cwd(), "public", "scorecard.json");
-  if (!existsSync(f)) return undefined;
-  try { return JSON.parse(readFileSync(f, "utf8")) as Scorecard; } catch { return undefined; }
-}
+/** 배포 때 R2에서 받은 public/scorecard.json. 없으면 준비 중 안내 */
+const load = loadScorecard;
 
 /** 빌드가 만든 출처별 성적표 data/src-scorecard.json (scripts/fetch-bids.ts, src/lib/srcScorecard.ts). 없으면 그 구역을 싣지 않는다 */
 function loadSrc(): SrcScorecard | undefined {
@@ -30,8 +27,6 @@ function loadSrc(): SrcScorecard | undefined {
 
 const dot = (d: string) => d.replace(/-/g, ".");
 const num = (n: number) => n.toLocaleString("ko-KR");
-/** 100건 중 몇 건 */
-const per100 = (x: number, n: number) => (n > 0 ? Math.round((x / n) * 100) : 0);
 /** 구분별 줄은 공고가 이만큼 있어야 싣는다 (적으면 숫자가 흔들려서) */
 const MIN_ROW = 30;
 /** 화면용 짧은 이름 */

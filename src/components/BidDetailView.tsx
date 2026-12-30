@@ -101,7 +101,8 @@ export function BidDetailView({ bid, ended, src }: { bid: Bid; ended?: EndedBid;
   const [notice, setNotice] = useState<NoticeCriteria>();
   // 낙찰 결과 분석 파일 (사정율 표본). undefined = 불러오는 중, null = 없음
   const [award, setAward] = useState<AwardAnalysis | null>();
-  const priceBid = !src && usesAssess(bid.contractMethod) && profile.open;
+  // 다수공급자계약은 적격성평가 뒤 가격협상이라 하한율·사정율로 투찰금액을 정하지 않는다
+  const priceBid = !src && usesAssess(bid.contractMethod) && profile.open && !/다수공급자/.test(bid.awardRaw ?? "");
   useEffect(() => {
     let alive = true;
     setAward(undefined);

@@ -9,7 +9,7 @@ import type { D2bContract, D2bResult } from "../d2b";
 import type { NuriContract, NuriResult } from "../nuri";
 import type { AptAward, AptEntrants } from "../kapt/client";
 import { APT_REGIONS } from "../apt";
-import { agencyRegion } from "../agencyKind";
+import { namedRegion } from "../regionGuess";
 import { corpKey, shortId, statsOf, type AptSaSummary, type SaContract, type SaCorpLite, type SaFile, type SaRank, type SaRow } from "../srcAnalysis";
 
 export interface SrcAnalysisData {
@@ -40,7 +40,7 @@ export function d2bAnalysis(results: D2bResult[], contracts: D2bContract[], from
       t: r.title,
       ag: r.agency,
       agId: shortId(r.agency),
-      rg: agencyRegion(r.agency) ?? regions[r.agency],
+      rg: namedRegion(r.agency) ?? regions[r.agency],
       cat: classify(r.title, "", biz(r.kind)),
       d: day(r.openedAt),
       m: r.award || r.contract || undefined,
@@ -79,7 +79,7 @@ export function nuriAnalysis(results: NuriResult[], contracts: NuriContract[], r
       t: r.title,
       ag: r.agency,
       agId: shortId(r.agency),
-      rg: agencyRegion(r.agency) ?? regions[r.agency],
+      rg: namedRegion(r.agency) ?? regions[r.agency],
       cat: classify(r.title, "", biz(r.biz)),
       d: day(r.openedAt),
       m: r.award,

@@ -17,8 +17,8 @@ import { fetchAttachmentsBulk } from "../src/lib/nara/corp";
 import { extractSheetsForBids, textCacheKey } from "../src/lib/nara/docExtract";
 import { fetchPreSpecFileIndex, preSpecAttachments } from "../src/lib/nara/preSpecFiles";
 import { fetchQualBulk } from "../src/lib/nara/qualification";
-import { agencyRegion } from "../src/lib/agencyKind";
-import { g2bAgencyRegions } from "../src/lib/regionGuess";
+import { g2bAgencyRegions, namedRegion } from "../src/lib/regionGuess";
+import { fillG2bRegions } from "../src/lib/nara/agencyRegionFill";
 import { applyIndustryLaws, fetchIndustryLaws, writeIndustryCodes, type IndustryLawTable } from "../src/lib/nara/industryLaw";
 import { fetchNuriBids, rateStats as nuriRateStats } from "../src/lib/nara/nuri";
 import { extractNuriSheets } from "../src/lib/nara/nuriSheets";
@@ -378,13 +378,23 @@ async function main() {
     if (agencies) {
       // 지역: 이름에 시·도가 없는 기관(중앙행정기관 소속·대학·공기업 등)도 지역이 나오게, 공고 원본으로 시·도를 추정해 붙인다
       const rg = g2bAgencyRegions(items, listItems, quals);
-      let named = 0, guessed = 0;
+      let named = 0, guessed = 0, filled = 0, fillCalls = 0;
       for (const [name, s] of Object.entries(agencies)) {
-        const r = agencyRegion(name) ?? rg.best(name);
-        if (agencyRegion(name)) named++; else if (r) guessed++;
+        const r = namedRegion(name) ?? rg.best(name);
+        if (namedRegion(name)) named++; else if (r) guessed++;
         if (r) s.rg = r;
       }
-      console.log(`발주처 분석: 수요기관 ${Object.keys(agencies).length.toLocaleString()}곳 (지역: 이름 ${named.toLocaleString()}·공고로 추정 ${guessed.toLocaleString()}·모름 ${(Object.keys(agencies).length - named - guessed).toLocaleString()})`);
+      // 그래도 모르는 기관은 최근 낙찰 공고를 공고번호로 다시 조회한다 (공고번호별 캐시)
+      try {
+        const miss = Object.values(agencies).filter((s) => !s.rg).map((s) => ({ name: s.name, bids: (s.recent ?? []).map((x) => [x[0], x[3]] as [string, string]) }));
+        const f = await fillG2bRegions(miss, `${process.env.AWARD_CACHE_DIR ?? ".cache/award"}/agency-region.json`);
+        fillCalls = f.calls;
+        for (const s of Object.values(agencies)) if (!s.rg && f.found[s.name]) { s.rg = f.found[s.name]; filled++; }
+      } catch (e) {
+        console.warn("발주처 지역(지난 공고) 건너뜀:", e instanceof Error ? e.message : e);
+      }
+      const total = Object.keys(agencies).length;
+      console.log(`발주처 분석: 수요기관 ${total.toLocaleString()}곳 (지역: 이름 ${named.toLocaleString()}·지금 공고로 추정 ${guessed.toLocaleString()}·지난 공고로 추정 ${filled.toLocaleString()}(조회 ${fillCalls}회)·모름 ${(total - named - guessed - filled).toLocaleString()})`);
     }
   } catch (e) {
     console.warn("발주처 분석 건너뜀:", e instanceof Error ? e.message : e);

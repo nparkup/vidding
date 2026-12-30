@@ -89,7 +89,7 @@ export function SubManage({ sub: first }: { sub: SubInfo | null }) {
             {BUY_PLANS.map((p: BuyPlanId) => (
               <button key={p} type="button" disabled={!!busy || nextPlan === p} onClick={() => act("plan", () => accountCall("sub-plan", { plan: p }))}
                 className={`rounded-xl border px-3 py-2 text-sm font-semibold ${nextPlan === p ? "border-mint bg-mint-50 text-mint-700" : "border-ink-100 hover:border-ink-300"} disabled:cursor-default`}>
-                {planName(p)} · 월 {won(priceOf(p))}{nextPlan === p ? " (다음 결제)" : ""}
+                {planName(p)} · 월 {won(priceOf(p))}{p === sub.plan && !sub.nextPlan ? " (이용 중)" : p === sub.nextPlan ? " (다음 결제부터)" : ""}
               </button>
             ))}
           </div>

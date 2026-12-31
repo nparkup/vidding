@@ -115,6 +115,7 @@ interface Env {
   SMARTRO_SSP_MALL_ID?: string;
   SMARTRO_TEST?: string;
   SMARTRO_CANCEL_PWD?: string;
+  SMARTRO_TESTERS?: string;
   /** 실시간 이용자 수 (wrangler.toml durable_objects). 없으면 ?presence 는 503 */
   /** 회원·결제 자료 백업 버킷 (wrangler.toml, bidmate-backup). 없으면 백업하지 않는다 */
   BACKUP?: BBucket;

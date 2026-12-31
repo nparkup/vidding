@@ -11,9 +11,10 @@ import { AtlasExample, InsightExample, SAMPLE_ASSESS, SAMPLE_STATS } from "@/com
  */
 export function AssessMockup({ dark = false }: { dark?: boolean }) {
   return (
-    <div className={`overflow-hidden rounded-2xl text-left sm:rounded-3xl ${dark ? "glass" : "border border-ink-100 bg-white shadow-lift"}`}>
+    <div className={`overflow-hidden rounded-2xl text-left sm:rounded-3xl ${dark ? "sm:glass" : "border border-ink-100 bg-white shadow-lift"}`}>
+      {/* 어두운 섹션 휴대폰: 바깥 유리 틀을 빼고 카드 한 겹만 (사용자 요청 2026-12-31) */}
       {/* 왼쪽 발주처 분석(사정율 분포 옆에 사정율 흐름), 오른쪽 한눈에 보기. 좁은 화면은 위아래로 */}
-      <div className={`grid gap-3 p-3 sm:gap-4 sm:p-5 lg:grid-cols-2 ${dark ? "" : "bg-paper"}`}>
+      <div className={`grid gap-3 sm:gap-4 sm:p-5 lg:grid-cols-2 ${dark ? "" : "bg-paper p-3"}`}>
         <AtlasExample
           bare
           dark={dark}

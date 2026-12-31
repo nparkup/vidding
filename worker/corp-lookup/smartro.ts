@@ -112,6 +112,12 @@ export async function readIssueResult(env: SmartroEnv, f: Record<string, string>
 
 export interface PayResult { ok: boolean; tid?: string; authDate?: string; authCode?: string; card?: string; code: string; msg: string; unknown?: boolean }
 
+/** 부가세 포함 금액을 과세(공급가액)·부가세로 나눈다 (부가세 절사). 예: 29,000원 → 26,364 + 2,636 */
+export function vatSplit(amt: number): { TaxAmt: string; VatAmt: string } {
+  const vat = Math.floor(amt / 11);
+  return { TaxAmt: String(amt - vat), VatAmt: String(vat) };
+}
+
 /** 빌링 결제(카드 승인). unknown = 통신 오류로 결과를 모름 (다시 청구하기 전에 확인 필요) */
 export async function payBill(env: SmartroEnv, o: { billKey: string; moid: string; amt: number; goodsName: string; mallUserId: string; buyerName: string; buyerTel: string; buyerEmail: string }): Promise<PayResult> {
   const amt = String(Math.round(o.amt));
@@ -119,7 +125,8 @@ export async function payBill(env: SmartroEnv, o: { billKey: string; moid: strin
     Mid: env.SMARTRO_MID, BillTokenKey: o.billKey, Moid: o.moid, EdiDate: ediDate(),
     BuyerName: o.buyerName.slice(0, 20) || "회원", BuyerTel: o.buyerTel.replace(/[^0-9]/g, "").slice(0, 14) || "0000000000", BuyerEmail: o.buyerEmail.slice(0, 60),
     CardQuota: "00", CardPoint: "0", GoodsCnt: "1", GoodsName: o.goodsName.slice(0, 20), Amt: amt,
-    TaxAmt: "", VatAmt: "", TaxFreeAmt: "", SvcAmt: "",
+    // 우리 MID 는 부가세 직접 계산 가맹점: 빈 값이면 [1614] 거래금액 합계오류. 설명서 식 VatAmt = floor(Amt - Amt/1.1) = floor(Amt/11), TaxAmt = Amt - VatAmt
+    ...vatSplit(Math.round(o.amt)), TaxFreeAmt: "0", SvcAmt: "",
     MallUserId: o.mallUserId, VerifyValue: await sha256b64(`${o.billKey}${env.SMARTRO_MID}${amt}`),
   });
   const b = r.body;

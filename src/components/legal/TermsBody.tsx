@@ -115,7 +115,7 @@ export function TermsBody({ only }: { only?: number[] }) {
             <li>그 밖에 이용 중 해지하는 경우 남은 날짜만큼 나누어 돌려드리는 일할 환불은 하지 않습니다. 이미 결제한 기간은 종료일까지 이용할 수 있고, 다음 결제일부터 결제되지 않습니다.</li>
             <li>운영자의 잘못으로 서비스를 24시간 넘게 이어서 이용하지 못했다면 그 기간만큼 이용 기간을 늘려 드리거나, 회원이 원하면 그 기간에 해당하는 금액을 돌려드립니다.</li>
             <li>운영자가 서비스를 종료하면 남은 이용 기간에 해당하는 금액을 일할로 돌려드립니다.</li>
-            <li>환불은 결제한 수단으로 취소하는 방식으로 하며, 요청을 확인한 날부터 3영업일 안에 처리합니다. 카드사 사정에 따라 실제 반영은 더 걸릴 수 있습니다. 요청은 회원 이메일 또는 사업자등록번호와 함께 {OPERATOR.email}로 보내 주세요.</li>
+            <li>환불은 결제한 수단으로 취소하는 방식으로 하며, 요청을 확인한 날부터 3영업일 안에 처리합니다. 카드사 사정에 따라 실제 반영은 더 걸릴 수 있습니다. 요청은 회원 이메일 또는 사업자등록번호와 함께 고객센터로 보내 주세요. 고객센터 연락처는 사이트 하단 사업자 정보에 있습니다.</li>
           </ul>
         </Sec>
         )}
@@ -139,10 +139,10 @@ export function TermsBody({ only }: { only?: number[] }) {
             <li>다른 사람의 정보를 도용하거나 결제 수단을 부정하게 쓰는 행위</li>
             <li>서비스 운영을 방해하거나 보안을 뚫으려는 행위</li>
           </ul>
-          <p>검색 엔진이 공개 화면을 색인하는 것은 robots.txt에 따르는 한 허용합니다. 자료를 대량으로 이용해야 하는 사정이 있으면 먼저 {OPERATOR.email}로 문의해 주세요.</p>
+          <p>검색 엔진이 공개 화면을 색인하는 것은 robots.txt에 따르는 한 허용합니다. 자료를 대량으로 이용해야 하는 사정이 있으면 먼저 고객센터로 문의해 주세요.</p>
           <p>운영자는 비정상적으로 많은 요청이나 위와 같은 행위가 확인되면 사전 안내 없이 해당 접속 위치를 차단하거나 이용을 정지할 수 있고, 정도가 무거우면 이용 계약을 해지할 수 있습니다. 이 경우 남은 이용 기간은 환불하지 않습니다.</p>
           <p>이를 어겨 서비스의 데이터를 수집하거나 이용한 경우 운영자는 「저작권법」의 데이터베이스제작자 보호 규정과 「부정경쟁방지 및 영업비밀보호에 관한 법률」의 데이터 부정사용 금지 규정 등에 따라 손해배상 청구 등 민사·형사상 조치를 할 수 있습니다.</p>
-          <p>이용을 정지한 경우 회원은 {OPERATOR.email}로 이의를 제기할 수 있으며, 운영자는 확인 후 결과를 알려 드립니다.</p>
+          <p>이용을 정지한 경우 회원은 고객센터로 이의를 제기할 수 있으며, 운영자는 확인 후 결과를 알려 드립니다.</p>
         </Sec>
         )}
 
@@ -182,7 +182,7 @@ export function TermsBody({ only }: { only?: number[] }) {
 
         {show(17) && (
         <Sec n={17} title="분쟁 해결">
-          <p>서비스 이용에 불만이 있으면 {OPERATOR.email}로 알려 주세요. 운영자는 확인 후 빠르게 처리 결과를 알려 드립니다.</p>
+          <p>서비스 이용에 불만이 있으면 고객센터(사이트 하단 사업자 정보)로 알려 주세요. 운영자는 확인 후 빠르게 처리 결과를 알려 드립니다.</p>
           <p>이 약관은 대한민국 법을 따르며, 분쟁으로 소송이 생기면 민사소송법에 따른 관할 법원에서 다룹니다.</p>
         </Sec>
         )}
@@ -192,7 +192,7 @@ export function TermsBody({ only }: { only?: number[] }) {
           <h2 className="text-lg font-extrabold tracking-tight sm:text-xl">부칙</h2>
           <div className="mt-3 space-y-3 text-[15px] leading-relaxed text-ink-700">
             <p>이 약관은 {date}부터 시행합니다.</p>
-            <p className="text-sm text-ink-500">운영자: {OPERATOR.company} · 대표 {OPERATOR.ceo} · 사업자등록번호 {OPERATOR.bizNo}{OPERATOR.mailOrder ? ` · 통신판매업 신고 ${OPERATOR.mailOrder}` : ""} · {OPERATOR.address} · 문의 {OPERATOR.email}</p>
+            <p className="text-sm text-ink-500">운영자: {OPERATOR.company} · 대표 {OPERATOR.ceo} · 사업자등록번호 {OPERATOR.bizNo}{OPERATOR.mailOrder ? ` · 통신판매업 신고 ${OPERATOR.mailOrder}` : ""} · {OPERATOR.address}</p>
           </div>
         </section>
         )}

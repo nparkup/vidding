@@ -46,7 +46,10 @@ export function SiteFooter() {
             <span><span className="mx-2 hidden text-ink-200 sm:inline" aria-hidden>|</span>사업자등록번호: {OPERATOR.bizNo}</span>
             {OPERATOR.mailOrder && <span><span className="mx-2 hidden text-ink-200 sm:inline" aria-hidden>|</span>통신판매업 신고: {OPERATOR.mailOrder}</span>}
           </p>
-          <p>주소: {OPERATOR.address}</p>
+          <p className="flex flex-col sm:flex-row sm:flex-wrap">
+            <span>주소: {OPERATOR.address}</span>
+            <span><span className="mx-2 hidden text-ink-200 sm:inline" aria-hidden>|</span>고객센터: <a href={`mailto:${OPERATOR.email}`} className="hover:underline">{OPERATOR.email}</a></span>
+          </p>
         </div>
         <div className="container-x flex flex-col gap-2 pb-6 pt-3 text-xs text-ink-400 sm:flex-row sm:justify-between">
           <p>© {new Date().getFullYear()} <Brand tail="매트릭스" />.</p>

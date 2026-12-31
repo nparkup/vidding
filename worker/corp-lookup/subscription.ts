@@ -103,7 +103,8 @@ export async function startIssue(bucket: AdminBucket, env: SubEnv, mid: string, 
   await saveSub(bucket, { ...prev, issue: { id, plan, at: nowIso(), mode } });
   await putJson(bucket, issueKey(id), { mid, at: nowIso(), site: siteUrl });
   const form = await issueForm(env, {
-    moid: id, mallUserId: customerIdOf(mid), returnUrl, stopUrl: `${siteUrl}${mode === "card" ? "/account/purchases" : "/checkout"}`,
+    // 결제창 닫기(StopUrl)도 POST 로 와서 정적 사이트(GitHub Pages)는 받지 못한다 → 이 서버가 받아 사이트로 돌려보낸다
+    moid: id, mallUserId: customerIdOf(mid), returnUrl, stopUrl: `${returnUrl}&stop=${mode}`,
     goodsName: `${planName(plan)} 이용권 정기결제`, buyerName: m.name ? String(m.name) : undefined, buyerTel: m.phone ? String(m.phone) : undefined,
   });
   return { ...form, issueId: id };
@@ -119,6 +120,16 @@ export async function handleSmartroReturn(req: Request, env: SubEnv & { AWARDS?:
   const fallback = (env.SITE_URL ?? "https://bidmatrix.co.kr").replace(/\/$/, "");
   const go = (site: string, path: string) => new Response(null, { status: 303, headers: { Location: `${site}${path}`, "Cache-Control": "no-store" } });
   const fail = (site: string, msg: string, mode?: string) => go(site, `/checkout/success?sub=${mode === "card" ? "card" : "new"}&code=FAIL&message=${encodeURIComponent(msg.slice(0, 120))}`);
+  const stop = new URL(req.url).searchParams.get("stop");
+  if (stop) {
+    // 결제창에서 닫기·취소: 아무것도 청구하지 않고 신청 화면(카드 변경이면 구매내역)으로
+    let moid = "";
+    try { if (req.method === "POST") moid = String((await req.formData()).get("Moid") ?? ""); } catch { /* 본문 없음 */ }
+    const idx = env.AWARDS && ISSUE_ID.test(moid) ? await readJson<{ site?: string }>(env.AWARDS, issueKey(moid)) : null;
+    if (idx && env.AWARDS) await env.AWARDS.delete(issueKey(moid)).catch(() => undefined);
+    const site = (idx?.site && /^https:\/\//.test(idx.site) ? idx.site : fallback).replace(/\/$/, "");
+    return go(site, stop === "card" ? "/account/purchases" : "/checkout");
+  }
   if (req.method !== "POST" || !env.AWARDS || !smartroReady(env)) return go(fallback, "/checkout");
   const bucket = env.AWARDS;
   const f: Record<string, string> = {};

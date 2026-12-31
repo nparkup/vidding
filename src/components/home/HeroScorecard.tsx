@@ -25,12 +25,12 @@ export function HeroScorecard() {
           <p className="mt-1 text-[15px] font-bold leading-snug text-ink">지난 8주 실제 개찰 공고<br className="hidden lg:block" /> {all.n.toLocaleString("ko-KR")}건으로 검증했습니다</p>
           <Link href="/accuracy" className="mt-2 text-sm font-semibold text-mint-700 underline-offset-2 hover:underline">적중률 자세히 보기 →</Link>
         </div>
-        <div className={`grid gap-3 ${stats.length === 3 ? "grid-cols-3" : "grid-cols-2"} lg:contents`}>
+        <div className={`grid gap-2 sm:gap-3 ${stats.length === 3 ? "grid-cols-3" : "grid-cols-2"} lg:contents`}>
           {stats.map((s) => (
-            <div key={s.label} className="rounded-xl bg-mint-50 px-3 py-3 text-center sm:px-4">
+            <div key={s.label} className="rounded-xl bg-mint-50 px-1 py-3 text-center sm:px-4">
               <p className="text-xs font-semibold text-ink-500">{s.label}</p>
-              <p className="mt-0.5 whitespace-nowrap"><span className="text-3xl font-extrabold tabular-nums tracking-tight text-mint-700 sm:text-4xl">{s.big}</span><span className="ml-0.5 text-xs font-semibold text-ink-500 sm:text-sm">/100건</span></p>
-              <p className="mt-0.5 text-[11px] leading-snug text-ink-500 sm:text-xs">{s.note}</p>
+              <p className="mt-0.5 whitespace-nowrap"><span className="text-[28px] font-extrabold tabular-nums tracking-tight text-mint-700 sm:text-4xl">{s.big}</span><span className="ml-0.5 text-[10px] font-semibold text-ink-500 sm:text-sm">/100건</span></p>
+              <p className="mt-0.5 whitespace-nowrap text-[11px] leading-snug tracking-tight text-ink-500 sm:text-xs sm:tracking-normal">{s.note}</p>
             </div>
           ))}
         </div>

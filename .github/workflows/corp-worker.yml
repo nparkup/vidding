@@ -8,7 +8,7 @@ name: 기업 정보 중계 서버 배포
 # 선택: TURNSTILE_SECRET (가입·로그인 로봇 확인 비밀 키). 사이트 키는 저장소 변수 TURNSTILE_SITE_KEY (pages.yml)
 # 선택: BACKUP_KEY (회원·결제 백업 암호화 키, 아무 긴 문자열). 있으면 Worker 비밀값으로 넣는다. 잃어버리면 암호화한 백업을 풀 수 없다
 # 권장: MEMBER_KEY (회원 개인정보 암호화 키, 16자 이상 임의 문자열). 잃어버리면 회원 자료를 풀 수 없다. 바꿀 때는 예전 키를 MEMBER_KEY_OLD 에
-# 선택: SMARTRO_MID, SMARTRO_MERCHANT_KEY, SMARTRO_SSP_MALL_ID (스마트로 정기결제 직접 연동). 셋 다 있으면 Worker 비밀값으로 넣는다. 테스트 MID면 SMARTRO_TEST=1(변수 또는 Secret), 결제 취소 비밀번호는 SMARTRO_CANCEL_PWD(선택)
+# 선택: SMARTRO_MID, SMARTRO_MERCHANT_KEY, SMARTRO_SSP_MALL_ID (스마트로 정기결제 직접 연동). 셋 다 있으면 Worker 비밀값으로 넣는다. 테스트 MID면 SMARTRO_TEST=1(변수 또는 Secret, 이때 결제는 운영자 사업자번호 회원과 SMARTRO_TESTERS 회원만), 결제 취소 비밀번호는 SMARTRO_CANCEL_PWD(선택)
 # 권장: ACTIONS_DISPATCH_TOKEN (이 저장소 Actions 읽기·쓰기 권한 GitHub 토큰). 있으면 Worker 비밀값으로 넣어, Cloudflare 예약이 2시간마다 수집을 제시간에 깨운다 (dispatch.ts)
 # 선택: ADMIN_GITHUB_TOKEN (관리자 화면 GitHub Actions 실행 목록, Actions 읽기 권한만). 있으면 Worker 비밀값 GITHUB_TOKEN 으로 넣는다
 # 선택: 간편 로그인 (oauth.ts). NAVER_CLIENT_ID·NAVER_CLIENT_SECRET, KAKAO_REST_KEY(·KAKAO_CLIENT_SECRET·KAKAO_ADMIN_KEY), GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET. 들어 있는 제공자만 로그인 버튼이 보인다
@@ -211,6 +211,7 @@ jobs:
           SMARTRO_SSP_MALL_ID: ${{ secrets.SMARTRO_SSP_MALL_ID }}
           SMARTRO_CANCEL_PWD: ${{ secrets.SMARTRO_CANCEL_PWD }}
           SMARTRO_TEST: ${{ vars.SMARTRO_TEST || secrets.SMARTRO_TEST }}
+          SMARTRO_TESTERS: ${{ vars.SMARTRO_TESTERS || secrets.SMARTRO_TESTERS }}
         run: |
           if [ -z "$SMARTRO_MID" ] || [ -z "$SMARTRO_MERCHANT_KEY" ] || [ -z "$SMARTRO_SSP_MALL_ID" ]; then echo "SMARTRO_MID·SMARTRO_MERCHANT_KEY·SMARTRO_SSP_MALL_ID 중 없는 값이 있어 정기결제는 '준비 중'으로 둡니다"; exit 0; fi
           mid="$(printf '%s' "$SMARTRO_MID" | tr -d '[:space:]')"; key="$(printf '%s' "$SMARTRO_MERCHANT_KEY" | tr -d '[:space:]')"; mall="$(printf '%s' "$SMARTRO_SSP_MALL_ID" | tr -d '[:space:]')"
@@ -221,6 +222,8 @@ jobs:
           printf '%s' "$key" | npx --yes wrangler@4.40.0 secret put SMARTRO_MERCHANT_KEY
           printf '%s' "$mall" | npx --yes wrangler@4.40.0 secret put SMARTRO_SSP_MALL_ID
           if [ -n "$SMARTRO_CANCEL_PWD" ]; then printf '%s' "$SMARTRO_CANCEL_PWD" | npx --yes wrangler@4.40.0 secret put SMARTRO_CANCEL_PWD; fi
+          # 테스트 MID 동안 결제를 쓸 회원(회원 ID·이메일, 쉼표). 운영자 사업자번호 회원은 따로 넣지 않아도 된다
+          printf '%s' "${SMARTRO_TESTERS:- }" | npx --yes wrangler@4.40.0 secret put SMARTRO_TESTERS
           if [ "$SMARTRO_TEST" = "1" ]; then echo "테스트 MID로 표시합니다"; printf '1' | npx --yes wrangler@4.40.0 secret put SMARTRO_TEST; else printf '0' | npx --yes wrangler@4.40.0 secret put SMARTRO_TEST; fi
       - name: 백업 암호화 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'

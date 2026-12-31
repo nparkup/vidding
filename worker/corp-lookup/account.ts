@@ -61,6 +61,7 @@ import { assessKey } from "../../src/lib/awards/assessShard";
 import { cleanIndustries, cleanRegions } from "../../src/lib/mailPrefs";
 import { BUY_PLANS, isBuyPlan, purchasePlan, type BuyPlanId } from "../../src/lib/purchase";
 import { smartroReady, smartroTest, type SmartroEnv } from "./smartro";
+import { OPERATOR } from "../../src/lib/privacy";
 import { cancelSub, readSub, resumeSub, setNextPlan, startIssue, subView } from "./subscription";
 import { deleteMemberPredictions, handlePred, PRED_MAX_BYTES, type PredBucket } from "./predsave";
 import {
@@ -87,6 +88,8 @@ export interface AccountEnv extends SmartroEnv, OAuthEnv {
   ADMIN_ID?: string;
   ADMIN_PASSWORD?: string;
   /* 스마트로 정기결제 키 SMARTRO_* 는 SmartroEnv (smartro.ts) */
+  /** 테스트 MID 동안 정기결제를 쓸 회원 (회원 ID·로그인 이메일, 쉼표). 운영자 사업자번호 회원은 늘 포함 */
+  SMARTRO_TESTERS?: string;
 }
 
 type Json = (body: unknown, status?: number, extra?: Record<string, string>) => Response;
@@ -518,6 +521,20 @@ const usageView = (u: Awaited<ReturnType<typeof usageOf>>) => {
   void _k; void _a; void _r;
   return v;
 };
+
+/**
+ * 정기결제를 열어 줄 회원. 테스트 MID(SMARTRO_TEST=1)인 동안은 결제가 실제로 청구되지 않는데 이용권은 켜지므로
+ * 운영자 사업자번호 회원과 SMARTRO_TESTERS(회원 ID·로그인 이메일, 쉼표로 구분)에 적은 회원만 쓴다. 나머지 회원에게는 '결제 준비 중'
+ */
+export function payOpen(env: AccountEnv, rec: Rec): boolean {
+  if (!smartroReady(env)) return false;
+  if (!smartroTest(env)) return true;
+  const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+  if (digits(rec.bizno) === digits(OPERATOR.bizNo)) return true;
+  const list = (env.SMARTRO_TESTERS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const mail = String((rec.auth as { email?: string } | undefined)?.email ?? rec.email ?? "").toLowerCase();
+  return list.includes(memberId(rec).toLowerCase()) || (!!mail && list.includes(mail));
+}
 
 const s = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 const list = (v: unknown, max: number) => (Array.isArray(v) ? v.map((x) => s(x, 60)).filter(Boolean).slice(0, max) : []);
@@ -1095,7 +1112,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       // 매월 정기결제 시작·카드 바꾸기: 스마트로 카드 등록(빌링키 발급) 결제창에 넘길 폼 값 (subscription.ts). mode card = 카드만 바꾸기.
       // 결제창 결과는 브라우저가 아니라 이 서버 ?smartro-return 으로 바로 온다
       if (!post) break;
-      if (!smartroReady(env)) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
+      if (!payOpen(env, rec)) return json({ error: "온라인 결제를 준비하고 있습니다. 고객센터로 문의해 주세요.", code: "pg-off" }, 503, noStore);
       if (rec.status === "suspended") return json({ error: "이용이 정지된 계정은 정기결제를 시작할 수 없습니다. 고객센터로 문의해 주세요." }, 403, noStore);
       if (rec.withdraw) return json({ error: "탈퇴 예약 중에는 정기결제를 시작할 수 없습니다. 마이페이지 회원정보에서 탈퇴 예약을 취소해 주세요." }, 400, noStore);
       const mode = body.mode === "card" ? "card" : "new";
@@ -1143,7 +1160,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     case "checkout": {
       // 정기결제 신청 화면: 결제 준비 여부·이용권 금액·지금 정기결제 상태
       if (post) break;
-      const ready = smartroReady(env);
+      const ready = payOpen(env, rec);
       const cfg = await readSiteConfig(bucket);
       const prices: Record<BuyPlanId, number> = { lite: cfg.pricing.lite, standard: cfg.pricing.standard };
       const billing = await readJson<BillingLike>(bucket, `billing/${mid}.json`);

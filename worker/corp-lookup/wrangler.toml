@@ -17,6 +17,9 @@ crons = ["10 15 * * *", "25 * * * *", "10 1-23/2 * * *", "40 1-23/2 * * *"]
 ALLOWED_ORIGINS = "https://bidmatrix.co.kr,https://www.bidmatrix.co.kr"
 # 로그인 쿠키 도메인 (account.ts cookieMode). 화면·서버가 둘 다 이 도메인 아래일 때만 쿠키를 쓴다 (사이트 bidmatrix.co.kr, 서버 api.bidmatrix.co.kr)
 COOKIE_SITE = "bidmatrix.co.kr"
+# 관리자 기능 앞의 Cloudflare 로그인 (access.ts). 팀 이름과 애플리케이션 대상(AUD) 값, 비밀값 아님. 둘 중 하나라도 비우면 꺼진다
+ACCESS_TEAM = ""
+ACCESS_AUD = ""
 # 배점표 판독·같은 사업 판정이 하루에 Claude를 새로 부르는 상한 (security.ts takeAiBudget)
 AI_DAILY_LIMIT = "1500"
 # 그중 회원 한 명이 하루에 쓸 수 있는 몫, 비회원 모두가 하루에 새로 부를 수 있는 공공데이터포털 조회 수 (index.ts)

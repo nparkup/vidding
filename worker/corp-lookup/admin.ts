@@ -40,6 +40,7 @@ import { readSealState, sealExisting, type Keyring } from "./sealed";
 import { keepAutoPays, listPayments, reconcile, refundPayment, resolvePayment } from "./payops";
 import { cancelSub, SubBusy, withSubLock } from "./subscription";
 import type { SmartroEnv } from "./smartro";
+import { accessOn, accessPassed } from "./access";
 import { dropLoginLog, listLoginLog } from "./loginlog";
 import { adminFail, adminFailClear, adminLocked, clearTry, newTotpSecret, readTotp, takeTry, totpStep, writeTotp, type AdminTotp } from "./security";
 import { IPBLOCK_MAX, matchRule, readIpRules, writeIpRules } from "./ipblock";
@@ -88,6 +89,9 @@ export interface AdminEnv extends Omit<SmartroEnv, "METRICS"> {
   METRICS?: MetricsNs;
   /** 사이트 도메인 (account.ts cookieMode 와 같은 값) */
   COOKIE_SITE?: string;
+  /** 관리자 기능 앞의 Cloudflare 로그인 (access.ts) */
+  ACCESS_TEAM?: string;
+  ACCESS_AUD?: string;
   CF_FIREWALL_TOKEN?: string;
   /** GitHub Actions 상태 조회용 (선택, 읽기 전용 토큰). 없으면 공개 API */
   GITHUB_TOKEN?: string;
@@ -142,6 +146,11 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
   if (!env.ADMIN_ID || !env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 10) return json({ error: "관리자 계정이 아직 설정되지 않았습니다." }, 503);
   const bucket = env.AWARDS;
   const raw = env.AWARDS_RAW ?? bucket;
+
+  // Cloudflare 로그인(access.ts)을 거치지 않은 브라우저는 로그인 시도부터 받지 않는다. gate = 화면이 먼저 물어보는 것
+  const passed = await accessPassed(req, env);
+  if (action === "gate") return json({ on: accessOn(env), passed }, 200, noStore);
+  if (!passed) return json({ error: "Cloudflare 로그인을 먼저 해 주세요.", code: "gate" }, 401, noStore);
 
   if (action === "login") {
     // 로그인은 두 단계다 (사용자 요청 2026-12-28).
@@ -880,6 +889,7 @@ async function openAdmin(exp: number, env: AdminEnv, totp: AdminTotp | null, mar
 export async function checkAdmin(token: string, env: AdminEnv, bucket: AdminBucket | undefined, req: Request): Promise<boolean> {
   const m = /^(\d{10,16})\.([0-9a-f]{64})$/.exec(token);
   if (!m || Number(m[1]) < Date.now()) return false;
+  if (!(await accessPassed(req, env))) return false;
   const mark = adminMarkOf(req);
   // 사이트에서 온 요청은 로그인한 브라우저의 쿠키가 꼭 있어야 한다
   if (!mark && sameSiteReq(req, env)) return false;

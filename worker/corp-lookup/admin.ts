@@ -51,6 +51,7 @@ import type { UsageKind } from "../../src/lib/usagePeriod";
 import { adminMember, cancelWithdraw, createMemberByAdmin, finishWithdraw, indexMember, issueTempPassword, processDueWithdrawals, moveEmail, normEmail, memberLimit, memberId, MEMBER_ID, type MemberAuth } from "./account";
 import { limitOf, MAX_QUOTA } from "../../src/lib/usagePeriod";
 import { DEFAULT_CONFIG, normalizeConfig, type SiteConfig } from "../../src/lib/siteConfigCore";
+import { safeError } from "../../src/lib/safeError";
 
 /** 사이트 설정 (R2 config/site.json). 한 인스턴스 안에서 1분 동안 다시 읽지 않는다 */
 let cfgCache: { at: number; v: SiteConfig } | null = null;
@@ -686,7 +687,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
     }
     case "actions": {
       if (post) break;
-      try { return json(await actions(env.GITHUB_REPO || "nparkup/vidding", env.GITHUB_TOKEN), 200, noStore); } catch (e) { return json({ error: (e as Error).message }, 502); }
+      try { return json(await actions(env.GITHUB_REPO || "nparkup/vidding", env.GITHUB_TOKEN), 200, noStore); } catch (e) { return json({ error: safeError(e) }, 502, noStore); }
     }
     case "opsconfig": {
       if (!post) return json({ ops: (await readJson(bucket, "config/admin.json")) ?? {} }, 200, noStore);

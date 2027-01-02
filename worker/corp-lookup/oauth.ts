@@ -95,8 +95,8 @@ export function safeBack(env: OAuthEnv, back: unknown): string {
     return `${u.origin}${u.pathname}`.replace(/\/$/, "");
   } catch { return site; }
 }
-/** 로그인 뒤 갈 화면 (사이트 안 주소만) */
-export const safeNext = (n: unknown) => (typeof n === "string" && /^\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(n) && n.length < 200 ? n : "");
+/** 로그인 뒤 갈 화면 (사이트 안 주소만. //숫자 처럼 다른 서버로 읽히는 주소는 받지 않는다) */
+export const safeNext = (n: unknown) => (typeof n === "string" && /^\/(?!\/)[\w\-/]*(\?[\w\-=&%.]*)?$/.test(n) && n.length < 200 ? n : "");
 
 export const callbackUrl = (req: Request, p: Provider) => `${new URL(req.url).origin}/oauth/${p}`;
 
@@ -152,16 +152,16 @@ export async function fetchProfile(env: OAuthEnv, p: Provider, code: string, red
   if (p === "kakao") {
     const j = (await (await f("https://kapi.kakao.com/v2/user/me", auth)).json().catch(() => ({}))) as {
       id?: number | string; properties?: { nickname?: string };
-      kakao_account?: { email?: string; is_email_valid?: boolean; is_email_verified?: boolean; name?: string; phone_number?: string; profile?: { nickname?: string } };
+      kakao_account?: { email?: string; is_email_valid?: boolean; is_email_verified?: boolean | string; name?: string; phone_number?: string; profile?: { nickname?: string } };
     };
     if (!j.id) throw new Error("profile");
     const a = j.kakao_account ?? {};
-    const email = a.email && a.is_email_valid !== false && a.is_email_verified !== false ? a.email : "";
+    const email = a.email && a.is_email_valid === true && a.is_email_verified === true ? a.email : "";
     return { p, sub: String(j.id), email, name: String(a.name ?? a.profile?.nickname ?? j.properties?.nickname ?? ""), phone: normPhone(a.phone_number) };
   }
   const j = (await (await f("https://openidconnect.googleapis.com/v1/userinfo", auth)).json().catch(() => ({}))) as { sub?: string; email?: string; email_verified?: boolean; name?: string };
   if (!j.sub) throw new Error("profile");
-  return { p, sub: String(j.sub), email: j.email && j.email_verified !== false ? j.email : "", name: String(j.name ?? ""), phone: "" };
+  return { p, sub: String(j.sub), email: j.email && String(j.email_verified) === "true" ? j.email : "", name: String(j.name ?? ""), phone: "" };
 }
 
 /** 카카오 연결 끊기 (어드민 키가 있을 때만, 실패해도 넘어간다). 탈퇴·연결 해제 때 */

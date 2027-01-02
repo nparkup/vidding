@@ -1,0 +1,7 @@
+{
+  "name": "wrangler-pin",
+  "private": true,
+  "description": "중계 서버 배포 도구(wrangler)와 그 부품까지 판을 고정한다. 배포 때 비밀 키를 다루므로 npx 로 그때그때 새 부품을 받지 않는다 (corp-worker.yml)",
+  "dependencies": { "wrangler": "4.177.0" },
+  "overrides": { "ws": "8.23.4" }
+}

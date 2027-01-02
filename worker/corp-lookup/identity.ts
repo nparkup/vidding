@@ -32,6 +32,15 @@ export function matchEmail(v: unknown): string {
   return a && b ? `${a}@${b}` : "";
 }
 
+/**
+ * 자동 연결에 쓰는 이메일: 대소문자만 맞추고 특수문자는 그대로 둔다. a.b@x 와 ab@x 는 서로 다른 사람의 메일함일 수 있어,
+ * 특수문자를 지운 값(matchEmail)이 같다는 것만으로 남의 계정에 로그인되면 안 된다. 그런 경우는 비밀번호로 확인하고 연결한다
+ */
+export const exactEmail = (v: unknown): string => {
+  const e = String(v ?? "").trim().toLowerCase();
+  return matchEmail(e) ? e : "";
+};
+
 /** 휴대폰: 숫자만, +82 / 82 로 시작하면 0 으로 */
 export function matchPhone(v: unknown): string {
   let d = String(v ?? "").normalize("NFKC").replace(/\D/g, "");
@@ -42,11 +51,11 @@ export function matchPhone(v: unknown): string {
 export interface Who { names: unknown[]; phones: unknown[]; emails: unknown[] }
 
 /** 세 조합 표지 ("np:…", "ne:…", "pe:…"). 값이 비면 그 조합은 만들지 않는다 */
-export function combosOf(w: Who): string[] {
+export function combosOf(w: Who, mail: (v: unknown) => string = matchEmail): string[] {
   const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
   const names = uniq(w.names.map(matchName)).filter((n) => n.length >= 2);
   const phones = uniq(w.phones.map(matchPhone));
-  const emails = uniq(w.emails.map(matchEmail));
+  const emails = uniq(w.emails.map(mail));
   const out: string[] = [];
   for (const n of names) {
     for (const p of phones) out.push(`np:${n}|${p}`);
@@ -66,7 +75,7 @@ export function verifiedOf(rec: Record<string, unknown>): { emails: string[]; ph
   const arr = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
   const social = rec.social && typeof rec.social === "object" ? Object.values(rec.social as Record<string, { email?: string } | undefined>) : [];
   return {
-    emails: [...new Set([...arr(v.emails), ...social.map((x) => x?.email ?? "")].map(matchEmail).filter(Boolean))],
+    emails: [...new Set([...arr(v.emails), ...social.map((x) => x?.email ?? "")].map(exactEmail).filter(Boolean))],
     phones: [...new Set(arr(v.phones).map(matchPhone).filter(Boolean))],
   };
 }
@@ -74,7 +83,7 @@ export function verifiedOf(rec: Record<string, unknown>): { emails: string[]; ph
 /** 간편 로그인 연결 때 제공자가 확인한 이메일·휴대폰을 회원 기록에 더한다 */
 export function addVerified(rec: Record<string, unknown>, email: unknown, phone: unknown): void {
   const cur = verifiedOf(rec);
-  const e = matchEmail(email);
+  const e = exactEmail(email);
   const p = matchPhone(phone);
   rec.verified = {
     emails: [...new Set([...cur.emails, e].filter(Boolean))].slice(-10),
@@ -133,10 +142,11 @@ export async function matchMembers(
   const cand = new Set<string>();
   for (const t of tokens) for (const id of await readIds(bucket, await comboKey(sign, t))) cand.add(id);
   const want = new Set(tokens);
+  const exact = new Set(combosOf(who, exactEmail));
   const hit: Match[] = [];
   for (const id of [...cand].slice(0, 20)) {
     const rec = await readMember(id);
-    if (rec && combosOf(whoOfMember(rec)).some((t) => want.has(t))) hit.push({ id, sure: combosOf(verifiedWho(rec)).some((t) => want.has(t)) });
+    if (rec && combosOf(whoOfMember(rec)).some((t) => want.has(t))) hit.push({ id, sure: combosOf(verifiedWho(rec), exactEmail).some((t) => exact.has(t)) });
   }
   return hit;
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { accountCall, refreshAccount, type AccountMember } from "@/lib/account";
-import { PROVIDER_NAME, startSocial, useSocialProviders, type Provider } from "@/lib/social";
+import { PROVIDER_NAME, socialError, startSocial, useSocialProviders, type Provider } from "@/lib/social";
 import { PasswordAsk } from "@/components/account/PasswordAsk";
 import { ProviderMark } from "@/components/account/SocialButtons";
 
@@ -29,7 +29,7 @@ export function SocialLinksCard({ m }: { m: AccountMember }) {
     window.history.replaceState(null, "", window.location.pathname);
     const auto = linked.startsWith("auto-");
     const p = linked.replace(/^(linked|auto)-/, "") as Provider;
-    if (err) setMsg({ ok: false, t: err.slice(0, 200) });
+    if (err) setMsg({ ok: false, t: socialError(err) });
     else if (PROVIDER_NAME[p]) {
       setMsg({ ok: true, t: auto
         ? `${PROVIDER_NAME[p]} 계정의 이름·휴대폰번호·이메일이 이 회원정보와 맞아 같은 계정으로 연결했습니다. 다음부터 ${PROVIDER_NAME[p]}로 로그인해도 이 계정으로 들어옵니다.`

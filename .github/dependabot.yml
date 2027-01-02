@@ -13,6 +13,12 @@ updates:
     groups:
       minor-patch:
         update-types: ["minor", "patch"]
+  # 중계 서버 배포 도구 (판 고정)
+  - package-ecosystem: npm
+    directory: "/.github/wrangler"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

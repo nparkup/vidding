@@ -21,6 +21,8 @@ export function SubManage({ sub: first }: { sub: SubInfo | null }) {
   const [ask, setAsk] = useState(false);
   const cfg = plansOf(useSiteConfig());
   const priceOf = (p: string) => cfg.find((c) => c.id === p)?.price ?? 0;
+  /** 이 회원이 실제로 내는 금액: 동의한 금액과 지금 요금 중 적은 쪽 (서버 subscription.ts nextCharge 와 같은 식) */
+  const myPrice = (p: string) => { const agreed = p === sub?.nextPlan ? sub?.nextPrice : p === sub?.plan ? sub?.price : null; return agreed ? Math.min(agreed, priceOf(p) || agreed) : priceOf(p); };
   // 카드 변경 결제창을 마치면 서버가 이 화면 ?card=done 으로 돌려보낸다
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("card") !== "done") return;
@@ -66,7 +68,8 @@ export function SubManage({ sub: first }: { sub: SubInfo | null }) {
           {sub.status === "active" ? "이용 중" : sub.status === "canceled" ? "해지 신청됨" : "결제 실패"}
         </span>
       </div>
-      <p className="mt-1 text-lg font-extrabold">{planName(sub.plan)} 이용권 · 매월 {won(priceOf(sub.plan))}</p>
+      <p className="mt-1 text-lg font-extrabold">{planName(sub.plan)} 이용권 · 매월 {won(myPrice(sub.plan))}</p>
+      {sub.checking && <p className="mt-3 rounded-xl bg-paper px-3 py-2.5 text-sm text-ink-700" role="status">카드사에서 결제 결과를 받지 못해 확인하고 있습니다. 확인을 마칠 때까지 다시 결제되지 않습니다.</p>}
       {sub.status === "past_due" && (
         <p className="mt-3 rounded-xl bg-coral/10 px-3 py-2.5 text-sm text-ink-700" role="alert">
           {md(sub.nextPay)} 결제일에 카드 결제가 되지 않았습니다{sub.lastError ? ` (${sub.lastError})` : ""}. 하루에 한 번 다시 시도하며, 카드를 바꾸면 바로 다시 결제합니다. 결제가 될 때까지는 무료 체험으로 이용됩니다.
@@ -77,7 +80,7 @@ export function SubManage({ sub: first }: { sub: SubInfo | null }) {
       )}
       <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
         <div><dt className="text-xs text-ink-400">{sub.status === "past_due" ? "밀린 결제일" : sub.status === "canceled" ? "이용 종료일" : "다음 결제일"}</dt><dd className="mt-0.5 font-semibold tabular-nums">{dot(sub.status === "canceled" ? dayBefore(sub.nextPay) : sub.nextPay)}</dd></div>
-        <div><dt className="text-xs text-ink-400">다음 결제 금액</dt><dd className="mt-0.5 font-semibold tabular-nums">{sub.status === "canceled" ? "없음" : `${won(priceOf(nextPlan))} (${planName(nextPlan)})`}</dd></div>
+        <div><dt className="text-xs text-ink-400">다음 결제 금액</dt><dd className="mt-0.5 font-semibold tabular-nums">{sub.status === "canceled" ? "없음" : `${won(myPrice(nextPlan))} (${planName(nextPlan)})`}</dd></div>
         <div><dt className="text-xs text-ink-400">결제 카드</dt><dd className="mt-0.5 font-semibold">{sub.card || "등록한 카드"}</dd></div>
       </dl>
       {sub.nextPlan && sub.status !== "canceled" && <p className="mt-3 text-sm text-mint-700">{md(sub.nextPay)} 결제부터 {planName(sub.nextPlan)} 이용권으로 바뀝니다.</p>}
@@ -88,9 +91,9 @@ export function SubManage({ sub: first }: { sub: SubInfo | null }) {
           <p className="mt-0.5 text-xs text-ink-500">다음 결제일부터 바꾼 이용권의 건수와 금액이 적용됩니다.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {BUY_PLANS.map((p: BuyPlanId) => (
-              <button key={p} type="button" disabled={!!busy || nextPlan === p} onClick={() => act("plan", () => accountCall("sub-plan", { plan: p }))}
+              <button key={p} type="button" disabled={!!busy || nextPlan === p} onClick={() => act("plan", () => accountCall("sub-plan", { plan: p, amount: priceOf(p) }))}
                 className={`rounded-xl border px-3 py-2 text-sm font-semibold ${nextPlan === p ? "border-mint bg-mint-50 text-mint-700" : "border-ink-100 hover:border-ink-300"} disabled:cursor-default`}>
-                {planName(p)} · 월 {won(priceOf(p))}{p === sub.plan && !sub.nextPlan ? " (이용 중)" : p === sub.nextPlan ? " (다음 결제부터)" : ""}
+                {planName(p)} · 월 {won(myPrice(p))}{p === sub.plan && !sub.nextPlan ? " (이용 중)" : p === sub.nextPlan ? " (다음 결제부터)" : ""}
               </button>
             ))}
           </div>

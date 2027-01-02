@@ -35,6 +35,10 @@ on:
       - "src/lib/trialLimit.ts"
       - "src/lib/usagePeriod.ts"
       - "src/lib/purchase.ts"
+      - "src/lib/safeError.ts"
+      - "src/lib/password.ts"
+      - "src/lib/terms.ts"
+      - "src/lib/refund.ts"
       - "src/lib/patents.ts"
       - "src/lib/bizProfile.ts"
       - "src/lib/corpEdit.ts"
@@ -69,6 +73,10 @@ on:
       - "src/lib/trialLimit.ts"
       - "src/lib/usagePeriod.ts"
       - "src/lib/purchase.ts"
+      - "src/lib/safeError.ts"
+      - "src/lib/password.ts"
+      - "src/lib/terms.ts"
+      - "src/lib/refund.ts"
       - "src/lib/patents.ts"
       - "src/lib/bizProfile.ts"
       - "src/lib/corpEdit.ts"
@@ -151,6 +159,15 @@ jobs:
           open(p, "w").write(s)
           PY
           fi
+      # 만든 백업을 며칠 동안 덮어쓰거나 지우지 못하게 잠근다: 서버나 키가 뚫려도 백업까지 한꺼번에 지우지 못하게 (보존 기간보다 짧아 오래된 백업 정리는 그대로 된다)
+      - name: 백업 삭제 방지 잠금
+        if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+        run: |
+          u="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/bidmate-backup/lock"
+          rule() { jq -nc --arg id "$1" --arg p "$2" --argjson d "$3" '{id:$id,enabled:true,prefix:$p,condition:{type:"Age",maxAgeSeconds:($d*86400)}}'; }
+          body=$(jq -nc --argjson a "$(rule keep-daily daily/ 7)" --argjson b "$(rule keep-monthly monthly/ 30)" --argjson c "$(rule keep-audit audit/ 365)" '{rules:[$a,$b,$c]}')
+          ok=$(curl -sS -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d "$body" "$u" | jq -r '.success' || echo false)
+          if [ "$ok" = "true" ]; then echo "백업 잠금 적용: 매일 7일, 매달 30일, 접속기록 365일"; else echo "::warning::백업 버킷 잠금을 걸지 못했습니다 (토큰 권한을 확인해 주세요)"; fi
       # 회원·결제 자료가 든 버킷이 인터넷에 열려 있으면(r2.dev 공개 주소·사용자 도메인) 바로 알 수 있게 배포를 멈춘다
       - name: 회원 자료 버킷이 비공개인지 확인
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'

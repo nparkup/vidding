@@ -2,7 +2,7 @@
 
 /**
  * 정기결제 카드 등록 결제창에서 돌아온 화면. 결제창 결과는 중계 서버(?smartro-return)가 받아 빌링키 확인·첫 결제를 마친 뒤
- * ?sub=done(성공) 또는 ?sub=new|card&code=&message=(실패)로 이 화면에 보낸다. 성공이면 서버에서 정기결제 상태를 다시 읽어 보여 준다.
+ * ?sub=done(성공) 또는 ?sub=new|card&code=(실패)로 이 화면에 보낸다. 까닭은 주소가 아니라 서버(?account=sub 의 msg)에서 읽는다: 주소에 적힌 글을 그대로 보여 주면 가짜 안내 링크를 만들 수 있다. 성공이면 서버에서 정기결제 상태를 다시 읽어 보여 준다.
  * 새로고침하면 주소 값이 지워지므로(resetOnReload) 결과는 마이페이지 이용권 구매내역에서 다시 본다.
  */
 import Link from "next/link";
@@ -10,6 +10,14 @@ import { useEffect, useRef, useState } from "react";
 import { accountCall, refreshAccount, useAccount, type SubInfo } from "@/lib/account";
 import { dot } from "@/lib/checkout";
 import { planName } from "@/lib/plans";
+
+/** 서버가 보내는 실패 코드 (worker subscription.ts). 모르는 값은 FAIL 로 본다 */
+const WHY: Record<string, string> = {
+  READ: "카드 등록 결과를 읽지 못했습니다. 금액은 청구되지 않았습니다.",
+  EXPIRED: "카드 등록 요청을 찾지 못했습니다. 처음부터 다시 진행해 주세요.",
+  BUSY: "결제를 처리하고 있습니다. 잠시 뒤 이용권 구매내역에서 확인해 주세요.",
+  FAIL: "카드 등록이나 결제를 마치지 못했습니다.",
+};
 
 export function CheckoutSuccess() {
   const acc = useAccount();
@@ -23,8 +31,13 @@ export function CheckoutSuccess() {
     if (!inside || sent.current) return;
     const q = new URLSearchParams(window.location.search);
     if (!q.has("sub")) { setNone(true); return; }
-    if (q.get("code")) { setErr(q.get("message") || "카드 등록을 마치지 못했습니다. 금액은 청구되지 않았습니다."); return; }
     sent.current = true;
+    const code = q.get("code");
+    if (code) {
+      if (code !== "FAIL" && Object.hasOwn(WHY, code)) { setErr(WHY[code]); return; }
+      accountCall<{ msg?: string }>("sub").then((j) => setErr(j.msg || WHY.FAIL), () => setErr(WHY.FAIL));
+      return;
+    }
     accountCall<{ sub: SubInfo | null }>("sub")
       .then((j) => { setSub(j.sub ?? null); refreshAccount(); })
       .catch((e: Error) => setErr(e.message));
@@ -90,16 +103,16 @@ export function CheckoutSuccess() {
 }
 
 export function CheckoutFail() {
-  const [why, setWhy] = useState<{ code: string; message: string } | null>(null);
+  const [code, setCode] = useState("");
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    setWhy({ code: q.get("code") ?? "", message: q.get("message") ?? "" });
+    setCode((q.get("code") ?? "").replace(/[^0-9A-Za-z_-]/g, "").slice(0, 20));
   }, []);
-  const cancel = !why?.code || why.code === "USER_CANCEL";
+  const cancel = !code || code === "USER_CANCEL";
   return (
     <Box title={cancel ? "결제를 취소했습니다" : "결제가 완료되지 않았습니다"} tone={cancel ? undefined : "bad"}>
-      <p>{cancel ? "결제창을 닫아 결제가 진행되지 않았습니다. 금액은 청구되지 않았습니다." : why?.message || "결제 중 문제가 생겼습니다. 금액은 청구되지 않았습니다."}</p>
-      {why?.code && !cancel && <p className="mt-1 text-xs text-ink-400">사유 코드 {why.code}</p>}
+      <p>{cancel ? "결제창을 닫아 결제가 진행되지 않았습니다. 금액은 청구되지 않았습니다." : "결제 중 문제가 생겼습니다. 금액은 청구되지 않았습니다."}</p>
+      {code && !cancel && <p className="mt-1 text-xs text-ink-400">사유 코드 {code}</p>}
       <Actions><Link href="/checkout" className="btn-primary">다시 구매하기</Link><Link href="/pricing" className="btn-ghost">요금제 보기</Link></Actions>
     </Box>
   );

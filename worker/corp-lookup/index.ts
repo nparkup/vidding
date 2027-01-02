@@ -39,7 +39,8 @@
  *   (src/lib/awards/relate.ts). 결과는 R2 ai-relate/v{버전}/{공고}-{후보 해시}.json
  */
 import { handleMailing } from "./mailing";
-import { chargeDueSubs, handleSmartroReturn } from "./subscription";
+import { chargeDueSubs, handleSmartroReturn, SubBusy, sweepSubs } from "./subscription";
+import { reconcile } from "./payops";
 import { AWARDS_CRON, PAGES_CRON, dispatchCollect, dispatchRank } from "./dispatch";
 import { lookupCompany, normalizeBizno, validBizno } from "../../src/lib/corpLookup";
 import { lookupBid } from "../../src/lib/nara/bidLookup";
@@ -300,6 +301,10 @@ export default {
       // 결제일이 된 매월 정기결제 청구·해지한 정기결제 끝내기 (subscription.ts). 탈퇴 처리보다 먼저(탈퇴 회원은 청구하지 않고 끝낸다)
       await chargeDueSubs(bucket as unknown as Parameters<typeof chargeDueSubs>[0], env).then((r) => { if (r.charged || r.failed || r.ended) console.log(`정기결제 ${r.charged}건 결제, ${r.failed}건 실패, ${r.ended}건 해지 끝`); }, () => undefined);
       await processDueWithdrawals(bucket).catch(() => 0);
+      // 지우지 못한 빌링키 다시 지우기, 주문·결제 내역·정기결제 대조 (payops.ts)
+      const payBucket = bucket as unknown as Parameters<typeof reconcile>[0];
+      await sweepSubs(payBucket, env).catch(() => undefined);
+      await reconcile(payBucket, env).catch((e) => console.log(`결제 대조 실패: ${(e as Error).message}`));
       // 쓰지 않고 남은 간편 로그인 임시 값 (oauth.ts)
       await purgeOAuth(bucket as unknown as Parameters<typeof purgeOAuth>[0]).catch(() => 0);
       // 입찰점수 예측 저장 결과 중 마감일 기준 3개월이 지난 것을 지운다 (predsave.ts)
@@ -473,7 +478,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       if (sp0.has("account")) {
         // 회원 로그인 (account.ts)
         if (origin && !cors["Access-Control-Allow-Origin"]) return json({ error: "허용되지 않은 사이트입니다." }, 403);
-        return handleAccount(req, env, json);
+        // 같은 회원의 결제를 처리하는 중이면 잠시 뒤 다시 하도록 안내
+        return handleAccount(req, env, json).catch((e) => { if (e instanceof SubBusy) return json({ error: e.message, code: "busy" }, 409, { "Cache-Control": "no-store" }); throw e; });
       }
       if (sp0.has("mailing") || sp0.has("mailoff")) {
         // 맞춤 공고 메일: 받을 회원 목록(메일 작업 키 필요)·수신 거부 링크 (mailing.ts). 메일 링크라 Origin 검사는 하지 않는다
@@ -614,7 +620,10 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const since = Date.now() - 3600_000;
       const stub = metricsStub(env.METRICS);
       const logs = ((await (await stub.fetch("https://metrics/logs?limit=1000")).json()) as { rows: { ts: number; route: string; status: number }[] }).rows.filter((r) => r.ts >= since);
-      const audit = ((await (await stub.fetch("https://metrics/audit")).json()) as { rows: { ts: number; action: string }[] }).rows.filter((r) => r.ts >= since);
+      const auditAll = ((await (await stub.fetch("https://metrics/audit")).json()) as { rows: { ts: number; action: string }[] }).rows;
+      const audit = auditAll.filter((r) => r.ts >= since);
+      // 결제 기록은 3시간: 알림 작업(GitHub 예약 실행)이 한두 번 늦거나 빠져도 놓치지 않게
+      const pay = (...k: string[]) => auditAll.filter((r) => r.ts >= Date.now() - 3 * 3600_000 && k.includes(r.action)).length;
       return json({
         since: new Date(since).toISOString(),
         requests: logs.length,
@@ -624,6 +633,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         adminLoginFail: audit.filter((r) => r.action === "login-fail").length,
         adminLocked: audit.filter((r) => r.action === "login-locked").length,
         adminLogin: audit.filter((r) => r.action === "login").length,
+        payUnknown: pay("pay-unknown"), payBad: pay("pay-bad-result"), payCheck: pay("pay-check"),
+        payFail: pay("pay-fail", "pay-card-fail"), payCards: pay("pay-card"), payRefund: pay("pay-refund"), payCodeFail: pay("pay-code-fail"),
       }, 200, { "Cache-Control": "no-store" });
     }
     if (sp.has("config")) {

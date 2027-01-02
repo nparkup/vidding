@@ -62,7 +62,7 @@ import { cleanIndustries, cleanRegions } from "../../src/lib/mailPrefs";
 import { BUY_PLANS, isBuyPlan, purchasePlan, type BuyPlanId } from "../../src/lib/purchase";
 import { smartroReady, smartroTest, type SmartroEnv } from "./smartro";
 import { OPERATOR } from "../../src/lib/privacy";
-import { cancelSub, readSub, resumeSub, setNextPlan, startIssue, subView } from "./subscription";
+import { cancelSub, customerIdOf, queueBillDelete, readSub, resumeSub, setNextPlan, startIssue, SubBusy, subKey, subView } from "./subscription";
 import { deleteMemberPredictions, handlePred, PRED_MAX_BYTES, type PredBucket } from "./predsave";
 import {
   authorizeUrl, bindHash, callbackUrl, codeKey, deleteSocialIndex, enabledProviders, fetchProfile, isProvider, kakaoUnlink, oauthCookie, oauthCookieOf, PROVIDER_NAME, randomId,
@@ -451,6 +451,10 @@ export async function deleteAccountData(bucket: AdminBucket, rec: Rec | null, id
     if (idOfIndex(cur) === id) await bucket.delete(k);
   }
   await deleteSocialIndex(bucket, rec ?? {}, id).catch(() => undefined);
+  // 정기결제: 아직 지우지 않은 빌링키는 매일 작업(sweepSubs)이 스마트로에서 지우도록 넘기고 기록을 지운다
+  const sub = await readSub(bucket, id).catch(() => null);
+  if (sub?.billingKey && sub.status !== "ended") await queueBillDelete(bucket, sub.billingKey, customerIdOf(id), sub.test);
+  await bucket.delete(subKey(id));
   await bucket.delete(`mybox/${id}.json`);
   await bucket.delete(`bizcorp/${id}.json`);
   await deleteMemberPredictions(bucket as unknown as PredBucket, id).catch(() => undefined);
@@ -530,7 +534,8 @@ export function payOpen(env: AccountEnv, rec: Rec): boolean {
   if (!smartroReady(env)) return false;
   if (!smartroTest(env)) return true;
   const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
-  if (digits(rec.bizno) === digits(OPERATOR.bizNo)) return true;
+  // 사업자번호는 공개된 값이라, 결제 시험을 시작한 뒤 이 번호로 새로 가입한 사람에게는 열지 않는다 (관리자 계정 표시가 있으면 연다)
+  if (digits(rec.bizno) === digits(OPERATOR.bizNo) && ((rec.limit as { admin?: boolean } | undefined)?.admin || String(rec.joinedAt ?? "") < "2027-01-02")) return true;
   const list = (env.SMARTRO_TESTERS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
   const mail = String((rec.auth as { email?: string } | undefined)?.email ?? rec.email ?? "").toLowerCase();
   return list.includes(memberId(rec).toLowerCase()) || (!!mail && list.includes(mail));
@@ -1024,7 +1029,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       const prev = rec.withdraw as WithdrawInfo | undefined;
       const kakao = socialOf(rec).kakao?.sub;
       // 정기결제를 끝내고 등록한 카드(빌링키)를 지운다
-      await cancelSub(bucket, env, mid, true).catch(() => null);
+      try { await cancelSub(bucket, env, mid, true); } catch (e) { if (e instanceof SubBusy) return json({ error: e.message, code: "busy" }, 409, noStore); }
       await finishWithdraw(bucket, rec, "now", reason || prev?.reason, prev?.requestedAt);
       await endMemberSessions(env.METRICS, mid);
       if (kakao) await kakaoUnlink(env, kakao);
@@ -1122,19 +1127,23 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       if (mode === "card" && !live) return json({ error: "이용 중인 정기결제가 없습니다." }, 400, noStore);
       const plan = mode === "card" ? cur!.plan : body.plan;
       if (!isBuyPlan(plan)) return json({ error: "이용권을 골라 주세요." }, 400);
+      const cfg = await readSiteConfig(bucket);
+      const price = plan === "lite" ? cfg.pricing.lite : cfg.pricing.standard;
       if (mode === "new") {
-        const cfg = await readSiteConfig(bucket);
-        const price = plan === "lite" ? cfg.pricing.lite : cfg.pricing.standard;
         if (body.amount !== undefined && Number(body.amount) !== price) return json({ error: "이용권 금액이 바뀌었습니다. 화면을 새로 열어 금액을 확인해 주세요.", code: "price-changed" }, 409, noStore);
         if (body.agree !== true) return json({ error: "정기결제 이용 안내에 동의해 주세요." }, 400, noStore);
       }
+      // 훔친 카드 여러 장을 시험해 보는 데 쓰지 못하게 회원마다 1시간에 10번
+      if (!(await takeTry(env.METRICS, bucket, `sub-start:${mid}`, 10, 3600_000))) return json({ error: "카드 등록을 여러 번 시도해 잠시 막았습니다. 1시간 뒤에 다시 시도해 주세요.", code: "too-many" }, 429, noStore);
       const site = safeBack(env, req.headers.get("Origin"));
-      const r = await startIssue(bucket, env, mid, rec as Parameters<typeof startIssue>[3], plan, mode, `${new URL(req.url).origin}/?smartro-return=1`, site);
+      const r = await startIssue(bucket, env, mid, rec as Parameters<typeof startIssue>[3], plan, mode, price, `${new URL(req.url).origin}/?smartro-return=1`, site);
       return json({ ...r, test: smartroTest(env) }, 200, noStore);
     }
     case "sub": {
       // 정기결제 상태 (시작·카드 교체는 결제창 → ?smartro-return 에서 끝난다)
-      return json({ sub: subView(await readSub(bucket, mid)) }, 200, noStore);
+      const cur = await readSub(bucket, mid);
+      const m = cur?.issueMsg;
+      return json({ sub: subView(cur), msg: m && Date.now() - Date.parse(m.at) < 3600_000 ? m.text : "" }, 200, noStore);
     }
     case "sub-cancel": {
       // 정기결제 해지: 다음 결제부터 멈춘다. 이미 결제한 달은 끝까지 이용 (사용자 결정 2026-11-23: 일할 환불 없음)
@@ -1145,7 +1154,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
     case "sub-resume": {
       if (!post) break;
       if (rec.withdraw) return json({ error: "탈퇴 예약 중에는 해지를 되돌릴 수 없습니다. 탈퇴 예약을 먼저 취소해 주세요." }, 400, noStore);
-      const sub = await resumeSub(bucket, mid);
+      const sub = await resumeSub(bucket, env, mid);
       if (!sub) return json({ error: "되돌릴 정기결제가 없습니다. 결제일이 지났으면 새로 시작해 주세요." }, 400, noStore);
       return json({ status: "ok", sub: subView(sub) }, 200, noStore);
     }
@@ -1153,7 +1162,10 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       // 이용권 변경: 다음 결제일부터 새 이용권·금액
       if (!post) break;
       if (!isBuyPlan(body.plan)) return json({ error: "이용권을 골라 주세요." }, 400);
-      const sub = await setNextPlan(bucket, mid, body.plan);
+      const pr = (await readSiteConfig(bucket)).pricing;
+      const price = body.plan === "lite" ? pr.lite : pr.standard;
+      if (body.amount !== undefined && Number(body.amount) !== price) return json({ error: "이용권 금액이 바뀌었습니다. 화면을 새로 열어 금액을 확인해 주세요.", code: "price-changed" }, 409, noStore);
+      const sub = await setNextPlan(bucket, env, mid, body.plan, price);
       if (!sub) return json({ error: "이용 중인 정기결제가 없습니다." }, 400, noStore);
       return json({ status: "ok", sub: subView(sub) }, 200, noStore);
     }

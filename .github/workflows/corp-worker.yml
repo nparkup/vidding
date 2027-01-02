@@ -51,6 +51,7 @@ on:
       - "src/lib/mailPrefs.ts"
       - "src/lib/keywords.ts"
       - ".github/workflows/corp-worker.yml"
+      - ".github/wrangler/**"
   # PR에서는 배포하지 않고 Cloudflare 토큰·계정 ID가 맞는지만 확인한다
   pull_request:
     paths:
@@ -89,6 +90,7 @@ on:
       - "src/lib/mailPrefs.ts"
       - "src/lib/keywords.ts"
       - ".github/workflows/corp-worker.yml"
+      - ".github/wrangler/**"
   workflow_dispatch:
 
 permissions:
@@ -131,11 +133,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       # Worker가 Anthropic SDK(@anthropic-ai/sdk)를 함께 묶는다
       - run: npm ci --ignore-scripts
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+      # 배포 도구는 부품까지 판을 고정해 둔 .github/wrangler 것만 쓴다 (비밀 키를 다루는 도구라 그때그때 새로 받지 않는다)
+      - run: npm ci --ignore-scripts && echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+        if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+        working-directory: .github/wrangler
       # 회원·결제 백업 버킷(backup.ts). 없으면 만들고, 만들 권한이 없으면 백업 바인딩만 빼고 배포한다 (배포가 멈추지 않게)
       - name: 백업 버킷 확인
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
@@ -186,7 +192,7 @@ jobs:
           # 자체 도메인으로 옮기면 저장소 변수 SITE_URL(예: https://bidmatrix.co.kr)로 사이트 주소를 바꾼다. 없으면 wrangler.toml 값
           SITE_URL: ${{ vars.SITE_URL }}
         run: |
-          if [ -n "$SITE_URL" ]; then npx --yes wrangler@4.40.0 deploy --var "SITE_URL:$SITE_URL"; else npx --yes wrangler@4.40.0 deploy; fi
+          if [ -n "$SITE_URL" ]; then wrangler deploy --var "SITE_URL:$SITE_URL"; else wrangler deploy; fi
       - name: Turnstile 비밀 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
@@ -199,7 +205,7 @@ jobs:
           if [ "$(printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]')" = "$(printf '%s' "$TURNSTILE_SITE_KEY" | tr -d '[:space:]')" ]; then echo "::error::TURNSTILE_SECRET 에 사이트 키가 들어 있습니다. Cloudflare Turnstile 위젯의 '비밀 키'로 바꿔 주세요"; exit 1; fi
           # 길이만 남긴다 (Cloudflare 사이트 키 24자, 비밀 키 35자). 값은 남기지 않는다
           echo "Turnstile 비밀 키 $(printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]' | wc -c)자, 사이트 키 $(printf '%s' "$TURNSTILE_SITE_KEY" | tr -d '[:space:]' | wc -c)자"
-          printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put TURNSTILE_SECRET
+          printf '%s' "$TURNSTILE_SECRET" | tr -d '[:space:]' | wrangler secret put TURNSTILE_SECRET
       - name: 간편 로그인(네이버·카카오·구글) 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
@@ -213,7 +219,7 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           # 값은 남기지 않고 넣은 이름만 남긴다. 짝이 안 맞으면(아이디만 있고 비밀값 없음) 그 제공자 버튼은 나오지 않는다
-          put() { if [ -n "$2" ]; then printf '%s' "$2" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put "$1" >/dev/null && echo "$1 저장"; fi; }
+          put() { if [ -n "$2" ]; then printf '%s' "$2" | tr -d '[:space:]' | wrangler secret put "$1" >/dev/null && echo "$1 저장"; fi; }
           put NAVER_CLIENT_ID "$NAVER_CLIENT_ID"; put NAVER_CLIENT_SECRET "$NAVER_CLIENT_SECRET"
           put KAKAO_REST_KEY "$KAKAO_REST_KEY"; put KAKAO_CLIENT_SECRET "$KAKAO_CLIENT_SECRET"; put KAKAO_ADMIN_KEY "$KAKAO_ADMIN_KEY"
           put GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"; put GOOGLE_CLIENT_SECRET "$GOOGLE_CLIENT_SECRET"
@@ -235,13 +241,13 @@ jobs:
           # 상점키는 앞 32자를 AES-256 키로 쓰므로 32자보다 짧으면 잘못 넣은 값이다 (상점 ID 와 자리를 바꾼 경우 등)
           if [ "${#key}" -lt 32 ]; then echo "::error::SMARTRO_MERCHANT_KEY 는 스마트로가 준 상점키(32자 이상)여야 합니다"; exit 1; fi
           if [ "${#mid}" -gt 10 ]; then echo "::error::SMARTRO_MID 는 10자 안의 상점 ID 여야 합니다"; exit 1; fi
-          printf '%s' "$mid" | npx --yes wrangler@4.40.0 secret put SMARTRO_MID
-          printf '%s' "$key" | npx --yes wrangler@4.40.0 secret put SMARTRO_MERCHANT_KEY
-          printf '%s' "$mall" | npx --yes wrangler@4.40.0 secret put SMARTRO_SSP_MALL_ID
-          if [ -n "$SMARTRO_CANCEL_PWD" ]; then printf '%s' "$SMARTRO_CANCEL_PWD" | npx --yes wrangler@4.40.0 secret put SMARTRO_CANCEL_PWD; fi
+          printf '%s' "$mid" | wrangler secret put SMARTRO_MID
+          printf '%s' "$key" | wrangler secret put SMARTRO_MERCHANT_KEY
+          printf '%s' "$mall" | wrangler secret put SMARTRO_SSP_MALL_ID
+          if [ -n "$SMARTRO_CANCEL_PWD" ]; then printf '%s' "$SMARTRO_CANCEL_PWD" | wrangler secret put SMARTRO_CANCEL_PWD; fi
           # 테스트 MID 동안 결제를 쓸 회원(회원 ID·이메일, 쉼표). 운영자 사업자번호 회원은 따로 넣지 않아도 된다
-          printf '%s' "${SMARTRO_TESTERS:- }" | npx --yes wrangler@4.40.0 secret put SMARTRO_TESTERS
-          if [ "$SMARTRO_TEST" = "1" ]; then echo "테스트 MID로 표시합니다"; printf '1' | npx --yes wrangler@4.40.0 secret put SMARTRO_TEST; else printf '0' | npx --yes wrangler@4.40.0 secret put SMARTRO_TEST; fi
+          printf '%s' "${SMARTRO_TESTERS:- }" | wrangler secret put SMARTRO_TESTERS
+          if [ "$SMARTRO_TEST" = "1" ]; then echo "테스트 MID로 표시합니다"; printf '1' | wrangler secret put SMARTRO_TEST; else printf '0' | wrangler secret put SMARTRO_TEST; fi
       - name: 백업 암호화 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
@@ -249,7 +255,7 @@ jobs:
           BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
         run: |
           if [ -z "$BACKUP_KEY" ]; then echo "BACKUP_KEY 없음: 백업은 암호화 없이 비공개 버킷에만 둡니다"; exit 0; fi
-          printf '%s' "$BACKUP_KEY" | npx --yes wrangler@4.40.0 secret put BACKUP_KEY
+          printf '%s' "$BACKUP_KEY" | wrangler secret put BACKUP_KEY
       # 회원 개인정보 암호화 키 (sealed.ts). 저장소 Secrets MEMBER_KEY(16자 이상 임의 문자열). 잃어버리면 회원 자료를 풀 수 없으니 따로 보관한다.
       # 키를 바꿀 때는 예전 키를 MEMBER_KEY_OLD 에 함께 넣는다. 지금 암호화에 쓰는 키와 다르고 MEMBER_KEY_OLD 도 없으면 바꾸지 않고 멈춘다(회원 자료가 잠기지 않게).
       - name: 회원 정보 암호화 키를 Worker 비밀값으로 저장
@@ -265,7 +271,7 @@ jobs:
           if [ ${#MEMBER_KEY} -lt 16 ]; then echo "::error::MEMBER_KEY 는 16자 이상이어야 합니다."; exit 1; fi
           kid=$(printf '%s' "bidmate-member-kid:$MEMBER_KEY" | sha256sum | cut -c1-8)
           cur=""
-          if npx --yes wrangler@4.40.0 r2 object get bidmate-awards/config/seal-state.json --remote --pipe > /tmp/seal.json 2>/dev/null; then
+          if wrangler r2 object get bidmate-awards/config/seal-state.json --remote --pipe > /tmp/seal.json 2>/dev/null; then
             cur=$(jq -r '.kid // ""' /tmp/seal.json 2>/dev/null || true)
           fi
           if [ -n "$cur" ] && [ "$cur" != "null" ] && [ "$cur" != "$kid" ] && [ -z "$MEMBER_KEY_OLD" ]; then
@@ -275,14 +281,14 @@ jobs:
           echo "암호화 키 ID: $kid (지금 저장소 기준: ${cur:-아직 없음})"
           # 암호화 진행 상태(건수만, 내용 없음): 매시 25분 예약 작업이 남은 평문을 암호화한다
           if [ -s /tmp/seal.json ]; then echo "암호화 상태: $(jq -c '{sealed,plain,otherKey,done,at}' /tmp/seal.json 2>/dev/null)"; fi
-          printf '%s' "$MEMBER_KEY" | npx --yes wrangler@4.40.0 secret put MEMBER_KEY
-          if [ -n "$MEMBER_KEY_OLD" ]; then printf '%s' "$MEMBER_KEY_OLD" | npx --yes wrangler@4.40.0 secret put MEMBER_KEY_OLD; fi
+          printf '%s' "$MEMBER_KEY" | wrangler secret put MEMBER_KEY
+          if [ -n "$MEMBER_KEY_OLD" ]; then printf '%s' "$MEMBER_KEY_OLD" | wrangler secret put MEMBER_KEY_OLD; fi
       - name: 서비스키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
-        run: printf '%s' "$DATA_GO_KR_SERVICE_KEY" | npx --yes wrangler@4.40.0 secret put DATA_GO_KR_SERVICE_KEY
+        run: printf '%s' "$DATA_GO_KR_SERVICE_KEY" | wrangler secret put DATA_GO_KR_SERVICE_KEY
       - name: Anthropic API 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
@@ -290,7 +296,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then echo "ANTHROPIC_API_KEY 없음: AI 판독은 꺼진 채로 둡니다"; exit 0; fi
-          printf '%s' "$ANTHROPIC_API_KEY" | npx --yes wrangler@4.40.0 secret put ANTHROPIC_API_KEY
+          printf '%s' "$ANTHROPIC_API_KEY" | wrangler secret put ANTHROPIC_API_KEY
       - name: KIPRIS Plus 인증키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
@@ -298,7 +304,7 @@ jobs:
           KIPRIS_API_KEY: ${{ secrets.KIPRIS_API_KEY }}
         run: |
           if [ -z "$KIPRIS_API_KEY" ]; then echo "KIPRIS_API_KEY 없음: 특허 조회는 꺼진 채로 둡니다 (Cloudflare에서 직접 넣은 값은 그대로 둡니다)"; exit 0; fi
-          printf '%s' "$KIPRIS_API_KEY" | npx --yes wrangler@4.40.0 secret put KIPRIS_API_KEY
+          printf '%s' "$KIPRIS_API_KEY" | wrangler secret put KIPRIS_API_KEY
       - name: 관리자 아이디·비밀번호를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
@@ -308,8 +314,8 @@ jobs:
         run: |
           if [ -z "$ADMIN_ID" ] || [ -z "$ADMIN_PASSWORD" ]; then echo "ADMIN_ID / ADMIN_PASSWORD 없음: 관리자 로그인은 꺼진 채로 둡니다"; exit 0; fi
           if [ ${#ADMIN_PASSWORD} -lt 10 ]; then echo "ADMIN_PASSWORD 는 10자 이상이어야 합니다: 관리자 로그인은 꺼진 채로 둡니다"; exit 0; fi
-          printf '%s' "$ADMIN_ID" | npx --yes wrangler@4.40.0 secret put ADMIN_ID
-          printf '%s' "$ADMIN_PASSWORD" | npx --yes wrangler@4.40.0 secret put ADMIN_PASSWORD
+          printf '%s' "$ADMIN_ID" | wrangler secret put ADMIN_ID
+          printf '%s' "$ADMIN_PASSWORD" | wrangler secret put ADMIN_PASSWORD
       # 선택: 관리자 화면 시스템 정보의 GitHub Actions 실행 목록. 없으면 공개 API(시간당 60회)로 읽는다
       - name: GitHub 읽기 토큰을 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
@@ -318,7 +324,7 @@ jobs:
           ADMIN_GITHUB_TOKEN: ${{ secrets.ADMIN_GITHUB_TOKEN }}
         run: |
           if [ -z "$ADMIN_GITHUB_TOKEN" ]; then echo "ADMIN_GITHUB_TOKEN 없음: 공개 API로 읽습니다"; exit 0; fi
-          printf '%s' "$ADMIN_GITHUB_TOKEN" | npx --yes wrangler@4.40.0 secret put GITHUB_TOKEN
+          printf '%s' "$ADMIN_GITHUB_TOKEN" | wrangler secret put GITHUB_TOKEN
       # 선택: 자동 차단한 로봇 IP를 Cloudflare 앞단에서도 막는다 (botguard.ts). 권한은 bidmatrix.co.kr 존의 Zone 읽기·Firewall Services 편집만
       - name: 방화벽 토큰을 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
@@ -327,7 +333,7 @@ jobs:
           CF_FIREWALL_TOKEN: ${{ secrets.CF_FIREWALL_TOKEN }}
         run: |
           if [ -z "$CF_FIREWALL_TOKEN" ]; then echo "CF_FIREWALL_TOKEN 없음: 로봇 자동 차단은 조회 서버와 사이트 화면에서만 합니다"; exit 0; fi
-          printf '%s' "$CF_FIREWALL_TOKEN" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put CF_FIREWALL_TOKEN
+          printf '%s' "$CF_FIREWALL_TOKEN" | tr -d '[:space:]' | wrangler secret put CF_FIREWALL_TOKEN
       - name: 수집 예약 토큰을 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup
@@ -335,4 +341,4 @@ jobs:
           ACTIONS_DISPATCH_TOKEN: ${{ secrets.ACTIONS_DISPATCH_TOKEN }}
         run: |
           if [ -z "$ACTIONS_DISPATCH_TOKEN" ]; then echo "::warning::ACTIONS_DISPATCH_TOKEN 없음: 2시간마다 수집은 GitHub 예약에만 맡깁니다(자주 밀리거나 빠짐)"; exit 0; fi
-          printf '%s' "$ACTIONS_DISPATCH_TOKEN" | tr -d '[:space:]' | npx --yes wrangler@4.40.0 secret put ACTIONS_DISPATCH_TOKEN
+          printf '%s' "$ACTIONS_DISPATCH_TOKEN" | tr -d '[:space:]' | wrangler secret put ACTIONS_DISPATCH_TOKEN

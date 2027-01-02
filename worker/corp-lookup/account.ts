@@ -976,33 +976,43 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
       const kind: UsageKind = body.kind === "analysis" ? "analysis" : "predict";
       const k = s(body.k, 70);
       if (!USE_KEY[kind].test(k)) return json({ error: kind === "analysis" ? "잘못된 조회 항목" : "잘못된 공고" }, 400);
-      const u = await usageOf(bucket, rec, kind);
-      const suspended = rec.status === "suspended";
-      let fresh = false;
-      let ok = u.used.some((e) => e.k === k);
-      const entry: UseEntry = { k, t: Date.now(), title: s(body.title, 120) || undefined };
-      const save = async () => {
-        u.all.push(entry);
-        // 유료 이용권은 used 와 all 이 같은 배열이라 한 번만 넣는다 (두 번 넣으면 1건이 2건으로 저장된다)
-        if (u.used !== u.all) u.used.push({ k: entry.k, t: entry.t, title: entry.title, ...(entry.f ? { f: entry.f } : {}) });
-        await putJson(bucket, u.key, { ...u.rest, used: u.all });
-      };
-      // 한도 없이 여는 경우에도 마이페이지 이용내역이 실제 사용과 맞도록 기록은 남기고, 건수에는 세지 않는다(f).
-      // 관리자 계정(개별 한도), 관리자 화면에 로그인한 브라우저(adminToken), 무료 체험 제한을 꺼 둔 기간의 무료 체험 회원
-      const free = u.admin
-        || (typeof body.adminToken === "string" && body.adminToken.length < 200 && await checkAdmin(body.adminToken, env, bucket, req))
-        || (u.mode === "trial" && !TRIAL_LIMIT_ENABLED);
-      if (!ok && !suspended && free) {
-        entry.f = 1;
-        await save();
-        ok = fresh = true;
+      // 같은 회원의 요청을 하나씩 처리한다: 한꺼번에 여러 건을 보내 건수를 덜 세게 하지 못하게
+      const lock = `use:${mid}`;
+      let held = false;
+      for (let i = 0; i < 25 && !held; i++) {
+        held = await takeTry(env.METRICS, bucket, lock, 1, 10_000);
+        if (!held) await new Promise((r) => setTimeout(r, 200));
       }
-      if (!ok && !suspended && (u.quota === null || u.count < u.quota)) {
-        await save();
-        u.count++;
-        ok = fresh = true;
-      }
-      return json({ ok, fresh, ...usageView(u), ...(suspended ? { suspended: true } : {}) }, 200, noStore);
+      if (!held) return json({ error: "다른 공고를 처리하고 있습니다. 잠시 후 다시 시도해 주세요.", code: "busy" }, 429, noStore);
+      try {
+        const u = await usageOf(bucket, rec, kind);
+        const suspended = rec.status === "suspended";
+        let fresh = false;
+        let ok = u.used.some((e) => e.k === k);
+        const entry: UseEntry = { k, t: Date.now(), title: s(body.title, 120) || undefined };
+        const save = async () => {
+          u.all.push(entry);
+          // 유료 이용권은 used 와 all 이 같은 배열이라 한 번만 넣는다 (두 번 넣으면 1건이 2건으로 저장된다)
+          if (u.used !== u.all) u.used.push({ k: entry.k, t: entry.t, title: entry.title, ...(entry.f ? { f: entry.f } : {}) });
+          await putJson(bucket, u.key, { ...u.rest, used: u.all });
+        };
+        // 한도 없이 여는 경우에도 마이페이지 이용내역이 실제 사용과 맞도록 기록은 남기고, 건수에는 세지 않는다(f).
+        // 관리자 계정(개별 한도), 관리자 화면에 로그인한 브라우저(adminToken), 무료 체험 제한을 꺼 둔 기간의 무료 체험 회원
+        const free = u.admin
+          || (typeof body.adminToken === "string" && body.adminToken.length < 200 && await checkAdmin(body.adminToken, env, bucket, req))
+          || (u.mode === "trial" && !TRIAL_LIMIT_ENABLED);
+        if (!ok && !suspended && free) {
+          entry.f = 1;
+          await save();
+          ok = fresh = true;
+        }
+        if (!ok && !suspended && (u.quota === null || u.count < u.quota)) {
+          await save();
+          u.count++;
+          ok = fresh = true;
+        }
+        return json({ ok, fresh, ...usageView(u), ...(suspended ? { suspended: true } : {}) }, 200, noStore);
+      } finally { await clearTry(env.METRICS, bucket, lock).catch(() => undefined); }
     }
     case "withdraw": {
       if (!post) break;
@@ -1230,7 +1240,7 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json):
         const o = (x ?? {}) as Record<string, unknown>;
         const src = o.src === "apt" || o.src === "nuri" ? o.src : undefined;
         const href = s(o.href, 200);
-        return { no: s(o.no, 40), id: s(o.id, 50), title: s(o.title, 300), agency: s(o.agency, 100), closeAt: s(o.closeAt, 40), openAt: s(o.openAt, 40) || undefined, label: s(o.label, 30) || undefined, memo: s(o.memo, 1000) || undefined, addedAt: s(o.addedAt, 40), ...(src ? { src } : {}), ...(/^\/[\w\-/]*\?[\w\-=&%.]*$/.test(href) ? { href } : {}) };
+        return { no: s(o.no, 40), id: s(o.id, 50), title: s(o.title, 300), agency: s(o.agency, 100), closeAt: s(o.closeAt, 40), openAt: s(o.openAt, 40) || undefined, label: s(o.label, 30) || undefined, memo: s(o.memo, 1000) || undefined, addedAt: s(o.addedAt, 40), ...(src ? { src } : {}), ...(/^\/(?!\/)[\w\-/]*\?[\w\-=&%.]*$/.test(href) ? { href } : {}) };
       }).filter((x) => x.no && x.id && keep(x));
       const out = { items: clean, at: Date.now() };
       await putJson(bucket, mk, out);
@@ -1262,24 +1272,25 @@ export async function handleOAuthCallback(req: Request, env: AccountEnv): Promis
   const url = new URL(req.url);
   const p = url.pathname.split("/").pop();
   const site = safeBack(env, undefined);
-  const fail = (back: string, page: string, msg: string) => redirect(`${back}${page}?social_error=${encodeURIComponent(msg)}`);
-  if (!isProvider(p) || !env.AWARDS) return fail(site, "/login", "간편 로그인을 처리하지 못했습니다.");
+  // 주소에는 글이 아니라 정해진 번호만 싣는다 (주소를 꾸며 로그인 화면에 가짜 안내를 띄우지 못하게). 글은 화면이 붙인다 (src/lib/social.ts socialError)
+  const fail = (back: string, page: string, code: string, who = isProvider(p) ? p : "") => redirect(`${back}${page}?social_error=${code}${who ? `-${who}` : ""}`);
+  if (!isProvider(p) || !env.AWARDS) return fail(site, "/login", "bad");
   const bucket = env.AWARDS;
   const state = url.searchParams.get("state") ?? "";
   const st = validId(state) ? await readJson<OAuthState>(bucket, stateKey(state)) : null;
   if (st) await bucket.delete(stateKey(state));
-  if (!st || st.p !== p || st.exp < Date.now()) return fail(site, "/login", "간편 로그인 시간이 지났습니다. 다시 시도해 주세요.");
-  if (!(await sameBrowser(req, env, st.b))) return fail(site, "/login", OTHER_BROWSER);
+  if (!st || st.p !== p || st.exp < Date.now()) return fail(site, "/login", "expired");
+  if (!(await sameBrowser(req, env, st.b))) return fail(site, "/login", "browser");
   const back = safeBack(env, st.back);
   const page = st.mode === "link" ? "/account" : "/login";
   const code = url.searchParams.get("code") ?? "";
-  if (!code || url.searchParams.get("error")) return fail(back, page, `${PROVIDER_NAME[p]} 로그인을 취소했습니다.`);
+  if (!code || url.searchParams.get("error")) return fail(back, page, "canceled");
   let prof: SocialProfile;
   try { prof = await fetchProfile(env, p, code.slice(0, 600), callbackUrl(req, p), state); } catch (e) {
-    // 제공자가 준 오류 코드(invalid_client 등)를 붙여 원인(키·설정)을 알 수 있게 한다. 비밀 값은 담기지 않는다
+    // 제공자가 준 오류 코드(invalid_client 등)는 서버 기록에만 남긴다
     const why = String((e as Error)?.message ?? "").replace(/[^\w\-. ]/g, "").slice(0, 80);
     console.log(`oauth ${p} fail: ${why}`);
-    return fail(back, page, `${PROVIDER_NAME[p]}에서 회원 정보를 받지 못했습니다. 잠시 후 다시 시도해 주세요.${why ? ` (${why})` : ""}`);
+    return fail(back, page, "profile");
   }
   const sk = await socialKey(p, prof.sub);
   const ownerId = (await readJson<{ id?: string }>(bucket, sk))?.id ?? "";
@@ -1287,12 +1298,12 @@ export async function handleOAuthCallback(req: Request, env: AccountEnv): Promis
 
   if (st.mode === "link") {
     const rec = st.id ? await readJson(bucket, `members/${st.id}.json`) : null;
-    if (!rec?.auth || !st.id) return fail(back, page, "로그인이 풀렸습니다. 다시 로그인한 뒤 연결해 주세요.");
-    if (owner && ownerId !== st.id) return fail(back, page, `이 ${PROVIDER_NAME[p]} 계정은 이미 다른 회원에 연결되어 있습니다.`);
+    if (!rec?.auth || !st.id) return fail(back, page, "out");
+    if (owner && ownerId !== st.id) return fail(back, page, "taken");
     const cur = socialOf(rec)[p];
-    if (cur && cur.sub !== prof.sub) return fail(back, page, `이미 다른 ${PROVIDER_NAME[p]} 계정이 연결되어 있습니다. 연결을 해제한 뒤 다시 연결해 주세요.`);
+    if (cur && cur.sub !== prof.sub) return fail(back, page, "already");
     const has = otherLinked(rec, p);
-    if (has) return fail(back, page, ONE_ONLY(has));
+    if (has) return fail(back, page, "one", has);
     rec.social = { ...socialOf(rec), [p]: { sub: prof.sub, at: new Date().toISOString(), ...(prof.email ? { email: normEmail(prof.email) } : {}) } };
     addVerified(rec, prof.email, prof.phone);
     await putJson(bucket, sk, { id: st.id });

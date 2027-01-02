@@ -7,7 +7,7 @@ import { ACCOUNT_API, accountCall, saveSession, useAccount, type AccountMember }
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
 import { SocialButtons } from "@/components/account/SocialButtons";
 import { SocialSignupForm, type SocialProfileView } from "@/components/account/SocialSignupForm";
-import { PROVIDER_NAME } from "@/lib/social";
+import { PROVIDER_NAME, socialError } from "@/lib/social";
 
 type Session = { token: string; exp: number; member: AccountMember; cookie?: boolean };
 /** 간편 로그인에서 돌아온 뒤 상태 (?social=코드) */
@@ -30,13 +30,13 @@ export function LoginForm({ email }: { email: string }) {
     // 로그인 뒤 돌아갈 화면 (사이트 안 주소만)
     const q = new URLSearchParams(window.location.search);
     const n = q.get("next") ?? "";
-    const go = /^\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(n) ? n : "/account/business";
+    const go = /^\/(?!\/)[\w\-/]*(\?[\w\-=&%.]*)?$/.test(n) ? n : "/account/business";
     setNext(go);
     // 간편 로그인에서 돌아온 경우: 코드는 한 번만 쓰므로 주소에서 바로 지운다
     const err = q.get("social_error");
     const code = q.get("social") ?? "";
     if (err || code) window.history.replaceState(null, "", window.location.pathname);
-    if (err) setMsg(err.slice(0, 200));
+    if (err) setMsg(socialError(err));
     if (!/^[0-9a-f]{48}$/.test(code)) return;
     setSocial({ kind: "loading" });
     accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" | "choose" | "other"; linked?: string; has?: string } & Partial<SocialProfileView>>("oauth-redeem", { code })

@@ -51,6 +51,23 @@ export function AdminConsole({ api }: { api: string }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<TabId>("members");
+  /** Cloudflare 로그인(worker access.ts)을 먼저 해야 하는지. null = 확인 중 */
+  const [gate, setGate] = useState<boolean | null>(null);
+  const checkGate = useCallback(async () => {
+    const r = await fetch(`${api}?admin=gate`, { cache: "no-store" }).then((x) => (x.ok ? (x.json() as Promise<{ on?: boolean; passed?: boolean }>) : null)).catch(() => null);
+    // 예전 서버이거나 연결이 안 되면 로그인 화면을 그대로 보여 준다 (막는 것은 서버가 한다)
+    const need = !!r?.on && r.passed === false;
+    setGate(need);
+    return need;
+  }, [api]);
+  useEffect(() => {
+    const back = new URLSearchParams(window.location.search).get("gate");
+    if (back) window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    if (!api) { setGate(false); return; }
+    checkGate().then((need) => {
+      if (need && back) setMsg(back === "ok" ? "이 브라우저가 쿠키를 막고 있어 Cloudflare 로그인을 확인하지 못했습니다." : "Cloudflare 로그인을 확인하지 못했습니다. 다시 시도해 주세요.");
+    });
+  }, [api, checkGate]);
 
   const call = useMemo(() => makeCall(api, token), [api, token]);
 
@@ -66,7 +83,8 @@ export function AdminConsole({ api }: { api: string }) {
     setMembers(null);
     setToken("");
     setMsg(why);
-  }, []);
+    checkGate();
+  }, [checkGate]);
 
   /** 하위 화면의 요청이 로그인 만료로 실패하면 로그인 화면으로 돌아간다 */
   const guard = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {
@@ -104,7 +122,7 @@ export function AdminConsole({ api }: { api: string }) {
     try {
       const body = step2 ? { ticket: step2.ticket, code } : { id, password: pw };
       const r = await fetch(`${api}?admin=login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { token?: string; error?: string; step?: "code" | "setup"; ticket?: string; secret?: string; uri?: string; restart?: boolean };
+      const j = (await r.json().catch(() => ({}))) as { token?: string; error?: string; step?: "code" | "setup"; ticket?: string; secret?: string; uri?: string; restart?: boolean; code?: string };
       if (r.ok && j.step && j.ticket) {
         setPw("");
         setCode("");
@@ -112,6 +130,7 @@ export function AdminConsole({ api }: { api: string }) {
         return;
       }
       if (!r.ok || !j.token) {
+        if (j.code === "gate") { setStep2(null); setGate(true); }
         if (j.restart) { setStep2(null); setCode(""); }
         else if (step2) setCode("");
         setMsg(j.error ?? `로그인하지 못했습니다 (${r.status})`);
@@ -183,7 +202,17 @@ export function AdminConsole({ api }: { api: string }) {
 
       {!authed ? (
         <main className="container-x py-8">
-          {!step2 ? (
+          {gate === null ? (
+            <div className="card mx-auto h-64 max-w-sm animate-pulse" />
+          ) : gate ? (
+            <div className="card mx-auto max-w-sm p-6">
+              <h1 className="text-xl font-extrabold">관리자 로그인</h1>
+              <p className="mt-1 text-sm text-ink-500">먼저 Cloudflare 로그인을 합니다. 등록된 이메일로 받은 번호를 넣으면 아이디·비밀번호 화면으로 돌아옵니다.</p>
+              {msg && <p className="mt-3 rounded-xl bg-coral-100 p-3 text-sm text-coral">{msg}</p>}
+              <a href={new URL("/admin-gate", api).toString()} className="btn-primary mt-5 w-full">Cloudflare 로그인</a>
+              <p className="mt-3 text-xs text-ink-400">이 브라우저에서는 12시간에 한 번만 하면 됩니다.</p>
+            </div>
+          ) : !step2 ? (
             <form className="card mx-auto max-w-sm p-6" onSubmit={(e) => { e.preventDefault(); if (id && pw) login(); }}>
               <h1 className="text-xl font-extrabold">관리자 로그인</h1>
               <p className="mt-1 text-sm text-ink-500">아이디·비밀번호를 확인한 뒤 2차 인증을 진행합니다.</p>

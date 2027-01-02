@@ -63,6 +63,7 @@ import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib
 import { handleAdmin, readSiteConfig } from "./admin";
 import { matchRule, readIpRules } from "./ipblock";
 import { TRAP_PATH, botBlocked, floodMinute, headerSign, reportBot, syncZone, trapSprung } from "./botguard";
+import { GATE_PATH, handleGate } from "./access";
 import { setHasher } from "./hasher";
 import { purgeLinks } from "./links";
 import { pruneLoginLog } from "./loginlog";
@@ -482,6 +483,8 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         if (origin && !cors["Access-Control-Allow-Origin"]) return json({ error: "허용되지 않은 사이트입니다." }, 403);
         return handleAdmin(req, env, json, ctx);
       }
+      // Cloudflare Access 로그인을 마치고 오는 주소 (access.ts)
+      if (new URL(req.url).pathname === GATE_PATH) return handleGate(req, env);
       if (/^\/oauth\/(naver|kakao|google)$/.test(new URL(req.url).pathname)) {
         // 간편 로그인 제공자가 돌려보내는 주소 (account.ts handleOAuthCallback). 브라우저 이동이라 Origin 이 없다
         return handleOAuthCallback(req, env);

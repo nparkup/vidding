@@ -12,6 +12,8 @@
  * 암호화: 요청 본문 {EncData: Base64(AES-256-CBC(JSON, 상점키 앞 32자, IV 0×16, PKCS5)), Mid}. 검증값은 Base64(SHA-256(…)).
  */
 
+import { safeError } from "../../src/lib/safeError";
+
 export interface SmartroEnv {
   SMARTRO_MID?: string;
   SMARTRO_MERCHANT_KEY?: string;
@@ -79,7 +81,7 @@ async function call(env: SmartroEnv, path: string, param: O): Promise<{ ok: bool
     });
     return { ok: r.ok, status: r.status, body: (await r.json().catch(() => ({}))) as O };
   } catch (e) {
-    return { ok: false, status: 0, body: { ResultMsg: (e as Error).message } };
+    return { ok: false, status: 0, body: { ResultMsg: safeError(e, "카드사 응답을 받지 못했습니다.") } };
   }
 }
 

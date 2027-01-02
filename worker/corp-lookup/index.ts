@@ -63,14 +63,18 @@ import { fetchPatents, fetchPatentsRgst, type PatentLookup } from "../../src/lib
 import { handleAdmin, readSiteConfig } from "./admin";
 import { matchRule, readIpRules } from "./ipblock";
 import { TRAP_PATH, botBlocked, floodMinute, headerSign, reportBot, syncZone, trapSprung } from "./botguard";
+import { setHasher } from "./hasher";
+import { purgeLinks } from "./links";
+import { pruneLoginLog } from "./loginlog";
 import { handleAccount, handleOAuthCallback, memberOfToken, memberId, processDueWithdrawals, sweepMemberCombos, tokenOf } from "./account";
 import { purgeOAuth } from "./oauth";
 import { safeError } from "../../src/lib/safeError";
 import { badQuery } from "./routes";
 import { metricsStub, patchFetch, takePending, truncIp, type MetricsNs, type RecBody } from "./metrics";
 export { Metrics } from "./metrics";
+export { Hasher } from "./hasher";
 import { purgeRetained, exportAudit, runBackup, type BBucket } from "./backup";
-import { netKey, overLimit, readBodyCapped, sameText, takeAiBudget, takeDaily, withSecurityHeaders, type RateLimiter, jobKey } from "./security";
+import { netKey, overLimit, readBodyCapped, sameText, takeAiBudget, takeDaily, takeTry, withSecurityHeaders, type RateLimiter, jobKey } from "./security";
 import { keyringOf, readSealState, sealBucket, sealExisting, type Keyring } from "./sealed";
 import { purgePredictions, type PredBucket } from "./predsave";
 import { industryCandidates, industryName } from "../../src/lib/industryCodes";
@@ -195,7 +199,16 @@ async function runAndCache<T extends { status: string }>(env: Env, ctx: { waitUn
   return run;
 }
 
+/** 회원 정보 암호화 키를 쓴 지 1년이 지났는지 (sealed.ts kidSince). 알림이 되풀이되지 않게 30일에 한 번만 true */
+async function keyOldOnce(env: Env): Promise<boolean> {
+  if (!env.AWARDS_RAW || !env.SEAL_RING?.current || !env.AWARDS) return false;
+  const st = await readSealState(env.AWARDS_RAW as unknown as Parameters<typeof readSealState>[0], env.SEAL_RING).catch(() => null);
+  if (!st?.since || Date.now() - Date.parse(st.since) < 365 * 86400_000) return false;
+  return takeTry(env.METRICS, env.AWARDS as never, "key-old", 1, 30 * 86400_000);
+}
+
 async function sealedEnv(env: Env): Promise<Env> {
+  setHasher((env as { HASHER?: unknown }).HASHER);
   if (!env.AWARDS) return env;
   const ring = await keyringOf(env);
   return { ...env, AWARDS: sealBucket(env.AWARDS, ring), AWARDS_RAW: env.AWARDS, SEAL_RING: ring };
@@ -300,13 +313,16 @@ export default {
       if (ring.current && !(await readSealState(sealRaw, ring).catch(() => null))?.done) await sealExisting(sealRaw, ring).catch(() => undefined);
       // 결제일이 된 매월 정기결제 청구·해지한 정기결제 끝내기 (subscription.ts). 탈퇴 처리보다 먼저(탈퇴 회원은 청구하지 않고 끝낸다)
       await chargeDueSubs(bucket as unknown as Parameters<typeof chargeDueSubs>[0], env).then((r) => { if (r.charged || r.failed || r.ended) console.log(`정기결제 ${r.charged}건 결제, ${r.failed}건 실패, ${r.ended}건 해지 끝`); }, () => undefined);
-      await processDueWithdrawals(bucket).catch(() => 0);
+      await processDueWithdrawals(bucket, undefined, env.METRICS).catch(() => 0);
+      await pruneLoginLog(env.METRICS).catch(() => undefined);
       // 지우지 못한 빌링키 다시 지우기, 주문·결제 내역·정기결제 대조 (payops.ts)
       const payBucket = bucket as unknown as Parameters<typeof reconcile>[0];
       await sweepSubs(payBucket, env).catch(() => undefined);
       await reconcile(payBucket, env).catch((e) => console.log(`결제 대조 실패: ${(e as Error).message}`));
       // 쓰지 않고 남은 간편 로그인 임시 값 (oauth.ts)
       await purgeOAuth(bucket as unknown as Parameters<typeof purgeOAuth>[0]).catch(() => 0);
+      // 쓰지 않고 남은 메일 링크 (links.ts)
+      await purgeLinks(bucket as unknown as Parameters<typeof purgeLinks>[0]).catch(() => 0);
       // 입찰점수 예측 저장 결과 중 마감일 기준 3개월이 지난 것을 지운다 (predsave.ts)
       await purgePredictions(raw as unknown as PredBucket).catch(() => undefined);
       // 회원·결제 자료를 별도 버킷에 백업 (backup.ts). 암호화된 파일은 암호화된 그대로 복사한다. 보존 기간이 지난 기록 정리는 매달 1일
@@ -428,7 +444,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
       const ip = netKey(req.headers.get("CF-Connecting-IP") ?? "");
       const q = new URL(req.url).searchParams;
       const act = q.get("account") ?? q.get("admin") ?? "";
-      const auth = (q.has("account") && ["login", "signup", "password", "withdraw", "bizno", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
+      const auth = (q.has("account") && ["login", "login-code", "reset-start", "reset", "mail-verify", "mail-send", "otp-start", "otp-on", "otp-off", "signup", "password", "withdraw", "bizno", "oauth-start", "oauth-redeem", "oauth-signup"].includes(act)) || (q.has("admin") && act === "login") || q.has("adminlogin");
       const ai = q.has("aisheet") || q.has("relate") || q.has("likelycheck") || q.has("perfcheck") || q.has("reqcheck") || q.has("sheetverify");
       const api = !auth && !ai && !q.has("account") && !q.has("admin") && !q.has("members") && !q.has("pv") && !q.has("config") && !q.has("presence") && !q.has("ipcheck");
       // Claude 판단 요청은 캐시 응답까지 RL_AI 로 세면 다시 계산 몇 번에 한도에 걸려 결과가 바뀌므로, 여기서는 일반 조회 한도로 세고 새 판단만 aiBudget 에서 RL_AI 로 센다
@@ -479,7 +495,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         // 회원 로그인 (account.ts)
         if (origin && !cors["Access-Control-Allow-Origin"]) return json({ error: "허용되지 않은 사이트입니다." }, 403);
         // 같은 회원의 결제를 처리하는 중이면 잠시 뒤 다시 하도록 안내
-        return handleAccount(req, env, json).catch((e) => { if (e instanceof SubBusy) return json({ error: e.message, code: "busy" }, 409, { "Cache-Control": "no-store" }); throw e; });
+        return handleAccount(req, env, json, ctx).catch((e) => { if (e instanceof SubBusy) return json({ error: e.message, code: "busy" }, 409, { "Cache-Control": "no-store" }); throw e; });
       }
       if (sp0.has("mailing") || sp0.has("mailoff")) {
         // 맞춤 공고 메일: 받을 회원 목록(메일 작업 키 필요)·수신 거부 링크 (mailing.ts). 메일 링크라 Origin 검사는 하지 않는다
@@ -635,6 +651,7 @@ async function handle(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknow
         adminLogin: audit.filter((r) => r.action === "login").length,
         payUnknown: pay("pay-unknown"), payBad: pay("pay-bad-result"), payCheck: pay("pay-check"),
         payFail: pay("pay-fail", "pay-card-fail"), payCards: pay("pay-card"), payRefund: pay("pay-refund"), payCodeFail: pay("pay-code-fail"),
+        mailFail: pay("mail-fail"), keyOld: (await keyOldOnce(env)) ? 1 : 0,
       }, 200, { "Cache-Control": "no-store" });
     }
     if (sp.has("config")) {

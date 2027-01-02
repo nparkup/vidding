@@ -1,0 +1,10 @@
+# 개발용 비밀값 예시. .dev.vars 로 복사해 시험용 값을 넣는다 (.dev.vars 는 저장소에 올라가지 않는다). 운영 값은 넣지 않는다
+MEMBER_KEY=dev-only-member-key-0123456789
+ADMIN_ID=dev-admin
+ADMIN_PASSWORD=dev-only-admin-password
+# 메일을 시험할 때만. 비워 두면 메일을 보내지 않는다
+# SMTP_HOST=
+# SMTP_PORT=587
+# SMTP_USER=
+# SMTP_PASS=
+# MAIL_FROM=

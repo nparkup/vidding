@@ -118,7 +118,7 @@ export function sealBucket<B extends RawBucket>(bucket: B, ring: Keyring): B {
   });
 }
 
-export interface SealStatus { on: boolean; kid: string | null; sealed: number; plain: number; otherKey: number; at: string; done: boolean }
+export interface SealStatus { on: boolean; kid: string | null; sealed: number; plain: number; otherKey: number; at: string; done: boolean; /** 지금 키를 쓰기 시작한 때 (교체 시기 안내) */ since?: string }
 
 interface ListBucket extends RawBucket {
   list(opts: { prefix: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
@@ -156,7 +156,9 @@ export async function sealExisting(raw: ListBucket, ring: Keyring, opts: { max?:
     if (kid === null) plain--; else otherKey--;
     sealed++;
   }
-  const st: SealStatus = { on: !!ring.current, kid: ring.current?.kid ?? null, sealed, plain, otherKey, at: new Date().toISOString(), done: !!ring.current && plain === 0 && otherKey === 0 };
+  const prev = await raw.get(SEAL_STATE_KEY).then(async (o) => (o ? (JSON.parse(td.decode(await o.arrayBuffer())) as SealStatus) : null)).catch(() => null);
+  const since = prev?.kid === (ring.current?.kid ?? null) ? prev?.since ?? prev?.at : new Date().toISOString();
+  const st: SealStatus = { on: !!ring.current, kid: ring.current?.kid ?? null, sealed, plain, otherKey, at: new Date().toISOString(), done: !!ring.current && plain === 0 && otherKey === 0, since };
   if (!opts.dry) await raw.put(SEAL_STATE_KEY, JSON.stringify(st), { httpMetadata: { contentType: "application/json" } });
   return st;
 }
@@ -168,6 +170,7 @@ export async function readSealState(raw: RawBucket, ring: Keyring): Promise<Seal
   try {
     const st = JSON.parse(td.decode(await o.arrayBuffer())) as SealStatus;
     if (st.kid !== (ring.current?.kid ?? null)) st.done = false;
+    else st.since ??= st.at;
     return st;
   } catch { return null; }
 }

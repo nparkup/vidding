@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { makeCall } from "./adminApi";
 
-interface SealState { on: boolean; kid: string | null; sealed: number; plain: number; otherKey: number; at: string; done: boolean }
+interface SealState { on: boolean; kid: string | null; sealed: number; plain: number; otherKey: number; at: string; done: boolean; since?: string }
 interface BackupList { seal?: { on: boolean; state: SealState | null }; ready: boolean; encrypted: boolean; items: { key: string; size: number }[]; last: { key: string; at: string; bytes: number; skipped: number; counts: Record<string, number> } | null }
 interface Verify { ok: boolean; reason?: string; file?: string; at?: string; parsed?: number; compare?: Record<string, { backup: number; live: number; same: number }> }
 
@@ -84,7 +84,7 @@ export function BackupCard({ call }: { call: ReturnType<typeof makeCall> }) {
           </div>
           <p className="mt-1 text-sm text-ink-500">회원 가입 정보(회사명·담당자·연락처·이메일), 결제·탈퇴 기록, 공고 보관함, 로그인 서명 키와 2단계 인증 비밀값을 AES-256-GCM으로 암호화해 저장합니다.</p>
           {list.seal.state && (
-            <p className="mt-2 text-sm">마지막 확인 <b>{new Date(list.seal.state.at).toLocaleString("ko-KR")}</b> · 암호화 {list.seal.state.sealed}개{list.seal.state.plain ? ` · 평문 ${list.seal.state.plain}개` : ""}{list.seal.state.otherKey ? ` · 예전 키 ${list.seal.state.otherKey}개` : ""} · 키 ID {list.seal.state.kid ?? "-"}</p>
+            <p className="mt-2 text-sm">마지막 확인 <b>{new Date(list.seal.state.at).toLocaleString("ko-KR")}</b> · 암호화 {list.seal.state.sealed}개{list.seal.state.plain ? ` · 평문 ${list.seal.state.plain}개` : ""}{list.seal.state.otherKey ? ` · 예전 키 ${list.seal.state.otherKey}개` : ""} · 키 ID {list.seal.state.kid ?? "-"}{list.seal.state.since ? ` · 이 키를 쓴 지 ${Math.floor((Date.now() - Date.parse(list.seal.state.since)) / 86400_000)}일` : ""}</p>
           )}
           {list.seal.on ? (
             <button type="button" disabled={busy} onClick={seal} className="btn-ghost btn-sm mt-3">지금 암호화</button>

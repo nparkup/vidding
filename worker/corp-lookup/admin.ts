@@ -40,6 +40,7 @@ import { readSealState, sealExisting, type Keyring } from "./sealed";
 import { keepAutoPays, listPayments, reconcile, refundPayment, resolvePayment } from "./payops";
 import { cancelSub, SubBusy, withSubLock } from "./subscription";
 import type { SmartroEnv } from "./smartro";
+import { dropLoginLog, listLoginLog } from "./loginlog";
 import { adminFail, adminFailClear, adminLocked, clearTry, newTotpSecret, readTotp, takeTry, totpStep, writeTotp, type AdminTotp } from "./security";
 import { IPBLOCK_MAX, matchRule, readIpRules, writeIpRules } from "./ipblock";
 import { ADMIN_IDLE_MS, ADMIN_MID, endAllMemberSessions, endMemberSessions, endSession, openSession, sessionAlive } from "./sessions";
@@ -323,6 +324,26 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       audit("password-temp", bizno);
       return json({ status: "ok", ...r }, 200, noStore);
     }
+    case "login-log": {
+      // 회원 한 명의 최근 로그인 성공·실패 (loginlog.ts)
+      if (post || !needBizno()) break;
+      audit("usage-view", `${bizno} 로그인 기록 조회`);
+      return json({ rows: await listLoginLog(env.METRICS, bizno, 100) }, 200, noStore);
+    }
+    case "member-otp-off": {
+      // 휴대폰과 복구 코드를 모두 잃은 회원의 2단계 인증 끄기. 본인인지 확인한 뒤에만 쓴다
+      if (!post || !needBizno()) break;
+      const cur = await readJson(bucket, `members/${bizno}.json`);
+      const auth = cur?.auth as MemberAuth | undefined;
+      if (!cur || !auth?.otp?.on) return json({ error: "2단계 인증이 켜져 있지 않습니다." }, 400, noStore);
+      const { otp: _o, ...rest } = auth;
+      void _o;
+      const next = { ...cur, auth: rest };
+      await putJson(bucket, `members/${bizno}.json`, next);
+      await endMemberSessions(env.METRICS, bizno);
+      audit("member-otp-off", bizno);
+      return json({ status: "ok", member: adminMember(next) }, 200, noStore);
+    }
     case "sessions-end": {
       // 회원 한 명(bizno) 또는 회원 전체(all: true)를 모든 기기에서 로그아웃시킨다. 가입 정보·비밀번호는 그대로
       if (!post) break;
@@ -341,6 +362,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       try { await cancelSub(bucket, env, bizno, true); } catch (e) { if (e instanceof SubBusy) return json({ error: e.message }, 409, noStore); }
       const done = cur ? await finishWithdraw(bucket, cur, "admin", s(b.reason, 200) || undefined) : null;
       await endMemberSessions(env.METRICS, bizno);
+      await dropLoginLog(env.METRICS, bizno).catch(() => undefined);
       audit("member-delete", bizno);
       return json({ status: "deleted", withdrawn: done }, 200, noStore);
     }

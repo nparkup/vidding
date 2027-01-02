@@ -7,6 +7,7 @@ import { ACCOUNT_API, accountCall, saveSession, useAccount, type AccountMember }
 import { TurnstileCancelled, useTurnstileGate } from "@/components/Turnstile";
 import { SocialButtons } from "@/components/account/SocialButtons";
 import { SocialSignupForm, type SocialProfileView } from "@/components/account/SocialSignupForm";
+import { LoginCodeForm } from "@/components/account/LoginCodeForm";
 import { PROVIDER_NAME, socialError } from "@/lib/social";
 
 type Session = { token: string; exp: number; member: AccountMember; cookie?: boolean };
@@ -15,6 +16,8 @@ type SocialStep =
   | { kind: "loading" }
   | { kind: "signup"; code: string; prof: SocialProfileView }
   | { kind: "link"; code: string; prof: SocialProfileView };
+/** 2단계 인증을 켠 회원은 첫 단계 뒤에 코드를 묻는다 */
+type CodeAsk = { step?: "code"; ticket?: string };
 
 /** 로그인 화면 */
 export function LoginForm({ email }: { email: string }) {
@@ -26,6 +29,7 @@ export function LoginForm({ email }: { email: string }) {
   const gate = useTurnstileGate();
   const [social, setSocial] = useState<SocialStep | null>(null);
   const [idValue, setIdValue] = useState("");
+  const [ticket, setTicket] = useState("");
   useEffect(() => {
     // 로그인 뒤 돌아갈 화면 (사이트 안 주소만)
     const q = new URLSearchParams(window.location.search);
@@ -39,8 +43,9 @@ export function LoginForm({ email }: { email: string }) {
     if (err) setMsg(socialError(err));
     if (!/^[0-9a-f]{48}$/.test(code)) return;
     setSocial({ kind: "loading" });
-    accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" | "choose" | "other"; linked?: string; has?: string } & Partial<SocialProfileView>>("oauth-redeem", { code })
+    accountCall<Partial<Session> & { need?: "signup" | "link" | "taken" | "choose" | "other"; linked?: string; has?: string } & CodeAsk & Partial<SocialProfileView>>("oauth-redeem", { code })
       .then((r) => {
+        if (r.step === "code" && r.ticket) { setSocial(null); setTicket(r.ticket); return; }
         if ((r.token || r.cookie) && r.exp && r.member) {
           saveSession(r as Session);
           // 이름·휴대폰·이메일이 맞는 기존 회원에 자동으로 연결된 경우: 회원정보에서 연결된 간편 로그인을 바로 보여 준다
@@ -79,7 +84,8 @@ export function LoginForm({ email }: { email: string }) {
     try { token = await gate.ask(); } catch (err) { if (err instanceof TurnstileCancelled) return; throw err; }
     setBusy(true);
     try {
-      const r = await accountCall<Session>("login", { ...body, turnstile: token });
+      const r = await accountCall<Session & CodeAsk>("login", { ...body, turnstile: token });
+      if (r.step === "code" && r.ticket) { setTicket(r.ticket); return; }
       saveSession(r);
       router.push(next);
     } catch (err) {
@@ -91,6 +97,9 @@ export function LoginForm({ email }: { email: string }) {
 
   if (social?.kind === "loading") {
     return <div className="card p-6 text-center text-sm text-ink-500 sm:p-8">간편 로그인을 확인하는 중입니다…</div>;
+  }
+  if (ticket) {
+    return <LoginCodeForm ticket={ticket} email={email} onDone={(r) => { saveSession(r); router.push(next); }} onRestart={(t) => { setTicket(""); setMsg(t); }} />;
   }
   if (social?.kind === "signup") {
     return <SocialSignupForm code={social.code} prof={social.prof} onCancel={() => setSocial(null)} onDone={(r) => { saveSession(r); router.push(next); }} />;
@@ -136,7 +145,7 @@ export function LoginForm({ email }: { email: string }) {
 
       <div className="space-y-2 border-t border-ink-100 pt-4 text-sm text-ink-500">
         <p>아직 회원이 아니신가요? <Link href="/apply" className="font-semibold text-mint-600 hover:underline">회원가입하고 무료 체험</Link></p>
-        <p className="text-xs text-ink-400">비밀번호를 잊으셨으면 {email}로 회사명과 사업자등록번호를 보내 주세요.<br />임시 비밀번호를 보내 드립니다.</p>
+        <p>비밀번호를 잊으셨나요? <Link href="/login/reset" className="font-semibold text-mint-600 hover:underline">비밀번호 재설정</Link></p>
       </div>
     </form>
     {gate.panel}

@@ -63,7 +63,7 @@ export interface AccountMember {
   /** 탈퇴 예약 (이용권 마지막 날까지 쓰고 다음 날 지운다) */
   withdraw?: WithdrawInfo;
   /** hasPassword false = 간편 로그인(네이버·카카오·구글)으로만 가입해 비밀번호가 없는 회원 */
-  login: { email: string; lastLogin: string | null; temp: boolean; tempUntil?: string; hasPassword?: boolean; /** 비밀번호를 정한(바꾼) 시각 */ pwAt?: string; /** 비밀번호를 정한 지 60일이 지나 변경 안내를 띄울 때 true (PasswordAgeNotice.tsx) */ pwDue?: boolean } | null;
+  login: { email: string; lastLogin: string | null; temp: boolean; tempUntil?: string; hasPassword?: boolean; /** 로그인 이메일을 본인 메일함으로 확인했는지 */ verified?: boolean; /** 2단계 인증을 켰는지, 남은 복구 코드 수 */ otp?: boolean; otpCodes?: number; /** 비밀번호를 정한(바꾼) 시각 */ pwAt?: string; /** 비밀번호를 정한 지 60일이 지나 변경 안내를 띄울 때 true (PasswordAgeNotice.tsx) */ pwDue?: boolean } | null;
   /** 연결된 간편 로그인 (제공자별 연결 시각·제공자 이메일) */
   social?: Partial<Record<"naver" | "kakao" | "google", { at: string; email: string }>>;
   /** 마이페이지 사업자정보설정에 저장한 점수 계산 값 */
@@ -168,7 +168,7 @@ export async function accountCall<T = Record<string, unknown>>(action: string, b
     throw new Error("서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   }
   const j = (await r.json().catch(() => ({}))) as T & { error?: string; code?: string };
-  if (r.status === 401 && readSaved() && !["login", "claim", "signup", "oauth-redeem", "oauth-signup"].includes(action)) { logout(); }
+  if (r.status === 401 && readSaved() && !["login", "login-code", "reset-start", "reset", "mail-verify", "signup", "oauth-redeem", "oauth-signup"].includes(action)) { logout(); }
   if (!r.ok) { const e = new Error(j.error || "요청을 처리하지 못했습니다.") as Error & { code?: string; status?: number }; e.code = j.code; e.status = r.status; throw e; }
   return j;
 }

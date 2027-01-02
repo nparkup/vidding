@@ -7,6 +7,8 @@ import { planName } from "@/lib/plans";
 import { daysBetween, kstToday, nextDay } from "@/lib/usagePeriod";
 import { useSiteConfig } from "@/lib/siteConfig";
 import { normalizeBizno, validBizno } from "@/lib/corpLookup";
+import { EmailVerifyNotice } from "@/components/account/EmailVerifyNotice";
+import { MemberOtpCard } from "@/components/account/MemberOtpCard";
 import { SessionsCard } from "@/components/account/SessionsCard";
 import { SocialLinksCard } from "@/components/account/SocialLinksCard";
 import { PW_HINT, pwProblem } from "@/lib/password";
@@ -54,6 +56,7 @@ export function AccountView({ email }: { email: string }) {
           <p className="mt-0.5 text-sm tabular-nums text-ink-400">{bizFmt(acc.bizno)}{m?.login?.email ? ` · ${m.login.email}` : ""}</p>
         </div>
       </div>
+      {m?.login?.verified === false && <EmailVerifyNotice email={m.login.email} />}
       {m?.login?.temp && (
         <p className="rounded-xl bg-coral-100 p-3 text-sm text-coral">임시 비밀번호로 로그인하셨습니다.<br />{m.login.tempUntil ? `${day(m.login.tempUntil)}이 지나면 이 비밀번호로 로그인할 수 없습니다. ` : ""}아래에서 비밀번호를 새로 정해 주세요.</p>
       )}
@@ -64,6 +67,7 @@ export function AccountView({ email }: { email: string }) {
       {m ? <ProfileForm m={m} bc={acc.biznoChange} /> : <div className="h-40 animate-pulse rounded-2xl bg-ink-100/60" />}
       <PasswordForm hasPw={m?.login?.hasPassword !== false} />
       {m && <SocialLinksCard m={m} />}
+      {m?.login && <MemberOtpCard m={m} />}
       {m && <SessionsCard m={m} />}
       {m && <WithdrawCard m={m} usage={acc.usage} onDone={() => setLeft(acc.company)} />}
     </div>

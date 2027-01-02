@@ -84,6 +84,8 @@ jobs:
             [ "$(v payCards)" -ge 30 ] && msgs+=("카드 등록 $(v payCards)번")
             [ "$(v payRefund)" -ge 5 ] && msgs+=("결제 취소 $(v payRefund)건")
             [ "$(v payCodeFail)" -ge 3 ] && msgs+=("결제 처리 인증 코드 틀림 $(v payCodeFail)번")
+            [ "$(v mailFail)" -ge 1 ] && msgs+=("비밀번호 재설정·이메일 확인 메일 발송 실패 $(v mailFail)건")
+            [ "$(v keyOld)" -ge 1 ] && msgs+=("회원 정보 암호화 키를 쓴 지 1년이 지났습니다. 키 교체를 검토해 주세요")
             [ "$(v rateLimited)" -ge 100 ] && msgs+=("요청 제한에 걸린 요청 $(v rateLimited)건")
           fi
           if [ ${#msgs[@]} -eq 0 ]; then echo "이상 없음"; exit 0; fi

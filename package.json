@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "worker:dev": "wrangler dev -c worker/corp-lookup/wrangler.dev.toml --local",
     "validate:score": "tsx scripts/score/validate.ts"
   },
   "dependencies": {

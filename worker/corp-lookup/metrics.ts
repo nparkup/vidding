@@ -58,6 +58,9 @@ export class Metrics {
     // 살아 있는 로그인 (sessions.ts). 끝난 줄은 바로 지우므로 지금 쓰는 로그인만 남는다
     this.sql.exec(`CREATE TABLE IF NOT EXISTS sess (sid TEXT PRIMARY KEY, mid TEXT, t0 INTEGER, last INTEGER, exp INTEGER, idle INTEGER, dev TEXT, ip TEXT)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS sess_mid ON sess (mid)`);
+    // 회원 로그인 성공·실패 (loginlog.ts). 90일
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS mlog (ts INTEGER, mid TEXT, ok INTEGER, how TEXT, dev TEXT, ip TEXT)`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS mlog_mid ON mlog (mid, ts)`);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -135,6 +138,16 @@ export class Metrics {
       return out({ ok: true });
     }
     if (req.method === "POST" && url.pathname === "/sess") return out(this.sess((await req.json()) as Record<string, unknown>));
+    if (req.method === "POST" && url.pathname === "/mlog") {
+      const b = (await req.json()) as Record<string, unknown>;
+      const mid = String(b.mid ?? "").slice(0, 24);
+      if (!mid) return out({ rows: [] });
+      if (b.op === "drop") { this.sql.exec(`DELETE FROM mlog WHERE mid = ?`, mid); return out({ ok: true }); }
+      if (b.op === "prune") { this.sql.exec(`DELETE FROM mlog WHERE ts < ?`, Date.now() - 90 * 86400_000); return out({ ok: true }); }
+      if (b.op === "list") return out({ rows: this.sql.exec(`SELECT ts, ok, how, dev, ip FROM mlog WHERE mid = ? ORDER BY ts DESC LIMIT ?`, mid, Math.min(200, Math.max(1, Number(b.limit) || 20))).toArray() });
+      this.sql.exec(`INSERT INTO mlog (ts, mid, ok, how, dev, ip) VALUES (?, ?, ?, ?, ?, ?)`, Date.now(), mid, b.ok ? 1 : 0, String(b.how ?? "").slice(0, 12), String(b.dev ?? "").slice(0, 40), String(b.ip ?? "").slice(0, 50));
+      return out({ ok: true });
+    }
     if (url.pathname === "/seen") {
       return out({ rows: this.sql.exec(`SELECT bizno, last, n FROM seen`).toArray() });
     }

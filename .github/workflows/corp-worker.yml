@@ -225,6 +225,22 @@ jobs:
           put GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"; put GOOGLE_CLIENT_SECRET "$GOOGLE_CLIENT_SECRET"
           if [ -n "$NAVER_CLIENT_ID" ] && [ -z "$NAVER_CLIENT_SECRET" ]; then echo "::warning::NAVER_CLIENT_SECRET 이 없어 네이버 로그인은 꺼진 채로 둡니다"; fi
           if [ -n "$GOOGLE_CLIENT_ID" ] && [ -z "$GOOGLE_CLIENT_SECRET" ]; then echo "::warning::GOOGLE_CLIENT_SECRET 이 없어 구글 로그인은 꺼진 채로 둡니다"; fi
+      # 이메일 확인·비밀번호 재설정·계정 보안 안내 메일 (mailer.ts). 맞춤 공고 메일(mail.yml)과 같은 값
+      - name: 메일 발송 계정을 Worker 비밀값으로 저장
+        if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
+        working-directory: worker/corp-lookup
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+        run: |
+          if [ -z "$SMTP_HOST" ] || [ -z "$SMTP_USER" ] || [ -z "$SMTP_PASS" ]; then echo "::warning::SMTP 값이 없어 비밀번호 재설정·이메일 확인 메일은 보내지 않습니다"; exit 0; fi
+          for n in SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS MAIL_FROM; do
+            v="$(printf '%s' "${!n}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            if [ -n "$v" ]; then printf '%s' "$v" | wrangler secret put "$n" >/dev/null && echo "$n 저장"; fi
+          done
       - name: 스마트로 정기결제 키를 Worker 비밀값으로 저장
         if: steps.check.outputs.skip != '1' && github.event_name != 'pull_request'
         working-directory: worker/corp-lookup

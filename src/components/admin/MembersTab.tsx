@@ -9,6 +9,9 @@ import { MemberUsage } from "./MemberUsage";
 import { fullOf, LimitEditor, QuotaBadge, tierName, useMemberQuota } from "./limits";
 import { Panel } from "./Panel";
 
+/** 회원 로그인 기록 한 줄 (worker loginlog.ts) */
+interface LoginLogRow { ts: number; ok: number; how: string; dev: string; ip: string }
+const LOGIN_HOW: Record<string, string> = { pw: "비밀번호", naver: "네이버", kakao: "카카오", google: "구글", code: "인증 코드", recovery: "복구 코드", reset: "비밀번호 재설정", signup: "가입" };
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const bidLink = (k: string) => (k.startsWith("d2b:") ? `/premium/d2b?bid=${encodeURIComponent(k.slice(4))}#predict` : k.startsWith("apt:") ? `/apt-bids/view?no=${encodeURIComponent(k.slice(4))}` : k.startsWith("nuri:") ? `/nuri-bids/view?no=${encodeURIComponent(k.slice(5).replace(/-\d+$/, ""))}` : `/bids/view?id=${encodeURIComponent(k.slice(5))}`);
 
@@ -232,8 +235,9 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
   });
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
-  const [confirm, setConfirm] = useState<"" | "delete" | "trial" | "temp" | "sessions" | "unwithdraw">("");
+  const [confirm, setConfirm] = useState<"" | "delete" | "trial" | "temp" | "sessions" | "unwithdraw" | "otp">("");
   const [temp, setTemp] = useState("");
+  const [logs, setLogs] = useState<LoginLogRow[] | null>(null);
   const [why, setWhy] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value }));
@@ -272,6 +276,20 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
       const r = await guard(call<{ n: number }>("sessions-end", { params: { bizno: memberKey(m) }, body: {} }));
       if (r) onSaved(m, `${m.company} 회원의 로그인 ${r.n}개를 끊었습니다.`);
     } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
+  }
+
+  async function otpOff() {
+    setSaving(true);
+    setErr("");
+    try {
+      const r = await guard(call<{ member: Member }>("member-otp-off", { params: { bizno: memberKey(m) }, body: {} }));
+      if (r) onSaved({ ...m, login: m.login ? { ...m.login, otp: false } : m.login }, `${m.company} 회원의 2단계 인증을 껐습니다.`);
+    } catch (e) { setErr((e as Error).message); } finally { setSaving(false); setConfirm(""); }
+  }
+
+  async function loadLog() {
+    setErr("");
+    try { const r = await guard(call<{ rows: LoginLogRow[] }>("login-log", { params: { bizno: memberKey(m) } })); if (r) setLogs(r.rows); } catch (e) { setErr((e as Error).message); }
   }
 
   async function issueTemp() {
@@ -327,6 +345,8 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
               <p className="text-xs font-semibold text-ink-500">계정</p>
               <dl className="mt-2 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5">
                 <dt className="text-xs text-ink-500">로그인 계정</dt><dd className="[overflow-wrap:anywhere]">{m.login ? `${m.login.email}${m.login.temp ? " (임시 비밀번호)" : ""}${m.login.hasPassword === false ? " (비밀번호 없음)" : ""}` : "비밀번호 없음 (예전 가입)"}</dd>
+                <dt className="text-xs text-ink-500">이메일 확인</dt><dd>{m.login ? (m.login.verified ? "확인함" : "아직 안 함") : "-"}</dd>
+                <dt className="text-xs text-ink-500">2단계 인증</dt><dd>{m.login?.otp ? "켜짐" : "꺼짐"}</dd>
                 <dt className="text-xs text-ink-500">간편 로그인</dt><dd>{social.length ? social.map((p) => SOCIAL_NAME[p]).join(", ") + (m.joinedVia ? ` (${SOCIAL_NAME[m.joinedVia]}로 가입)` : "") : "-"}</dd>
                 <dt className="text-xs text-ink-500">마지막 로그인</dt><dd className="tabular-nums">{m.login?.lastLogin ? dt(m.login.lastLogin) : "-"}</dd>
                 <dt className="text-xs text-ink-500">마지막 조회</dt><dd className="tabular-nums">{m.seen ? `${dt(m.seen.last)} (${m.seen.n.toLocaleString()}회)` : "-"}</dd>
@@ -340,11 +360,19 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
                 <p className="mt-1 select-all font-mono text-lg font-bold tracking-wider">{temp}</p>
               </div>
             )}
+            {logs && (
+              <div className="rounded-xl bg-ink-50/70 p-3.5">
+                <p className="text-xs font-semibold text-ink-500">최근 로그인 기록 (90일)</p>
+                {logs.length ? <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto text-xs tabular-nums">{logs.map((l, i) => <li key={i} className={l.ok ? "" : "text-coral"}>{dt(new Date(l.ts).toISOString())} · {l.ok ? "성공" : "실패"} · {LOGIN_HOW[l.how] ?? l.how} · {l.dev}{l.ip ? ` · ${l.ip}` : ""}</li>)}</ul> : <p className="mt-2 text-xs">기록이 없습니다.</p>}
+              </div>
+            )}
             <div>
               <p className="text-xs font-semibold text-ink-500">계정 관리</p>
               <div className="mt-2">
                 {confirm === "sessions" ? (
                   <Confirm text={`${m.company} 회원을 모든 기기에서 로그아웃시킵니다. 비밀번호는 그대로라 다시 로그인할 수 있습니다.`} label="로그아웃" onYes={endSessions} onNo={() => setConfirm("")} busy={saving} />
+                ) : confirm === "otp" ? (
+                  <Confirm text={`${m.company} 회원의 2단계 인증을 끕니다. 휴대폰과 복구 코드를 모두 잃은 회원인지 가입 정보로 본인을 확인한 뒤에만 눌러 주세요. 모든 기기에서 로그아웃됩니다.`} label="끄기" onYes={otpOff} onNo={() => setConfirm("")} busy={saving} />
                 ) : confirm === "temp" ? (
                   <Confirm text={`임시 비밀번호를 만들면 지금 비밀번호와 다른 기기의 로그인이 모두 풀립니다. 로그인 이메일: ${m.login?.email ?? m.email}`} label="발급" onYes={issueTemp} onNo={() => setConfirm("")} busy={saving} />
                 ) : confirm === "unwithdraw" ? (
@@ -358,6 +386,8 @@ function MemberEditor({ m, limit, call, guard, onSaved, onDeleted }: {
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setConfirm("temp")} className="btn-ghost btn-sm">임시 비밀번호 발급</button>
                     <button type="button" onClick={() => setConfirm("sessions")} className="btn-ghost btn-sm">모든 기기 로그아웃</button>
+                    {m.login?.otp && <button type="button" onClick={() => setConfirm("otp")} className="btn-ghost btn-sm">2단계 인증 끄기</button>}
+                    <button type="button" onClick={loadLog} className="btn-ghost btn-sm">로그인 기록</button>
                     {m.withdraw && <button type="button" onClick={() => setConfirm("unwithdraw")} className="btn-ghost btn-sm">탈퇴 예약 취소</button>}
                     <button type="button" onClick={() => setConfirm("delete")} className="btn-ghost btn-sm text-coral">{m.withdraw ? "지금 탈퇴 처리" : "탈퇴 처리"}</button>
                   </div>

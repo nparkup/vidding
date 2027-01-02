@@ -10,13 +10,13 @@ interface AuditRes { rows: AuditRow[]; review: { ts: number; detail: string } | 
 const AUDIT: Record<string, string> = {
   login: "로그인", "login-fail": "로그인 실패", "login-locked": "잠긴 상태 로그인 시도", "login-step": "로그인 1단계 통과", logout: "로그아웃", "totp-on": "2단계 인증 켬", "totp-off": "2단계 인증 끔",
   "members-view": "회원 목록 조회", "billing-view": "결제 기록 조회", "usage-view": "이용내역 조회", download: "CSV·연락처 보기", "member-edit": "회원 수정", "member-create": "회원 등록", "member-delete": "탈퇴 처리",
-  "withdraw-cancel": "탈퇴 예약 취소", "password-temp": "임시 비밀번호", "sessions-end": "회원 로그아웃시킴", "trial-reset": "체험 초기화", "member-limit": "이용 한도", "usage-reset": "이용권 사용 초기화", billing: "결제 기록 변경",
+  "withdraw-cancel": "탈퇴 예약 취소", "password-temp": "임시 비밀번호", "sessions-end": "회원 로그아웃시킴", "member-otp-off": "회원 2단계 인증 끔", "mail-fail": "계정 메일 발송 안 됨", "trial-reset": "체험 초기화", "member-limit": "이용 한도", "usage-reset": "이용권 사용 초기화", billing: "결제 기록 변경",
   settings: "페이지 설정", opsconfig: "API 한도·환율", backup: "백업", "backup-verify": "복구 시험", "log-review": "접속기록 점검",
   "pay-card": "카드 등록", "pay-card-fail": "카드 등록 실패", "pay-ok": "자동결제 승인", "pay-fail": "자동결제 실패", "pay-unknown": "결제 결과 모름", "pay-bad-result": "결제 검증 안 맞음", "pay-stop": "정기결제 해지",
   "pay-refund": "결제 취소", "pay-refund-fail": "결제 취소 안 됨", "pay-resolve": "결제 결과 정함", "pay-check": "결제 대조에서 확인할 것", "pay-code-fail": "결제 처리 인증 코드 틀림", "pay-key-left": "카드 키 삭제 안 됨",
 };
 /** 점검 때 먼저 볼 기록 */
-const WATCH = new Set(["login-fail", "login-locked", "download", "totp-off", "member-delete", "pay-unknown", "pay-bad-result", "pay-refund", "pay-resolve", "pay-check", "pay-code-fail"]);
+const WATCH = new Set(["login-fail", "login-locked", "download", "totp-off", "member-delete", "pay-unknown", "pay-bad-result", "pay-refund", "pay-resolve", "pay-check", "pay-code-fail", "member-otp-off", "mail-fail"]);
 /** 접속기록 점검 간격: 한 달에 한 번 */
 const REVIEW_DAYS = 31;
 const DAY = 86400_000;

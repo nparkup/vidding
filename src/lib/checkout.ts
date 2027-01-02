@@ -4,7 +4,7 @@
  * 이용권 매월 정기결제 (스마트로 빌링 직접 연동, 중계 서버 ?account=checkout·sub-start, 결과는 서버 ?smartro-return).
  * 순서: 구매 화면 /checkout 에서 이용권 고르기·동의 → 서버가 발급 번호와 결제창 폼 값(금액은 서버 설정 값)을 준다
  * → 스마트로 카드 등록 결제창(SmartroPAY 스크립트) → 결제창이 결과를 중계 서버로 POST → 서버가 빌링키를 확인하고 첫 달 결제
- * → /checkout/success?sub=done 으로 돌아온다. 실패·취소면 ?sub=new&code=&message= 또는 결제창 중단 주소(StopUrl).
+ * → /checkout/success?sub=done 으로 돌아온다. 실패·취소면 ?sub=new&code= 또는 결제창 중단 주소(StopUrl).
  * 결제 키는 저장소 Secrets(SMARTRO_MID·SMARTRO_MERCHANT_KEY·SMARTRO_SSP_MALL_ID) → Worker 비밀값으로만 둔다. 없으면 구매 화면이 '준비 중'.
  */
 import { kstToday } from "./usagePeriod";

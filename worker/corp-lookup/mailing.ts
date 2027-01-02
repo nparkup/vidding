@@ -60,7 +60,7 @@ export async function handleMailing(req: Request, env: AccountEnv & { ADMIN_PASS
     if (req.method === "POST") {
       const b = (await req.json().catch(() => ({}))) as { id?: string; type?: string; for?: string };
       if (!b.id || !MEMBER_ID.test(b.id) || (b.type !== "due" && b.type !== "failed") || !b.for || b.for.length > 40) return json({ error: "잘못된 요청" }, 400, noStore);
-      return json({ ok: await markBillingMail(bucket, b.id, b.type, b.for) }, 200, noStore);
+      return json({ ok: await markBillingMail(bucket, env, b.id, b.type, b.for) }, 200, noStore);
     }
     return json({ targets: await billingMailTargets(bucket), at: new Date().toISOString() }, 200, noStore);
   }

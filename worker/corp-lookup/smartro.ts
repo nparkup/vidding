@@ -63,6 +63,9 @@ export function ediDate(now = Date.now()): string {
 
 type O = Record<string, unknown>;
 
+/** 승인 API 한 번을 기다리는 시간 */
+export const CALL_TIMEOUT_MS = 30_000;
+
 /** 승인 API 호출 (JSON 본문 암호화). 응답은 JSON 그대로 */
 async function call(env: SmartroEnv, path: string, param: O): Promise<{ ok: boolean; status: number; body: O }> {
   const { api } = smartroHosts(env);
@@ -71,6 +74,8 @@ async function call(env: SmartroEnv, path: string, param: O): Promise<{ ok: bool
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ EncData: await aesEncrypt(env, JSON.stringify(param)), Mid: env.SMARTRO_MID }),
+      // 답이 늦으면 끊고 '결과 모름'으로 둔다 (회원별 결제 잠금 SUB_LOCK_MS 보다 짧아야 한다)
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS), redirect: "error",
     });
     return { ok: r.ok, status: r.status, body: (await r.json().catch(() => ({}))) as O };
   } catch (e) {
@@ -110,7 +115,7 @@ export async function readIssueResult(env: SmartroEnv, f: Record<string, string>
   return { ok: true, billKey, card: `${name}${last.length === 4 ? ` 끝자리 ${last}` : ""}`, moid, mallUserId, code, msg };
 }
 
-export interface PayResult { ok: boolean; tid?: string; authDate?: string; authCode?: string; card?: string; code: string; msg: string; unknown?: boolean }
+export interface PayResult { ok: boolean; tid?: string; authDate?: string; authCode?: string; card?: string; code: string; msg: string; unknown?: boolean; /** 승인 응답에 검증값이 없었다 (승인은 맞지만 기록에 남긴다) */ noVerify?: boolean }
 
 /** 부가세 포함 금액을 과세(공급가액)·부가세로 나눈다 (부가세 절사). 예: 29,000원 → 26,364 + 2,636 */
 export function vatSplit(amt: number): { TaxAmt: string; VatAmt: string } {
@@ -135,15 +140,18 @@ export async function payBill(env: SmartroEnv, o: { billKey: string; moid: strin
   if (!code) return { ok: false, code, msg: msg || `통신 오류 ${r.status}`, unknown: true };
   if (code !== OK_PAY) return { ok: false, code, msg: msg || `결과 코드 ${code}` };
   const authDate = String(b.AuthDate ?? ""), authCode = String(b.AuthCode ?? "");
+  const tid = String(b.Tid ?? "").slice(0, 40);
+  if (!tid) return { ok: false, code, msg: "승인 응답에 거래번호가 없습니다.", unknown: true };
   let vv = String(b.VerifyValue ?? "");
   try { vv = decodeURIComponent(vv); } catch { /* 그대로 */ }
+  vv = vv.trim().replace(/ /g, "+");
   const want = await sha256b64(`${env.SMARTRO_MID}${authDate}${authCode}${amt}${o.billKey}`);
   // 승인은 났는데 검증값이 다르면 결제를 믿지 않고 바로 취소한다
   if (vv && vv !== want) {
-    const undone = await cancelPay(env, String(b.Tid ?? ""), o.amt, "검증값 불일치 자동 취소").catch(() => false);
-    return undone ? { ok: false, code, msg: "결제 검증값이 맞지 않아 취소했습니다." } : { ok: false, code, tid: String(b.Tid ?? ""), msg: "결제 검증값이 맞지 않는데 자동 취소를 마치지 못했습니다.", unknown: true };
+    const undone = (await cancelPay(env, tid, o.amt, "검증값 불일치 자동 취소")).ok;
+    return undone ? { ok: false, code, tid, msg: "결제 검증값이 맞지 않아 취소했습니다." } : { ok: false, code, tid, msg: "결제 검증값이 맞지 않는데 자동 취소를 마치지 못했습니다.", unknown: true };
   }
-  return { ok: true, tid: String(b.Tid ?? ""), authDate, authCode, card: String(b.AppCardName ?? ""), code, msg };
+  return { ok: true, tid, ...(vv ? {} : { noVerify: true }), authDate, authCode, card: String(b.AppCardName ?? ""), code, msg };
 }
 
 /** 빌링키 삭제 */
@@ -156,13 +164,17 @@ export async function deleteBill(env: SmartroEnv, billKey: string | undefined, m
   return String(r.body.ResultCode ?? "") === OK_DELETE;
 }
 
-/** 결제 전체 취소 (이용권에 적용할 수 없는 결제). 취소 비밀번호를 정했으면 함께 보낸다 */
-export async function cancelPay(env: SmartroEnv, tid: string, amt: number, reason: string): Promise<boolean> {
-  if (!tid) return false;
+/**
+ * 결제 전체 취소. 취소 비밀번호를 정했으면 함께 보낸다. unknown = 답을 못 받아 취소됐는지 모름.
+ * 전체 취소만 하고 차수는 늘 1이라 같은 거래를 두 번 보내도 스마트로가 두 번째를 거절한다
+ */
+export async function cancelPay(env: SmartroEnv, tid: string, amt: number, reason: string): Promise<{ ok: boolean; code: string; msg: string; unknown?: boolean }> {
+  if (!tid) return { ok: false, code: "", msg: "거래번호가 없습니다." };
   const a = String(Math.round(amt));
   const r = await call(env, "/payment/approval/cancel.do", {
     Tid: tid, Mid: env.SMARTRO_MID, CancelAmt: a, CancelPwd: env.SMARTRO_CANCEL_PWD ?? "", CancelMsg: reason.slice(0, 50), CancelSeq: "1", PartialCancelCode: "0",
     HashData: await sha256b64(`${tid}${env.SMARTRO_MERCHANT_KEY}${a}0`),
   });
-  return OK_CANCEL.includes(String(r.body.ResultCode ?? ""));
+  const code = String(r.body.ResultCode ?? ""), msg = String(r.body.ResultMsg ?? "").replace(/[<>]/g, "").slice(0, 100);
+  return { ok: OK_CANCEL.includes(code), code, msg: msg || (code ? `결과 코드 ${code}` : `통신 오류 ${r.status}`), ...(code ? {} : { unknown: true }) };
 }

@@ -23,7 +23,7 @@ export interface BBucket {
 }
 
 /** 중요한 순서. 앞쪽부터 담는다 */
-const PREFIXES = ["members/", "billing/", "retain/", "withdraw/", "auth/email/", "auth/social/", "bizmove/", "orders/", "orders-m/", "usage/", "usage-a/", "mybox/", "bizcorp/", "config/site.json", "config/admin.json", "trial/", "trial-a/"];
+const PREFIXES = ["members/", "billing/", "subs/", "subs-del/", "retain/", "withdraw/", "auth/email/", "auth/social/", "bizmove/", "orders/", "orders-m/", "usage/", "usage-a/", "mybox/", "bizcorp/", "config/site.json", "config/admin.json", "trial/", "trial-a/"];
 const MAX_OBJECTS = 800;
 
 const kst = (t = Date.now()) => new Date(t + 9 * 3600e3).toISOString();
@@ -83,9 +83,10 @@ export async function runBackup(src: BBucket, dst: BBucket | undefined, key: str
   const body = key ? await encrypt(key, text) : new TextEncoder().encode(text);
   const ext = key ? "json.enc" : "json";
   const day = kst().slice(0, 10);
-  const name = `daily/${day}.${ext}`;
+  // 만든 백업은 버킷 잠금(corp-worker.yml)으로 며칠 동안 덮어쓰거나 지울 수 없다. 같은 날 다시 만들면 시각을 붙인 새 파일로 둔다
+  const name = (await dst.get(`daily/${day}.${ext}`)) ? `daily/${day}T${kst().slice(11, 19).replace(/:/g, "")}.${ext}` : `daily/${day}.${ext}`;
   await dst.put(name, body, { httpMetadata: { contentType: key ? "application/octet-stream" : "application/json" } });
-  if (day.endsWith("-01")) await dst.put(`monthly/${day.slice(0, 7)}.${ext}`, body, { httpMetadata: { contentType: "application/octet-stream" } });
+  if (day.endsWith("-01") && !(await dst.get(`monthly/${day.slice(0, 7)}.${ext}`))) await dst.put(`monthly/${day.slice(0, 7)}.${ext}`, body, { httpMetadata: { contentType: "application/octet-stream" } });
   await prune(dst, "daily/", BACKUP_DAILY_KEEP);
   await prune(dst, "monthly/", BACKUP_MONTHLY_KEEP);
   await dst.put("last.json", JSON.stringify({ key: name, at: snap.at, bytes: body.byteLength, counts: snap.counts, skipped: snap.skipped.length, encrypted: !!key }), { httpMetadata: { contentType: "application/json" } });
@@ -94,8 +95,10 @@ export async function runBackup(src: BBucket, dst: BBucket | undefined, key: str
 
 async function prune(dst: BBucket, prefix: string, keep: number) {
   const r = await dst.list({ prefix, limit: 1000 });
-  const keys = r.objects.map((o) => o.key).sort();
-  for (const k of keys.slice(0, Math.max(0, keys.length - keep))) await dst.delete(k);
+  // 날짜(daily 는 YYYY-MM-DD, monthly 는 YYYY-MM)로 세어 최근 keep 개만 남긴다
+  const dayOf = (k: string) => /^\d{4}-\d{2}(-\d{2})?/.exec(k.slice(prefix.length))?.[0] ?? k;
+  const days = [...new Set(r.objects.map((o) => dayOf(o.key)))].sort().slice(-keep);
+  for (const o of r.objects) if (!days.includes(dayOf(o.key))) await dst.delete(o.key).catch(() => undefined);
 }
 
 export async function listBackups(dst: BBucket | undefined) {
@@ -123,7 +126,7 @@ export async function verifyBackup(src: BBucket, dst: BBucket | undefined, key: 
   try { snap = JSON.parse(info.encrypted ? await decrypt(key!, buf) : new TextDecoder().decode(buf)) as BackupSnapshot; }
   catch (e) { return { ok: false, reason: `백업을 풀지 못했습니다: ${(e as Error).message}` }; }
   const out: Record<string, { backup: number; live: number; same: number }> = {};
-  for (const p of ["members/", "billing/", "retain/"]) {
+  for (const p of ["members/", "billing/", "subs/", "retain/"]) {
     const keys = Object.keys(snap.objects).filter((k) => k.startsWith(p));
     let live = 0, same = 0;
     let cursor: string | undefined;

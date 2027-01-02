@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { TabProps } from "./AdminConsole";
 import { bizFmt, downloadCsv, won, type Billing, type Member, type Payment, memberKey } from "./adminApi";
 import { Field, Stats } from "./MembersTab";
+import { PaymentsCard } from "./PaymentsCard";
 import { PLANS, planName } from "@/lib/plans";
 import { plansOf, useSiteConfig } from "@/lib/siteConfig";
 import { calcRefund, planEnd } from "@/lib/refund";
@@ -14,7 +15,10 @@ const empty = (): Billing => ({ plan: "", status: "none", start: "", end: "", me
 const net = (b?: Billing | null) => (b?.payments ?? []).reduce((s, p) => s + (p.kind === "refund" ? -p.amount : p.amount), 0);
 const paidSum = (b?: Billing | null) => (b?.payments ?? []).filter((p) => p.kind === "pay").reduce((s, p) => s + p.amount, 0);
 
-/** 회원 결제정보: 결제 대행사 연동 전이라 결제·환불을 손으로 적고, 중도 해지는 요금 정책대로 다음 결제만 멈춘다(환불 없음) */
+/** 자동결제 번호 (worker payops.ts AUTO_PAY). 서버가 적은 줄이라 여기서 고치거나 지우지 못한다 */
+const isAuto = (id: string) => /^bs[0-9a-z]{20,38}$/.test(id);
+
+/** 회원 결제정보: 스마트로 자동결제 처리 내역, 계좌이체 등 손으로 적는 결제·환불. 중도 해지는 요금 정책대로 다음 결제만 멈춘다(환불 없음) */
 export function BillingTab({ call, guard, members, busy, reload, updateMember }: TabProps) {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState(true);
@@ -68,12 +72,15 @@ export function BillingTab({ call, guard, members, busy, reload, updateMember }:
         </div>
       </div>
       <p className="mt-4 rounded-xl border border-amber/40 bg-amber-100/60 p-3 text-sm text-ink-700">
-        결제 대행사(PG) 연동 전입니다. 계좌이체 등으로 받은 결제와 환불을 여기에 직접 적어 주세요. 연동하면 결제 내역이 자동으로 들어오고, 이 기록은 그대로 남습니다.
+        카드 자동결제는 저절로 기록되며 아래 회원별 내역에서 고치거나 지울 수 없습니다. 계좌이체 등으로 받은 결제와 환불만 직접 적어 주세요.
       </p>
 
       <Stats items={[["이용 중", stats.active], ["그중 스탠다드", stats.standard], ["이번 달 순결제", won(stats.monthSum)], ["누적 결제", won(stats.total)], ["누적 환불", won(stats.refunds)], ["30일 안 만료", stats.expiring]]} />
 
-      <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <PaymentsCard call={call} guard={guard} reload={reload} />
+
+      <h2 className="mt-8 text-lg font-extrabold">회원별 결제 기록</h2>
+      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
         <input className="input sm:max-w-xs" placeholder="회사명·사업자번호" value={q} onChange={(e) => setQ(e.target.value)} aria-label="결제 회원 검색" />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />결제 기록이 있는 회원만</label>
       </div>
@@ -183,7 +190,12 @@ function BillingEditor({ m, call, guard, onSaved }: { m: Member; call: TabProps[
           <div className="hidden gap-2 px-1 text-xs font-semibold text-ink-400 lg:grid lg:grid-cols-[10.5rem_6rem_8rem_8rem_minmax(0,1fr)_3rem]">
             <span>날짜</span><span>구분</span><span className="text-right">금액</span><span>결제 수단</span><span>메모</span><span />
           </div>
-          {b.payments.map((p, i) => (
+          {b.payments.map((p, i) => isAuto(p.id) ? (
+            <div key={p.id} className="grid grid-cols-2 gap-2 rounded-xl bg-paper p-2 text-sm lg:grid-cols-[10.5rem_6rem_8rem_8rem_minmax(0,1fr)_3rem] lg:items-center">
+              <span className="tabular-nums">{p.date}</span><span>{p.kind === "refund" ? "환불" : "결제"}</span><span className="tabular-nums lg:text-right">{won(p.amount)}</span><span className="[overflow-wrap:anywhere]">{p.method}</span>
+              <span className="col-span-2 text-xs text-ink-500 [overflow-wrap:anywhere] lg:col-span-1">{p.memo}</span><span className="text-right text-xs text-ink-400">자동</span>
+            </div>
+          ) : (
             <div key={p.id || `n${i}`} className="grid grid-cols-2 gap-2 rounded-xl border border-ink-100 p-2 lg:grid-cols-[10.5rem_6rem_8rem_8rem_minmax(0,1fr)_3rem] lg:items-center lg:border-0 lg:p-0">
               <input className="input min-w-0 py-1.5" type="date" value={p.date} onChange={(e) => setPay(i, { date: e.target.value })} aria-label="날짜" />
               <select className="input min-w-0 py-1.5" value={p.kind} onChange={(e) => setPay(i, { kind: e.target.value as Payment["kind"] })} aria-label="구분">

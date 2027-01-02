@@ -37,7 +37,10 @@ import { metricsStub, type AuditRow, type MetricsNs } from "./metrics";
 import { actions, apiUsage, storage } from "./ops";
 import { listBackups, runBackup, verifyBackup, type BBucket } from "./backup";
 import { readSealState, sealExisting, type Keyring } from "./sealed";
-import { adminFail, adminFailClear, adminLocked, newTotpSecret, readTotp, takeTry, totpStep, writeTotp, type AdminTotp } from "./security";
+import { keepAutoPays, listPayments, reconcile, refundPayment, resolvePayment } from "./payops";
+import { cancelSub, SubBusy, withSubLock } from "./subscription";
+import type { SmartroEnv } from "./smartro";
+import { adminFail, adminFailClear, adminLocked, clearTry, newTotpSecret, readTotp, takeTry, totpStep, writeTotp, type AdminTotp } from "./security";
 import { IPBLOCK_MAX, matchRule, readIpRules, writeIpRules } from "./ipblock";
 import { ADMIN_IDLE_MS, ADMIN_MID, endAllMemberSessions, endMemberSessions, endSession, openSession, sessionAlive } from "./sessions";
 import { botRows, freeBot, syncZone, ipKeyOf } from "./botguard";
@@ -75,7 +78,7 @@ export interface AdminBucket {
   list(opts: { prefix: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string; size?: number }[]; truncated: boolean; cursor?: string }>;
 }
 
-export interface AdminEnv {
+export interface AdminEnv extends Omit<SmartroEnv, "METRICS"> {
   AWARDS?: AdminBucket;
   /** 회원 토큰 서명 비밀값(선택, account.ts signKey). 같은 사람 찾기 색인 서명도 같은 키 */
   MEMBER_SECRET?: string;
@@ -335,6 +338,7 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       const cur = await readJson(bucket, `members/${bizno}.json`);
       let b: Record<string, unknown> = {};
       try { b = (await req.json()) as Record<string, unknown>; } catch { /* 사유 없음 */ }
+      try { await cancelSub(bucket, env, bizno, true); } catch (e) { if (e instanceof SubBusy) return json({ error: e.message }, 409, noStore); }
       const done = cur ? await finishWithdraw(bucket, cur, "admin", s(b.reason, 200) || undefined) : null;
       await endMemberSessions(env.METRICS, bizno);
       audit("member-delete", bizno);
@@ -519,9 +523,47 @@ export async function handleAdmin(req: Request, env: AdminEnv, json: Json, ctx: 
       try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
       const rec = cleanBilling(b);
       if ("error" in rec) return json(rec, 400);
-      await putJson(bucket, `billing/${bizno}.json`, { ...rec, updatedAt: new Date().toISOString() });
+      try {
+        await withSubLock(bucket, env, bizno, async () => {
+          const cur = await readJson(bucket, `billing/${bizno}.json`);
+          rec.payments = keepAutoPays(rec.payments, cur?.payments);
+          await putJson(bucket, `billing/${bizno}.json`, { ...rec, ...(cur?.auto ? { auto: true } : {}), updatedAt: new Date().toISOString() });
+        });
+      } catch (e) { if (e instanceof SubBusy) return json({ error: e.message }, 409, noStore); throw e; }
       audit("billing", `${bizno} ${rec.plan || "-"} ${rec.status}`);
       return json({ status: "ok", billing: rec }, 200, noStore);
+    }
+    case "payments": {
+      // 자동결제 처리 내역 (payops.ts). GET 목록, POST { step: "resolve" | "refund" | "check", id, … , code }
+      if (!post) {
+        audit("billing-view", "자동결제 처리 내역 조회");
+        return json(await listPayments(bucket, env), 200, noStore);
+      }
+      let b: Record<string, unknown> = {};
+      try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ error: "잘못된 요청" }, 400); }
+      if (b.step === "check") {
+        const r = await reconcile(bucket, env);
+        return json({ status: "ok", check: r }, 200, noStore);
+      }
+      if (b.step !== "resolve" && b.step !== "refund") break;
+      const reason = s(b.reason, 50);
+      if (b.step === "refund" && reason.length < 2) return json({ error: "취소 사유를 적어 주세요." }, 400, noStore);
+      if (b.step === "resolve" && typeof b.paid !== "boolean") return json({ error: "확인한 결과를 골라 주세요." }, 400, noStore);
+      // 돈이 움직이는 처리는 로그인돼 있어도 인증 앱 코드를 한 번 더 확인한다 (열어 둔 화면이나 훔친 로그인으로 환불하지 못하게)
+      const totp = await readTotp(bucket, true);
+      if (!totp?.on) return json({ error: "관리자 2단계 인증을 켠 뒤에 처리할 수 있습니다." }, 403, noStore);
+      if (!(await takeTry(env.METRICS, bucket, "2fa:pay", 5, 15 * 60_000))) return json({ error: "인증 코드를 여러 번 틀렸습니다. 15분 뒤에 다시 시도해 주세요." }, 429, noStore);
+      if (!(await freshCode(totp.secret, String(b.code ?? "")))) {
+        audit("pay-code-fail", `${s(b.id, 40)} 인증 코드 틀림`);
+        return json({ error: "인증 코드가 맞지 않거나 이미 쓴 코드입니다. 다음 숫자가 나오면 넣어 주세요." }, 400, noStore);
+      }
+      await clearTry(env.METRICS, bucket, "2fa:pay").catch(() => undefined);
+      const r = await (b.step === "refund"
+        ? refundPayment(bucket, env, s(b.id, 40), Number(b.amount), reason, env.ADMIN_ID)
+        : resolvePayment(bucket, env, s(b.id, 40), b.paid as boolean, s(b.tid, 40), env.ADMIN_ID)
+      ).catch((e) => { if (e instanceof SubBusy) return { ok: false as const, error: e.message }; throw e; });
+      if (!r.ok) return json({ error: r.error }, 409, noStore);
+      return json({ ...(await listPayments(bucket, env)), status: "ok" }, 200, noStore);
     }
     case "totp": {
       // 관리자 2단계 인증 (security.ts). GET 상태, POST { step: "setup" | "enable" | "disable", code }

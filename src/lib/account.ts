@@ -93,7 +93,7 @@ export interface PassInfo { plan: string; status: string; start: string; end: st
  * 매월 정기결제 상태 (중계 서버 subscription.ts subView). active = 이용 중, canceled = 해지함(결제한 달 끝까지 이용),
  * past_due = 결제일 청구 실패(다시 시도 중). 정기결제가 없거나 끝났으면 null
  */
-export interface SubInfo { status: "active" | "canceled" | "past_due"; plan: string; nextPlan: string | null; nextPay: string; card: string; fails: number; lastError: string; canceledAt: string }
+export interface SubInfo { status: "active" | "canceled" | "past_due"; plan: string; nextPlan: string | null; nextPay: string; card: string; fails: number; lastError: string; canceledAt: string; /** 동의한 한 달 금액 (지금 이용권·바꿀 이용권) */ price?: number | null; nextPrice?: number | null; /** 결제 결과를 확인하는 중 */ checking?: boolean }
 
 export type AccountState =
   | { status: "loading" }

@@ -693,7 +693,11 @@ export async function handleAccount(req: Request, env: AccountEnv, json0: Json, 
     const rec = t ? await readJson(bucket, `members/${t.id}.json`) : null;
     const otp = rec?.auth?.otp;
     if (!t || !rec?.auth || rec.auth.ver !== t.ver || !otp?.on || !otp.secret || rec.status === "suspended") return json({ error: "로그인 시간이 지났습니다. 처음부터 다시 로그인해 주세요.", code: "expired" }, 401, noStore);
-    if (!(await otpTry(t.id))) return json({ error: OTP_LOCK }, 429, noStore);
+    if (!(await otpTry(t.id))) {
+      // 여기까지 왔다면 비밀번호는 맞은 것이라, 본인이 아니면 비밀번호가 새어 나간 것이다. 하루 한 번 메일로 알린다
+      if (await takeTry(env.METRICS, bucket, `motp-alert:${t.id}`, 1, 86400_000)) notice(rec.auth.email, "인증 코드를 여러 번 틀렸습니다", "비밀번호는 맞았지만 2단계 인증 코드를 여러 번 틀린 로그인 시도가 있어 15분 동안 막았습니다.");
+      return json({ error: OTP_LOCK }, 429, noStore);
+    }
     const code = String(body.code ?? "").slice(0, 20);
     let ok = await otpOk(t.id, otp.secret, code);
     let recovery = false;
